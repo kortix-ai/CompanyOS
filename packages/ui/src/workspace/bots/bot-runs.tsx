@@ -1,7 +1,7 @@
 'use client';
 
 import type { Bot, BotRun } from '@kortix/sdk';
-import { useBotInbox, useBotRuns } from '@kortix/sdk/react';
+import { useBotRuns, useNeedsYou } from '@kortix/sdk/react';
 import { ClockIcon } from '@phosphor-icons/react';
 import { formatDistanceToNowStrict } from 'date-fns';
 
@@ -38,16 +38,27 @@ export function runDuration(run: Pick<BotRun, 'created_at' | 'finished_at'>, now
 }
 
 /**
- * "Work": the Bot's runs in three groups, newest first in each: Running,
- * Needs you (a run whose session waits on an open inbox item), Done. An
- * empty group is not drawn. Each row opens the run's session.
+ * The runs the Work tab lists: the Bot's working sessions. The chat's own
+ * run (`trigger: 'chat'`) is the DM itself, which stays out of every session
+ * list, so it is left out here too. Pure.
+ */
+export function workRuns(runs: readonly BotRun[]): BotRun[] {
+  return runs.filter((run) => run.trigger !== 'chat').sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+/**
+ * "Tasks": the Bot's working sessions in three groups, newest first in each:
+ * Running, Needs you (a session with an open item in the workspace's Needs
+ * you feed), Done. An empty group is not drawn. Each row opens the session:
+ * the Work tab is the one place a Bot page links to its sessions; the chat
+ * never does.
  */
 export function BotRuns({ projectId, bot }: { projectId: string; bot: Bot }) {
   const t = useTranslations('botPage.work');
   const tPage = useTranslations('botPage');
   const runs = useBotRuns(projectId, bot.bot_id);
   // The same cache entry as the Needs you tab: no second request while both are open.
-  const inbox = useBotInbox(projectId, bot.bot_id, { status: 'open' });
+  const needs = useNeedsYou(projectId, { bot: bot.bot_id });
   // The clock ticks while a run is running, so its time moves on screen.
   const now = useTaskClock((runs.data ?? []).some((run) => run.status === 'running'));
 
@@ -72,7 +83,7 @@ export function BotRuns({ projectId, bot }: { projectId: string; bot: Bot }) {
       />
     );
   }
-  const list = [...(runs.data ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const list = workRuns(runs.data ?? []);
   if (list.length === 0) {
     return (
       <EmptyState
@@ -84,7 +95,7 @@ export function BotRuns({ projectId, bot }: { projectId: string; bot: Bot }) {
       />
     );
   }
-  const waiting = new Set((inbox.data ?? []).map((item) => item.session_id));
+  const waiting = new Set((needs.data?.items ?? []).flatMap((item) => (item.session_id ? [item.session_id] : [])));
   const groupOf = (run: BotRun): Group => (waiting.has(run.session_id) ? 'needs' : run.status === 'running' ? 'running' : 'done');
   return (
     // `px-2.5` plus the row's `px-2.5` puts every glyph and header on the tab row's first label.
@@ -116,7 +127,7 @@ function runMarkStatus(run: BotRun, needsYou: boolean): SessionDisplayStatus {
 
 /**
  * One run on one `h-8` line, as a sidebar session row: the session status
- * glyph, the title, what started it when that is not the chat, and a time.
+ * glyph, the title, what started it when that is a schedule or a channel, and a time.
  * A running row shows how long it has run; any other row how long ago it
  * ended, with the exact time on hover. Name ink only where the viewer acts
  * (Needs you, Failed); a running or done row reads in meta ink.
@@ -142,7 +153,8 @@ function RunRow({ projectId, run, needsYou, now }: { projectId: string; run: Bot
         <span className={cn('min-w-0 truncate text-sm', attention ? 'text-foreground' : 'text-muted-foreground')}>
           {run.title || t('untitled')}
         </span>
-        {run.trigger === 'chat' ? null : (
+        {/* Every row is a task the chat started: only a schedule or a channel is worth a word. */}
+        {run.trigger === 'chat' || run.trigger === 'child' ? null : (
           <span className="text-muted-foreground shrink-0 text-xs">{t(`trigger.${run.trigger}`)}</span>
         )}
       </Link>

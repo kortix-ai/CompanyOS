@@ -157,6 +157,18 @@ function folderWrite(folder: ConfigFolder | null): ConfigWriteAction {
 }
 
 /**
+ * Whether the principal may write `path` in the config, for a decision that
+ * names one config path and no change (Bots: the agent folder key, the Bot
+ * settings switch). `allowed` asks IAM for the path's write action; the
+ * answer is the seam's {@link pathLevel} at write, today's rule.
+ */
+export async function mayWriteConfigPath(path: string, allowed: (action: ConfigWriteAction) => Promise<boolean>): Promise<boolean> {
+  const action = configWriteAction(path);
+  const facts: ConfigPathFacts = { writes: (await allowed(action)) ? new Set([action]) : NO_CONFIG_WRITES, hidden: null };
+  return pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write');
+}
+
+/**
  * The config paths a principal must hold at write to write or remove
  * `path`: the path itself; for a remove in a `skills` folder also the
  * `agents` folder beside it, because the skills route's remove edits the

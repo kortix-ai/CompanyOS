@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, stampBotSender } from '@kortix/shared';
 
-import { bubbleCorners, conversationItems, conversationRows, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
+import { bubbleCorners, conversationItems, conversationRows, failedTurnPrompt, failureIsTransient, learnSendIds, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
 
 function message(
   id: string,
@@ -200,7 +200,48 @@ describe('conversationItems', () => {
         error: { code: 'x', message: 'Synthetic failure' },
       }),
     ]);
-    expect(items).toEqual([{ kind: 'failed', key: 'a2:failed', at: '2026-01-01T00:00:30Z' }]);
+    expect(items).toEqual([{ kind: 'failed', key: 'a2:failed', at: '2026-01-01T00:00:30Z', error: { text: 'Synthetic failure', code: 'x', transient: true } }]);
+  });
+
+  test('a failed reply carries the gateway sentence and its fields, and an aborted one carries none', () => {
+    const body = JSON.stringify({ error: { message: 'Synthetic provider refused the key', code: 'provider_key_rejected', provider: 'synthetic' } });
+    const [failed] = conversationItems([message('a1', 'assistant', [], { status: 'error', error: { code: 'auth', message: `401: ${body}` } })]);
+    expect(failed?.kind === 'failed' && failed.error?.text).toBe('Synthetic provider refused the key');
+    expect(failed?.kind === 'failed' && failed.error?.details?.code).toBe('provider_key_rejected');
+    expect(failed?.kind === 'failed' && failed.error?.transient).toBe(false);
+    const [aborted] = conversationItems([message('a2', 'assistant', [], { status: 'error', error: { code: 'aborted', message: 'Aborted' } })]);
+    expect(aborted).toEqual({ kind: 'failed', key: 'a2:failed', at: '2026-01-01T00:00:30Z' });
+  });
+});
+
+describe('failureIsTransient', () => {
+  test('a rate limit, a timeout, an upstream 5xx and an unclassified error retry', () => {
+    expect(failureIsTransient({ code: 'rate_limit', text: 'Too many requests' })).toBe(true);
+    expect(failureIsTransient({ details: { upstreamStatus: 503 }, text: 'Upstream unavailable' })).toBe(true);
+    expect(failureIsTransient({ details: { upstreamStatus: 408 }, text: 'Timed out' })).toBe(true);
+    expect(failureIsTransient({ code: 'unknown', text: 'Connection reset' })).toBe(true);
+  });
+
+  test('a provider pool cooling down retries; a provider that needs setup does not', () => {
+    expect(failureIsTransient({ details: { code: 'provider_pool_rate_limited', upstreamStatus: 429 }, text: 'Your providers are cooling down.' })).toBe(true);
+    expect(failureIsTransient({ details: { code: 'provider_key_rejected' }, text: 'The provider refused the key' })).toBe(false);
+  });
+
+  test('a key, credits, a plan limit or a long message does not', () => {
+    expect(failureIsTransient({ code: 'auth', text: 'Unauthorized' })).toBe(false);
+    expect(failureIsTransient({ code: 'context_length', text: 'Too long' })).toBe(false);
+    expect(failureIsTransient({ details: { code: 'provider_not_connected' }, text: 'Connect a provider' })).toBe(false);
+    expect(failureIsTransient({ details: { upstreamStatus: 400 }, text: 'Bad request' })).toBe(false);
+    expect(failureIsTransient({ text: 'Payment Required: Insufficient credits. Balance: -6 credits' })).toBe(false);
+    expect(failureIsTransient({ text: 'Free usage exceeded, subscribe to Go' })).toBe(false);
+  });
+
+  test('a send: billing and a missing connector last, a runtime fault retries', () => {
+    expect(sendFailureIsTransient({ kind: 'billing', message: 'Insufficient credits' })).toBe(false);
+    expect(sendFailureIsTransient({ kind: 'connector', message: 'Connect Synthetic' })).toBe(false);
+    expect(sendFailureIsTransient({ kind: 'runtime-not-ready', message: 'The computer is starting' })).toBe(true);
+    expect(sendFailureIsTransient({ kind: 'runtime-error', message: 'Network error' })).toBe(true);
+    expect(sendFailureIsTransient({ kind: 'runtime-error', message: 'Refused', gateway: { code: 'provider_key_rejected' } })).toBe(false);
   });
 });
 
@@ -385,6 +426,138 @@ describe('lastPersonText', () => {
     ];
     expect(lastPersonText(theirs, jay.id)).toBeNull();
     expect(lastPersonText(theirs, sam.id)).toBe('From Sam');
+  });
+});
+
+describe('failedTurnPrompt', () => {
+  const jay = { id: 'u-jay', name: 'Jay' };
+  const sam = { id: 'u-sam', name: 'Sam' };
+  const target = { projectId: '00000000-0000-4000-8000-000000000001', sessionId: '00000000-0000-4000-8000-000000000002' };
+  // A reference the prompt route accepts for `target` (`parseSessionAttachmentRef`).
+  const saved = `kortix-attachment://${target.projectId}/${target.sessionId}/00000000-0000-4000-8000-000000000003`;
+
+  test('Retry sends the prompt the failed reply names, not a newer one above it', () => {
+    const items = conversationItems([
+      message('p1', 'user', [text('p1-t', stampBotSender('First ask', jay))]),
+      message('p2', 'user', [text('p2-t', stampBotSender('Second ask', jay))]),
+      message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } }),
+    ]);
+    expect(failedTurnPrompt(items, 'a1:failed', target, jay.id, true)).toMatchObject({ text: 'First ask', files: [] });
+    // A reply that names a prompt the chat does not hold: nothing to retry.
+    const lost = conversationItems([
+      message('p2', 'user', [text('p2-t', stampBotSender('Second ask', jay))]),
+      message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } }),
+    ]);
+    expect(failedTurnPrompt(lost, 'a1:failed', target, jay.id, true)).toBeNull();
+  });
+
+  test('Retry keeps the prompt\'s files and drops its sender line', () => {
+    const items = conversationItems([
+      message('p1', 'user', [
+        text('p1-t', stampBotSender('Read this <file path="/workspace/a.pdf" mime="application/pdf" filename="a.pdf">a.pdf</file>', jay)),
+        { type: 'attachment', id: 'p1-a', mime: 'image/png', name: 'shot.png', ref: saved },
+      ]),
+      message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } }),
+    ]);
+    expect(failedTurnPrompt(items, 'a1:failed', target, jay.id, true)).toMatchObject({
+      label: 'Read this',
+      text: 'Read this <file path="/workspace/a.pdf" mime="application/pdf" filename="a.pdf">a.pdf</file>',
+      files: [{ type: 'file', mime: 'image/png', url: saved, filename: 'shot.png' }],
+    });
+    // A reference the route rejects: malformed, or saved in another session. The person attaches it again.
+    const elsewhere = saved.replace(target.sessionId, '00000000-0000-4000-8000-000000000009');
+    for (const ref of ['kortix-attachment://synthetic/shot.png', elsewhere]) {
+      const items = conversationItems([
+        message('p1', 'user', [text('p1-t', stampBotSender('Look', jay)), { type: 'attachment', id: 'p1-a', mime: 'image/png', name: 'shot.png', ref }]),
+        message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } }),
+      ]);
+      expect(failedTurnPrompt(items, 'a1:failed', target, jay.id, true)).toBe('reattach');
+    }
+    // An attachment with no stored reference cannot be sent again: no Retry, the person attaches it again.
+    const bare = conversationItems([
+      message('p1', 'user', [text('p1-t', stampBotSender('Look', jay)), { type: 'attachment', id: 'p1-a', mime: 'image/png', name: 'shot.png' }]),
+      message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } }),
+    ]);
+    expect(failedTurnPrompt(bare, 'a1:failed', target, jay.id, true)).toBe('reattach');
+  });
+
+  test('Retry gives way to "attach again" when a file is only a browser preview or never reached the runtime', () => {
+    const failed = message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } });
+    // A `blob:` url is this tab's preview: the prompt route cannot send it again.
+    const preview = conversationItems([
+      message('p1', 'user', [text('p1-t', stampBotSender('Look', jay)), { type: 'attachment', id: 'p1-a', mime: 'image/png', name: 'shot.png', url: 'blob:http://localhost/1' }]),
+      failed,
+    ]);
+    expect(failedTurnPrompt(preview, 'a1:failed', target, jay.id, true)).toBe('reattach');
+    // A file the runtime never received: a Retry of the text alone would drop it.
+    const undelivered = conversationItems([
+      message('p1', 'user', [
+        text('p1-t', stampBotSender('Read this', jay)),
+        { type: 'harness', id: 'p1-h', harness: 'pi', kind: 'undelivered_file', data: { mime: 'application/pdf', filename: 'notes.pdf' }, model_visible: false },
+      ]),
+      failed,
+    ]);
+    expect(failedTurnPrompt(undelivered, 'a1:failed', target, jay.id, true)).toBe('reattach');
+  });
+
+  test('only the last failure with no later person message retries, and only the viewer\'s own sent prompt', () => {
+    const items: ConversationItem[] = [
+      { kind: 'person', key: 'p1', text: 'First ask', at: '2026-01-01T00:00:00Z', sender: jay },
+      { kind: 'failed', key: 'f1', at: '2026-01-01T00:00:01Z', prompt: 'p1' },
+      { kind: 'person', key: 'p2', text: 'From Sam', at: '2026-01-01T00:00:02Z', sender: sam },
+      { kind: 'failed', key: 'f2', at: '2026-01-01T00:00:03Z', prompt: 'p2' },
+    ];
+    // A later person message follows f1.
+    expect(failedTurnPrompt(items, 'f1', target, jay.id, true)).toBeNull();
+    // Someone else's message: the viewer has nothing to retry there.
+    expect(failedTurnPrompt(items, 'f2', target, jay.id, true)).toBeNull();
+    expect(failedTurnPrompt(items, 'f2', target, sam.id, true)).toMatchObject({ text: 'From Sam', files: [] });
+    expect(failedTurnPrompt(items, 'missing', target, jay.id, true)).toBeNull();
+    // A reply with no `reply_to` answers the nearest person message above it; an unsent one gives null.
+    const unsent: ConversationItem[] = [
+      { kind: 'person', key: 'p3', text: 'Never sent', at: '2026-01-01T00:00:04Z', sender: jay, unsent: null },
+      { kind: 'failed', key: 'f3', at: '2026-01-01T00:00:05Z' },
+    ];
+    expect(failedTurnPrompt(unsent, 'f3', target, jay.id, true)).toBeNull();
+  });
+});
+
+describe('learnSendIds', () => {
+  test('a send keeps every id it went under, after its rows leave the inbox', () => {
+    const queued = learnSendIds(new Map(), [{ client_message_id: 'c1', message_id: 'w1' }], []);
+    expect([...queued.get('c1')!]).toEqual(['w1']);
+    // The server re-mints at delivery; the `sent` row pairs the wire id with the log's id.
+    const delivered = learnSendIds(queued, [], [{ message_id: 'm1', wire_message_id: 'w1' }, { message_id: 'm2', wire_message_id: 'w9' }]);
+    expect([...delivered.get('c1')!].sort()).toEqual(['m1', 'w1']);
+    expect(delivered.size).toBe(1);
+    // The rows are gone: the pairing stays, and nothing new returns the same map.
+    expect(learnSendIds(delivered, [], [])).toBe(delivered);
+  });
+
+  test('a send first seen as delivered, or already in the log, still matches by the id it went under', () => {
+    const sends = [{ id: 'c1', wire: 'w1' }];
+    // No inbox row was ever seen: the send's own wire id is known from the start.
+    const known = learnSendIds(new Map(), [], [], sends);
+    expect([...known.get('c1')!]).toEqual(['w1']);
+    // The `sent` row is the first sign of it: its re-minted id joins the send.
+    const delivered = learnSendIds(new Map(), [], [{ message_id: 'm1', wire_message_id: 'w1' }], sends);
+    expect([...delivered.get('c1')!].sort()).toEqual(['m1', 'w1']);
+    expect(learnSendIds(delivered, [], [], sends)).toBe(delivered);
+  });
+
+  test('a send first seen after the log holds it under a re-minted id pairs by its client id', () => {
+    const sends = [{ id: 'c1', wire: 'w1' }];
+    // The log holds it, so `sent` is empty; the `paired` row names no wire id the view knows: only the client id links it.
+    const journaled = learnSendIds(new Map(), [], [], sends, [{ client_message_id: 'c1', message_id: 'm1', wire_message_id: null }]);
+    expect([...journaled.get('c1')!].sort()).toEqual(['m1', 'w1']);
+    expect(learnSendIds(journaled, [], [], sends, [{ client_message_id: 'c1', message_id: 'm1', wire_message_id: null }])).toBe(journaled);
+    // Another person's send: its pairing never enters this view.
+    expect(learnSendIds(journaled, [], [], sends, [{ client_message_id: 'c9', message_id: 'm9', wire_message_id: null }])).toBe(journaled);
+    // A `sent` row with the client id still pairs, before the log holds it.
+    const queued = learnSendIds(new Map(), [], [{ message_id: 'm1', wire_message_id: null, client_message_id: 'c1' }], sends);
+    expect([...queued.get('c1')!].sort()).toEqual(['m1', 'w1']);
+    // An older API sends no client id and no `paired`: nothing pairs, and nothing breaks.
+    expect([...learnSendIds(new Map(), [], [{ message_id: 'm2' }], sends).get('c1')!]).toEqual(['w1']);
   });
 });
 

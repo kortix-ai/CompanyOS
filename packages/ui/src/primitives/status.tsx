@@ -106,15 +106,19 @@ export function StatusBadge({
 
 /**
  * A small solid status dot — the canonical replacement for hand-rolled
- * `bg-emerald-500 animate-pulse` indicators.
+ * `bg-emerald-500 animate-pulse` indicators. `hollow` draws a ring in the
+ * tone instead of a fill, for a state that must differ in shape, not only
+ * in hue.
  */
 export function StatusDot({
   tone = "neutral",
   pulse = false,
+  hollow = false,
   className,
 }: {
   tone?: StatusTone;
   pulse?: boolean;
+  hollow?: boolean;
   className?: string;
 }) {
   return (
@@ -122,7 +126,7 @@ export function StatusDot({
       data-slot="status-dot"
       className={cn(
         "inline-block size-2 shrink-0 rounded-full",
-        STATUS_DOT[tone],
+        hollow ? cn("border-[1.5px]", STATUS_BORDER[tone]) : STATUS_DOT[tone],
         pulse && "animate-pulse",
         className,
       )}

@@ -239,7 +239,7 @@ function NewSpaceInput({ onDone }: { onDone: (slug: string | null) => void }) {
  * picked with the system picker. kortix.yaml stores a hex, so each swatch
  * carries the hex of its token (`visual-system.json` `color.accents`).
  */
-const AGENT_COLORS = [
+export const AGENT_COLORS = [
   { name: 'colorBlue', token: 'bg-kortix-blue', hex: '#2b91f7' }, // audit:allow stored value, the token's hex
   { name: 'colorGreen', token: 'bg-kortix-green', hex: '#199338' }, // audit:allow stored value, the token's hex
   { name: 'colorYellow', token: 'bg-kortix-yellow', hex: '#cca300' }, // audit:allow stored value, the token's hex

@@ -29209,14 +29209,14 @@
     "botLoadFailed": "Impossibile caricare questo bot",
     "botLoadFailedDescription": "Il bot continua a lavorare in background.",
     "notFoundTitle": "Questo bot non esiste più",
-    "notFoundDescription": "Qualcuno l’ha archiviato, oppure non puoi usarlo.",
+    "notFoundDescription": "È stato rimosso, oppure non puoi usarlo.",
     "backToBots": "Torna ai bot",
     "tryAgain": "Riprova",
     "archivedGroup": "Archiviati",
     "needsYouCount": "{count, plural, one {# elemento ha bisogno di te} other {# elementi hanno bisogno di te}}",
     "status": {
       "working": "Al lavoro",
-      "waiting": "Ti aspetta",
+      "waiting": "Ha bisogno di te",
       "archived": "Archiviato"
     },
     "create": {
@@ -29263,10 +29263,8 @@
       "placeholder": "Messaggio a {name}",
       "openFailed": "Impossibile aprire la chat",
       "openFailedDescription": "Il bot conserva il suo lavoro e la sua memoria.",
-      "archivedTitle": "Questo bot è archiviato",
-      "archivedDescription": "Ripristinalo nelle Impostazioni per chattare di nuovo.",
       "startFailed": "Impossibile avviare il bot",
-      "viewWork": "Vedi il lavoro",
+      "viewWork": "Vedi attività",
       "newMessages": "Nuovi messaggi",
       "earlier": "Mostra messaggi precedenti",
       "today": "Oggi {time}",
@@ -29294,20 +29292,18 @@
       "replyFailed": "Risposta non riuscita.",
       "notSent": "Non inviato",
       "retry": "Riprova",
-      "archivedLine": "Questo bot è archiviato.",
+      "reattachToRetry": "Allega di nuovo il file per riprovare",
       "noAccessLine": "Non puoi più chattare con questo bot.",
-      "unarchive": "Ripristina",
-      "unarchiveFailed": "Impossibile ripristinare il bot",
-      "rememberThis": "Ricorda questo",
-      "rememberedShared": "Salvato nella memoria condivisa. Chi usa {name} lo vede.",
-      "rememberedMine": "Salvato nella tua memoria. Lo vedi solo tu.",
-      "rememberFailed": "Impossibile salvare in memoria",
       "sendFailed": "Impossibile inviare il messaggio",
       "reply": "Rispondi",
       "replyingTo": "Risposta a {name}",
       "replyingToYourself": "Risposta a te stesso",
       "cancelReply": "Annulla risposta",
-      "earlierFailed": "Impossibile caricare i messaggi precedenti."
+      "earlierFailed": "Impossibile caricare i messaggi precedenti.",
+      "dismissFailed": "Impossibile ignorare la domanda. Riprova.",
+      "waitsElsewhere": "{count, plural, one {# richiesta attende fuori da questa chat} other {# richieste attendono fuori da questa chat}}",
+      "openAsk": "Apri",
+      "votedWaiting": "{count, plural, one {Hai votato # domanda · in attesa degli altri} other {Hai votato # domande · in attesa degli altri}}"
     },
     "panel": {
       "label": "Dettagli di {name}",
@@ -29323,7 +29319,7 @@
     },
     "tabs": {
       "needsYou": "Per te",
-      "work": "Lavoro",
+      "work": "Attività",
       "settings": "Impostazioni",
       "media": "Media",
       "apps": "App"
@@ -29461,7 +29457,6 @@
       "loadFailed": "Impossibile caricare i bot",
       "archived": "Archiviati",
       "allBots": "Tutti i bot",
-      "moreOptions": "Altre opzioni",
       "showArchived": "Mostra archiviati"
     },
     "home": {
@@ -29485,10 +29480,10 @@
       "textFromPhone": "Scrivi dal telefono"
     },
     "work": {
-      "emptyTitle": "Ancora nessun lavoro",
-      "emptyDescription": "Le esecuzioni compaiono qui quando {name} inizia a lavorare.",
-      "loadFailed": "Il lavoro non è stato caricato",
-      "untitled": "Esecuzione senza titolo",
+      "emptyTitle": "Ancora nessuna attività",
+      "emptyDescription": "Le attività compaiono qui quando {name} ne avvia una.",
+      "loadFailed": "Impossibile caricare le attività",
+      "untitled": "Attività senza titolo",
       "group": {
         "running": "In corso",
         "needs": "Richiede te",
@@ -29540,6 +29535,7 @@
       "navApps": "App",
       "navMemory": "Memoria",
       "instructions": "Istruzioni",
+      "instructionsUnavailable": "Impossibile leggere il file delle istruzioni. Riprova più tardi.",
       "editName": "Rinomina",
       "editDescription": "Modifica descrizione",
       "addDescription": "Aggiungi una descrizione",
@@ -29970,5 +29966,149 @@
     "phoneNumbers": "Numeri di telefono",
     "emailInboxes": "Caselle email",
     "chatThreads": "Thread di chat"
+  },
+  "bots": {
+    "nav": {
+      "title": "Bot",
+      "you": "Tu: {text}",
+      "unread": "Non letto",
+      "working": "Al lavoro",
+      "needsYou": "Ha bisogno di te",
+      "resolvedToday": "Risolti oggi",
+      "sessions": "Attività",
+      "workingFor": "Al lavoro · {duration}",
+      "minutes": "{minutes} min",
+      "hours": "{hours} h {minutes} min",
+      "done": "Fatto",
+      "failed": "Non riuscito",
+      "progress": "{done} di {total}",
+      "showAll": "Mostra tutti ({count})",
+      "showLess": "Mostra meno",
+      "untitledTask": "Attività senza titolo",
+      "loadFailed": "Impossibile caricare",
+      "partial": "Alcuni elementi non sono stati caricati"
+    },
+    "home": {
+      "title": "Tutti i bot",
+      "tabs": "Gruppi di bot",
+      "personal": "Personali",
+      "team": "Team",
+      "createBot": "Nuovo bot",
+      "needsYou": "Ha bisogno di te",
+      "sessions": "Attività",
+      "emptyPersonalTitle": "Ancora nessun bot personale",
+      "emptyPersonalDescription": "Crea un bot che puoi usare solo tu.",
+      "emptyTeamTitle": "Ancora nessun bot del team",
+      "emptyTeamDescription": "Qui compaiono i bot condivisi con il workspace.",
+      "activityLoadFailed": "Impossibile caricare Ha bisogno di te e Attività"
+    },
+    "create": {
+      "nameTaken": "Un altro bot o agente ha già questo nome. Scegline un altro.",
+      "personal": "Solo tu",
+      "team": "Tutti nel workspace"
+    },
+    "page": {
+      "needsYou": {
+        "label": "Ti aspetta",
+        "loadFailed": "«Ti aspetta» non è stato caricato",
+        "empty": "Niente ti aspetta",
+        "kind": {
+          "question": "Domanda",
+          "permission": "Permesso",
+          "approval": "Approvazione",
+          "access": "Accesso",
+          "review": "Revisione",
+          "change_request": "Richiesta di modifica",
+          "goal": "Obiettivo"
+        }
+      },
+      "files": {
+        "tab": "Cartella",
+        "label": "File del bot",
+        "off": "La cartella di {name} è disattivata. Attivala nelle sue impostazioni.",
+        "loadFailed": "I file non sono stati caricati",
+        "empty": "{name} non ha ancora salvato alcun file.",
+        "open": "Apri in File",
+        "openAll": "Apri tutti i {count} in File"
+      }
+    },
+    "modal": {
+      "saveFailed": "Impossibile salvare il bot",
+      "color": "Colore",
+      "colorHint": "Il suo colore nei selettori e negli elenchi.",
+      "colorNone": "Nessun colore",
+      "colorCustom": "Colore personalizzato",
+      "colors": {
+        "blue": "Blu",
+        "green": "Verde",
+        "yellow": "Giallo",
+        "orange": "Arancione",
+        "red": "Rosso",
+        "purple": "Viola"
+      },
+      "model": "Modello",
+      "modelDefault": "Predefinito del workspace",
+      "modelDefaultHint": "Segue il predefinito del workspace",
+      "modelPinned": "Fissato per questo bot",
+      "modelUseDefault": "Usa predefinito",
+      "builtinNote": "Kortix gestisce le istruzioni e il modello di {name}.",
+      "nav": {
+        "access": "Accesso",
+        "capabilities": "Capacità"
+      },
+      "subtitle": {
+        "access": "Chi può usare {name}. Ogni persona ha la propria chat.",
+        "apps": "Le app che {name} può usare in ogni sessione.",
+        "capabilities": "Ciò che {name} può usare oltre alle app. Ognuna richiede anche la sua impostazione del workspace."
+      },
+      "advanced": {
+        "title": "Tutte le impostazioni dell’agente",
+        "hint": "Skill, strumenti, segreti e trigger di {name}.",
+        "open": "Apri"
+      },
+      "access": {
+        "personalTitle": "Personale",
+        "personalHint": "{name} non è condiviso con lo spazio di lavoro. Solo le persone autorizzate possono usarlo, ognuna nella propria chat.",
+        "shareWithWorkspace": "Condividi con il workspace",
+        "shareTitle": "Condividere {name} con il workspace?",
+        "shareDescription": "Tutti nel workspace possono usare {name}, ognuno nella propria chat. Diventa un bot del team.",
+        "share": "Condividi",
+        "shared": "{name} ora è un bot del team",
+        "shareFailed": "Impossibile condividere il bot",
+        "teamTitle": "Bot del team",
+        "teamHint": "Chi ha accesso a {name} può usarlo, ognuno nella propria chat.",
+        "ownedHint": "{name} è tuo. Chi ha accesso a {name} può usarlo, ognuno nella propria chat.",
+        "manage": "Gestisci accesso"
+      },
+      "drive": {
+        "folder": "Cartella propria",
+        "folderHint": "I suoi file e appunti. Le sue sessioni la vedono in /drives/agent.",
+        "pathHint": "Dove si trova la cartella in Drive",
+        "open": "Apri cartella",
+        "failed": "Impossibile modificare l’impostazione della cartella"
+      },
+      "capabilities": {
+        "noneAvailable": "Nessuna capacità è attiva in questo workspace. Attivale nelle impostazioni del workspace.",
+        "failed": "Impossibile modificare le capacità",
+        "followsWorkspace": "Segue le impostazioni del workspace finché non cambi un interruttore qui.",
+        "vault": {
+          "title": "Cassaforte",
+          "hint": "Conserva e usa le proprie password e chiavi."
+        },
+        "payments": {
+          "title": "Pagamenti",
+          "hint": "Paga con una carta che qualcuno ha condiviso con lui."
+        },
+        "browser": {
+          "title": "Browser",
+          "hint": "Accede e lavora in un browser cloud."
+        }
+      },
+      "apps": {
+        "readOnly": "Solo chi può modificare gli agenti cambia le app di un bot.",
+        "allNote": "Le app collegate in seguito sono attive anche per {name}.",
+        "listNote": "Le app collegate in seguito restano disattivate per {name} finché non le attivi."
+      }
+    }
   }
 }

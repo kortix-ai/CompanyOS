@@ -1,22 +1,19 @@
 'use client';
 
 import { ApiError, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
-import { qk, useBot, useBotChat, usePrefetchBot, useSession, type UseSessionResult } from '@kortix/sdk/react';
-import { CaretLeftIcon, ChatCircleIcon, ChatCircleTextIcon, GearSixIcon, SidebarSimpleIcon } from '@phosphor-icons/react';
+import { qk, useBot, useBotChat, useNeedsYou, useSession } from '@kortix/sdk/react';
+import { CaretLeftIcon, GearSixIcon, SidebarSimpleIcon } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 
 import { useTranslations } from '../../i18n';
-import { AgentMark } from '../../internal/components/agent-mark';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
-import { useFilePreviewStore } from '../../internal/stores/file-preview-store';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
-import { EmptyArt } from '../../primitives/empty-art';
-import { EmptyState } from '../../primitives/empty-state';
+import { CountBadge } from '../../primitives/count-badge';
 import { ErrorState } from '../../primitives/error-state';
 import Hint from '../../primitives/hint';
 import { Kbd, KbdGroup } from '../../primitives/kbd';
@@ -28,10 +25,9 @@ import { SessionDetailPanel } from '../../session/panel/session-detail-panel';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
 import { BotConversation } from './bot-conversation';
-import { BotContextMeter, BotPeopleButton } from './bot-header-controls';
 import { BOT_PANEL_TABS, BotPanel, type BotPanelTab } from './bot-panel';
-import { BotSettingsModal, botSettingsPanes, useBotImessageAvailable, type BotSettingsPane } from './bot-settings-modal';
-import { BotNeedsYouBadge, BotStatusDot, botMarkSlug, useBotStatusLabel } from './bot-status';
+import { BotSettingsModal, botSettingsPanes, type BotSettingsPane } from './bot-settings-modal';
+import { BotMarkTile, BotStatusDot, useBotStatusLabel } from './bot-status';
 
 /** The panel tab ⌘I and the panel button open on, per browser. */
 const PANEL_TAB_KEY = 'kortix:bot-panel-tab';
@@ -39,10 +35,11 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 const MOD_KEY = isMac ? '⌘' : 'Ctrl';
 
 /**
- * One Bot: its one chat, one right panel that shows either the Bot's details
- * (Needs you, Work, Media) or a file the chat opened, and the settings dialog
- * the gear opens. The panel starts closed: the chat is the page. Below `xl`
- * the open panel takes the whole column; its close button brings the chat back.
+ * One Bot (`botId` is the agent's slug): the viewer's own one-to-one chat
+ * with it (a DM), one right panel that shows either the Bot's details (Work,
+ * Files, Needs you) or a file the chat opened, and the Bot modal the gear
+ * opens. The panel starts closed: the chat is the page. Below `xl` the open
+ * panel takes the whole column; its close button brings the chat back.
  */
 export function BotView({ projectId, botId }: { projectId: string; botId: string }) {
   const t = useTranslations('botPage');
@@ -53,8 +50,10 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
   const layout = useBotLayoutState(botId);
 
   if (bot.isLoading) return <BotLoadingShell />;
-  if (bot.isError || !bot.data) {
-    const gone = bot.error instanceof ApiError && (bot.error.status === 404 || bot.error.status === 403);
+  const gone = bot.error instanceof ApiError && (bot.error.status === 404 || bot.error.status === 403);
+  // A failed background poll keeps the open chat: only a refusal, or no Bot read yet, closes it.
+  const kept = !!bot.data && !bot.isPlaceholderData && !gone;
+  if ((bot.isError && !kept) || !bot.data) {
     const botsHref = uiRoutes().bots?.(projectId);
     return (
       <ErrorState
@@ -107,11 +106,15 @@ function ChatLoading() {
 }
 
 /**
- * The Bot's one chat, shared by everyone who uses it: `useBotChat` gets or
- * creates it on mount. Until it answers, the layout draws the chat's loading
- * or error state; the details panel works either way. A replaced session (a
- * new `generation`) has a new id, so everything under it remounts on it; the
+ * The viewer's chat with the Bot, theirs alone: `useBotChat` gets or creates
+ * it on mount. Until it answers, the layout draws the chat's loading or error
+ * state; the details panel works either way. A replaced session (a new
+ * `generation`) has a new id, so everything under it remounts on it; the
  * older sessions read on above it as one history.
+ *
+ * A cached chat paints at once, but sends only once this mount's read has
+ * confirmed its session: a settings save can replace it. A refusal (403, 404)
+ * or a failed read wins over the cached chat.
  */
 function BotChat({
   projectId,
@@ -125,19 +128,32 @@ function BotChat({
   layout: BotLayoutState;
 }) {
   const t = useTranslations('botPage');
-  if (chat.data) return <BotChatSession key={chat.data.session_id} projectId={projectId} bot={bot} chat={chat.data} layout={layout} />;
+  const status = chat.error instanceof ApiError ? chat.error.status : null;
+  const failed = chat.isError && !chat.isFetching;
+  if (chat.data && !failed) {
+    const confirmed = chat.isFetchedAfterMount && !chat.isFetching;
+    return <BotChatSession key={chat.data.session_id} projectId={projectId} bot={bot} chat={chat.data} confirmed={confirmed} layout={layout} />;
+  }
 
   let body: ReactNode;
-  if (chat.isLoading) {
+  if (!failed) {
     body = <ChatLoading />;
-  } else if (bot.archived_at) {
+  } else if (status === 403 || status === 404) {
+    // Final: the viewer may not use this Bot (`bot_forbidden`) or it is gone. A retry cannot change it.
+    const botsHref = uiRoutes().bots?.(projectId);
     body = (
-      <EmptyState
+      <ErrorState
         size="sm"
         className="py-16"
-        media={<EmptyArt icon={ChatCircleIcon} />}
-        title={t('chat.archivedTitle')}
-        description={t('chat.archivedDescription')}
+        title={status === 403 ? t('chat.noAccessLine') : t('notFoundTitle')}
+        description={status === 403 ? undefined : t('notFoundDescription')}
+        action={
+          botsHref ? (
+            <Button asChild variant="outline">
+              <Link href={botsHref}>{t('backToBots')}</Link>
+            </Button>
+          ) : null
+        }
       />
     );
   } else {
@@ -170,7 +186,20 @@ function BotChat({
  * preview dialog. Before the runtime is up the provider runs on the Kortix
  * session id as a boot shell, so nothing remounts when the runtime arrives.
  */
-function BotChatSession({ projectId, bot, chat, layout }: { projectId: string; bot: Bot; chat: BotChatState; layout: BotLayoutState }) {
+function BotChatSession({
+  projectId,
+  bot,
+  chat,
+  confirmed,
+  layout,
+}: {
+  projectId: string;
+  bot: Bot;
+  chat: BotChatState;
+  /** This mount's chat read has answered with this session: sends are allowed. */
+  confirmed: boolean;
+  layout: BotLayoutState;
+}) {
   const sessionId = chat.session_id;
   const session = useSession(projectId, sessionId);
   // The route names the Bot, not the session: say the session is on screen, so its notifications stay quiet.
@@ -198,8 +227,14 @@ function BotChatSession({ projectId, bot, chat, layout }: { projectId: string; b
         booting={!session.switched || !runtimeSessionId}
       >
         <PanelSessionSync sessionId={panelSessionId} projectSessionId={session.sessionId} transient={!runtimeSessionId} />
-        <BotLayout projectId={projectId} bot={bot} session={session} layout={layout}>
-          <BotConversation bot={bot} session={session} previousSessionIds={chat.previous_session_ids} memberCount={chat.member_count} />
+        <BotLayout projectId={projectId} bot={bot} layout={layout}>
+          <BotConversation
+            bot={bot}
+            session={session}
+            previousSessionIds={chat.previous_session_ids}
+            memberCount={chat.member_count}
+            confirmed={confirmed}
+          />
         </BotLayout>
       </SessionPanelProvider>
     </ProjectScope>
@@ -217,7 +252,7 @@ type PanelMode = 'details' | 'file';
 function readPanelTab(): BotPanelTab | null {
   try {
     const stored = window.localStorage.getItem(PANEL_TAB_KEY);
-    // A tab stored before Apps and Settings moved to the settings dialog reads as none.
+    // A tab the panel no longer has (v0's Media, or Apps and Settings before the Bot modal) reads as none.
     return BOT_PANEL_TABS.has(stored as BotPanelTab) ? (stored as BotPanelTab) : null;
   } catch {
     return null;
@@ -260,20 +295,17 @@ function useBotLayoutState(botId: string): BotLayoutState {
  * The chat beside one right panel. The panel shows the details or a file,
  * never both: a file the chat opens takes the panel, and closing it brings
  * back the details if they were open before. The panel button and ⌘I open
- * the details, close them, or swap a file for them. The gear opens the
- * settings dialog on the first pane the viewer may open (none: no gear);
- * Share opens it on People.
+ * the details, close them, or swap a file for them. The gear opens the Bot
+ * modal on General (a viewer who may not configure the Bot has no gear).
  */
 function BotLayout({
   projectId,
   bot,
-  session,
   layout,
   children,
 }: {
   projectId: string;
   bot: Bot;
-  session?: UseSessionResult;
   layout: BotLayoutState;
   children: ReactNode;
 }) {
@@ -287,10 +319,9 @@ function BotLayout({
     closeTerminal?.();
   }, [closeDetail, closeTerminal]);
   const { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane, setSettingsPane } = layout;
-  const settingsPanes = botSettingsPanes(bot.access, { imessage: useBotImessageAvailable(projectId, bot) });
-  // The gear opens the first pane the viewer may open: General with `configure`, iMessage for a person who may only use the Bot.
+  const settingsPanes = botSettingsPanes(bot);
+  // The gear opens General; a viewer who may not configure the Bot has no gear.
   const openSettings = settingsPanes.length > 0 ? () => setSettingsPane(settingsPanes[0] ?? null) : undefined;
-  const openSharing = bot.access.share && !bot.archived_at && settingsPanes.includes('people') ? () => setSettingsPane('people') : undefined;
   const setTab = useCallback(
     (next: BotPanelTab) => {
       setTabState(next);
@@ -298,15 +329,6 @@ function BotLayout({
     },
     [setTabState],
   );
-  // Settings panes read before the dialog opens: on intent to open it (hover or focus on the gear).
-  const prefetchBot = usePrefetchBot(projectId);
-  const prefetchSettings = () =>
-    prefetchBot(bot.bot_id, { members: settingsPanes.includes('people'), channels: settingsPanes.includes('channels') });
-  // Open items wait: the "Needs you" list reads before the panel opens on it.
-  const hasOpenItems = !bot.archived_at && bot.open_inbox_count > 0;
-  useEffect(() => {
-    if (hasOpenItems) prefetchBot(bot.bot_id, { inbox: true });
-  }, [prefetchBot, bot.bot_id, hasOpenItems]);
   const mode: PanelMode | null = fileOpen ? 'file' : detailsOpen ? 'details' : null;
 
   const toggleDetails = useCallback(() => {
@@ -322,7 +344,6 @@ function BotLayout({
     setTabState('needs');
     setDetailsOpen(true);
   };
-  const onOpenFile = useCallback((path: string) => useFilePreviewStore.getState().openPreview(path), []);
 
   // ⌘I / Ctrl+I: the same rule as the panel button. The desktop shell sends it as a command from inside a preview frame.
   useEffect(() => {
@@ -371,14 +392,10 @@ function BotLayout({
         <BotHeader
           projectId={projectId}
           bot={bot}
-          session={session}
           detailsOpen={mode === 'details'}
           onToggleDetails={toggleDetails}
           onOpenNeeds={openNeeds}
           onOpenSettings={openSettings}
-          onSettingsIntent={prefetchSettings}
-          phoneOnly={settingsPanes.length === 1 && settingsPanes[0] === 'imessage'}
-          onShare={openSharing}
         />
         {children}
       </ResizablePanel>
@@ -390,15 +407,7 @@ function BotLayout({
             {mode === 'file' ? (
               <SessionDetailPanel />
             ) : (
-              <BotPanel
-                projectId={projectId}
-                bot={bot}
-                session={session}
-                tab={tab}
-                onTabChange={setTab}
-                onClose={() => setDetailsOpen(false)}
-                onOpenFile={onOpenFile}
-              />
+              <BotPanel projectId={projectId} bot={bot} tab={tab} onTabChange={setTab} onClose={() => setDetailsOpen(false)} />
             )}
           </ResizablePanel>
         </>
@@ -417,48 +426,36 @@ function BotLayout({
 }
 
 /**
- * The Bot's mark and name, and what the Bot does now (only while it works or
- * waits). The name is a heading, not a control: the gear opens settings. At
- * the right, in this order: how full the conversation is, "Needs you" with
- * its count (while the details are closed and an item waits), the people and
- * Share, the gear (settings; "Text from your phone" when iMessage is the
- * viewer's only pane), and the details panel button (⌘I). What appears after
- * load sits left of the fixed controls, so the gear and ⌘I never move.
+ * The Bot's mark and name, and what the Bot does now (only while it works). The name is a heading, not a control: the gear opens the Bot modal.
+ * A DM is one person and the Bot, so there are no faces, no lock and no
+ * Share. At the right, in this order: "Needs you" with its count (while the
+ * details are closed and an item waits), the gear, and the details panel
+ * button (⌘I). The count is the needs-you feed's own (`by_bot`), the source
+ * of every other "Needs you" number. What appears after load sits left
+ * of the fixed controls, so the gear and ⌘I never move.
  */
 function BotHeader({
   projectId,
   bot,
-  session,
   detailsOpen,
   onToggleDetails,
   onOpenNeeds,
   onOpenSettings,
-  onSettingsIntent,
-  phoneOnly,
-  onShare,
 }: {
   projectId: string;
   bot: Bot;
-  /** The chat's session, for its people and the conversation meter. */
-  session?: UseSessionResult;
   detailsOpen: boolean;
   onToggleDetails: () => void;
   onOpenNeeds: () => void;
-  /** Opens the settings dialog; absent: the viewer cannot configure the Bot. */
+  /** Opens the Bot modal; absent: the viewer cannot configure the Bot. */
   onOpenSettings?: () => void;
-  /** Hover or focus on the gear: start the settings panes' reads. */
-  onSettingsIntent: () => void;
-  /** The viewer's only pane is iMessage: the gear reads as "Text from your phone". */
-  phoneOnly: boolean;
-  /** Opens the settings dialog on People; absent: the viewer cannot share the Bot. */
-  onShare?: () => void;
 }) {
   const t = useTranslations('botPage');
   const statusLabel = useBotStatusLabel(bot.status);
-  const archived = !!bot.archived_at;
-  const liveStatus = archived ? t('header.archived') : bot.status === 'working' || bot.status === 'waiting' ? statusLabel : null;
+  // Only "working": a Bot that waits shows one "Needs you", the button with the feed's count.
+  const liveStatus = bot.status === 'working' ? statusLabel : null;
   const botsHref = uiRoutes().bots?.(projectId);
-  const waiting = archived ? 0 : bot.open_inbox_count;
+  const waiting = useNeedsYou(projectId).data?.by_bot[bot.bot_id] ?? 0;
   const sidebar = useOptionalSidebar();
   return (
     // Below `md` this row is the page's first: the same title-bar classes as `ProjectPageHeader` clear the desktop window controls.
@@ -474,38 +471,27 @@ function BotHeader({
             </Link>
           </Button>
         ) : null}
-        {/* The 21px mark on its 28px tile: the Bot's face, one step up from a row's 14px. */}
-        <AgentMark slug={botMarkSlug(bot)} size={21} label={bot.name} />
+        {/* The sidebar row's mark, one step up: 21px on its 28px tile. */}
+        <BotMarkTile bot={bot} size={21} />
         <h1 className="text-foreground min-w-0 truncate text-sm font-medium">{bot.name}</h1>
         {liveStatus ? (
           <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs">
-            {archived ? null : <BotStatusDot status={bot.status} className="flex items-center" />}
+            <BotStatusDot status={bot.status} className="flex items-center" />
             {liveStatus}
           </span>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-px">
-        {/* First: it appears after the first reply, and growing leftward it moves none of the controls after it. */}
-        {session ? <BotContextMeter /> : null}
         {waiting > 0 && !detailsOpen ? (
           <Button variant="ghost" className="gap-1.5" onClick={onOpenNeeds}>
             {t('header.needsYou')}
-            <BotNeedsYouBadge count={waiting} />
+            <CountBadge count={waiting} tone="waiting" />
           </Button>
         ) : null}
-        <BotPeopleButton projectId={projectId} bot={bot} sessionId={session?.sessionId} onShare={onShare} />
         {onOpenSettings ? (
-          <Hint side="bottom" label={phoneOnly ? t('header.textFromPhone') : t('header.settings')}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={phoneOnly ? t('header.textFromPhone') : t('header.settings')}
-              aria-haspopup="dialog"
-              onClick={onOpenSettings}
-              onPointerEnter={onSettingsIntent}
-              onFocus={onSettingsIntent}
-            >
-              {phoneOnly ? <ChatCircleTextIcon /> : <GearSixIcon />}
+          <Hint side="bottom" label={t('header.settings')}>
+            <Button variant="ghost" size="icon" aria-label={t('header.settings')} aria-haspopup="dialog" onClick={onOpenSettings}>
+              <GearSixIcon />
             </Button>
           </Hint>
         ) : null}

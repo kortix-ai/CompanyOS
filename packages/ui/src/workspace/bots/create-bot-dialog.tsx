@@ -1,11 +1,13 @@
 'use client';
 
-import type { Bot, BotVisibility } from '@kortix/sdk';
-import { useCreateBot } from '@kortix/sdk/react';
+import { ApiError, type Bot, type BotVisibility } from '@kortix/sdk';
+import { useCreateBot, useProjectAccountId } from '@kortix/sdk/react';
 import { CaretDownIcon, MagnifyingGlassIcon, PlusIcon } from '@phosphor-icons/react';
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
+import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
+import { useProjectCan } from '../../internal/lib/use-project-can';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
@@ -51,14 +53,18 @@ type Step = 'pick' | 'form';
  *    "Start from scratch", the first templates and "Show all templates". The
  *    list scrolls in a `FadedScrollArea`. Arrow keys and pointer movement
  *    move the selection (and the preview); Enter or Continue goes on.
- * 2. Form: name, description, instructions and who can use it, filled in
- *    from the template and editable. Back keeps the selection.
+ * 2. Form: name, description and instructions, filled in from the template
+ *    and editable. The instructions become the new agent's own prompt. Back
+ *    keeps the selection. A new Bot is Personal (only its creator uses it);
+ *    "Who can use it" offers Team (the whole workspace) only to a person who
+ *    may write agents, the right a Team Bot needs.
  *
  * `startTemplateId` opens the dialog at step 2 with that template (the
  * template library's Create, the shortcuts on the empty Bots page). A
- * missing name shows under the Name field; a refused create shows a toast
- * and keeps the form open. On success the dialog closes and `onCreated`
- * opens the new Bot.
+ * missing name, or a name whose slug another agent already holds
+ * (`409 bot_exists`), shows under the Name field; any other refusal shows a
+ * toast. The form stays open either way. On success the dialog closes and
+ * `onCreated` opens the new Bot (its DM, where the template's first tasks wait).
  */
 export function CreateBotDialog({
   projectId,
@@ -75,8 +81,12 @@ export function CreateBotDialog({
 }) {
   const t = useTranslations('botPage.create');
   const id = useId();
+  const tCreate = useTranslations('bots.create');
   const create = useCreateBot(projectId);
   const pending = create.isPending;
+  // Team needs the right to write agents: the same probe the agent page gates its editor on.
+  const accountId = useProjectAccountId(projectId);
+  const mayCreateTeam = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId }).allowed === true;
 
   const [step, setStep] = useState<Step>('pick');
   const [selected, setSelected] = useState<string>(SCRATCH);
@@ -86,8 +96,8 @@ export function CreateBotDialog({
   const [description, setDescription] = useState('');
   const [instructions, setInstructions] = useState('');
   const [visibility, setVisibility] = useState<BotVisibility>('private');
-  // A missing name shows under the Name field; a refused create is a toast, and the form stays open.
-  const [nameMissing, setNameMissing] = useState(false);
+  // A missing or taken name shows under the Name field; any other refused create is a toast. The form stays open.
+  const [nameError, setNameError] = useState<'missing' | 'taken' | null>(null);
   // The row the form was filled from: Back, then Continue on the same row, keeps the edits.
   const [filledFrom, setFilledFrom] = useState<string | null>(null);
 
@@ -97,7 +107,7 @@ export function CreateBotDialog({
     setName(template?.name ?? '');
     setDescription(template?.description ?? '');
     setInstructions(template?.instructions ?? '');
-    setNameMissing(false);
+    setNameError(null);
   };
 
   // Each time the dialog opens: step 1, or step 2 with the requested template.
@@ -130,13 +140,14 @@ export function CreateBotDialog({
 
   const submit = () => {
     if (pending) return;
-    if (!name.trim()) return setNameMissing(true);
+    if (!name.trim()) return setNameError('missing');
     create.mutate(
       {
         name: name.trim(),
         ...(description.trim() ? { description: description.trim() } : {}),
         ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
-        visibility,
+        // Without the right to write agents the choice is not offered: always Personal.
+        visibility: mayCreateTeam ? visibility : 'private',
       },
       {
         onSuccess: (bot) => {
@@ -144,7 +155,10 @@ export function CreateBotDialog({
           successToast(t('created'));
           onCreated(bot);
         },
-        onError: () => errorToast(t('failed')),
+        onError: (error) => {
+          if (error instanceof ApiError && error.status === 409) setNameError('taken');
+          else errorToast(t('failed'));
+        },
       },
     );
   };
@@ -199,17 +213,17 @@ export function CreateBotDialog({
                         value={name}
                         maxLength={NAME_MAX}
                         placeholder={t('namePlaceholder')}
-                        aria-invalid={nameMissing || undefined}
-                        aria-describedby={nameMissing ? `${id}-name-error` : undefined}
+                        aria-invalid={nameError ? true : undefined}
+                        aria-describedby={nameError ? `${id}-name-error` : undefined}
                         disabled={pending}
                         onChange={(event) => {
                           setName(event.target.value);
-                          if (nameMissing) setNameMissing(false);
+                          if (nameError) setNameError(null);
                         }}
                       />
-                      {nameMissing ? (
+                      {nameError ? (
                         <FieldDescription id={`${id}-name-error`} role="alert" className="text-destructive text-xs">
-                          {t('nameRequired')}
+                          {nameError === 'taken' ? tCreate('nameTaken') : t('nameRequired')}
                         </FieldDescription>
                       ) : null}
                     </Field>
@@ -238,22 +252,24 @@ export function CreateBotDialog({
                         onChange={(event) => setInstructions(event.target.value)}
                       />
                     </Field>
-                    <Field className="gap-1.5">
-                      <FieldLabel htmlFor={`${id}-visibility`}>{t('visibilityLabel')}</FieldLabel>
-                      <Select
-                        value={visibility}
-                        onValueChange={(next) => setVisibility(next as BotVisibility)}
-                        disabled={pending}
-                      >
-                        <SelectTrigger id={`${id}-visibility`} className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="private">{t('visibilityPrivate')}</SelectItem>
-                          <SelectItem value="workspace">{t('visibilityWorkspace')}</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </Field>
+                    {mayCreateTeam ? (
+                      <Field className="gap-1.5">
+                        <FieldLabel htmlFor={`${id}-visibility`}>{t('visibilityLabel')}</FieldLabel>
+                        <Select
+                          value={visibility}
+                          onValueChange={(next) => setVisibility(next as BotVisibility)}
+                          disabled={pending}
+                        >
+                          <SelectTrigger id={`${id}-visibility`} className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="private">{tCreate('personal')}</SelectItem>
+                            <SelectItem value="workspace">{tCreate('team')}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    ) : null}
                   </FieldGroup>
                 </FadedScrollArea>
                 <PaneFooter>

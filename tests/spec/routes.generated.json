@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2047,
-  "aliases": 815,
+  "count": 2062,
+  "aliases": 818,
   "routes": [
     {
       "method": "GET",
@@ -3087,6 +3087,11 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/bot-runs",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-runs"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/bots",
       "aliasOf": "/v1/workspaces/:workspaceId/bots"
     },
@@ -3174,6 +3179,11 @@
       "method": "PUT",
       "path": "/v1/projects/:workspaceId/bots/:botId/members/:principalType/:principalId",
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/bots/:botId/read",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/read"
     },
     {
       "method": "GET",
@@ -4494,6 +4504,11 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/model-picker",
       "aliasOf": "/v1/workspaces/:workspaceId/model-picker"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/needs-you",
+      "aliasOf": "/v1/workspaces/:workspaceId/needs-you"
     },
     {
       "method": "GET",
@@ -5818,6 +5833,42 @@
       "path": "/v1/setup-links/secret/:token"
     },
     {
+      "method": "POST",
+      "path": "/v1/setup/bootstrap-owner"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/health"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/install-status"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/sandbox-providers"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/setup/setup-complete"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/setup-status"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/setup-wizard-step"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/setup/setup-wizard-step"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/setup/status"
+    },
+    {
       "method": "GET",
       "path": "/v1/skills"
     },
@@ -6464,6 +6515,10 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bot-runs"
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/bots"
     },
     {
@@ -6533,6 +6588,10 @@
     {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/read"
     },
     {
       "method": "GET",
@@ -8029,6 +8088,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/model-picker"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/needs-you"
     },
     {
       "method": "GET",

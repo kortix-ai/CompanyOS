@@ -1,7 +1,7 @@
 'use client';
 
-import { ArrowBendUpLeftIcon, ArrowUpRightIcon, BookmarkSimpleIcon, DotsThreeIcon, MarkdownLogoIcon } from '@phosphor-icons/react';
-import { createContext, useContext, type ReactNode } from 'react';
+import { ArrowBendUpLeftIcon, ArrowUpRightIcon, DotsThreeIcon, MarkdownLogoIcon } from '@phosphor-icons/react';
+import type { ReactNode } from 'react';
 
 import { AnimatedCopyIcon } from '../../animated-copy-icon';
 import { useTranslations } from '../../i18n';
@@ -22,12 +22,6 @@ import Hint from '../../primitives/hint';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { markdownToPlainText } from '../spaces/space-timeline';
 
-/**
- * "Remember this" for a Bot reply: the chat provides it (it knows the Bot and
- * the session); without a provider the menu item is not shown.
- */
-export const BotRememberContext = createContext<((text: string) => void) | null>(null);
-
 /** A small round ghost icon button beside a bubble. */
 const ACTION = 'text-muted-foreground hover:text-foreground rounded-full';
 
@@ -36,7 +30,7 @@ const ACTION = 'text-muted-foreground hover:text-foreground rounded-full';
  * on keyboard focus and while the More menu is open; transparent, not
  * unmounted, so Tab reaches them. Reply and Copy on every message, Reply
  * nearest the bubble: a reply copies as plain text, a person's message as
- * typed. A reply adds the More menu: Copy as Markdown, Remember this and
+ * typed. A reply adds the More menu: Copy as Markdown and
  * View work. Copying confirms in place, the icon turns into a check; no toast.
  *
  * The parent row must carry `group/message`.
@@ -49,7 +43,7 @@ export function BotMessageActions({
   time,
 }: {
   text: string;
-  /** A Bot reply (markdown): copy as plain text; its menu adds Markdown, Remember and View work. */
+  /** A Bot reply (markdown): copy as plain text; its menu adds Markdown and View work. */
   reply?: boolean;
   /** The chat's session page, for "View work". */
   workHref?: string;
@@ -61,7 +55,6 @@ export function BotMessageActions({
   const t = useTranslations('botPage');
   // One copy state for the button and the menu: Copy as Markdown flips the same icon.
   const { copied, copy } = useCopy({ toast: false });
-  const remember = useContext(BotRememberContext);
   const label = copied ? t('chat.copied') : t('chat.copy');
 
   const copyButton = (
@@ -113,12 +106,6 @@ export function BotMessageActions({
             {t('chat.copy')}
           </DropdownMenuItem>
         )}
-        {reply && remember ? (
-          <DropdownMenuItem onSelect={() => remember(markdownToPlainText(text))}>
-            <BookmarkSimpleIcon />
-            {t('chat.rememberThis')}
-          </DropdownMenuItem>
-        ) : null}
         {reply && workHref ? (
           <MenuLink href={workHref}>
             <ArrowUpRightIcon />

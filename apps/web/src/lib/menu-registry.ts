@@ -776,7 +776,7 @@ export const menuRegistry: MenuItemDef[] = [
     href: '/workspaces/{projectId}/bot',
     requiresProject: true,
     requiresFlag: 'kortix_bot',
-    keywords: 'bots bot assistant teammate chat point of contact',
+    keywords: 'bots bot all bots agents assistant teammate chat needs you sessions point of contact',
   },
   {
     // The project's goals (flag `goals`): the sidebar Goals row

@@ -1,5 +1,5 @@
 {
-  "id": "a349651f-c98c-4f3c-bd91-fb43aa919c9c",
+  "id": "4122e86a-47f1-42fe-973a-3986abea11a0",
   "prevId": "5f281724-0f94-4dcd-bc45-3930a8bf67cf",
   "version": "7",
   "dialect": "postgresql",
@@ -7317,11 +7317,11 @@
       "checkConstraints": {
         "artifacts_type_check": {
           "name": "artifacts_type_check",
-          "value": "\"kortix\".\"artifacts\".\"type\" in ('doc', 'html', 'file', 'canvas')"
+          "value": "\"kortix\".\"artifacts\".\"type\" in ('doc', 'html', 'file')"
         },
         "artifacts_kind_check": {
           "name": "artifacts_kind_check",
-          "value": "\"kortix\".\"artifacts\".\"kind\" is null or \"kortix\".\"artifacts\".\"kind\" in ('slides', 'sheet', 'doc', 'pdf', 'page', 'canvas')"
+          "value": "\"kortix\".\"artifacts\".\"kind\" is null or \"kortix\".\"artifacts\".\"kind\" in ('slides', 'sheet', 'doc', 'pdf', 'page')"
         },
         "artifacts_visibility_check": {
           "name": "artifacts_visibility_check",
@@ -39989,6 +39989,13 @@
           "type": "varchar(128)",
           "primaryKey": false,
           "notNull": false
+        },
+        "setup_token_last_used_at": {
+          "name": "setup_token_last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         },
         "last_heartbeat_at": {
           "name": "last_heartbeat_at",

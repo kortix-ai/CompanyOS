@@ -232,8 +232,8 @@ import {
 } from '../config-volume';
 import { CONFIG_PATH_MAX_BYTES, versionPathLists, versionRecords, type ConfigPathChange } from '../config-volume/paths';
 import { normalizeTreePath } from '../git/mirror';
-import { heldChangeHolds } from '../held-changes';
-import { storeHeldChange, type ConfigSaveFailure, type ConfigSaveHeld } from '../lib/config-save';
+import { heldChangeHolds, personSuggests, writerHeldKey } from '../held-changes';
+import { joiningHold, storeHeldChange, type ConfigSaveFailure, type ConfigSaveHeld } from '../lib/config-save';
 import { triggerSaveCheck } from '../lib/config-trigger-check';
 import type { ProjectRow } from '../lib/serializers';
 import { diffVersionFiles } from './detail-diff';
@@ -338,7 +338,10 @@ const writeOptions = (writer: ConfigWriter, guard: ConfigChangeGuard | undefined
  * routes; else the refusal. A person (no hold rule) needs
  * `project.gitops.push`: they save directly. An agent session, My Kortix
  * included (a hold rule), passes here: the hold rule decides whether its
- * change is saved or held (see the header).
+ * change is saved or held (see the header). With `path_access` on a person
+ * has a hold rule too (`when_access_needed`): their level on each changed
+ * path decides between a save and a suggestion (Drive-style Access Plan
+ * A3.1), and `project.gitops.push` is not asked.
  */
 export async function directApplyRefusal(writer: ConfigWriter, project: ProjectRow): Promise<ConfigRouteRefusal | null> {
   if (writer.hold) return null;
@@ -384,8 +387,8 @@ async function writeChange(writer: ConfigWriter, project: ProjectRow, change: Co
   const check = triggerSaveCheck(writer.actor, { binding: writer.sessionId, onBehalfOfUserId: writer.onBehalfOfUserId }, async () => project, new Set(change.files.map((f) => f.path)));
   const options: ApplyConfigChangeOptions = { ...writeOptions(writer, guard, deadline), check };
   if (!writer.hold) return answerOutcome(await applyConfigChange(writer.actor, project, change, options));
-  const joins = await heldChangeHolds(project.projectId, writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
-  const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? 'always' : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
+  const joins = await heldChangeHolds(project.projectId, writerHeldKey(writer, personSuggests(project)) ?? writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
+  const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? joiningHold(writer.hold) : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
   if (outcome.status !== 'held') return answerOutcome(outcome);
   return heldAnswer(await storeHeldChange(writer, project, outcome, change.message));
 }

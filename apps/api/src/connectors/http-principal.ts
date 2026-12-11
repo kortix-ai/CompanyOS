@@ -1,4 +1,5 @@
 /** The connector router's request authorizers: who is calling, read from the Hono request. */
+import { sessionWithheldCapabilities } from './kortix-agent/agent-capabilities-db';
 import { joinAgentConnectorAccess } from './agent-access';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
@@ -213,6 +214,8 @@ export async function resolveProjectPrincipal(
     requestOnBehalfOfUserId: getRequestOnBehalfOf(c),
     channelConnectorSlugs: lineage.channelSlugs,
     inheritedGrants: ancestorGrants,
+    // Bots v1: a capability this session's agent is not given (agent_profiles.capabilities).
+    withheldCapabilities: sessionIdentity.sessionId ? await sessionWithheldCapabilities(projectId, sessionIdentity.sessionId, projectRow?.metadata) : [],
     // Only a project-scoped (session) token can be an agent principal; a
     // human JWT/PAT keeps the legacy rule. The fresh on_behalf_of comes from
     // the auth middleware, so a clear by a foreign prompt applies at once.

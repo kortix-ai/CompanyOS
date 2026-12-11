@@ -43,11 +43,14 @@ import {
   type FolderPrincipalType,
   type FolderSubject,
   type PlannedFolderMount,
+  AGENT_MOUNT_PATH,
   grantReachesSessions,
   MEMORY_DIR_NAME,
   PEOPLE_GRANTS_FROM,
   type PrivateChannelFolders,
   USERS_DIR,
+  folderAccess,
+  isAgentFolder,
   pathWithinFolder,
   personalFolderName,
   personalFolderOf,
@@ -80,6 +83,7 @@ import {
   type VolumeInfo,
 } from './volumes';
 import { DRIVE_GUEST_STALE_KEY, guestStaleMark } from './guest-stale';
+import { agentFolderGrantsFor, ensureAgentFolderMade, sessionAgentFolder } from './agent-folder';
 import { isDriveSyncBox } from './sync';
 import { type ReachScope, OUTSIDE_SENDER_SOURCES, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
 
@@ -692,6 +696,12 @@ export async function driveSubjectFor(
    * A session-bound credential reaches it at its session's mount level instead.
    */
   projectRights?: (action: ProjectFolderRight) => Promise<boolean>,
+  /**
+   * The person holds `project.agent.write` (the request's own credential);
+   * absent: no. With `kortix_bot` on it gives write on every primary agent's
+   * own folder (`agentFolderGrantsFor`).
+   */
+  mayWriteAgents: () => Promise<boolean> = async () => false,
 ): Promise<DriveCaller> {
   const state = await projectDriveState(drive.projectId!);
   const shared = state.sharedDrives;
@@ -733,6 +743,19 @@ export async function driveSubjectFor(
     const { botFolderGrantsFor } = await import('../projects/surface');
     for (const bot of await botFolderGrantsFor(drive.projectId, drive.accountId, userId, admin)) {
       grants = [...grants, { path: bot.path, level: bot.level, principalType: 'user', principalId: userId, source: 'system' }];
+    }
+  }
+  // With `kortix_bot` on, a primary agent's own folder (`/Agents/<agent>`) the same way, whatever
+  // `shared_drives` says: read for an agent the person may run, write for one they configure. A
+  // session's own credential reaches its session's agent folder, as the session mounts it.
+  if (state.kortixBot && drive.kind === 'project' && drive.projectId) {
+    const own = (path: string, level: 'read' | 'write'): FolderGrant => ({ path, level, principalType: 'user', principalId: userId, source: 'system' });
+    if (bound !== null) {
+      const folder = await sessionAgentFolder(drive.projectId, bound);
+      if (folder) grants = [...grants, own(folder, 'write')];
+    } else if (!admin) {
+      const usable = shared ? async () => agents : usableAgents;
+      for (const g of await agentFolderGrantsFor({ projectId: drive.projectId, userId, usable, mayWriteAgents })) grants = [...grants, own(g.path, g.level)];
     }
   }
   const privateChannelFolders = folders.all;
@@ -1340,6 +1363,9 @@ export async function planSessionDrives(input: {
   ]);
   // A channel's folder wins over a space's: a session in both mounts the channel's.
   const spaceFolder = channelSpaceFolder ?? groupFolder;
+  // With `kortix_bot` on, the agent's own folder (`/Agents/<agent>`): its Bot chat's agent, else the
+  // nearest primary agent on its spawn chain, unless its switch is off (drives/agent-folder.ts).
+  const agentFolder = state.kortixBot ? await sessionAgentFolder(projectId, sessionId) : null;
   const own = owner ? personalFolderFor(grants, owner) : null;
   // The project folder: by path, at the level the session's repository access gives it (drives/project-folder.ts).
   const projectLevel = session && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, session }) : null;
@@ -1353,7 +1379,7 @@ export async function planSessionDrives(input: {
   // in its chat and the children it starts. Once the import made `/Project`,
   // no grant anyone made in it is a candidate: it mounts only as `projectFolder`.
   const { projectFolderMade, pathAccess } = state;
-  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder, botFolder });
+  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder, botFolder, agentFolder });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);
   return { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade, pathAccess };
 }
@@ -1431,6 +1457,9 @@ export async function sessionVolumeMounts(input: {
   for (const p of plan.mounts) {
     planned.volumes[p.mountPath] = { volume: volume.name, ...(p.readOnly ? { read_only: true } : {}), subdir: p.path, share: 'node' };
   }
+  // An agent's own folder may not exist yet: make it, so Files lists it from the first boot.
+  const agentMount = plan.mounts.find((p) => p.mountPath === AGENT_MOUNT_PATH && isAgentFolder(p.path));
+  if (agentMount && !agentMount.readOnly) await ensureAgentFolderMade(volume, agentMount.path);
   // The open just read the volume's type: the mounts recorded before it say it now.
   if (knownVolumeType(volume.name) === 'sharedfs') planned.mounts = planned.mounts.map((m) => ({ ...m, live: true as const }));
   return planned;
@@ -2710,6 +2739,11 @@ export async function moveDriveFolder(drive: DriveRow, from: string, to: string,
 /** Where a session's agent reads which folders it has and what needs attention. */
 export const DRIVE_NOTES_PATH = '/drives/README.md';
 
+/** The agent's own folder (`/Agents/<agent>` at /drives/agent, Bots `kortix_bot`). */
+function isAgentOwnMount(m: Pick<RecordedDriveMount, 'mountPath' | 'subdir'>): boolean {
+  return m.mountPath === AGENT_MOUNT_PATH && isAgentFolder(m.subdir);
+}
+
 export function renderDriveNotes(
   mounts: SessionDriveView[],
   conflicts: Array<{ mountPath: string; path: string }>,
@@ -2740,7 +2774,9 @@ export function renderDriveNotes(
             ? ' (the user’s own folder, their desktop)'
             : m.subdir === PROJECT_FOLDER_DIR
               ? ' (the workspace’s project folder: everyone who may read the workspace’s files sees it)'
-              : ' (a shared Drive: everyone who may use this agent sees it)'
+              : isAgentOwnMount(m)
+                ? ' (this agent’s own folder, shared by all its sessions: everyone who may use this agent reads it)'
+                : ' (a shared Drive: everyone who may use this agent sees it)'
         } | ${m.readOnly ? 'read-only' : 'read-write'} |`,
     ),
     '',
@@ -2754,6 +2790,13 @@ export function renderDriveNotes(
   } else if (opts.projectFolderUnmounted) {
     lines.push(PROJECT_FOLDER_UNMOUNTED_NOTE, '');
   }
+  const agent = mounts.find(isAgentOwnMount);
+  if (agent) {
+    lines.push(
+      `${agent.mountPath} is this agent’s own folder (${agent.subdir}): every session of this agent, and the work its chats start, read${agent.readOnly ? '' : ' and write'} the same files. Keep the agent’s lasting files and memory there.`,
+      '',
+    );
+  }
   const me = mounts.find((m) => m.role === 'me');
   if (me && opts.privateChannel) {
     lines.push(
@@ -2761,7 +2804,7 @@ export function renderDriveNotes(
       '',
     );
   } else if (me) {
-    const shared = mounts.find((m) => m.role !== 'me' && m.subdir !== PROJECT_FOLDER_DIR);
+    const shared = mounts.find((m) => m.role !== 'me' && m.subdir !== PROJECT_FOLDER_DIR && !isAgentOwnMount(m));
     lines.push(
       `${me.mountPath} is the user’s own folder (also at ~/Desktop): only the user sees it. Save files you make for the user there.`,
       `Keep what you learn about the user in ${me.mountPath}/${MEMORY_DIR_NAME}/ (load the kortix-user-memory skill).`,
@@ -2769,6 +2812,9 @@ export function renderDriveNotes(
         ? [
             'A shared Drive is seen by everyone who may use this agent. Put work there only when it is meant for them; never copy the user’s own files there unless the user asks.',
           ]
+        : []),
+      ...(agent
+        ? [`${agent.mountPath} is read by everyone who may use this agent: never copy the user’s own files there unless the user asks.`]
         : []),
       '',
     );

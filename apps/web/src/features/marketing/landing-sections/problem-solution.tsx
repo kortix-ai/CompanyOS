@@ -32,7 +32,7 @@ function Panel({
 }) {
   const after = kind === 'with';
   return (
-    <div className="bg-background flex flex-col gap-8 rounded-md p-6 lg:p-8">
+    <div className="bg-background flex flex-col gap-8 rounded-lg p-6 lg:p-8">
       <div className="flex items-baseline justify-between gap-4">
         <h3
           className={
@@ -91,7 +91,7 @@ export function ProblemSolution() {
         <div className="bg-background relative flex items-center justify-center overflow-hidden px-4 py-12 lg:py-24">
           {/* The frame carries the grey; the panels sit on the page background.
               Panel radius = frame radius − the 8px inset. */}
-          <div className="bg-card relative w-full max-w-240 rounded-lg border p-2">
+          <div className="bg-card relative w-full max-w-240 rounded-xl border p-2">
             <div className="flex items-center justify-between px-4 pt-2 pb-3.5">
               <KortixLogo size={15} variant="logomark" />
               <span className="text-muted-foreground text-sm">Before and after</span>

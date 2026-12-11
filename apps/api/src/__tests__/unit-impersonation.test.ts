@@ -466,6 +466,11 @@ describe('decideImpersonation', () => {
       ['/v1/projects/p1/files/content', 'GET'],
       ['/v1/projects/p1/files', 'GET'],
       ['/v1/projects/p1/agents/a1/config', 'GET'],
+      // Bots: the list and a Bot read, a person's chat and its read mark create no config.
+      ['/v1/projects/p1/bots', 'GET'],
+      ['/v1/projects/p1/bots/b1', 'GET'],
+      ['/v1/projects/p1/bots/b1/chat', 'POST'],
+      ['/v1/projects/p1/bots/b1/read', 'POST'],
       ['/v1/projects/p1/skills', 'GET'],
       ['/v1/projects/p1/config/export', 'GET'],
       ['/v1/accounts/a1', 'GET'],
@@ -782,6 +787,9 @@ describe('applyImpersonation', () => {
       for (const leaf of ['files/content', 'agents/a1/config', 'default-agent', 'config/export']) {
         await expectDenied({ header: GRANT, path: `${prefix}/${leaf}`, method: 'PUT' });
       }
+      // A Bot's create and update write its agent block into the config.
+      await expectDenied({ header: GRANT, path: `${prefix}/bots`, method: 'POST' });
+      await expectDenied({ header: GRANT, path: `${prefix}/bots/b1`, method: 'PATCH' });
       // Every git write, the same on both spellings.
       for (const leaf of ['git/collaborators', 'git/providers/github/connect', 'git/providers/github/repositories', 'git/migrate']) {
         await expectDenied({ header: GRANT, path: `${prefix}/${leaf}`, method: 'POST' });

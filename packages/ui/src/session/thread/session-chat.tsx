@@ -4648,7 +4648,7 @@ export function SessionChat({
             <p className="text-muted-foreground text-sm">
               {tHardcodedUi.raw('i18nComplete.text8d0cef2d3405')}
             </p>
-            <Button variant="outline" size="sm" onClick={() => retryTranscript()}>
+            <Button variant="outline" onClick={() => retryTranscript()}>
               {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
             </Button>
           </div>
@@ -4710,7 +4710,7 @@ export function SessionChat({
           <div
             data-print-hide
             role="status"
-            className="bg-popover text-muted-foreground fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-lg border px-4 py-2 text-xs shadow-md"
+            className="bg-popover text-muted-foreground fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-xl border px-4 py-2 text-xs shadow-md"
           >
             <Loading className="size-3.5 shrink-0" />
             {tHardcodedUi.raw('i18nComplete.text7dac2ca010fe')}
@@ -4787,7 +4787,7 @@ export function SessionChat({
               {/* An anchor, not a button: home is known at render time, so Next
                   prefetches it and the click never runs a cold RSC fetch that
                   could degrade into a full page load. */}
-              <Button asChild variant="outline" size="sm">
+              <Button asChild variant="outline">
                 <Link
                   href="/"
                   prefetch
@@ -4881,8 +4881,7 @@ export function SessionChat({
                           olderAutoloadExhausted({ hasOlder, autoLoadedPages }) && (
                             <Button
                               type="button"
-                              variant="outline-ghost"
-                              size="sm"
+                              variant="outline"
                               onClick={() => void handleLoadOlder()}
                             >
                               {tHardcodedUi.raw('i18nComplete.textf17671d83db0')}
@@ -4895,8 +4894,7 @@ export function SessionChat({
                             </span>
                             <Button
                               type="button"
-                              variant="outline-ghost"
-                              size="sm"
+                              variant="outline"
                               onClick={() => void handleLoadOlder()}
                             >
                               {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
@@ -5266,7 +5264,7 @@ export function SessionChat({
                             ask; its status line and frame show only then. */}
                         <div className={cn('w-full', approvalShown ? 'mt-6' : 'hidden')}>
                           {approvalShown ? <NeedsInputStatus ask="approval" /> : null}
-                          <div className={cn(approvalShown && 'bg-background rounded-lg border')}>
+                          <div className={cn(approvalShown && 'bg-background rounded-xl border')}>
                             <SessionApprovalPrompt onDockedChange={setApprovalShown} />
                           </div>
                         </div>
@@ -5382,7 +5380,6 @@ export function SessionChat({
                 >
                   <Button
                     onClick={handleSelectionReply}
-                    size="sm"
                     className="animate-in fade-in-0 zoom-in-95 duration-normal origin-bottom px-3 text-xs ease-out has-[>svg]:px-3"
                   >
                     {tHardcodedUi.raw('i18nComplete.textc253f451bdd5')}

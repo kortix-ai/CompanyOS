@@ -134,7 +134,7 @@ export function FileViewer({
   return (
     <div className={cn('flex h-full min-h-0 min-w-0 flex-col', className)}>
       <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2.5')}>
-        <DetailSidebarToggle className="size-7" />
+        <DetailSidebarToggle />
         {/* Same actions in the same place for every file — they never move.
             Text is the one kind whose content a clipboard can hold, so `Copy`
             here copies the file itself. */}
@@ -143,7 +143,6 @@ export function FileViewer({
             name is showing you, and the type glyph says nothing the name
             does not. Every other file keeps its type glyph there. */}
         <ViewerPathPill
-          className="p-0.5"
           icon={
             renders ? (
               <span role="radiogroup" className="flex items-center gap-px">
@@ -182,7 +181,7 @@ export function FileViewer({
           />
         </ViewerPathPill>
 
-        {/* Plain ghost `size-7` buttons, as in the artifact header: one 26px row with the pill. */}
+        {/* Plain ghost `icon` buttons, as in the artifact header: one 29px row with the pill. */}
         <div className="flex shrink-0 items-center gap-0.5">
           {/* Download stays the raw `.md`; Save as PDF is the rendered page. */}
           {markdown && (
@@ -378,7 +377,7 @@ function ViewSwitchButton({
       aria-label={label}
       onClick={onSelect}
       className={cn(
-        'flex size-6 items-center justify-center rounded-sm transition-colors',
+        'flex size-6 items-center justify-center rounded-md transition-colors',
         'focus-visible:ring-ring outline-none focus-visible:ring-2',
         active
           ? 'bg-background text-foreground shadow-xs'

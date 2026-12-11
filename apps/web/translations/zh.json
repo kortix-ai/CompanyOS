@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "自定义侧边栏",
+    "customizeSidebarDescription": "在两个分组之间拖动项目。",
+    "resetSidebar": "恢复默认",
+    "reorderItem": "重新排序 {name}",
+    "reorderHint": "拖动以重新排序。也可按上下方向键；越过“更多”分隔线会将项目从侧边栏隐藏。",
+    "reorderAnnouncement": "{name}：{group}，第 {position} 位，共 {total} 位",
+    "more": "更多",
+    "inSidebar": "侧边栏",
+    "underMore": "更多",
+    "sidebarEmpty": "将项目拖到这里以在侧边栏中显示。",
+    "moreEmpty": "将项目拖到这里以移入“更多”。",
+    "moreCaption": "“更多”中的项目可从导航下方的“更多”菜单打开。",
     "goals": "目标",
     "evals": "Evals",
     "referAndEarn": "推荐赚取",
@@ -28845,6 +28857,7 @@
     "sortActivity": "最近活动",
     "sortName": "名称",
     "sortCreated": "创建日期",
+    "scopeAll": "全部",
     "yourSpaces": "你的空间",
     "sharedWithYou": "与你共享",
     "sharedShort": "已共享",
@@ -29208,14 +29221,14 @@
     "botLoadFailed": "无法加载此机器人",
     "botLoadFailedDescription": "机器人会继续在后台工作。",
     "notFoundTitle": "此机器人已不存在",
-    "notFoundDescription": "有人归档了它，或你无权使用它。",
+    "notFoundDescription": "它已被删除，或你无权使用。",
     "backToBots": "返回机器人",
     "tryAgain": "重试",
     "archivedGroup": "已归档",
     "needsYouCount": "{count, plural, other {# 项需要你处理}}",
     "status": {
       "working": "工作中",
-      "waiting": "等待你处理",
+      "waiting": "需要你",
       "archived": "已归档"
     },
     "create": {
@@ -29262,10 +29275,8 @@
       "placeholder": "给 {name} 发消息",
       "openFailed": "无法打开聊天",
       "openFailedDescription": "机器人会保留它的工作和记忆。",
-      "archivedTitle": "此机器人已归档",
-      "archivedDescription": "在设置中取消归档后即可再次聊天。",
       "startFailed": "无法启动机器人",
-      "viewWork": "查看工作",
+      "viewWork": "查看任务",
       "newMessages": "新消息",
       "earlier": "显示更早的消息",
       "today": "今天 {time}",
@@ -29293,20 +29304,18 @@
       "replyFailed": "回复失败。",
       "notSent": "未发送",
       "retry": "重试",
-      "archivedLine": "此机器人已归档。",
+      "reattachToRetry": "重新附加文件后即可重试",
       "noAccessLine": "你已无法再与此机器人聊天。",
-      "unarchive": "取消归档",
-      "unarchiveFailed": "无法取消归档此机器人",
-      "rememberThis": "记住这条",
-      "rememberedShared": "已保存到共享记忆。所有使用 {name} 的人都能看到。",
-      "rememberedMine": "已保存到你的记忆。只有你能看到。",
-      "rememberFailed": "无法保存到记忆",
       "sendFailed": "无法发送消息",
       "reply": "回复",
       "replyingTo": "回复 {name}",
       "replyingToYourself": "回复自己",
       "cancelReply": "取消回复",
-      "earlierFailed": "无法加载更早的消息。"
+      "earlierFailed": "无法加载更早的消息。",
+      "dismissFailed": "无法关闭此问题。请重试。",
+      "waitsElsewhere": "{count, plural, other {# 个请求在此聊天之外等待}}",
+      "openAsk": "打开",
+      "votedWaiting": "{count, plural, other {已对 # 个问题投票 · 等待其他人}}"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -29322,7 +29331,7 @@
     },
     "tabs": {
       "needsYou": "需要你处理",
-      "work": "工作",
+      "work": "任务",
       "settings": "设置",
       "media": "媒体",
       "apps": "应用"
@@ -29460,7 +29469,8 @@
       "loadFailed": "无法加载机器人",
       "archived": "已归档",
       "allBots": "所有机器人",
-      "moreOptions": "更多选项",
+      "showBots": "显示机器人",
+      "hideBots": "隐藏机器人",
       "showArchived": "显示已归档"
     },
     "home": {
@@ -29484,10 +29494,10 @@
       "textFromPhone": "用手机发消息"
     },
     "work": {
-      "emptyTitle": "暂无工作",
-      "emptyDescription": "{name} 开始工作后，运行会显示在这里。",
-      "loadFailed": "工作未加载",
-      "untitled": "未命名运行",
+      "emptyTitle": "还没有任务",
+      "emptyDescription": "{name} 开始任务后会显示在这里。",
+      "loadFailed": "无法加载任务",
+      "untitled": "未命名任务",
       "group": {
         "running": "运行中",
         "needs": "需要你",
@@ -29539,6 +29549,7 @@
       "navApps": "应用",
       "navMemory": "记忆",
       "instructions": "指令",
+      "instructionsUnavailable": "无法读取说明文件。请稍后重试。",
       "editName": "重命名",
       "editDescription": "编辑描述",
       "addDescription": "添加描述",
@@ -29969,5 +29980,149 @@
     "phoneNumbers": "电话号码",
     "emailInboxes": "电子邮箱",
     "chatThreads": "聊天线程"
+  },
+  "bots": {
+    "nav": {
+      "title": "机器人",
+      "you": "你：{text}",
+      "unread": "未读",
+      "working": "工作中",
+      "needsYou": "需要你",
+      "resolvedToday": "今天已解决",
+      "sessions": "任务",
+      "workingFor": "工作中 · {duration}",
+      "minutes": "{minutes} 分钟",
+      "hours": "{hours} 小时 {minutes} 分钟",
+      "done": "已完成",
+      "failed": "失败",
+      "progress": "{done}/{total}",
+      "showAll": "显示全部（{count}）",
+      "showLess": "收起",
+      "untitledTask": "未命名任务",
+      "loadFailed": "无法加载",
+      "partial": "部分项目未能加载"
+    },
+    "home": {
+      "title": "所有机器人",
+      "tabs": "机器人分组",
+      "personal": "个人",
+      "team": "团队",
+      "createBot": "新建机器人",
+      "needsYou": "需要你",
+      "sessions": "任务",
+      "emptyPersonalTitle": "还没有个人机器人",
+      "emptyPersonalDescription": "创建一个只有你能使用的机器人。",
+      "emptyTeamTitle": "还没有团队机器人",
+      "emptyTeamDescription": "与工作区共享的机器人会显示在这里。",
+      "activityLoadFailed": "无法加载“需要你”和任务"
+    },
+    "create": {
+      "nameTaken": "已有其他机器人或代理使用此名称。请换一个。",
+      "personal": "仅你自己",
+      "team": "工作区中的所有人"
+    },
+    "page": {
+      "needsYou": {
+        "label": "需要你处理",
+        "loadFailed": "“需要你处理”未加载",
+        "empty": "没有需要你处理的事项",
+        "kind": {
+          "question": "问题",
+          "permission": "权限",
+          "approval": "批准",
+          "access": "访问",
+          "review": "审阅",
+          "change_request": "变更请求",
+          "goal": "目标"
+        }
+      },
+      "files": {
+        "tab": "文件夹",
+        "label": "机器人文件",
+        "off": "{name} 的文件夹已关闭。请在其设置中开启。",
+        "loadFailed": "文件未加载",
+        "empty": "{name} 还没有保存任何文件。",
+        "open": "在文件中打开",
+        "openAll": "在文件中打开全部 {count} 个"
+      }
+    },
+    "modal": {
+      "saveFailed": "无法保存机器人",
+      "color": "颜色",
+      "colorHint": "它在选择器和列表中的颜色。",
+      "colorNone": "无颜色",
+      "colorCustom": "自定义颜色",
+      "colors": {
+        "blue": "蓝色",
+        "green": "绿色",
+        "yellow": "黄色",
+        "orange": "橙色",
+        "red": "红色",
+        "purple": "紫色"
+      },
+      "model": "模型",
+      "modelDefault": "工作区默认",
+      "modelDefaultHint": "跟随工作区默认",
+      "modelPinned": "已为此机器人固定",
+      "modelUseDefault": "使用默认",
+      "builtinNote": "{name} 的指令和模型由 Kortix 管理。",
+      "nav": {
+        "access": "访问",
+        "capabilities": "能力"
+      },
+      "subtitle": {
+        "access": "谁可以使用 {name}。每个人都有自己的聊天。",
+        "apps": "{name} 在每个会话中可使用的应用。",
+        "capabilities": "{name} 在应用之外可使用的能力。每项还需要开启对应的工作区设置。"
+      },
+      "advanced": {
+        "title": "完整代理设置",
+        "hint": "{name} 的技能、工具、密钥和触发器。",
+        "open": "打开"
+      },
+      "access": {
+        "personalTitle": "个人",
+        "personalHint": "{name} 未与工作区共享。只有被授予权限的人可以使用，每人在自己的聊天中使用。",
+        "shareWithWorkspace": "与工作区共享",
+        "shareTitle": "要与工作区共享 {name} 吗？",
+        "shareDescription": "工作区中的所有人都可以使用 {name}，各自在自己的聊天中。它会成为团队机器人。",
+        "share": "共享",
+        "shared": "{name} 现在是团队机器人",
+        "shareFailed": "无法共享机器人",
+        "teamTitle": "团队机器人",
+        "teamHint": "被授予 {name} 的人都可以使用它，各自在自己的聊天中。",
+        "ownedHint": "{name} 归你所有。被授予 {name} 的人都可以使用它，各自在自己的聊天中。",
+        "manage": "管理访问"
+      },
+      "drive": {
+        "folder": "专属文件夹",
+        "folderHint": "它的文件和笔记。它的会话在 /drives/agent 中看到它。",
+        "pathHint": "文件夹在 Drive 中的位置",
+        "open": "打开文件夹",
+        "failed": "无法更改文件夹设置"
+      },
+      "capabilities": {
+        "noneAvailable": "此工作区没有开启任何能力。请在工作区设置中开启。",
+        "failed": "无法更改能力",
+        "followsWorkspace": "在你更改此处的开关之前，跟随工作区设置。",
+        "vault": {
+          "title": "保险库",
+          "hint": "保存并使用自己的密码和密钥。"
+        },
+        "payments": {
+          "title": "支付",
+          "hint": "用别人共享给它的卡付款。"
+        },
+        "browser": {
+          "title": "浏览器",
+          "hint": "在云浏览器中登录并工作。"
+        }
+      },
+      "apps": {
+        "readOnly": "只有可以编辑代理的人才能更改机器人的应用。",
+        "allNote": "之后连接的应用也会为 {name} 开启。",
+        "listNote": "之后连接的应用对 {name} 保持关闭，直到你开启。"
+      }
+    }
   }
 }

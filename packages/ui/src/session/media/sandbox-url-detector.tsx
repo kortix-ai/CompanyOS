@@ -130,7 +130,7 @@ function InlineIframePreview({ proxyUrl, port }: { proxyUrl: string; port: numbe
   return (
     <div
       className={cn(
-        'border-border mt-2 overflow-hidden rounded-md border transition-colors duration-200',
+        'border-border mt-2 overflow-hidden rounded-lg border transition-colors duration-200',
         expanded ? 'h-[480px]' : 'h-[280px]',
       )}
     >
@@ -288,7 +288,7 @@ function SandboxUrlChip({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             onClick={handleOpenExternal}
             aria-label={tHardcodedUi.raw(
               'componentsThreadContentSandboxUrlDetector.line509JsxTextOpenInBrowser',
@@ -307,7 +307,7 @@ function SandboxUrlChip({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             onClick={navigateToPreviewTab}
             aria-label={tHardcodedUi.raw(
               'componentsThreadContentSandboxUrlDetector.line521JsxTextOpenPreview',
@@ -357,7 +357,7 @@ export function CodeBlockEndpoints({ content, className }: CodeBlockEndpointsPro
   return (
     <div
       className={cn(
-        'bg-secondary flex flex-col divide-y overflow-hidden rounded-md border border-t',
+        'bg-secondary flex flex-col divide-y overflow-hidden rounded-lg border border-t',
         className,
       )}
     >

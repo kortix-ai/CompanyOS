@@ -9,9 +9,10 @@
  * - `GET /files/content` and `GET /files/raw`: the path read;
  * - `POST /config/changes`: every path the change writes or removes;
  *   `POST /config/restore`: every path it names.
- * After the gate the read scope and the write path decide as before: a
- * person still needs `project.gitops.push` to save, and the path's level
- * decides the write. A request with a path no grant opens, a restore of
+ * After the gate the read scope and the write path decide as before: the
+ * path's level decides the write (PR4: write saves directly, with no
+ * `project.gitops.push` asked of a person; read holds the change as a
+ * suggestion). A request with a path no grant opens, a restore of
  * everything, a session of the person (it never reaches its person's
  * grants), and every request with the flag off answer as before: 403 naming
  * `project.file.read`. Every fixture is synthetic.
@@ -89,7 +90,7 @@ const save = (as: Workspace, w: Workspace, files: Record<string, string>) =>
   });
 
 describe('a read grant on /Config/workflows: the member reads there, and only there', () => {
-  test('content and raw of workflows/x.md 200; tools/y.md 403 as before; a save passes the gate and meets the push right', async () => {
+  test('content and raw of workflows/x.md 200; tools/y.md 403 as before; a save passes the gate and is held as a suggestion', async () => {
     const w = await workspaceAt('seeded', FILES);
     const member = await person(w, 'member');
     // Before the share: the member has no project.file.read, exactly as today.
@@ -103,9 +104,10 @@ describe('a read grant on /Config/workflows: the member reads there, and only th
     expect(await raw(member.as, 'tools/y.md')).toMatchObject({ status: 403, body: { action: FILE_READ } });
     expect(await content(member.as, 'kortix.yaml')).toMatchObject({ status: 403, body: { action: FILE_READ } });
 
-    // A save of the granted path passes the read gate; a person saves directly only with project.gitops.push.
+    // A save of the granted path passes the read gate; at read, the write decision holds it for a person (PR4).
     const saved = await save(member.as, w, { 'workflows/x.md': 'X2\n' });
-    expect(saved).toMatchObject({ status: 403, body: { status: 'refused', action: 'project.gitops.push' } });
+    expect(saved).toMatchObject({ status: 202, body: { held: true, status: 'held', reason: { code: 'config_level_insufficient' } } });
+    expect(await content(w, 'workflows/x.md')).toMatchObject({ status: 200, body: { content: 'X1\n' } });
   });
 });
 
@@ -127,10 +129,11 @@ describe('a write grant on /Config/workflows: saves there, refused elsewhere', (
     expect(await call(pusher.as, 'POST', `/v1/projects/${w.projectId}/config/restore`, { version: head, paths: ['workflows/x.md'] })).toMatchObject({ status: 200 });
     expect(await call(pusher.as, 'POST', `/v1/projects/${w.projectId}/config/restore`, { version: head })).toMatchObject({ status: 403, body: { action: FILE_READ } });
 
-    // The built-in member with the same grant: past the read gate, the push right refuses its direct save.
+    // The built-in member with the same grant: past the read gate, the write grant saves directly (PR4 asks a person no
+    // project.gitops.push).
     const member = await person(w, 'member');
     await share(w, '/Config/workflows', member.userId, 'write');
-    expect(await save(member.as, w, { 'workflows/x.md': 'X4\n' })).toMatchObject({ status: 403, body: { status: 'refused', action: 'project.gitops.push' } });
+    expect(await save(member.as, w, { 'workflows/x.md': 'X4\n' })).toMatchObject({ status: 200, body: { status: 'applied' } });
   });
 });
 

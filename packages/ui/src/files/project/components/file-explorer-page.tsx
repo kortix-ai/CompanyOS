@@ -229,7 +229,7 @@ export function FileExplorerPage({ embedded = false, headerStart }: { embedded?:
                   : tHardcodedUi.raw('i18nComplete.text27c2ccd962c2')
               }
               action={
-                <Button variant="outline" size="sm" onClick={() => refetchFiles()}>
+                <Button variant="outline" onClick={() => refetchFiles()}>
                   {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
                 </Button>
               }
@@ -301,7 +301,7 @@ export function FileExplorerPage({ embedded = false, headerStart }: { embedded?:
       {searchEnabled && isSearchOpen && <FileSearch />}
 
       {historyPopoverPath && (
-        <div className="bg-popover border-border animate-in slide-in-from-bottom-4 fade-in-0 fixed right-4 bottom-4 z-50 overflow-hidden rounded-md border shadow-md duration-200">
+        <div className="bg-popover border-border animate-in slide-in-from-bottom-4 fade-in-0 fixed right-4 bottom-4 z-50 overflow-hidden rounded-lg border shadow-md duration-200">
           <FileHistoryPopoverContent
             filePath={historyPopoverPath}
             onClose={() => setHistoryPopoverPath(null)}

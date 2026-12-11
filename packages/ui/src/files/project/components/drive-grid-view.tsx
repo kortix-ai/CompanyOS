@@ -368,7 +368,7 @@ const FolderCard = memo(function FolderCard({
                   onClick={(e) => e.stopPropagation()}
                   aria-label={tHardcodedUi.raw('i18nComplete.textf8d46c2570e7')}
                   variant="secondary"
-                  size="icon-sm"
+                  size="icon"
                   className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
                 >
                   <MoreVertical weight="bold" className="size-3.5" />
@@ -493,7 +493,7 @@ const FileCard = memo(function FileCard({
             deferPreview={uploading}
             onOpen={open}
             className={cn(
-              'border-border h-[120px] rounded-lg border',
+              'border-border h-[120px] rounded-xl border',
               // Copied, cut or selected: the focus border plus its soft 15% ring.
               (isCut || isCopied || selected) && 'border-ring ring-ring/15 ring-2',
             )}
@@ -505,7 +505,7 @@ const FileCard = memo(function FileCard({
             <span
               role="status"
               aria-label={tDrives('uploadingFile', { name: node.name })}
-              className="bg-popover border-border absolute top-2 left-2 z-10 flex size-7 items-center justify-center rounded-md border shadow-xs"
+              className="bg-popover border-border absolute top-2 left-2 z-10 flex size-8 items-center justify-center rounded-lg border shadow-xs"
             >
               <Loading variant="spokes" className="size-4" />
             </span>
@@ -518,7 +518,7 @@ const FileCard = memo(function FileCard({
                   onClick={(e) => e.stopPropagation()}
                   aria-label={tHardcodedUi.raw('i18nComplete.textf8d46c2570e7')}
                   variant="secondary"
-                  size="icon-sm"
+                  size="icon"
                   className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100"
                 >
                   <MoreVertical weight="bold" className="size-3.5" />

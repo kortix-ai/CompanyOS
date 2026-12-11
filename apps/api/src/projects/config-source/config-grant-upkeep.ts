@@ -35,6 +35,7 @@ import {
   listConfigGrants,
   removeConfigGrant,
   setConfigGrant,
+  skillsFolderOf,
   treePath,
   withConfigGrantLock,
 } from '../../iam/path-access';
@@ -44,7 +45,7 @@ import { agentFilesFolder } from '../agent-files';
 import type { ProjectRow } from '../lib/serializers';
 
 /**
- * Open decision AD27 (recommended, built on): a new agent on a seeded
+ * Decision AD27 (decided 2026-12-11: the recommended answer): a new agent on a seeded
  * workspace also gets the seed rule once, capped at read, so it reads what
  * the agents seeded at the switch read (`/Agents`, and `/Skills` and
  * `/Config` when its list reads files). Off: it reads only its own file
@@ -168,10 +169,12 @@ function isRename(from: string, to: string, input: Pick<ConfigGrantUpkeepInput, 
 /**
  * The tree paths whose grants a change's removes clear: each removed path,
  * and each folder above one that the saved version no longer holds. The top
- * folders (the agent folder, `skills`, the whole config) stay.
+ * folders (the agent folder, the skills folder beside the root and the
+ * repository's `skills`, the whole config) stay: removing the last skill
+ * beside `config/kortix.yaml` clears no `/Skills` grant.
  */
 async function clearedTreePaths(input: Pick<ConfigGrantUpkeepInput, 'removed' | 'root' | 'exists'>): Promise<string[]> {
-  const keep = new Set([agentFilesFolder(input.root), 'skills', '']);
+  const keep = new Set([agentFilesFolder(input.root), 'skills', skillsFolderOf(input.root), '']);
   const out = new Set<string>();
   const folders = new Set<string>();
   for (const path of input.removed) {

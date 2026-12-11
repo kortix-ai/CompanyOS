@@ -171,7 +171,7 @@ function ConnectAccountBody({
         ) : null}
       </ModalBody>
       <ModalFooter>
-        <Button variant="outline-ghost" onClick={onClose} disabled={add.pending}>
+        <Button variant="outline" onClick={onClose} disabled={add.pending}>
           {t('cancel')}
         </Button>
         <Button

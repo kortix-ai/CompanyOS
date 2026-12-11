@@ -113,7 +113,7 @@ export function FilesView({ projectId }: { projectId: string }) {
         title={t('loadError')}
         className="h-full"
         action={
-          <Button variant="outline" size="sm" onClick={() => void drive.refetch()}>
+          <Button variant="outline" onClick={() => void drive.refetch()}>
             {t('retry')}
           </Button>
         }
@@ -314,7 +314,6 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
               <Button
                 type="button"
                 variant="secondary"
-                size="sm"
                 aria-label={t('shareFolder')}
                 className="gap-1.5 active:scale-[0.96]"
               >
@@ -344,7 +343,7 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
         leading={leading}
         trailing={(
           <>
-            <Button type="button" variant="ghost" size="icon-sm" onClick={toggleSearch} aria-label={`${ui.raw('text4230011827fe')}: ${path === '/' ? t('allFiles') : nameOfPath(path, here)}`}>
+            <Button type="button" variant="ghost" size="icon" onClick={toggleSearch} aria-label={`${ui.raw('text4230011827fe')}: ${path === '/' ? t('allFiles') : nameOfPath(path, here)}`}>
               <MagnifyingGlassIcon />
             </Button>
             {sharingActions}
@@ -462,7 +461,7 @@ function DriveJump({ drive, repo, onOpen }: { drive: Drive; repo?: RepoPlace; on
     <div className="shrink-0 md:hidden">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="icon-sm" className="min-h-11 min-w-11" aria-label={t('folderTree')}>
+          <Button type="button" variant="ghost" size="icon" className="min-h-11 min-w-11" aria-label={t('folderTree')}>
             <ListIcon className="size-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -530,7 +529,6 @@ function BoxPathChip({ path }: { path: string }) {
       <Button
         type="button"
         variant="secondary"
-        size="sm"
         className="hidden max-w-64 gap-1.5 font-mono lg:inline-flex"
         onClick={() => {
           void navigator.clipboard?.writeText(path).then(() => {

@@ -6,11 +6,11 @@
  *   live agent rule decides), one seeded by the operator's switch (the config
  *   grants decide). Every agent sends the same 5 changes to both through
  *   `POST /v1/projects/:id/config/changes`. The status and outcome are the
- *   same; an agent held today stays held (T3). Two answers differ, by
- *   design: a change held for want of automerge names the path level
- *   (`config_path_level`) as its reason once the grants decide, and an agent
- *   whose list lacks `project.file.write` passes the operation gate (T9) and
- *   meets the route's own `project.file.read` check.
+ *   same; an agent held today stays held (T3). A held change names the
+ *   write decision's level (`config_level_insufficient`, PR4) on both sides.
+ *   One answer differs, by design: an agent whose list lacks
+ *   `project.file.write` passes the operation gate (T9) and meets the
+ *   route's own `project.file.read` check.
  * - After the seed, an agent's `kortix_permissions` move no level (T10): a
  *   list that adds the write actions opens no path, a list that drops one
  *   closes none.
@@ -39,7 +39,7 @@ afterAll(() => world.teardown());
 const view = (a: Answer) => ({ agent: a.agent, change: a.change, status: a.status, outcome: a.outcome });
 
 describe('across the seed: the same status and outcome for every agent and change', () => {
-  test('writer saves everything, drafter stays held, reader stays refused; two reasons change by design', async () => {
+  test('writer saves everything, drafter stays held, reader stays refused; one answer changes by design', async () => {
     const live = await workspaceAt('unseeded');
     const seeded = await workspaceAt('seeded');
     const answers = { live: [] as Answer[], seeded: [] as Answer[] };
@@ -57,16 +57,16 @@ describe('across the seed: the same status and outcome for every agent and chang
     };
     for (const change of Object.keys(CHANGES)) {
       expect([change, at('seeded', 'writer', change).status]).toEqual([change, 200]);
-      // Its list lacks project.agent.write: refused by IAM before and after, held for a person.
+      // Its list lacks project.agent.write: below write before and after (PR4's write decision), held for a person.
       if (change.endsWith('-agent')) {
-        expect(at('live', 'drafter', change)).toMatchObject({ status: 202, reason: 'agent_scope_insufficient' });
-        expect(at('seeded', 'drafter', change)).toMatchObject({ status: 202, reason: 'agent_scope_insufficient' });
+        expect(at('live', 'drafter', change)).toMatchObject({ status: 202, reason: 'config_level_insufficient' });
+        expect(at('seeded', 'drafter', change)).toMatchObject({ status: 202, reason: 'config_level_insufficient' });
       }
     }
-    // Held for want of automerge before; the grants (read) name the path level after.
+    // Held for want of automerge before (its live rule reads, T3); its grants (read) after: the same level reason.
     for (const change of ['skill', 'workflow']) {
-      expect(at('live', 'drafter', change)).toMatchObject({ status: 202, outcome: 'held', reason: 'automerge' });
-      expect(at('seeded', 'drafter', change)).toMatchObject({ status: 202, outcome: 'held', reason: 'config_path_level' });
+      expect(at('live', 'drafter', change)).toMatchObject({ status: 202, outcome: 'held', reason: 'config_level_insufficient' });
+      expect(at('seeded', 'drafter', change)).toMatchObject({ status: 202, outcome: 'held', reason: 'config_level_insufficient' });
     }
     // reader: the operation gate refuses project.file.write before; after, the route's project.file.read check does.
     expect(at('live', 'reader', 'workflow')).toMatchObject({ status: 403, action: FILE });
@@ -91,14 +91,14 @@ describe('after the seed, kortix_permissions move no level (T10)', () => {
     expect(await configRows(seeded)).toEqual(before);
 
     // A session of the wider list: held on the seeded workspace (its grants read), saved on the live one.
-    expect(await send(seeded, 'drafter', 'skill', wider)).toMatchObject({ status: 202, reason: 'config_path_level' });
-    expect(await send(seeded, 'drafter', 'new-agent', wider)).toMatchObject({ status: 202, reason: 'config_path_level' });
+    expect(await send(seeded, 'drafter', 'skill', wider)).toMatchObject({ status: 202, reason: 'config_level_insufficient' });
+    expect(await send(seeded, 'drafter', 'new-agent', wider)).toMatchObject({ status: 202, reason: 'config_level_insufficient' });
     expect(await send(live, 'drafter', 'skill', wider)).toMatchObject({ status: 200, outcome: 'applied' });
 
     // writer without project.skill.write: its /Skills write grant still saves; the live rule holds it.
     const narrower = [...READS, AGENT, FILE, AUTOMERGE];
     expect(await send(seeded, 'writer', 'skill', narrower)).toMatchObject({ status: 200, outcome: 'applied' });
-    expect(await send(live, 'writer', 'skill', narrower)).toMatchObject({ status: 202, reason: 'agent_scope_insufficient' });
+    expect(await send(live, 'writer', 'skill', narrower)).toMatchObject({ status: 202, reason: 'config_level_insufficient' });
     // Off stays off: the gate refuses the list that holds nothing.
     expect(await send(seeded, 'writer', 'workflow', [])).toMatchObject({ status: 403 });
   });

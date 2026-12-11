@@ -401,7 +401,6 @@ export function SecretsView({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               variant="popover"
-              size="sm"
             />
             {query ? <InputGroupSearchClear onClick={() => setQuery('')} /> : null}
           </InputGroupSearch>
@@ -430,7 +429,7 @@ export function SecretsView({
         {secretsQuery.isLoading ? (
           <div className="space-y-1">
             {Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} className="h-10 rounded-md" />
+              <Skeleton key={i} className="h-10 rounded-lg" />
             ))}
           </div>
         ) : secretsQuery.isError ? (
@@ -443,7 +442,7 @@ export function SecretsView({
               (secretsQuery.error as Error)?.message ?? tI18nComplete.raw('text398e53499fed')
             }
             action={
-              <Button variant="outline" size="sm" onClick={() => secretsQuery.refetch()}>
+              <Button variant="outline" onClick={() => secretsQuery.refetch()}>
                 {tI18nComplete.raw('text942087cc2d41')}
               </Button>
             }
@@ -477,7 +476,7 @@ export function SecretsView({
                   }
                   action={
                     canManage ? (
-                      <Button variant="outline" size="sm" className="gap-1.5" onClick={openCreate}>
+                      <Button variant="outline" className="gap-1.5" onClick={openCreate}>
                         <Plus className="size-3.5 shrink-0" />
                         {tI18nComplete.raw('textf57a23c69b34')}
                       </Button>
@@ -486,7 +485,7 @@ export function SecretsView({
                 />
               )
             ) : (
-              <Table className="overflow-hidden rounded-md">
+              <Table className="overflow-hidden rounded-lg">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead>{tI18nComplete.raw('text9b10587f84a2')}</TableHead>
@@ -588,12 +587,12 @@ function SecretsAccessInfo() {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const heading = tI18nComplete.raw('text0d8c9f89b826');
   return (
-    <HoverCard openDelay={150}>
+    <HoverCard>
       <HoverCardTrigger asChild>
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           className="text-muted-foreground"
           aria-label={heading}
         >
@@ -928,7 +927,7 @@ export function SecretTableRow({
           // An unset secret's one next step, on the row rather than only in the menu.
           <span className="flex items-center gap-2">
             {statusLabel(row)}
-            <Button variant="ghost" size="xs" onClick={onEdit}>
+            <Button variant="ghost" onClick={onEdit}>
               {tI18nComplete.raw('text58bf3410b028')}
             </Button>
           </span>
@@ -1493,7 +1492,7 @@ function SecretDialog({
               {isEdit && row ? (
                 <Field>
                   <FieldLabel>{tI18nComplete.raw('text9b10587f84a2')}</FieldLabel>
-                  <div className="bg-muted flex min-h-9 min-w-0 flex-col justify-center gap-0.5 rounded-md px-3 py-2">
+                  <div className="bg-muted flex min-h-9 min-w-0 flex-col justify-center gap-0.5 rounded-lg px-3 py-2">
                     <code className="text-foreground truncate font-mono text-sm">{row.identifier}</code>
                     {row.key !== row.identifier ? (
                       <code className="text-muted-foreground truncate font-mono text-xs">
@@ -1642,7 +1641,7 @@ function SecretDialog({
                      gateway and connector rows it was always true of. */
                   <div
                     id="secret-dialog-delivery"
-                    className="border-border bg-sidebar rounded-md border p-3"
+                    className="border-border bg-sidebar rounded-lg border p-3"
                   >
                     <Badge variant={selectedDelivery.tone} size="sm" className="normal-case">
                       {selectedDelivery.label}
@@ -1659,7 +1658,7 @@ function SecretDialog({
                     }
                     disabled={save.isPending}
                   >
-                    <SelectTrigger id="secret-dialog-delivery" className="min-h-10 w-full">
+                    <SelectTrigger id="secret-dialog-delivery" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     {/* One list, three values, no second screen and no
@@ -1707,7 +1706,7 @@ function SecretDialog({
                         >
                           <SelectTrigger
                             aria-label={tI18nComplete.raw('text33e745179bcb')}
-                            className="h-8 w-48"
+                            className="w-48"
                           >
                             <SelectValue placeholder={tI18nComplete.raw('textb6890bc23a9c')} />
                           </SelectTrigger>
@@ -1726,7 +1725,6 @@ function SecretDialog({
                       )}
                       <Button
                         type="button"
-                        size="sm"
                         onClick={startGrant}
                         disabled={!selectedGrantAgent || grant.isPending}
                       >
@@ -1750,14 +1748,14 @@ function SecretDialog({
                       {agentGrantErrorMessage(grant.error)}
                     </span>
                   )}
-                  <pre className="border-border bg-muted mt-2 overflow-x-auto rounded-sm border p-2 font-mono text-xs leading-relaxed">
+                  <pre className="border-border bg-muted mt-2 overflow-x-auto rounded-md border p-2 font-mono text-xs leading-relaxed">
                     {grantManifest}
                   </pre>
                 </BannerAlertDescription></BannerAlert>
               )}
 
               {needsHosts && (
-                <div className="border-border bg-sidebar space-y-4 rounded-md border p-3">
+                <div className="border-border bg-sidebar space-y-4 rounded-lg border p-3">
                   <div className="space-y-1">
                     <p className="text-sm font-medium">{tI18nComplete.raw('textd3297c00f7a2')}</p>
                     <p className="text-muted-foreground text-xs text-pretty">
@@ -1771,7 +1769,7 @@ function SecretDialog({
                       box instead of forcing the whole dialog to scroll. */}
                   <BannerAlert variant="default" className="[&_[data-slot=alert-content]]:min-w-0"><BannerAlertTitle>{echoNotice.title}</BannerAlertTitle><BannerAlertDescription>
                     <span className="block text-pretty">{echoNotice.body}</span>
-                    <pre className="border-border bg-muted mt-2 overflow-x-auto rounded-sm border p-2 font-mono text-xs leading-relaxed">
+                    <pre className="border-border bg-muted mt-2 overflow-x-auto rounded-md border p-2 font-mono text-xs leading-relaxed">
                       {echoNotice.probe}
                     </pre>
                     <Link
@@ -1807,7 +1805,7 @@ function SecretDialog({
                       it would leave an author unable to see why their request
                       carries a header they never configured here. */}
                   {legacyDetail && (
-                    <div className="border-border bg-popover space-y-2 rounded-md border p-3">
+                    <div className="border-border bg-popover space-y-2 rounded-lg border p-3">
                       <p className="text-sm font-medium">{legacyDetail.title}</p>
                       <p className="text-muted-foreground text-xs text-pretty">
                         {legacyDetail.body}
@@ -1820,7 +1818,6 @@ function SecretDialog({
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
                         onClick={() => setLegacyInject(null)}
                         disabled={save.isPending}
                       >
@@ -1835,20 +1832,20 @@ function SecretDialog({
                   is read-only, but WHICH connectors resolve this secret is a
                   real choice and this is where it is made. */}
               {row?.consumer === 'connector' && nextConsumer === 'connector' && (
-                <div className="border-border bg-sidebar space-y-4 rounded-md border p-3">
+                <div className="border-border bg-sidebar space-y-4 rounded-lg border p-3">
                   <Field>
                     <FieldLabel>{tI18nComplete.raw('textc3d2e79ebdd0')}</FieldLabel>
                     {connectorsLoading ? (
                       <div className="space-y-2">
-                        <Skeleton className="h-12 rounded-md" />
-                        <Skeleton className="h-12 rounded-md" />
+                        <Skeleton className="h-12 rounded-lg" />
+                        <Skeleton className="h-12 rounded-lg" />
                       </div>
                     ) : connectorOptions.length === 0 ? (
                       <BannerAlert variant="default" ><BannerAlertTitle>{tI18nComplete.raw('text10798ef769fd')}</BannerAlertTitle><BannerAlertDescription>
                         {tI18nComplete.raw('text0b834e60371f')}
                       </BannerAlertDescription></BannerAlert>
                     ) : (
-                      <div className="bg-popover overflow-hidden rounded-md border">
+                      <div className="bg-popover overflow-hidden rounded-lg border">
                         {connectorOptions.map((option, index) => (
                           <label
                             key={option.slug}
@@ -1903,8 +1900,7 @@ function SecretDialog({
   const cancelButton = (
     <Button
       type="button"
-      variant="outline-ghost"
-      size="sm"
+      variant="outline"
       className="w-full sm:w-auto"
       onClick={() => onOpenChange(false)}
       disabled={save.isPending}
@@ -1915,7 +1911,6 @@ function SecretDialog({
   const saveButton = (
     <Button
       type="submit"
-      size="sm"
       className="w-full sm:w-auto"
       disabled={save.isPending || !canSave}
     >

@@ -265,6 +265,8 @@ interface SessionPageProps {
    * sub-agent thread, which has no project-session row of its own.
    */
   sessionTitle?: string;
+  /** A mark before the header title: the Bot's pixel mark when the thread is a Bot chat. */
+  sessionTitleLeading?: React.ReactNode;
   /**
    * The open session's sub-agent relation (COR-162): `subAgentRelation` over
    * the project session rows — the relation the session list nests by. The
@@ -367,7 +369,7 @@ function readSavedScrollOffset(sessionId: string): number {
   return typeof saved?.scrollOffset === 'number' ? saved.scrollOffset : 0;
 }
 
-function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpenDrawer, onOpenRightDrawer, onRenamePress, onAddPeople, sessionTitle, subAgentRelation: subAgentRelationValue, subAgents, onOpenProjectSession, onCreateAgent, boundAgentName, projectSession }: SessionPageProps) {
+function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpenDrawer, onOpenRightDrawer, onRenamePress, onAddPeople, sessionTitle, sessionTitleLeading, subAgentRelation: subAgentRelationValue, subAgents, onOpenProjectSession, onCreateAgent, boundAgentName, projectSession }: SessionPageProps) {
   const router = useRouter();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -2382,6 +2384,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         title={
           <SessionThreadTitle
             title={title}
+            leading={sessionTitleLeading}
             onPress={onRenamePress}
             status={liveUpdates.paused ? liveUpdates.statusLabel : null}
           />

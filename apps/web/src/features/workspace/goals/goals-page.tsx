@@ -159,7 +159,6 @@ export function GoalsPage({ projectId }: { projectId: string }) {
   const hasGoals = (goals.data ?? []).length > 0;
   const newGoal = (
     <Button
-      size="sm"
       className="gap-1.5"
       onClick={() => setCreating(true)}
       data-testid="goals-new"
@@ -234,19 +233,19 @@ export function GoalsPage({ projectId }: { projectId: string }) {
                         requestAnimationFrame(() => searchButtonRef.current?.focus());
                       }}
                       variant="popover"
-                      // 29px, the height of the tabs and buttons beside it; the text stays their 14px.
-                      size="xs"
+                      // 29px (`xs`), the height of the `sm` buttons and tabs beside it; the text stays their 14px.
+                      size="sm"
                       className="text-sm"
                     />
                     {search ? (
-                      <InputGroupSearchClear className="size-7" aria-label={tCommon('clear')} onClick={() => setSearch('')} />
+                      <InputGroupSearchClear aria-label={tCommon('clear')} onClick={() => setSearch('')} />
                     ) : null}
                   </InputGroupSearch>
                 ) : (
                   <Hint label={t('search')} side="bottom">
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       aria-label={t('search')}
                       onClick={() => setSearchOpen(true)}
                       data-testid="goals-search"
@@ -274,7 +273,7 @@ export function GoalsPage({ projectId }: { projectId: string }) {
               size="sm"
               title={t('loadError')}
               action={
-                <Button size="sm" variant="outline" onClick={() => goals.refetch()}>
+                <Button variant="outline" onClick={() => goals.refetch()}>
                   {t('retry')}
                 </Button>
               }
@@ -282,7 +281,7 @@ export function GoalsPage({ projectId }: { projectId: string }) {
           ) : goals.isLoading ? (
             <div className="flex flex-col gap-2">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-14 w-full rounded-md" />
+                <Skeleton key={i} className="h-14 w-full rounded-lg" />
               ))}
             </div>
           ) : !hasGoals ? (
@@ -322,7 +321,6 @@ export function GoalsPage({ projectId }: { projectId: string }) {
                   }
                   action={
                     <Button
-                      size="sm"
                       variant="outline"
                       onClick={() => {
                         setSearch('');
@@ -450,7 +448,7 @@ function GoalRow({
     <li>
       <Link
         href={goalHref(projectId, goal) ?? '#'}
-        className="hover:bg-hover flex items-start gap-3 rounded-md px-3 py-2.5"
+        className="hover:bg-hover flex items-start gap-3 rounded-lg px-3 py-2.5"
         data-testid="goal-row"
       >
         <GoalStatusIcon

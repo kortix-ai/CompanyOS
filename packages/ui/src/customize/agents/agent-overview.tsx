@@ -121,7 +121,7 @@ export function AboutDescription({
   const t = useI18nTranslations('agentEditor.page');
   const tTabs = useI18nTranslations('agentEditor.tabs');
   const [editing, setEditing] = useState<string | null>(null);
-  const box = 'bg-popover block w-full rounded-md border px-3 py-2.5 text-left text-sm text-pretty';
+  const box = 'bg-popover block w-full rounded-lg border px-3 py-2.5 text-left text-sm text-pretty';
   if (!onChange) {
     return value ? (
       <p className={cn(box, 'text-foreground')}>
@@ -216,7 +216,6 @@ function NewSpaceInput({ onDone }: { onDone: (slug: string | null) => void }) {
   return (
     <Input
       autoFocus
-      size="sm"
       aria-label={t('newSpace')}
       placeholder={t('newSpacePlaceholder')}
       value={value}
@@ -240,7 +239,7 @@ function NewSpaceInput({ onDone }: { onDone: (slug: string | null) => void }) {
  * picked with the system picker. kortix.yaml stores a hex, so each swatch
  * carries the hex of its token (`visual-system.json` `color.accents`).
  */
-const AGENT_COLORS = [
+export const AGENT_COLORS = [
   { name: 'colorBlue', token: 'bg-kortix-blue', hex: '#2b91f7' }, // audit:allow stored value, the token's hex
   { name: 'colorGreen', token: 'bg-kortix-green', hex: '#199338' }, // audit:allow stored value, the token's hex
   { name: 'colorYellow', token: 'bg-kortix-yellow', hex: '#cca300' }, // audit:allow stored value, the token's hex
@@ -252,7 +251,7 @@ const AGENT_COLORS = [
 const HEX = /^#[0-9a-f]{6}$/;
 
 const SWATCH = cn(
-  'size-5 shrink-0 cursor-pointer rounded-sm',
+  'size-5 shrink-0 cursor-pointer rounded-md',
   'ring-offset-background transition-[scale,box-shadow] duration-fast active:scale-[0.96]',
   'focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:outline-none',
 );
@@ -303,7 +302,7 @@ function AgentColorField({ value, onChange }: { value: string | undefined; onCha
           />
         ))}
       </div>
-      <div className="bg-secondary flex h-7 items-center gap-1.5 rounded-md px-2">
+      <div className="bg-secondary flex h-7 items-center gap-1.5 rounded-lg px-2">
         <span className="text-muted-foreground font-mono text-xs">#</span>
         <input
           aria-label={t('color')}
@@ -433,7 +432,7 @@ function OverviewSettings({
                     editor.set('space', v === PROJECT_WIDE ? undefined : v);
                   }}
                 >
-                  <SelectTrigger aria-label={t('space')} size="sm" className="w-full">
+                  <SelectTrigger aria-label={t('space')} className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -459,7 +458,7 @@ function OverviewSettings({
             <AgentColorField value={behavior.color} onChange={(next) => editor.setOc('color', next)} />
           ) : (
             <span className="text-foreground flex items-center gap-2 text-sm sm:justify-end">
-              <span className={cn('size-3.5 shrink-0 rounded-sm', face.swatch)} style={face.style} />
+              <span className={cn('size-3.5 shrink-0 rounded-md', face.swatch)} style={face.style} />
               {face.label}
             </span>
           )}

@@ -145,9 +145,8 @@ export function ModelsTab({
         {!enablement.usingDefaults && (
           <Button
             variant="ghost"
-            size="sm"
             disabled={!canWrite || enablement.isUpdating || access.isUpdating}
-            className="text-muted-foreground hover:text-foreground h-7 shrink-0 px-2 text-xs"
+            className="text-muted-foreground hover:text-foreground shrink-0"
             onClick={() =>
               void enablement
                 .resetToDefaults()

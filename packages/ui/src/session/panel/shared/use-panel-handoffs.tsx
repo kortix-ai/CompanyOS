@@ -202,7 +202,7 @@ export function usePanelHandoffs({
           failure={focusedAgent.failure}
           projectId={projectId ?? undefined}
           onClose={closeDetail}
-          leading={<DetailSidebarToggle className="size-7" />}
+          leading={<DetailSidebarToggle />}
         />
       ),
     });

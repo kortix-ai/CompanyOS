@@ -134,9 +134,10 @@ describe('the seed is idempotent and keeps what a person set (T20)', () => {
     const counts = await seedPathAccess((await loadProjectRow(w.projectId))!, { apply: false });
     expect(counts).toMatchObject({ inserted: 0, updated: 0, deleted: 0, kept: 2, applied: false });
 
-    // The lowering stands: writer's workflow is held for a person; drafter's raised skill saves.
-    expect(await send(w, 'writer', 'workflow')).toMatchObject({ status: 202, reason: 'config_path_level' });
-    expect(await send(w, 'drafter', 'skill')).toMatchObject({ status: 202, reason: 'automerge' });
+    // The lowering stands: writer's workflow is held for a person; drafter's raised skill saves (write = direct, PR4:
+    // the level replaced the automerge hold).
+    expect(await send(w, 'writer', 'workflow')).toMatchObject({ status: 202, reason: 'config_level_insufficient' });
+    expect(await send(w, 'drafter', 'skill')).toMatchObject({ status: 200, outcome: 'applied' });
   });
 });
 

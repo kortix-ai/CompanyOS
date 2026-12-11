@@ -1280,7 +1280,7 @@ Native.
 
 ```ts
 import {
-  TERMINAL_RESUME_CAPABILITY, attachTerminal, createKortixPty, getKortixPtyWebSocketUrl,
+  TERMINAL_RESUME_CAPABILITY, attachTerminal, createKortixPty, getKortixPtyWebSocket,
 } from '@kortix/sdk';
 
 const session = kortix.session(projectId, sessionId);
@@ -1290,11 +1290,12 @@ const pty = await createKortixPty(runtimeUrl, { title: 'Session terminal' });
 
 const terminal = attachTerminal({
   ptyId: pty.id,
+  // The URL carries no credential: a single-use ticket rides the subprotocols.
   connectUrl: async ({ query, wake }) => {
-    const url = await getKortixPtyWebSocketUrl(pty.id, runtimeUrl, { wake });
-    return query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url;
+    const { url, protocols } = await getKortixPtyWebSocket(pty.id, runtimeUrl, { wake });
+    return { url: query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url, protocols };
   },
-  openSocket: (url) => new WebSocket(url),
+  openSocket: (url, protocols) => new WebSocket(url, protocols),
   size: () => ({ cols: 120, rows: 40 }),
   write: (bytes) => screen.write(bytes),        // output for your terminal emulator
   resume: health?.capabilities?.includes(TERMINAL_RESUME_CAPABILITY) ?? false,
@@ -1842,7 +1843,8 @@ await session.set(s, user);
 const asUser = createKortix({ backendUrl, getToken: session.getToken });
 ```
 
-Also `signUp`, `sendMagicLink` + `verifyOtp`, `signInWithProvider` +
+Also `signUp`, `sendMagicLink` + `verifyOtp({ token_hash, type })` (the token
+hash of the emailed link: auth emails carry no code), `signInWithProvider` +
 `exchangeCode` (PKCE), `resetPassword`, `updatePassword`, `user`, `signOut` —
 all `/v1/auth/*`, no Supabase in the client. Guide: <https://kortix.com/docs/#sdk-authentication>.
 

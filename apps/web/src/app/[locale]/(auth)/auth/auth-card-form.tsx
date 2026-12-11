@@ -191,7 +191,7 @@ function PasswordInput({
         id={id}
         name={name}
         type={show ? 'text' : 'password'}
-        size="md"
+        size="lg"
         placeholder={placeholder}
         required
         autoComplete={autoComplete}
@@ -1073,7 +1073,7 @@ export function AuthCardForm({
                   id="credentials-email"
                   type="email"
                   name="username"
-                  size="md"
+                  size="lg"
                   autoComplete="username"
                   placeholder={t('emailPlaceholder')}
                   value={email}
@@ -1090,7 +1090,7 @@ export function AuthCardForm({
                     id="credentials-email"
                     type="email"
                     name="username"
-                    size="md"
+                    size="lg"
                     autoComplete="username"
                     value={email}
                     readOnly
@@ -1202,7 +1202,7 @@ export function AuthCardForm({
               id="email"
               name="email"
               type="email"
-              size="md"
+              size="lg"
               placeholder={t('emailPlaceholder')}
               // Controlled: React owns the value. The one exception is the
               // hydration moment — React 19 resets the field to the rendered

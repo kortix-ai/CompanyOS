@@ -257,11 +257,12 @@ describe('queries return the rows they name', () => {
     expect(hits('invite')).toContain('nav:proj-members');
   });
 
-  test('"customize" returns the one row that says it, not seventeen', () => {
+  test('"customize" returns the two rows that say it, not seventeen', () => {
     // 12 settings tabs + 5 navigation rows carried the legacy `project
-    // customize` tail. One row keeps the word: the Customize INDEX — the card
-    // grid that introduces every capability tab.
-    expect(hits('customize').sort()).toEqual(['nav:proj-customize']);
+    // customize` tail. Two rows keep the word: the Customize INDEX — the card
+    // grid that introduces every capability tab — and "Customize Sidebar",
+    // whose label says it.
+    expect(hits('customize').sort()).toEqual(['nav:customize-sidebar', 'nav:proj-customize']);
   });
 
   test('"project" still finds the workspace switcher, by its search keyword only', () => {

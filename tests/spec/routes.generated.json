@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2047,
-  "aliases": 815,
+  "count": 2053,
+  "aliases": 818,
   "routes": [
     {
       "method": "GET",
@@ -3087,6 +3087,11 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/bot-runs",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-runs"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/bots",
       "aliasOf": "/v1/workspaces/:workspaceId/bots"
     },
@@ -3174,6 +3179,11 @@
       "method": "PUT",
       "path": "/v1/projects/:workspaceId/bots/:botId/members/:principalType/:principalId",
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/bots/:botId/read",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/read"
     },
     {
       "method": "GET",
@@ -4494,6 +4504,11 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/model-picker",
       "aliasOf": "/v1/workspaces/:workspaceId/model-picker"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/needs-you",
+      "aliasOf": "/v1/workspaces/:workspaceId/needs-you"
     },
     {
       "method": "GET",
@@ -6464,6 +6479,10 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bot-runs"
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/bots"
     },
     {
@@ -6533,6 +6552,10 @@
     {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/read"
     },
     {
       "method": "GET",
@@ -8029,6 +8052,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/model-picker"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/needs-you"
     },
     {
       "method": "GET",

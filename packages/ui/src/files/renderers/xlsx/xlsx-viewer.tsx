@@ -498,7 +498,7 @@ function WorkbookFileActionsMenu({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           className="transition-transform active:scale-[0.96]"
           aria-label={tI18nComplete.raw('text456a5556852f')}
         >
@@ -532,8 +532,8 @@ export function WorkbookTableHeaderMenu({
           {...triggerProps}
           type="button"
           variant="ghost"
-          size="icon-sm"
-          className={cn('size-6 rounded-sm', triggerProps.className)}
+          size="icon"
+          className={cn('rounded-md', triggerProps.className)}
           aria-label={tI18nComplete.raw('text0fdefeed5773')}
         >
           {triggerIcon ? triggerIcon : <Ellipsis className="size-3.5" />}
@@ -646,7 +646,7 @@ function WorkbookSearchPopover({
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             className="transition-transform active:scale-[0.96]"
             aria-label={tI18nComplete.raw('text6b11523da566')}
             disabled={controlsDisabled}
@@ -696,7 +696,7 @@ function WorkbookSearchPopover({
               <Button
                 type="button"
                 variant="outline"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 aria-label={tI18nComplete.raw('text965bc32426d7')}
                 disabled={isSearching || searchResults.length === 0}
@@ -707,7 +707,7 @@ function WorkbookSearchPopover({
               <Button
                 type="button"
                 variant="outline"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 aria-label={tI18nComplete.raw('textbf56a193cb9f')}
                 disabled={isSearching || searchResults.length === 0}
@@ -718,7 +718,7 @@ function WorkbookSearchPopover({
             </div>
           </div>
           <div className="flex justify-end">
-            <Button type="button" variant="outline" size="sm" onClick={clearSearch}>
+            <Button type="button" variant="outline" onClick={clearSearch}>
               {tI18nComplete.raw('text83b12c2216ef')}
             </Button>
           </div>
@@ -771,7 +771,7 @@ function WorkbookToolbar({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 disabled={!canZoomOut}
                 aria-label={tI18nComplete.raw('textbc7b631a689b')}
@@ -786,7 +786,7 @@ function WorkbookToolbar({
               modal={false}
             >
               <SelectTrigger
-                size="sm"
+                size="md"
                 className="w-[84px] min-w-[84px] tabular-nums"
                 aria-label={tI18nComplete.raw('text3926ced4e6c4')}
               >
@@ -807,7 +807,7 @@ function WorkbookToolbar({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 disabled={!canZoomIn}
                 aria-label={tI18nComplete.raw('text0e47f09a748f')}
@@ -1102,7 +1102,7 @@ const WorkbookSheetTabsInner = React.memo(function WorkbookSheetTabsInner({
                   }}
                   value={String(index)}
                   size="xs"
-                  className="max-w-48 flex-none rounded-md"
+                  className="max-w-48 flex-none rounded-lg"
                   onMouseEnter={() => handleItemEnter(index)}
                 >
                   <span className="truncate">{sheet.name}</span>
@@ -1115,7 +1115,7 @@ const WorkbookSheetTabsInner = React.memo(function WorkbookSheetTabsInner({
       {typeof document !== 'undefined' && previewSheet && visiblePreviewIndex !== null && previewUrl
         ? createPortal(
             <div
-              className="bg-background/95 duration-fast pointer-events-none fixed translate-y-0 overflow-hidden rounded-lg border opacity-100 shadow-md backdrop-blur-md transition-[opacity,transform]"
+              className="bg-background/95 duration-fast pointer-events-none fixed translate-y-0 overflow-hidden rounded-xl border opacity-100 shadow-md backdrop-blur-md transition-[opacity,transform]"
               style={{
                 left: previewPosition.left,
                 top: previewPosition.top,
@@ -1276,7 +1276,7 @@ export function XlsxWorkbookSurface({
               showImages
               fileTooLargeState={
                 <div className="grid h-full w-full min-w-full place-items-center p-6">
-                  <div className="bg-background max-w-sm rounded-lg border p-4 text-sm">
+                  <div className="bg-background max-w-sm rounded-xl border p-4 text-sm">
                     <p className="font-medium">{tI18nComplete.raw('text8a2819cae213')}</p>
                     <p className="text-muted-foreground mt-1">
                       {tI18nComplete.raw('textd3821f7d63f3')}
@@ -1457,7 +1457,7 @@ function XlsxViewerContent({
           toolbarActions={toolbarActions}
         />
         <div className="bg-muted/30 grid min-h-0 flex-1 place-items-center p-4">
-          <div className="bg-background max-w-md rounded-lg border p-4 text-center text-sm shadow-xs">
+          <div className="bg-background max-w-md rounded-xl border p-4 text-center text-sm shadow-xs">
             <p className="font-medium">{tI18nComplete.raw('text2e15b5a6e45a')}</p>
             <p className="text-muted-foreground mt-1">
               {tI18nComplete.raw('text27acc1f81d66')} <code>src</code>{' '}
@@ -1466,7 +1466,6 @@ function XlsxViewerContent({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               className="mt-4"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -1497,13 +1496,12 @@ function XlsxViewerContent({
           toolbarActions={toolbarActions}
         />
         <div className="bg-muted/30 grid min-h-0 flex-1 place-items-center p-4">
-          <div className="bg-background max-w-md rounded-lg border p-4 text-sm">
+          <div className="bg-background max-w-md rounded-xl border p-4 text-sm">
             <p className="font-medium">{tI18nComplete.raw('texte3190ee3d8a8')}</p>
             <p className="text-muted-foreground mt-1">{loadError}</p>
             <Button
               type="button"
               variant="outline"
-              size="sm"
               className="mt-4"
               onClick={() => fileInputRef.current?.click()}
             >

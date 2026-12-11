@@ -70,7 +70,7 @@ export function SplitNoticeBanner({ workspaceId, className }: { workspaceId: str
       {billing ? ` ${billing}` : null}
     </BannerAlertDescription><BannerAlertActions>{<Button
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           aria-label={t('dismiss')}
           onClick={() => {
             try {

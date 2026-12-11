@@ -513,7 +513,7 @@ export function ConnectorTools({
           : tI18nComplete.raw('texta47c08d35337')
       }
       action={
-        <Button variant="outline" size="sm" onClick={() => void listQuery.refetch()}>
+        <Button variant="outline" onClick={() => void listQuery.refetch()}>
           {tI18nComplete.raw('text942087cc2d41')}
         </Button>
       }
@@ -555,7 +555,6 @@ export function ConnectorTools({
                   placeholder={tI18nComplete.raw('textfbd165231fa1')}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  size="sm"
                 />
                 <InputGroupSearchClear onClick={() => setQuery('')} />
               </InputGroupSearch>
@@ -578,7 +577,7 @@ export function ConnectorTools({
         ) : listQuery.isLoading ? (
           <div className="space-y-2">
             {[0, 1, 2].map((row) => (
-              <Skeleton key={row} className="h-12 rounded-md" />
+              <Skeleton key={row} className="h-12 rounded-lg" />
             ))}
           </div>
         ) : null
@@ -617,7 +616,7 @@ export function ConnectorTools({
       {part === 'agents' ? null : listQuery.isPending ? (
         <div className="space-y-2">
           {[0, 1, 2].map((row) => (
-            <Skeleton key={row} className="h-14 rounded-md" />
+            <Skeleton key={row} className="h-14 rounded-lg" />
           ))}
         </div>
       ) : listQuery.isError ? (
@@ -676,7 +675,7 @@ export function ConnectorTools({
               <div className="flex items-center gap-2 pr-2">
                 <DisclosureTrigger variant="outline">
                   <Button
-                    variant="popover"
+                    variant="ghost"
                     className="flex min-w-0 flex-1 items-center justify-start gap-2 rounded-none"
                   >
                     <CaretRightIcon className="text-muted-foreground size-3.5 shrink-0 transition-transform duration-(--duration-normal) ease-out group-data-[state=open]:rotate-90 motion-reduce:transition-none" />

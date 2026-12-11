@@ -1,6 +1,6 @@
 'use client';
 
-import { useBots, useFeatureFlag } from '@kortix/sdk/react';
+import { useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
 import { CirclesThreePlusIcon, DotsThreeIcon, MagnifyingGlassIcon, PushPinSlashIcon, RobotIcon } from '@phosphor-icons/react';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 
@@ -18,17 +18,17 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popove
 import { SidebarMenu, useSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { botIdFromPath } from '../bots/bot-sidebar-list';
-import { BotMarkTile, BotNeedsYouBadge, botsNeedingYou } from '../bots/bot-status';
+import { BotMarkTile, BotNeedsYouBadge } from '../bots/bot-status';
 import { ProjectNavItems } from './project-nav-items';
 import { isRailPanelPage, type RailPanelPage } from './rail-page-panel';
 import { PinnedRailItem, useRailPins, type PinnablePage } from './rail-pins';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 const modSymbol = isMac ? '⌘' : 'Ctrl';
-/** Every rail control: Button size `icon-sm` (`size-8`), `rounded-md`, with a ~17px glyph (`size-4.5`). */
+/** Every rail control: Button size `icon` (`size-8`), `rounded-lg`, with a ~17px glyph (`size-4.5`). */
 // `!`: Button's own `[&_svg:not([class*='size-'])]:size-4` is more specific and kept every
 // Phosphor glyph at its own size while Home (which carries a size class) took ours.
-export const RAIL_CONTROL = 'shrink-0 rounded-md [&_svg]:size-4.5!';
+export const RAIL_CONTROL = 'shrink-0 rounded-lg [&_svg]:size-4.5!';
 /** The gap between a `size-9` rail item and its name; a `size-8` control adds 2px so every name starts at one x. */
 export const RAIL_HINT_OFFSET = 10;
 
@@ -107,7 +107,8 @@ export function ProjectRail({
       (!!botTemplatesHref && pathname === botTemplatesHref));
   // The Bots page's cache entry (archived included): the rail adds no request of its own.
   const bots = useBots(botHref ? projectId : null, { archived: true });
-  const needsYou = botsNeedingYou(bots.data ?? []);
+  // The same number as the Needs you heading: every open item of the polled feed.
+  const needsYou = useNeedsYou(botHref ? projectId : null).data?.items.length ?? 0;
   // On `/bot/<botId>` the open Bot gets its own rail item under Bots, until the route leaves it.
   const openBotId = botIdFromPath(projectId, pathname);
   const openBot = openBotId ? (bots.data ?? []).find((bot) => bot.bot_id === openBotId) : undefined;
@@ -216,8 +217,8 @@ export function ProjectRail({
             <span className="flex items-center gap-1.5">
               {t('search')}
               <KbdGroup>
-                <Kbd className="font-mono">{modSymbol}</Kbd>
-                <Kbd className="font-mono">K</Kbd>
+                <Kbd>{modSymbol}</Kbd>
+                <Kbd>K</Kbd>
               </KbdGroup>
             </span>
           }
@@ -248,7 +249,7 @@ export function ProjectRail({
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={tRail('more')}
               className={cn(RAIL_CONTROL, 'text-muted-foreground hover:text-foreground', moreOpen && 'bg-sidebar-accent text-foreground')}
             >
@@ -267,7 +268,7 @@ export function ProjectRail({
 
       <div className="mt-auto flex flex-col items-center gap-1">
         {/* The help menu brings its own trigger: sized here to match the rail. */}
-        {help ? <div className="[&_button]:size-8 [&_button]:rounded-md [&_svg]:size-4.5!">{help}</div> : null}
+        {help ? <div className="[&_button]:size-8 [&_button]:rounded-lg [&_svg]:size-4.5!">{help}</div> : null}
         {customizeHref ? (
           <RailButton
             label={t('customize')}
@@ -283,8 +284,8 @@ export function ProjectRail({
             <span className="flex items-center gap-1.5">
               {collapsed ? t('pin') : t('collapse')}
               <KbdGroup>
-                <Kbd className="font-mono">{modSymbol}</Kbd>
-                <Kbd className="font-mono">B</Kbd>
+                <Kbd>{modSymbol}</Kbd>
+                <Kbd>B</Kbd>
               </KbdGroup>
             </span>
           }
@@ -299,7 +300,7 @@ export function ProjectRail({
 }
 
 /**
- * One rail control: an `icon-sm` button, or a link when `href` is set, with its
+ * One rail control: an `icon` button, or a link when `href` is set, with its
  * name in a hint on the right. Hover changes color only.
  */
 export function RailButton({
@@ -337,7 +338,7 @@ export function RailButton({
     // agent tiles (`size-9`, offset 10): never flipped over the item above or below.
     <Hint side="right" align="center" alignOffset={0} sideOffset={RAIL_HINT_OFFSET + 2} avoidCollisions={false} label={label}>
       {href ? (
-        <Button asChild variant="ghost" size="icon-sm" className={className}>
+        <Button asChild variant="ghost" size="icon" className={className}>
           <Link
             href={href}
             prefetch
@@ -353,7 +354,7 @@ export function RailButton({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label={name}
           aria-current={current ? 'page' : undefined}
           onClick={onClick}

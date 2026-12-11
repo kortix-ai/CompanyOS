@@ -2121,6 +2121,9 @@ importers:
       i18next:
         specifier: ^26.3.6
         version: 26.4.2(typescript@5.9.3)
+      input-otp:
+        specifier: 1.5.0
+        version: 1.5.0(react-dom@19.3.0)(react@19.3.0)
       jszip:
         specifier: ^3.10.1
         version: 3.10.2
@@ -22333,6 +22336,16 @@ packages:
         optional: true
     dependencies:
       prop-types: 15.8.1
+      react: 19.3.0
+      react-dom: 19.3.0(react@19.3.0)
+    dev: false
+
+  /input-otp@1.5.0(react-dom@19.3.0)(react@19.3.0):
+    resolution: {integrity: sha512-3AcfdW1sNG0FmSA5hHMBXG7jNW5CdcdKs8ln8JOmn6S2SRkoXoJx+2UwC+ZvjflfnOdHJx0SfQ9/YjlxVYLtGQ==}
+    peerDependencies:
+      react: ^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc
+      react-dom: ^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc
+    dependencies:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
     dev: false

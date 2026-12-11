@@ -52,7 +52,7 @@ export function ComputeBillingDetails({
   return (
     <Disclosure defaultOpen={defaultOpen}>
       <DisclosureTrigger>
-        <Button variant="link" size="sm" className={flush ? 'h-auto px-0 py-0.5' : undefined}>
+        <Button variant="link" className={flush ? 'h-auto px-0 py-0.5' : undefined}>
           {t('details')}
         </Button>
       </DisclosureTrigger>

@@ -148,7 +148,7 @@ function ToolMenu({
     <DropdownMenu modal={false}>
       <Hint label={label} side="top">
         <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label={label}>
+          <Button size="icon" variant="ghost" aria-label={label}>
             <Glyph aria-hidden />
           </Button>
         </DropdownMenuTrigger>
@@ -183,7 +183,7 @@ function ColorTool({
     <Popover modal={false}>
       <Hint label={label} side="top">
         <PopoverTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label={label} className="relative">
+          <Button size="icon" variant="ghost" aria-label={label} className="relative">
             <Glyph aria-hidden />
             <span
               aria-hidden
@@ -202,7 +202,7 @@ function ColorTool({
           presetLabel={(hex) => t('colorNamed', { color: hex })}
         />
         <div className="border-t p-1">
-          <Button size="xs" variant="ghost" className="w-full justify-start" onClick={onReset}>
+          <Button variant="ghost" className="w-full justify-start" onClick={onReset}>
             {resetLabel}
           </Button>
         </div>
@@ -239,7 +239,7 @@ export function SheetToolbar({
       <div
         role="toolbar"
         aria-label={t('toolbar')}
-        className="bg-popover pointer-events-auto flex items-center gap-0.5 rounded-lg border p-1 shadow-xs"
+        className="bg-popover pointer-events-auto flex items-center gap-0.5 rounded-xl border p-1 shadow-xs"
       >
         {ask}
       </div>
@@ -306,7 +306,7 @@ export function SheetToolbar({
     <div
       role="toolbar"
       aria-label={t('toolbar')}
-      className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 rounded-lg border p-1 shadow-xs"
+      className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 rounded-xl border p-1 shadow-xs"
     >
       {/* On a narrow screen the format tools scroll; Ask stays in view at the end. */}
       <div className="scrollbar-hide flex min-w-0 items-center gap-0.5 overflow-x-auto">
@@ -406,7 +406,6 @@ export function SheetToolbar({
           <Hint label={t('numberFormat')} side="top">
             <DropdownMenuTrigger asChild>
               <Button
-                size="xs"
                 variant="ghost"
                 aria-label={t('numberFormat')}
                 className="tabular-nums"
@@ -501,7 +500,7 @@ export function SheetToolbar({
 function SheetAskButton({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations('artifacts.sheet');
   return (
-    <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => onOpenChange(!open)}>
+    <Button variant="ghost" aria-expanded={open} onClick={() => onOpenChange(!open)}>
       <SparkleIcon weight="fill" aria-hidden />
       {t('ask')}
     </Button>
@@ -536,7 +535,7 @@ export function SheetAskBar({
     <form
       onSubmit={submit}
       aria-label={t('ask')}
-      className="bg-popover motion-safe:animate-in motion-safe:fade-in-0 focus-within:border-ring/50 pointer-events-auto flex w-full min-w-72 items-center gap-2 rounded-xl border py-2.5 ps-4 pe-3 shadow-xs transition-colors"
+      className="bg-popover motion-safe:animate-in motion-safe:fade-in-0 focus-within:border-ring/50 pointer-events-auto flex w-full min-w-72 items-center gap-2 rounded-2xl border py-2.5 ps-4 pe-3 shadow-xs transition-colors"
     >
       <input
         autoFocus

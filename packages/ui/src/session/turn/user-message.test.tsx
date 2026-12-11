@@ -406,7 +406,7 @@ describe('UserMessage persisted attachments', () => {
     expect(html).toContain('bundle.zip');
     expect(html).toContain('README.md');
     expect(html).toContain('shot.png');
-    expect(html.match(/rounded-md border/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(html.match(/rounded-lg border/g)?.length).toBeGreaterThanOrEqual(3);
     expect(html).toMatch(/datetime="2026-09-01T18:58:54.410Z"/i);
     expect(html.indexOf('bundle.zip')).toBeLessThan(html.indexOf('README.md'));
     expect(html.indexOf('README.md')).toBeLessThan(html.indexOf('shot.png'));
@@ -1331,8 +1331,8 @@ describe('UserMessage member author', () => {
   });
 
   test('under the avatar, the bubble top-right corner is less rounded; without one it stays round', () => {
-    expect(renderWith(MEMBER, true)).toContain('rounded-tr-[calc(var(--radius)-6px)]');
-    expect(renderWith(MEMBER, false)).not.toContain('rounded-tr-[calc(var(--radius)-6px)]');
+    expect(renderWith(MEMBER, true)).toContain('rounded-tr-sm');
+    expect(renderWith(MEMBER, false)).not.toContain('rounded-tr-sm');
   });
 
   test('an author that is not shown: the message is unchanged', () => {
@@ -1344,7 +1344,7 @@ describe('UserMessage member author', () => {
     const reserved = renderWith(undefined, true);
     expect(reserved).not.toContain('data-slot="avatar"');
     expect(reserved).toContain('<span aria-hidden="true" class="size-6 shrink-0"></span>');
-    expect(reserved).toContain('rounded-tr-[calc(var(--radius)-6px)]');
+    expect(reserved).toContain('rounded-tr-sm');
     expect(renderWith(undefined, false)).not.toContain('size-6 shrink-0');
   });
 });

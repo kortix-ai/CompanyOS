@@ -141,7 +141,7 @@ function IndexCard() {
             {rest ? <span className="text-muted-foreground block">{rest}</span> : null}
           </p>
         </div>
-        <ul className="bg-border border-border absolute inset-y-12 right-12 grid aspect-[16/15] grid-cols-2 gap-px overflow-hidden rounded-md border">
+        <ul className="bg-border border-border absolute inset-y-12 right-12 grid aspect-[16/15] grid-cols-2 gap-px overflow-hidden rounded-lg border">
           {STORIES.map((s) => (
             <li key={s.slug} className="bg-background relative">
               {/* eslint-disable-next-line @next/next/no-img-element -- a fixed-size render, not a page image */}

@@ -1,38 +1,41 @@
 /**
- * Bots: `/v1/projects/:projectId/bots/*` (project flag `kortix_bot`).
+ * Bots: `/v1/workspaces/:workspaceId/bots/*` (workspace flag `kortix_bot`).
  *
- * A Bot is the point of contact. People chat with a Bot; nobody chats with an
- * Agent directly. A Bot runs on an Agent (`agent_name`, null = the project
- * default), keeps memory, and does work by starting child sessions that report
- * results back to it.
+ * v1 (Bots = Agents). A Bot IS a primary agent of kortix.yaml
+ * (`agents.<slug>.primary: true`, "Show in sidebar"). `bot_id` is the agent's
+ * slug. Name, description and instructions are the agent's `title`,
+ * `description` and own prompt; who may use it is the agent's IAM grants.
+ * There is no second prompt and no second access model. A non-primary agent
+ * never renders as a Bot. My Kortix, when the workspace has it, is the first
+ * Bot (`builtin: true`).
  *
- * D1. One chat per Bot (`BotChat`). Under the hood the chat is one current
- *   session at a time; the API replaces it when the session can no longer
- *   continue (`generation` + 1) and keeps the older ones
- *   (`previous_session_ids`). There is no other conversation entity.
- * D2. Private by default, shareable. `visibility: 'private'` (default) means
- *   the owner and the invited members (`BotMember`: people or groups) use the
- *   Bot; `'workspace'` means every workspace member does. Everyone who uses
- *   the Bot posts in the same chat, and the Bot replies to every message.
- * D5. Memory has two layers: the shared `bot:<id>` and the caller's personal
- *   `bot:<id>:me` (`BOT_MEMORY_LAYER_KEY_RE`).
- * - Shared work happens in Channels (code name: space). A Bot joins a Channel
- *   as a member (`BotChannel`); every member of the Channel sees that work.
- * - `configure` (edit instructions, agent, channels, members, archive)
- *   belongs to the owner and to workspace admins. `share` (change visibility)
- *   is the same set.
- * - Admins configure a Bot; they read its chat only as a member (or through
- *   account session oversight).
+ * - One chat per (Bot, person) (`BotChat`): a one-to-one DM. Under the hood the
+ *   chat is one current session at a time; the API replaces it when the session
+ *   can no longer continue (`generation` + 1) and keeps the older ones
+ *   (`previous_session_ids`). The agent reads its earlier sessions itself
+ *   (`kortix sessions log`), so nothing is copied over.
+ * - Work the Bot starts runs in background sessions (`BotRun`, trigger
+ *   `child`): the Bot's working sessions.
+ * - Personal or Team: a Personal Bot was created by the caller
+ *   (`personal: true`) and is granted to them alone. Any member may create a
+ *   Personal Bot; a Team Bot (granted to the whole workspace) needs the right
+ *   to write agents.
+ * - `configure` belongs to the Personal Bot's owner and to people who may write
+ *   agents. `share` is the same set.
+ * - Per-agent switches the platform holds (never kortix.yaml):
+ *   `drive_enabled` (the Bot's own Drive folder, `drive_path`, mounted at
+ *   `/drives/agent` in its sessions) and `capabilities` (`BOT_CAPABILITIES`),
+ *   each also needing its workspace flag.
  *
- * Errors: `404 bot_not_found` (missing, archived for a non-configurer, or not
- * visible to the caller), `403 bot_forbidden` (visible but the action needs a
- * right the caller lacks), `400 bot_invalid`, `404 imessage_unavailable`
- * (an iMessage pairing or unpair on a server with no iMessage provider). With
- * the flag off every route answers like any flag-gated route
- * (`requireFeatureFlag`).
+ * v0 routes with no v1 equivalent (`archive`, `unarchive`, `inbox*`,
+ * `channels*`, `members*`, `imessage*`) answer `410 bot_route_retired`.
+ * "Needs you" is one feed for the whole workspace (`needs-you.ts`).
  *
- * One flag, `kortix_bot`. iMessage has no flag of its own: it is on when
- * `kortix_bot` is on and the server has an iMessage provider configured.
+ * Errors: `404 bot_not_found` (no such primary agent, or the caller may not
+ * use it), `403 bot_forbidden` (visible, but the action needs a right the
+ * caller lacks), `400 bot_invalid`, `409 bot_exists` (create: the slug is
+ * taken), `410 bot_route_retired`. With the flag off every route answers like
+ * any flag-gated route (`requireFeatureFlag`).
  */
 import { z } from 'zod';
 
@@ -52,6 +55,8 @@ export const BOT_LIMITS = {
   members_max: 100,
   /** Most older sessions listed in `BotChat.previous_session_ids`. */
   previous_sessions_max: 20,
+  /** Longest `Bot.last_message.text`. */
+  last_message_chars: 160,
 } as const;
 
 /**
@@ -68,6 +73,33 @@ export function botMemoryLayerKey(botId: string, scope: 'bot' | 'mine'): string 
 }
 
 export const BotVisibilitySchema = z.enum(['private', 'workspace']);
+
+/**
+ * runtime_context key on a Bot chat session (v1): how the agent talks in a
+ * one-to-one chat. The box adds it to the system prompt after the agent's own
+ * prompt. Only the API writes it (a person cannot set a `kortix.` key).
+ */
+export const AGENT_CHAT_NOTE_CONTEXT_KEY = 'kortix.agent.chat_note';
+/** Longest `AGENT_CHAT_NOTE_CONTEXT_KEY` value (one runtime_context value is at most 4,096 chars). */
+export const AGENT_CHAT_NOTE_MAX = 4_000;
+
+/**
+ * Experimental capabilities a Bot may use. Each one also needs its workspace
+ * flag: `vault` (agent_vault), `payments` (agent_payments), `browser`
+ * (platinum_browser). Email and phone are channel features, not capabilities.
+ */
+export const BOT_CAPABILITIES = ['vault', 'payments', 'browser'] as const;
+export const BotCapabilitySchema = z.enum(BOT_CAPABILITIES);
+export type BotCapability = z.infer<typeof BotCapabilitySchema>;
+
+/** The last message of the caller's chat with a Bot, for the sidebar row. */
+export const BotLastMessageSchema = z.object({
+  /** Plain text, at most `BOT_LIMITS.last_message_chars`. */
+  text: z.string(),
+  at: z.string(),
+  from: z.enum(['bot', 'person']),
+});
+export type BotLastMessage = z.infer<typeof BotLastMessageSchema>;
 export type BotVisibility = z.infer<typeof BotVisibilitySchema>;
 
 /**
@@ -95,6 +127,12 @@ export const BotSchema = z.object({
   description: z.string(),
   /** Standing instructions a person wrote. The Bot's own learned memory lives in Drive (`memory_paths`). */
   instructions: z.string(),
+  /**
+   * v1: true only when the Bot's prompt file could not be read. `instructions`
+   * is then a blank stand-in, and a PATCH that sets `instructions` answers
+   * `409 bot_prompt_unreadable`. Absent or false: `instructions` is the prompt.
+   */
+  instructions_unavailable: z.boolean().optional(),
   /** The Agent this Bot runs on; null = the project default agent. */
   agent_name: z.string().nullable(),
   owner_user_id: z.string(),
@@ -116,6 +154,35 @@ export const BotSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   archived_at: z.string().nullable(),
+  // ── v1 (Bots = Agents). Optional on the wire type so older readers keep compiling; the v1 API always sends them. ──
+  /** The agent's color from kortix.yaml, for its mark. */
+  color: z.string().nullable().optional(),
+  /** My Kortix: the platform's own agent, listed first, not editable. */
+  builtin: z.boolean().optional(),
+  /** The caller created it as a Personal Bot. */
+  personal: z.boolean().optional(),
+  /** The last message of the caller's chat with it; null before the first one. */
+  last_message: BotLastMessageSchema.nullable().optional(),
+  /** The Bot wrote after the caller last read the chat. */
+  unread: z.boolean().optional(),
+  /** The current session of the caller's chat with it (`BotChat.session_id`); null before the first open, or when the request's credential may not open it. */
+  chat_session_id: z.string().nullable().optional(),
+  /** Open "needs you" items from this Bot's sessions that the caller may decide. */
+  needs_you_count: z.number().int().nonnegative().optional(),
+  /** Working sessions of the caller's chat that are still running. */
+  working_count: z.number().int().nonnegative().optional(),
+  /** Working sessions of the caller's chat, running or finished in the last 30 days. */
+  sessions_count: z.number().int().nonnegative().optional(),
+  /** The Bot's own Drive folder (`/Agents/<slug>`) mounts at `/drives/agent` in its sessions. */
+  drive_enabled: z.boolean().optional(),
+  /** The Drive path of that folder. */
+  drive_path: z.string().optional(),
+  /** The capabilities the Bot may use now: its own list, or every capability whose workspace flag is on when it has none. */
+  capabilities: z.array(BotCapabilitySchema).optional(),
+  /** The Bot has its own capability list (false: it follows the workspace flags). */
+  capabilities_limited: z.boolean().optional(),
+  /** The agent's model pin from kortix.yaml; null = the workspace default. */
+  model: z.string().nullable().optional(),
 });
 export type Bot = z.infer<typeof BotSchema>;
 
@@ -128,6 +195,10 @@ export const BotCreateInputSchema = z.object({
   instructions: z.string().max(BOT_LIMITS.instructions_chars).optional(),
   agent_name: z.string().min(1).nullable().optional(),
   visibility: BotVisibilitySchema.optional(),
+  /** v1: the agent's color. */
+  color: z.string().max(32).nullable().optional(),
+  /** v1: the agent's model pin; null = the workspace default. */
+  model: z.string().max(200).nullable().optional(),
 });
 export type BotCreateInput = z.infer<typeof BotCreateInputSchema>;
 
@@ -136,13 +207,16 @@ const ConnectorSlugSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/, 'a c
 export const BotUpdateInputSchema = BotCreateInputSchema.partial().extend({
   /** The full new list (replaces the old one). Needs `configure`. */
   blocked_connectors: z.array(ConnectorSlugSchema).max(BOT_LIMITS.blocked_connectors_max).optional(),
+  /** v1: mount the Bot's own Drive folder in its sessions. Needs `configure`. */
+  drive_enabled: z.boolean().optional(),
+  /** v1: the full new capability list (replaces the old one). Needs `configure`. */
+  capabilities: z.array(BotCapabilitySchema).max(BOT_CAPABILITIES.length).optional(),
 });
 export type BotUpdateInput = z.infer<typeof BotUpdateInputSchema>;
 
 /**
- * The Bot's one chat, shared by everyone who uses the Bot (D1).
- * `POST .../bots/:botId/chat` gets or creates it and returns the session to
- * open with `useSession`.
+ * The caller's one-to-one chat with a Bot. `POST .../bots/:botId/chat` gets or
+ * creates it and returns the session to open with `useSession`.
  */
 export const BotChatSchema = z.object({
   bot_id: z.string(),
@@ -152,7 +226,7 @@ export const BotChatSchema = z.object({
   generation: z.number().int().positive(),
   /** The chat's older sessions, newest first, at most `BOT_LIMITS.previous_sessions_max`; read-only history. */
   previous_session_ids: z.array(z.string()),
-  /** People in the chat: 1 (the owner) + the member grants (a group counts once); for `workspace`, the workspace's member count. */
+  /** People in the chat. v1: always 1 (a one-to-one chat). */
   member_count: z.number().int().nonnegative(),
 });
 export type BotChat = z.infer<typeof BotChatSchema>;
@@ -365,4 +439,8 @@ export const BOT_ROUTES = {
   imessagePairing: '/bots/:botId/imessage/pairing',
   imessageHandles: '/bots/:botId/imessage/handles',
   imessageHandle: '/bots/:botId/imessage/handles/:handle',
+  /** v1: mark the caller's chat with the Bot read. */
+  read: '/bots/:botId/read',
+  /** v1: the working sessions of all the caller's Bot chats (`BotRunListResponse`), newest first. */
+  allRuns: '/bot-runs',
 } as const;

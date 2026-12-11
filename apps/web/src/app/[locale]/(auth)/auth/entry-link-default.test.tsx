@@ -18,6 +18,7 @@ import { afterEach, expect, jest, mock, test } from 'bun:test';
 import { NextIntlClientProvider } from '@/i18n/use-translations';
 import { type ReactTestInstance, act, create } from 'react-test-renderer';
 import messages from '../../../../../translations/en.json';
+import { inputOtpMock } from '@/test-utils/input-otp-mock';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const preferences = new Map<string, string>();
@@ -86,6 +87,7 @@ mock.module('@/lib/env-config', () => ({
 }));
 const uiToastMock = () => ({ errorToast: () => {} });
 mock.module('@kortix/ui/toast', uiToastMock);
+mock.module('@kortix/ui/input-otp', inputOtpMock);
 const { default: AuthPage } = await import('./page');
 
 async function continueWithEmail(

@@ -1,6 +1,7 @@
 'use client';
 
 import { Badge } from '../../../primitives/badge';
+import { Button } from '../../../primitives/button';
 import Hint from '../../../primitives/hint';
 import { Switch } from '../../../primitives/switch';
 import { Tag } from '../../../primitives/tag';
@@ -168,17 +169,19 @@ export function ModelsTabRow({
       {canWrite && (enabled || hiddenFromPicker) ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="icon"
               disabled={defaults.isUpdating}
               aria-label={tI18nComplete('text43d1a2b807aa', {
                 value0: model.modelName,
               })}
               title={tI18nComplete.raw('textc3b312278ee5')}
-              className="text-muted-foreground hover:text-foreground hover:bg-muted data-[state=open]:bg-muted data-[state=open]:text-foreground flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-[color,background-color] duration-(--duration-normal) disabled:cursor-not-allowed disabled:opacity-50"
+              className="text-muted-foreground hover:text-foreground hover:bg-muted data-[state=open]:bg-muted data-[state=open]:text-foreground"
             >
               <MoreHorizontal className="size-4" />
-            </button>
+            </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-90">
             {hiddenFromPicker && (
@@ -219,7 +222,7 @@ export function ModelsTabRow({
         </DropdownMenu>
       ) : (
         // Keeps the switch lane aligned on rows with no menu.
-        <span aria-hidden className="size-6 shrink-0" />
+        <span aria-hidden className="size-8 shrink-0" />
       )}
       <Switch
         checked={enabled}

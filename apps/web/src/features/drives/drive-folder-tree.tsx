@@ -8,19 +8,16 @@ import { Button } from '@kortix/ui/button';
 import { Home } from '@kortix/ui/internal/icons/home';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { cn } from '@kortix/ui';
-import { CaretRightIcon, FolderSimpleIcon, HardDriveIcon, HardDrivesIcon, HashIcon, UserIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, FolderSimpleIcon, HardDriveIcon, HardDrivesIcon, HashIcon, UserIcon, UsersIcon, GitBranchIcon } from '@phosphor-icons/react';
 import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
-import { driveFolderTest, useHeldDrives } from './drive-explorer-source';
+import { distinguishPeople, driveFolderTest, useHeldDrives } from './drive-explorer-source';
 
 const USERS = '/Users';
 
 type Glyph = ComponentType<{ className?: string }>;
-
-const within = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
-const nameOf = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
 
 /** `/a/b/c` → `['/a', '/a/b', '/a/b/c']`. */
 function ancestors(path: string): string[] {
@@ -28,32 +25,26 @@ function ancestors(path: string): string[] {
   return parts.map((_, i) => `/${parts.slice(0, i + 1).join('/')}`);
 }
 
-/**
- * Beside the folder in view: My files. With `shared_drives` on, also the
- * shared Drives the caller reaches through an agent they may use and, for an
- * admin (`manage` at the top), the whole Drive as one tree under the project.
- * A folder lists its visible files and folders when expanded. The folders
- * on the way to the one in view expand automatically; only confirmed empty
- * folders lose their caret.
- */
+/** One navigation over the server-filtered Drive listings and the permitted Repo source. */
 export function DriveFolderTree({
   drive,
-  rootLabel,
   path,
   onOpen,
+  repo,
 }: {
   drive: Drive;
-  rootLabel: string;
+  repo?: { active: boolean; onOpen: () => void };
   path: string;
   onOpen: (path: string) => void;
 }) {
   const t = useTranslations('drives');
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(['/', ...ancestors(path)]));
+  const tSidebar = useTranslations('sidebar');
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(ancestors(path)));
   const [leaves, setLeaves] = useState<ReadonlySet<string>>(() => new Set());
   // Moving to a folder (from the grid, a link, the breadcrumb) opens its way here too.
   useEffect(() => {
     setExpanded((prev) => {
-      const way = ['/', ...ancestors(path).slice(0, -1)];
+      const way = ancestors(path).slice(0, -1);
       if (way.every((p) => prev.has(p))) return prev;
       return new Set([...prev, ...way]);
     });
@@ -80,11 +71,8 @@ export function DriveFolderTree({
     [],
   );
   const personal = drive.personalFolder;
-  const sharedOn = !!drive.sharedDrives;
-  const shared = sharedOn ? (drive.sharedWithMe ?? []) : [];
-  const admin = sharedOn && drive.access === 'manage';
   const isDrive = useMemo(() => driveFolderTest(drive.sharedWithMe), [drive.sharedWithMe]);
-  const tree = { drive, isDrive, current: path, expanded, leaves, onToggle: toggle, onLeaf: markLeaf, onOpen };
+  const tree = { drive, isDrive, current: repo?.active ? null : path, expanded, leaves, onToggle: toggle, onLeaf: markLeaf, onOpen };
 
   return (
     // Absolute, so the tree scrolls by itself and never sets the page's height:
@@ -92,31 +80,16 @@ export function DriveFolderTree({
     // clips it, so neither the tree nor the grid could scroll. The host draws
     // the column (`DriveTreeColumn` in files-view.tsx).
     <nav aria-label={t('folderTree')} className="absolute inset-0 space-y-4 overflow-y-auto p-2">
+      {personal ? (
+        <ul className="space-y-0.5">
+          <PlaceRow icon={Home} label={t('myDrive')} active={!repo?.active && path === personal} onClick={() => onOpen(personal)} />
+        </ul>
+      ) : null}
       <ul className="space-y-0.5">
-        {personal ? (
-          <PlaceRow icon={Home} label={t('myDrive')} active={within(path, personal)} onClick={() => onOpen(personal)} />
-        ) : null}
+        <PlaceRow icon={HardDrivesIcon} label={t('allFiles')} active={!repo?.active && path === '/'} onClick={() => onOpen('/')} />
+        <TreeChildren {...tree} parent="/" />
+        {repo ? <PlaceRow icon={GitBranchIcon} label={tSidebar('repo')} active={repo.active} onClick={repo.onOpen} /> : null}
       </ul>
-      {shared.length > 0 ? (
-        <section className="space-y-1">
-          <p className="text-muted-foreground px-2 text-xs">{t('drivesSection')}</p>
-          <ul className="space-y-0.5">
-            {shared.map((f) => (
-              <PlaceRow key={f.path} icon={HardDriveIcon} label={nameOf(f.path)} active={within(path, f.path)} onClick={() => onOpen(f.path)} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      {admin ? (
-        <section className="space-y-1">
-          <p className="text-muted-foreground px-2 text-xs">{t('allFiles')}</p>
-          <ul role="tree" aria-label={t('allFiles')} className="space-y-0.5">
-            <TreeRow {...tree} path="/" name={rootLabel} icon={HardDrivesIcon}>
-              <TreeChildren {...tree} parent="/" />
-            </TreeRow>
-          </ul>
-        </section>
-      ) : null}
     </nav>
   );
 }
@@ -128,9 +101,9 @@ function PlaceRow({ icon: Icon, label, active, onClick }: { icon: Glyph; label: 
       <button
         type="button"
         onClick={onClick}
-        aria-current={active ? 'page' : undefined}
+        aria-current={active ? 'location' : undefined}
         className={cn(
-          'duration-fast flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors',
+          'duration-fast flex h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors',
           active ? 'bg-active text-foreground font-medium' : 'text-foreground hover:bg-hover',
         )}
       >
@@ -145,7 +118,7 @@ interface TreeProps {
   drive: Drive;
   /** The folder is a drive of its own (see `driveFolderTest`). */
   isDrive: (path: string) => boolean;
-  current: string;
+  current: string | null;
   expanded: ReadonlySet<string>;
   leaves: ReadonlySet<string>;
   onToggle: (path: string) => void;
@@ -157,13 +130,13 @@ function TreeChildren({ parent, ...tree }: TreeProps & { parent: string }) {
   const t = useTranslations('drives');
   const { drive, onLeaf } = tree;
   const list = useDriveFolder(drive.driveId, parent);
-  // The top lists drives only: a holder (`/Users`, …) gives way to the drives it holds.
+  // People stay under Users; other holder folders give way to their named drives.
   const held = useHeldDrives(drive.driveId, parent === '/' ? list.data?.entries : undefined);
   const listed = parent === '/' ? held.entries : list.data?.entries;
   const openFileWithList = useFilesStore((s) => s.openFileWithList);
   const selectedFilePath = useFilesStore((s) => s.selectedFilePath);
-  const entries = (listed ?? [])
-    .filter((e) => !e.name.startsWith('.'))
+  const entries = (parent === USERS ? distinguishPeople(listed ?? []) : listed ?? [])
+    .filter((e) => e.type !== 'symlink' && !e.name.startsWith('.'))
     // Drives, then folders, then files: as the grid and the list order them.
     .sort(
       (a, b) =>
@@ -175,19 +148,19 @@ function TreeChildren({ parent, ...tree }: TreeProps & { parent: string }) {
   const files = entries.filter((e) => e.type !== 'dir').map((e) => e.path);
   // Loading and failed refreshes never turn an unknown folder into a leaf.
   useEffect(() => {
-    onLeaf(parent, loaded && entries.length === 0);
+    if (parent !== '/') onLeaf(parent, loaded && entries.length === 0);
   }, [loaded, entries.length, parent, onLeaf]);
   if (list.isLoading || (list.isSuccess && !listed && !held.error)) {
     return (
       <li className="py-1 pl-6">
-        <Skeleton className="h-5 w-3/4 rounded-sm" />
+        <Skeleton className="h-5 w-3/4 rounded-md" />
       </li>
     );
   }
   if (list.isError || held.error) {
     return (
       <li>
-        <ErrorState size="sm" title={t('loadError')} action={<Button variant="outline" size="sm" onClick={() => void list.refetch()}>{t('retry')}</Button>} />
+        <ErrorState size="sm" title={t('loadError')} action={<Button variant="outline" onClick={() => { void list.refetch(); if (held.error) void held.retry(); }}>{t('retry')}</Button>} />
       </li>
     );
   }
@@ -196,12 +169,16 @@ function TreeChildren({ parent, ...tree }: TreeProps & { parent: string }) {
       {entries.map((e) => {
         if (e.type !== 'dir') {
           return (
-            <li key={e.path} role="treeitem" aria-selected={selectedFilePath === e.path}>
+            <li key={e.path}>
               <button
                 type="button"
                 title={e.name}
-                onClick={() => openFileWithList(e.path, files, files.indexOf(e.path))}
-                className="text-foreground hover:bg-hover flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-2 pl-6 text-left text-sm"
+                aria-current={tree.current && selectedFilePath === e.path ? 'true' : undefined}
+                onClick={() => {
+                  if (tree.current === null) tree.onOpen(parent);
+                  openFileWithList(e.path, files, files.indexOf(e.path));
+                }}
+                className="text-foreground hover:bg-hover flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg pr-2 pl-6 text-left text-sm"
               >
                 {getFileIcon(e.name, { className: 'text-muted-foreground size-4 shrink-0' })}
                 <span className="truncate">{e.name}</span>
@@ -213,7 +190,7 @@ function TreeChildren({ parent, ...tree }: TreeProps & { parent: string }) {
         const channel = e.name.startsWith('#');
         const icon = folderGlyph(e.path, { mine, channel, drive: tree.isDrive(e.path) });
         return (
-          <TreeRow key={e.path} {...tree} path={e.path} name={mine ? t('treeYou', { name: e.name }) : channel ? e.name.slice(1) : e.name} icon={icon}>
+          <TreeRow key={e.path} {...tree} path={e.path} name={e.path === USERS ? t('users') : mine ? t('treeYou', { name: e.name }) : channel ? e.name.slice(1) : e.name} icon={icon}>
             <TreeChildren {...tree} parent={e.path} />
           </TreeRow>
         );
@@ -224,6 +201,7 @@ function TreeChildren({ parent, ...tree }: TreeProps & { parent: string }) {
 
 /** Your own folder, people, a channel, a person's drive, a drive, or a folder. */
 function folderGlyph(path: string, is: { mine: boolean; channel: boolean; drive: boolean }): Glyph {
+  if (path === USERS) return UsersIcon;
   if (is.mine) return Home;
   if (is.channel) return HashIcon;
   if (is.drive) return path.startsWith(`${USERS}/`) ? UserIcon : HardDriveIcon;
@@ -246,10 +224,10 @@ function TreeRow({
   const open = expanded.has(path) && !leaf;
   const active = current === path;
   return (
-    <li role="treeitem" aria-expanded={leaf ? undefined : open} aria-selected={active}>
+    <li>
       <div
         className={cn(
-          'duration-fast flex h-7 min-w-0 items-center rounded-md transition-colors',
+          'duration-fast flex h-7 min-w-0 items-center rounded-lg transition-colors',
           active ? 'bg-active text-foreground font-medium' : 'text-foreground hover:bg-hover',
         )}
       >
@@ -258,6 +236,7 @@ function TreeRow({
         ) : (
           <button
             type="button"
+            aria-expanded={open}
             aria-label={open ? t('treeCollapse', { name }) : t('treeExpand', { name })}
             onClick={() => onToggle(path)}
             className="text-muted-foreground flex size-6 shrink-0 items-center justify-center"
@@ -273,6 +252,7 @@ function TreeRow({
           }}
           className="flex h-full min-w-0 flex-1 items-center gap-1.5 pr-2 text-left text-sm"
           title={name}
+          aria-current={active ? 'page' : undefined}
         >
           <Icon className="text-muted-foreground size-4 shrink-0" />
           <span className="truncate">{name}</span>
@@ -280,7 +260,7 @@ function TreeRow({
       </div>
       {/* Mounted while expanded, also for a folder still loading: its listing decides the caret. */}
       {expanded.has(path) ? (
-        <ul role="group" className={cn('space-y-0.5 pl-3', leaf && 'hidden')}>
+        <ul className={cn('space-y-0.5 pl-3', leaf && 'hidden')}>
           {children}
         </ul>
       ) : null}

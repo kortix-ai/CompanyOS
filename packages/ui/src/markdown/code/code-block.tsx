@@ -91,7 +91,7 @@ export function HighlightedCode({
   return <code className="font-mono text-sm leading-[1.65] whitespace-pre">{children}</code>;
 }
 
-// Flat code card: rounded-lg surface, dashed header (language + copy), highlighted body.
+// Flat code card: rounded-xl surface, dashed header (language + copy), highlighted body.
 export function CodeBlock({
   code,
   language,
@@ -138,7 +138,7 @@ export function CodeBlock({
   return (
     <figure
       className={cn(
-        'group not-prose bg-card dark:bg-muted relative my-5 overflow-hidden rounded-md border',
+        'group not-prose bg-card dark:bg-muted relative my-5 overflow-hidden rounded-lg border',
         className,
       )}
     >
@@ -155,7 +155,7 @@ export function CodeBlock({
         ref={scrollRef}
         className={cn(
           'bg-popover max-h-[520px] overflow-auto px-4 py-2.5 tracking-tight',
-          'text-foreground rounded-t-sm font-mono text-xs leading-[1.65]',
+          'text-foreground rounded-t-md font-mono text-xs leading-[1.65]',
           '[&_code]:border-none [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-xs',
           '[&_.shiki]:!bg-transparent [&_span]:border-none [&_span]:!bg-transparent [&_span]:outline-none',
         )}

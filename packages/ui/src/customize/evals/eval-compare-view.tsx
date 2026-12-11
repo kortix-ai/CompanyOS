@@ -65,7 +65,7 @@ export function EvalCompareView({ projectId, jobIds }: { projectId: string; jobI
           size="sm"
           title={t('compareNeedsTwo')}
           action={
-            <Button asChild size="sm" variant="outline">
+            <Button asChild variant="outline">
               <Link href={evalJobsHref(projectId)}>{t('jobsTitle')}</Link>
             </Button>
           }
@@ -76,7 +76,7 @@ export function EvalCompareView({ projectId, jobIds }: { projectId: string; jobI
           title={t('loadError')}
           description={query.error instanceof Error ? query.error.message : undefined}
           action={
-            <Button size="sm" variant="outline" onClick={() => query.refetch()}>
+            <Button variant="outline" onClick={() => query.refetch()}>
               {t('retry')}
             </Button>
           }
@@ -84,8 +84,8 @@ export function EvalCompareView({ projectId, jobIds }: { projectId: string; jobI
       ) : !data ? (
         <div className="flex flex-col gap-3" aria-busy>
           <Skeleton className="h-7 w-72" />
-          <Skeleton className="h-24 w-full rounded-md" />
-          <Skeleton className="h-64 w-full rounded-md" />
+          <Skeleton className="h-24 w-full rounded-lg" />
+          <Skeleton className="h-64 w-full rounded-lg" />
         </div>
       ) : (
         <>
@@ -224,7 +224,7 @@ function Cell({ cell }: { cell: WorkspaceEvalCompareCell }) {
     );
   const tint = cell.pass_rate === 1 ? 'bg-kortix-green/15' : cell.pass_rate === 0 ? 'bg-kortix-red/15' : 'bg-kortix-orange/15';
   return (
-    <span className={cn('inline-flex items-baseline gap-1.5 rounded-sm px-1.5 py-0.5 tabular-nums', tint)}>
+    <span className={cn('inline-flex items-baseline gap-1.5 rounded-md px-1.5 py-0.5 tabular-nums', tint)}>
       <span className="text-foreground text-sm font-medium">{percent(cell.pass_rate)}</span>
       {cell.n > 1 ? <span className="text-muted-foreground text-xs">{`${cell.n_passed}/${cell.n}`}</span> : null}
     </span>

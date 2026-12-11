@@ -102,7 +102,7 @@ export function PlanCard({ state }: { state: AccountState }) {
   const credits = currentPlanCredits(state);
 
   return (
-    <div className="bg-popover rounded-md border">
+    <div className="bg-popover rounded-lg border">
       {/* Same geometry as the balance card on the Credits pane — label, hero
           line, qualifier, with the status opposite it — so hopping between the
           two sibling panes does not move the eye. `items-center`: the left
@@ -316,7 +316,7 @@ export function PlanChanger({
         <p className="text-muted-foreground text-xs">{t('description')}</p>
       </div>
       {scheduled ? (
-        <div className="bg-muted flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md px-3 py-2">
+        <div className="bg-muted flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg px-3 py-2">
           <p className="text-foreground min-w-0 flex-1 text-xs">
             {t('scheduledNotice', {
               amount: formatWholeUsd(scheduled.monthlyUsd, locale),
@@ -324,7 +324,6 @@ export function PlanChanger({
             })}
           </p>
           <Button
-            size="sm"
             variant="outline"
             disabled={isPending || currentUsd === null}
             onClick={() => apply(currentUsd, 'keep')}
@@ -344,7 +343,6 @@ export function PlanChanger({
           {hint}
         </p>
         <Button
-          size="sm"
           className="gap-1.5"
           disabled={actionDisabled}
           onClick={() => apply(monthlyUsd)}

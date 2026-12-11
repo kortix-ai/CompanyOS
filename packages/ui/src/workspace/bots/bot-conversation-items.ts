@@ -1,5 +1,6 @@
-import { parseNoticeBatch, parseSubagentNotice, toolKind, type BotRun, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
-import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, removeSpans } from '@kortix/shared';
+import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
+import type { KortixSendError } from '@kortix/sdk/react';
+import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, parseSessionAttachmentRef, removeSpans } from '@kortix/shared';
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
@@ -20,10 +21,27 @@ import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '.
  *           its goal, its status and how long it has run (`withTasks`)
  */
 export type ConversationItem =
-  | { kind: 'person'; key: string; text: string; at: string; sender: BotSender | null; blocks?: readonly SessionLogBlock[] }
+  | {
+      kind: 'person';
+      key: string;
+      text: string;
+      at: string;
+      sender: BotSender | null;
+      blocks?: readonly SessionLogBlock[];
+      /** The message did not send: the typed send error, or null when the server gave up without one. */
+      unsent?: KortixSendError | null;
+    }
   | { kind: 'bot'; key: string; text: string; at: string; streaming: boolean }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
-  | { kind: 'failed'; key: string; at: string }
+  | {
+      kind: 'failed';
+      key: string;
+      at: string;
+      /** The run's own error, when it gave one. */
+      error?: ReplyFailure;
+      /** The person message the failed reply answers (its `reply_to`), when the log names it. */
+      prompt?: string;
+    }
   | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport; subagents?: number };
 
 /**
@@ -62,6 +80,9 @@ function personRaw(message: SessionLogMessage): string | null {
   if (isBotHandoff(raw.trimStart())) return null;
   return raw;
 }
+
+/** A file part the runtime never received (pi's `undelivered_file` harness block). */
+const isUndeliveredFile = (block: SessionLogBlock) => block.type === 'harness' && block.kind === 'undelivered_file';
 
 /** Whether a prompt carries files: an attachment block, a harness file mention, or a `<file>` tag in its text. */
 function carriesFiles(message: SessionLogMessage, raw: string): boolean {
@@ -182,7 +203,8 @@ export function conversationItems(messages: readonly SessionLogMessage[]): Conve
           text: person.text,
           at: messageTime(message.created_at),
           sender: person.sender,
-          ...(person.files ? { blocks: message.blocks } : {}),
+          // A file the runtime never received draws nothing, but its block stays: Retry reads it.
+          ...(person.files || message.blocks.some(isUndeliveredFile) ? { blocks: message.blocks } : {}),
         });
       continue;
     }
@@ -241,11 +263,22 @@ export function conversationItems(messages: readonly SessionLogMessage[]): Conve
       unanswered = false;
       failedSince = null;
     }
-    if (!said && message.status === 'error') items.push({ kind: 'failed', key: `${message.message_id}:failed`, at });
+    if (!said && message.status === 'error') items.push({ kind: 'failed', key: `${message.message_id}:failed`, at, ...failureOf(message), ...answers(message) });
   }
   if (unanswered && failedSince && items[items.length - 1]?.kind !== 'failed')
-    items.push({ kind: 'failed', key: `${failedSince.message_id}:failed`, at: messageTime(failedSince.completed_at, failedSince.created_at) });
+    items.push({
+      kind: 'failed',
+      key: `${failedSince.message_id}:failed`,
+      at: messageTime(failedSince.completed_at, failedSince.created_at),
+      ...failureOf(failedSince),
+      ...answers(failedSince),
+    });
   return items;
+}
+
+/** The person message an assistant message answers, as a failed item names it. */
+function answers(message: SessionLogMessage): { prompt?: string } {
+  return message.reply_to ? { prompt: message.reply_to } : {};
 }
 
 /** A quiet run of at least this long between two items starts a new time line (ms). */
@@ -342,6 +375,126 @@ export function lastPersonText(items: readonly ConversationItem[], viewerId?: st
   return null;
 }
 
+/** The session a Retry sends to: the prompt route accepts only an attachment reference saved in it. */
+export type RetryTarget = { projectId: string; sessionId: string };
+
+/** A file a Retry sends again: an attachment of the original message, by its stored reference. */
+export type RetryFile = { type: 'file'; mime: string; url: string; filename?: string };
+
+/**
+ * What Retry on a failed reply sends: the original message's text (its
+ * `<file>` tags kept) and its attachments. `label` and `blocks` are what its
+ * bubble draws: the original message's text and files.
+ */
+export interface RetryPrompt {
+  text: string;
+  files: RetryFile[];
+  label: string;
+  blocks?: readonly SessionLogBlock[];
+}
+
+/**
+ * What Retry on the failed reply `failedKey` sends, `'reattach'` when only a
+ * file of the prompt cannot be sent again (the person attaches it again), or
+ * null when Retry does not show. The prompt is the person message the reply names (`reply_to`);
+ * a reply that names none answers the nearest person message above it, as
+ * the session log groups a turn. Null when: a later failed reply or a later
+ * person message follows (only the last failure retries), the named prompt is
+ * not in the chat, it is someone else's, or it never sent (`unsent`). Pure.
+ */
+export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: string, target: RetryTarget, viewerId?: string | null, shared = false): RetryPrompt | 'reattach' | null {
+  const at = items.findIndex((item) => item.key === failedKey);
+  const failed = items[at];
+  if (!failed || failed.kind !== 'failed') return null;
+  if (items.slice(at + 1).some((item) => item.kind === 'person' || item.kind === 'failed')) return null;
+  let prompt: ConversationItem | undefined;
+  if (failed.prompt) prompt = items.slice(0, at).find((item) => item.kind === 'person' && item.key === failed.prompt);
+  else prompt = items.slice(0, at).findLast((item) => item.kind === 'person');
+  if (!prompt || prompt.kind !== 'person' || sideOf(prompt, viewerId, shared) !== 'person' || prompt.unsent !== undefined) return null;
+  return retryParts(prompt, target);
+}
+
+/**
+ * A person message as it can be sent again: the text it carried without the
+ * sender line (the API stamps a new one) and `<kortix_system>` blocks, with
+ * its `<file>` tags, and each attachment by its stored reference. `'reattach'`
+ * when a file has no reference to send again: an attachment with no reference the
+ * prompt route accepts (`parseSessionAttachmentRef`, saved in `target`; a
+ * `blob:` preview cannot be sent), a file the runtime never received
+ * (`undelivered_file`), or a harness file mention. Null when nothing is left
+ * to send. Pure.
+ */
+function retryParts(item: Extract<ConversationItem, { kind: 'person' }>, target: RetryTarget): RetryPrompt | 'reattach' | null {
+  if (!item.blocks) return { text: item.text, files: [], label: item.text };
+  const files: RetryFile[] = [];
+  for (const block of item.blocks) {
+    if ((block.type === 'harness' && block.kind === 'file') || isUndeliveredFile(block)) return 'reattach';
+    if (block.type !== 'attachment') continue;
+    const url = [block.ref, block.url].find((ref) => savedIn(ref, target));
+    if (!url || !block.mime?.trim()) return 'reattach';
+    files.push({ type: 'file', mime: block.mime, url, ...(block.name ? { filename: block.name } : {}) });
+  }
+  const raw = item.blocks.flatMap((block) => (block.type === 'text' && !block.synthetic ? [block.text] : [])).join('\n');
+  const text = stripKortixSystemTags(raw).replace(SENDER_TAGS, '').trim();
+  if (!text && files.length === 0) return null;
+  return { text, files, label: item.text, blocks: item.blocks };
+}
+
+/** A reference the prompt route accepts for `target`: the shared parser, and the same session. */
+function savedIn(ref: string | undefined, target: RetryTarget): boolean {
+  const scope = parseSessionAttachmentRef(ref);
+  return !!scope && scope.projectId === target.projectId && scope.sessionId === target.sessionId;
+}
+
+/** Every sender line in a prompt's text: first on a prompt with text, last on a prompt of files only. */
+const SENDER_TAGS = /<kortix_sender\b[^>]*\/>\n?/g;
+
+/** An inbox row's ids: the send's own name, and the ids it went under (`SessionPrompt`). */
+type InboxIds = { client_message_id: string; message_id: string; wire_message_id?: string | null };
+/** A delivered row's ids (`SessionSentPrompt`): the log's id, the id it was sent under, and the send's own name. */
+type SentIds = { message_id: string; wire_message_id?: string | null; client_message_id?: string | null };
+/** A recent send's id pairing (`useSessionPrompts().paired`): the send's own name, the log's id, the id it was sent under. */
+type PairIds = { client_message_id: string; message_id: string; wire_message_id?: string | null };
+
+/**
+ * Every id each send has gone under, by its `clientMessageId`. Each send of
+ * this view names its own wire id from the start (`sends`), so a send first
+ * seen as delivered, or already in the log, still matches. The inbox row
+ * names the wire id, and the id the log holds it under once the server places
+ * it. A `sent` row pairs the send's `client_message_id` with the log's id
+ * until the log holds it. A `paired` row keeps that pairing for a grace after
+ * the log holds it, so a send first seen after the journal under a re-minted
+ * id still matches; it pairs only a send this view knows, never another
+ * person's. An older API sends no client id: a `sent` row then pairs by the
+ * wire id. The pairs are kept: they outlive the rows. Returns `known` itself
+ * when nothing is new. Pure.
+ */
+export function learnSendIds(
+  known: ReadonlyMap<string, ReadonlySet<string>>,
+  prompts: readonly InboxIds[],
+  sent: readonly SentIds[],
+  sends: readonly { id: string; wire: string }[] = [],
+  paired: readonly PairIds[] = [],
+): ReadonlyMap<string, ReadonlySet<string>> {
+  let next: Map<string, Set<string>> | null = null;
+  const add = (client: string, ids: readonly (string | null | undefined)[]) => {
+    const have = (next ?? known).get(client);
+    const fresh = ids.filter((id): id is string => !!id && !have?.has(id));
+    if (fresh.length === 0) return;
+    next ??= new Map([...known].map(([key, value]) => [key, new Set(value)]));
+    next.set(client, new Set([...(have ?? []), ...fresh]));
+  };
+  for (const send of sends) add(send.id, [send.wire]);
+  for (const p of prompts) if (p.client_message_id) add(p.client_message_id, [p.message_id, p.wire_message_id]);
+  for (const s of sent) {
+    if (s.client_message_id) add(s.client_message_id, [s.message_id, s.wire_message_id]);
+    for (const [client, ids] of next ?? known)
+      if (ids.has(s.message_id) || (s.wire_message_id && ids.has(s.wire_message_id))) add(client, [s.message_id, s.wire_message_id]);
+  }
+  for (const p of paired) if ((next ?? known).has(p.client_message_id)) add(p.client_message_id, [p.message_id, p.wire_message_id]);
+  return next ?? known;
+}
+
 // ── Replies ─────────────────────────────────────────────────────────────────
 //
 // A reply carries the message it answers as a leading `<reply_context>` block,
@@ -396,14 +549,14 @@ export function parseReply(text: string): { quote: string | null; text: string }
 
 /**
  * The corners of one bubble in a run from the same side: the run's outer
- * corners are round (`rounded-xl`), the joins between bubbles small
- * (`rounded-sm`). A bubble on its own is round all over.
+ * corners are round (`rounded-2xl`), the joins between bubbles small
+ * (`rounded-md`). A bubble on its own is round all over.
  */
 export function bubbleCorners(index: number, count: number): string {
-  if (count <= 1) return 'rounded-xl';
-  if (index === 0) return 'rounded-t-xl rounded-b-sm';
-  if (index === count - 1) return 'rounded-t-sm rounded-b-xl';
-  return 'rounded-sm';
+  if (count <= 1) return 'rounded-2xl';
+  if (index === 0) return 'rounded-t-2xl rounded-b-md';
+  if (index === count - 1) return 'rounded-t-md rounded-b-2xl';
+  return 'rounded-md';
 }
 
 
@@ -500,4 +653,65 @@ export function taskReports(messages: readonly SessionLogMessage[]): Map<string,
     }
   }
   return reports;
+}
+
+/**
+ * Why a reply failed, as the session page's error row reads it
+ * (`TurnErrorDisplay`): the gateway's sentence, its structured fields and
+ * the technical text behind them.
+ */
+export interface ReplyFailure {
+  /** The gateway's sentence, else the error's own text. */
+  text: string;
+  /** The daemon's classification (`TurnErrorCode`), when it gave one. */
+  code?: string;
+  details?: GatewayErrorDetails;
+  /** The technical text behind `text`, when it says more. */
+  raw?: string;
+  /** Sending again can work (`failureIsTransient`). */
+  transient: boolean;
+}
+
+/** The failed item's error. An aborted turn, or one with no error text, gives none. */
+function failureOf(message: SessionLogMessage): { error?: ReplyFailure } {
+  const raw = message.error?.message?.trim();
+  const code = message.error?.code;
+  if (!raw || /abort/i.test(code ?? '')) return {};
+  const details = extractGatewayErrorDetails(raw);
+  const text = details?.message || unwrapError(raw);
+  return {
+    error: {
+      text,
+      ...(code ? { code } : {}),
+      ...(details ? { details } : {}),
+      ...(raw !== text ? { raw } : {}),
+      transient: failureIsTransient({ code, details, text }),
+    },
+  };
+}
+
+/** Daemon codes a second try cannot get past: the person fixes a key, credits, a plan or the message. */
+const LASTING_CODES = new Set(['auth', 'credits', 'context_length', 'output_length']);
+/** The Kortix credit and plan sentences (`TurnErrorDisplay` shows them as a top-up or an upgrade card). */
+const LASTING_TEXT = /credit|free usage|subscri|budget|billing/i;
+
+/**
+ * A failure that sending again can get past: a rate limit, a timeout, an
+ * upstream 5xx or a dropped connection. Not a missing or refused provider key,
+ * no credits, a plan limit or a message too long: Retry fails the same way
+ * there, and the error row carries the fix. Pure.
+ */
+export function failureIsTransient({ code, details, text }: { code?: string; details?: Pick<GatewayErrorDetails, 'code' | 'upstreamStatus'>; text: string }): boolean {
+  if (code && LASTING_CODES.has(code)) return false;
+  // Every provider code is a setup the person fixes, except a pool cooling down, which clears by itself.
+  if (details?.code?.startsWith('provider_') && details.code !== 'provider_pool_rate_limited') return false;
+  const status = details?.upstreamStatus;
+  if (status !== undefined && status !== 408 && status !== 429 && status < 500) return false;
+  return !LASTING_TEXT.test(text);
+}
+
+/** A send the server refused or never got, as `failureIsTransient` reads it: billing and a missing connector last. Pure. */
+export function sendFailureIsTransient(error: Pick<KortixSendError, 'kind' | 'message' | 'gateway'>): boolean {
+  if (error.kind === 'billing' || error.kind === 'connector') return false;
+  return failureIsTransient({ details: error.gateway, text: error.message });
 }

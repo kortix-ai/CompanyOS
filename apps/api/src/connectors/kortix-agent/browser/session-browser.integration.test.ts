@@ -4,7 +4,9 @@
  * fake (`setPlatinumBrowsersFetchForTests`); the rows, the compute meter, the
  * wallet and the sweep are real.
  *
- * Proves: the flag off answers `local` and asks Platinum nothing; the first
+ * Proves: the flag off answers `local` and asks Platinum nothing; with
+ * `kortix_bot` on, an agent whose capability list leaves out `browser` answers
+ * `local` (`agent_off`) and asks Platinum nothing; the first
  * launch creates one restricted-CDP browser with no profile, the workspace
  * defaults (the datacenter network, headless, idle and longest-run timeouts)
  * and opens a `browser` compute window on the session; the next launch reuses
@@ -36,7 +38,7 @@ Object.assign(process.env, {
 });
 process.env.API_KEY_SECRET ||= 'session-browser-test-secret-0123456789abcdef';
 
-const { agentConnectorAccess, browserAccountRuns, browserAccounts, connectorActions, connectorConnections, connectors, creditAccounts, creditLedger, projectSessions, sandboxComputeSessions, sessionSandboxes } =
+const { agentConnectorAccess, agentProfiles, browserAccountRuns, browserAccounts, connectorActions, connectorConnections, connectors, creditAccounts, creditLedger, projectSessions, sandboxComputeSessions, sessionSandboxes } =
   await import('@kortix/db');
 const { and, eq, isNull, sql } = await import('drizzle-orm');
 const { db } = await import('../../../shared/db');
@@ -178,6 +180,9 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
 });
 
 let project: import('../../../__tests__/helpers/integration-fixtures').SeededProject;
+/** A workspace with `kortix_bot` on: per-agent capability lists apply. Same account as `project`. */
+let botProject: import('../../../__tests__/helpers/integration-fixtures').SeededProject;
+const BOT_ON = { experimental: { platinum_browser: true, kortix_bot: true } };
 let attended: string;
 let unattended: string;
 
@@ -210,6 +215,7 @@ beforeAll(async () => {
   await db.update(projectSessions).set({ origin: 'trigger', initiatorType: 'trigger' }).where(eq(projectSessions.sessionId, unattended));
   await seedBox(attended, 'active');
   await seedBox(unattended, 'active');
+  botProject = await fixtures.seedProject(`session-browser-bot-${crypto.randomUUID().slice(0, 8)}`, { accountId: project.account_id, metadata: BOT_ON });
 });
 
 afterAll(async () => {
@@ -220,7 +226,7 @@ afterAll(async () => {
   await db.delete(sessionSandboxes).where(eq(sessionSandboxes.accountId, project.account_id));
   await db.delete(creditLedger).where(eq(creditLedger.accountId, project.account_id));
   await db.delete(creditAccounts).where(eq(creditAccounts.accountId, project.account_id));
-  await fixtures.removeSeeded([project]);
+  await fixtures.removeSeeded([botProject, project]);
 });
 
 test('flag off: the in-sandbox Chromium, and Platinum is never asked', async () => {
@@ -228,6 +234,17 @@ test('flag off: the in-sandbox Chromium, and Platinum is never asked', async () 
   expect(await launch(attended, { experimental: { platinum_browser: false } })).toMatchObject({ kind: 'local', reason: 'flag_off' });
   expect(calls.length).toBe(before);
   expect(await openRun(attended)).toBeNull();
+});
+
+test('kortix_bot on: an agent whose capability list leaves out browser gets the in-sandbox Chromium, and Platinum is never asked', async () => {
+  const sessionId = await fixtures.seedSession(botProject, USER);
+  const [session] = await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId));
+  await db.insert(agentProfiles).values({ projectId: botProject.project_id, agentName: session!.agentName, capabilities: ['vault'] });
+  const before = calls.length;
+  const answer = await launchSessionBrowser({ projectId: botProject.project_id, accountId: botProject.account_id, sessionId, userId: USER, projectMetadata: BOT_ON, mayUseAccount: async () => true });
+  expect(answer).toMatchObject({ kind: 'local', reason: 'agent_off' });
+  expect(calls.length).toBe(before);
+  expect(await openRun(sessionId)).toBeNull();
 });
 
 test('first launch: one restricted browser with the workspace defaults, metered as a browser on the session', async () => {

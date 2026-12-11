@@ -16,6 +16,7 @@ import type { ConnectorAuthDiscovery } from './auth-discovery';
 import type { ConnectorAuth } from './call';
 import type { GatewayDeps } from './gateway';
 import type { PolicyArgCondition } from '@kortix/manifest-schema';
+import type { BotCapability } from '@kortix/api-contract';
 import type { ConfigWriterRef } from '../projects/surface';
 export interface ConnectorPrincipal {
   userId: string;
@@ -49,6 +50,9 @@ export interface ConnectorPrincipal {
    *  (KRTX-4643). An inherited call runs under the same policy set the
    *  ancestor's own calls run under (`callPolicySetOf`). */
   inheritedGrants?: (AgentGrant | null)[];
+  /** Bots v1: capabilities this session's agent is not given although their
+   *  workspace flag is on (`sessionWithheldCapabilities`). Empty: no limit. */
+  withheldCapabilities?: readonly BotCapability[];
   /**
    * The account THIS call asked to run as (`account` in the call body), by
    * connection label or id. A per-request value, carried on the principal

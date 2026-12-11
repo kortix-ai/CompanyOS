@@ -49,7 +49,7 @@ function QuestionMarkdown({ content, className }: { content: string; className?:
           ol: ({ children }) => <ol className="my-0.5 list-decimal pl-4">{children}</ol>,
           li: ({ children }) => <li className="my-0">{children}</li>,
           code: ({ children }) => (
-            <code className="bg-muted rounded-sm px-1 py-0.5 font-mono text-xs">{children}</code>
+            <code className="bg-muted rounded-md px-1 py-0.5 font-mono text-xs">{children}</code>
           ),
           a: ({ href, children }) => (
             <a
@@ -367,7 +367,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     return (
       <div
         ref={cardRef}
-        className="bg-background relative isolate z-10 mb-1 w-full overflow-hidden rounded-lg border wrap-anywhere"
+        className="bg-background relative isolate z-10 mb-1 w-full overflow-hidden rounded-xl border wrap-anywhere"
         onKeyDown={onKeyDown}
         aria-busy={replying || undefined}
       >
@@ -543,14 +543,13 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
             <div className="flex justify-end gap-1">
               <Button
                 type="button"
-                size="xs"
-                variant="outline-ghost"
+                variant="outline"
                 onClick={() => setDiscussion(null)}
                 disabled={discussing}
               >
                 {tCommon('cancel')}
               </Button>
-              <Button type="submit" size="xs" variant="outline" disabled={discussing || !discussion.trim()}>
+              <Button type="submit" variant="outline" disabled={discussing || !discussion.trim()}>
                 {tQuestion('sendClarification')}
               </Button>
             </div>
@@ -561,12 +560,11 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
           <>
             <p className="text-muted-foreground px-4 pt-2 pb-2.5 text-xs">{tQuestion('skipNote')}</p>
             <div className="flex items-center gap-1 border-t px-2 py-2">
-              <Button size="sm" variant="ghost" onClick={skip} disabled={locked}>
+              <Button variant="ghost" onClick={skip} disabled={locked}>
                 {tQuestion('skip')}
               </Button>
               {onDiscuss && !composerHost && discussion === null && (
                 <Button
-                  size="sm"
                   variant="ghost"
                   className="text-muted-foreground"
                   onClick={() => setDiscussion('')}
@@ -576,7 +574,6 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                 </Button>
               )}
               <Button
-                size="sm"
                 className={cn('ml-auto', NEEDS_INPUT_PRIMARY_BUTTON)}
                 onClick={proceed}
                 disabled={locked || stepAnswer.length === 0}
@@ -599,12 +596,12 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 );
 
 const ICON_BUTTON =
-  'text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-7 max-sm:size-12 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40';
+  'text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-7 max-sm:size-12 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors disabled:pointer-events-none disabled:opacity-40';
 
 // The row is square, so the hairline between rows runs straight to its ends.
 // The rounded hover fill is a layer inset from the hairlines.
 const ROW =
-  'relative isolate flex w-full cursor-pointer items-baseline gap-3 px-2.5 py-2 text-left text-sm outline-none before:absolute before:inset-x-0 before:inset-y-0.5 before:-z-10 before:rounded-md before:transition-colors before:duration-fast hover:before:bg-muted/60 focus-visible:before:bg-muted/60 disabled:cursor-default';
+  'relative isolate flex w-full cursor-pointer items-baseline gap-3 px-2.5 py-2 text-left text-sm outline-none before:absolute before:inset-x-0 before:inset-y-0.5 before:-z-10 before:rounded-lg before:transition-colors before:duration-fast hover:before:bg-muted/60 focus-visible:before:bg-muted/60 disabled:cursor-default';
 
 /** The row's number (1, 2, …): muted at rest, blue once picked. */
 function NumberBadge({ index, picked }: { index: number; picked: boolean }) {
@@ -612,7 +609,7 @@ function NumberBadge({ index, picked }: { index: number; picked: boolean }) {
     <span
       aria-hidden="true"
       className={cn(
-        'flex size-6 shrink-0 items-center justify-center rounded-md text-xs tabular-nums transition-colors duration-fast',
+        'flex size-6 shrink-0 items-center justify-center rounded-lg text-xs tabular-nums transition-colors duration-fast',
         picked ? 'bg-kortix-blue text-background' : 'bg-muted text-muted-foreground',
       )}
     >

@@ -23,6 +23,12 @@
  *   home (`NotificationsButton`), not a row here (Jay, 2026-10-16).
  *   Connectors moved to project Settings → Customize
  *   (KRTX-249): a "Customize in the web app" hand-off sheet, not a drawer row.
+ * - "Bots" (flag `kortix_bot` only; `DrawerBotsSection`): one row per Bot
+ *   (My Kortix first), its mark, name and one status (a waiting count or a
+ *   running dot). A tap opens the viewer's chat with it in the thread screen;
+ *   a nested row opens a session of it that waits on the viewer (the
+ *   drawer's Needs you group never holds one: the session lists leave out
+ *   Bot chats, and a Bot's task sessions are their children).
  * - "Pinned" first (KRTX-2418): the sessions the viewer pinned, any starter
  *   and any depth, open by default.
  *   A pinned session is not repeated below, also while Pinned is collapsed.
@@ -125,6 +131,8 @@ import { useProfileEditor } from '@/hooks/useProfileEditor';
 import { haptics } from '@/lib/haptics';
 import { useRefetchOnOpen } from '@/components/session/use-refetch-on-open';
 import { useCans, useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
+import type { Bot } from '@kortix/sdk';
+import { DrawerBotsSection } from '@/components/bots/DrawerBotsSection';
 import { useProject, useProjectSessionsPaged } from '@/lib/projects/hooks';
 import { drawerRunningPollInterval } from '@/lib/projects/poll-policy';
 import { NAV_ACTIONS, REVIEW_ACCESS, appsRowVisible, artifactsRowVisible, navAccessAllowed } from '@/lib/session/nav-access';
@@ -291,6 +299,12 @@ export interface ProjectLeftDrawerProps {
    * same scroll (no count; Jay, 2026-09-27).
    */
   needsYouBySession?: ReadonlyMap<string, SessionNeedsYou>;
+  /** The Bot whose chat is on screen (`kortix_bot`): its row is highlighted. */
+  activeBotId?: string | null;
+  /** A Bot row (`kortix_bot`): open the viewer's chat with that Bot. */
+  onOpenBot?: (bot: Bot) => void;
+  /** A Bot's ask in another session (`kortix_bot`): open the session that answers it, by its id. */
+  onOpenSessionById?: (sessionId: string) => void;
   /** New session: open project home, whose composer starts the session. */
   onNewSession: () => void;
   onOpenProjectSession: (session: ProjectSession) => void;
@@ -350,6 +364,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   activeParentSessionId = null,
   reviewNeedsYouCount = 0,
   needsYouBySession = EMPTY_NEEDS_YOU,
+  activeBotId = null,
+  onOpenBot,
+  onOpenSessionById,
   onNewSession,
   onOpenProjectSession,
   onOpenSubsession,
@@ -780,6 +797,17 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     [navigateOnce, onOpenProjectSession]
   );
 
+  const handleOpenBot = useCallback(
+    (bot: Bot) => navigateOnce(() => onOpenBot?.(bot), false),
+    [navigateOnce, onOpenBot]
+  );
+  const handleOpenSessionById = useCallback(
+    (sessionId: string) => navigateOnce(() => onOpenSessionById?.(sessionId), false),
+    [navigateOnce, onOpenSessionById]
+  );
+  // Sessions already listed under Needs you: a Bot's ask row does not repeat them.
+  const needsYouIds = useMemo(() => new Set(needsYouSessions.map((session) => session.session_id)), [needsYouSessions]);
+
   const handleOpenSubsession = useCallback(
     (parent: ProjectSession, childId: string) => navigateOnce(() => onOpenSubsession(parent, childId), false),
     [navigateOnce, onOpenSubsession]
@@ -957,6 +985,16 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
             />
           ) : null}
         </View>
+        {onOpenBot && onOpenSessionById ? (
+          <DrawerBotsSection
+            projectId={projectId}
+            activeBotId={activeBotId}
+            activeSessionId={activeProjectSessionId}
+            hideSessionIds={needsYouIds}
+            onOpenBot={handleOpenBot}
+            onOpenSession={handleOpenSessionById}
+          />
+        ) : null}
         {needsYouSessions.length > 0 ? (
           <View className={ROW_COLUMN} onLayout={onNeedsYouGroupLayout}>
             <Pressable
@@ -1021,6 +1059,12 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       needsYouSessions,
       needsYouBySession,
       needsYouOpen,
+      needsYouIds,
+      activeBotId,
+      handleOpenBot,
+      handleOpenSessionById,
+      onOpenBot,
+      onOpenSessionById,
       toggleNeedsYou,
       sessionsListState,
       sidesSettled,

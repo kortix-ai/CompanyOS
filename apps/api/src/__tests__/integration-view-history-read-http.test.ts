@@ -7,7 +7,12 @@
  * level is read or above: IAM's real `project.file.read` answer (never an
  * assumed yes), the config write actions IAM grants and the config grants
  * that reach the caller. A file left out is absent from `files`, the counts
- * and the patch.
+ * and the patch. The rest of history names no file the caller may not
+ * read either: a commit (`GET /commits/:sha`: its `files`, rename sources
+ * and line counts), a path's commit list (`GET /commits?path=`: 404, as
+ * `files/history` answers), a compare (`GET /version-diff`: its counts) and
+ * a merge preview (`GET /change-requests/:crId/merge-preview`: its
+ * `conflicts`).
  *
  * Every read changes the same two files: `skills/notes/SKILL.md` (`/Skills`)
  * and `docs/open.md` (`/Config`). The reads: a config volume version's
@@ -52,6 +57,8 @@ const DOC = 'docs/open.md';
 const skill = (n: number) => `---\nname: notes\ndescription: Synthetic notes skill.\n---\n# Notes v${n}\n`;
 const V1_FILES = { [SKILL]: skill(1), [DOC]: 'open v1\n' };
 const V2_FILES = { [SKILL]: skill(2), [DOC]: 'open v2\n' };
+/** A branch from `main` that changes both files another way: `change` conflicts with it on both. */
+const RIVAL_FILES = { [SKILL]: skill(9), [DOC]: 'open rival\n' };
 
 const SEED = { path_access_seed: { version: `vc_${'1'.padStart(26, '0')}`, at: '2026-12-11T00:00:00.000Z' } };
 const VIEW = { experimental: { config_volume: true, path_access: true }, ...SEED };
@@ -65,6 +72,8 @@ let w: Awaited<ReturnType<typeof fx.workspace>>;
 let member: { userId: string; token: string };
 let skillWriter: { userId: string; bearer: { token: string } };
 const paths = {} as Record<Read, string>;
+/** The other history reads: a commit, a path's commit list, a compare and a merge preview (see `namedAs`). */
+const more = {} as { v1: string; v2: string; rivalCr: string };
 const saved = { pathAccess: config.KORTIX_PATH_ACCESS };
 
 const setMetadata = async (metadata: Record<string, unknown>) => {
@@ -123,7 +132,7 @@ beforeAll(async () => {
 
   w = await fx.workspace('on', {
     main: { 'kortix.yaml': ROSTER, ...V1_FILES },
-    branches: { change: V2_FILES },
+    branches: { change: V2_FILES, rival: RIVAL_FILES },
     volume: { 'kortix.yaml': ROSTER, ...V1_FILES },
   });
 
@@ -140,7 +149,9 @@ beforeAll(async () => {
   skillWriter = { userId: writer.userId, bearer: writer.bearer };
 
   // A config volume version: the owner saves both files.
+  more.v1 = fx.headOf(w);
   await ownerSaves(w, V2_FILES);
+  more.v2 = fx.headOf(w);
   paths.volumeCommit = `/v1/projects/${w.projectId}/commits/${fx.headOf(w)}/diff`;
   // A git commit: the tip of `change`.
   paths.gitCommit = `/v1/projects/${w.projectId}/commits/${fx.tipOf(w.bare, 'change')}/diff`;
@@ -162,7 +173,74 @@ beforeAll(async () => {
   }
   paths.heldOpen = fx.changeRequestsPath(w, `/${open}/diff`);
   paths.heldMerged = fx.changeRequestsPath(w, `/${merged}/diff`);
+  // A change request the member opened from `change` into `rival`: both files conflict.
+  const [{ next }] = (await db.execute(sql`select coalesce(max(number), 0) + 1 as next from kortix.change_requests where project_id = ${w.projectId}`)) as unknown as Array<{ next: number }>;
+  const [rivalCr] = await db
+    .insert(changeRequests)
+    .values({ accountId: w.accountId, projectId: w.projectId, number: Number(next), title: 'Synthetic rival', baseRef: 'rival', headRef: 'change', createdBy: memberId })
+    .returning({ crId: changeRequests.crId });
+  more.rivalCr = rivalCr!.crId;
 });
+
+/** The paths a commit's `files` names, rename sources included, sorted. */
+const commitFiles = (body: Record<string, unknown>) =>
+  Array.isArray(body.files) ? (body.files as Array<{ path: string; old_path: string | null }>).flatMap((f) => (f.old_path ? [f.path, f.old_path] : [f.path])).sort() : null;
+
+/**
+ * The other history reads as `token`: a volume version and a git commit (`GET /commits/:sha`: status, files), the
+ * compare of the two volume versions (`GET /version-diff`: status, files_changed, additions, deletions), the merge
+ * preview of `change` into `rival` (status, conflicts), and the commit list of each file on the volume and at the tip
+ * of `change` (status). A compare of git refs is not read: a workspace in view mode serves its config volume, where a
+ * branch name reads the volume head. `text`: every body, for a check that no name or content leaks.
+ */
+async function namedAs(token: string) {
+  const as = fx.as(w, token);
+  const get = (path: string) => call(as, 'GET', path);
+  const base = `/v1/projects/${w.projectId}`;
+  const change = fx.tipOf(w.bare, 'change');
+  const [volumeCommit, gitCommit, compare, preview] = await Promise.all([
+    get(`${base}/commits/${more.v2}`),
+    get(`${base}/commits/${change}`),
+    get(`${base}/version-diff?from=${more.v2}&into=${more.v1}`),
+    get(fx.changeRequestsPath(w, `/${more.rivalCr}/merge-preview`)),
+  ]);
+
+  const history: Record<string, number> = {};
+  for (const [label, path] of [['skill', SKILL], ['doc', DOC]] as const) {
+    history[`volume ${label}`] = (await get(`${base}/commits?path=${encodeURIComponent(path)}`)).status;
+    history[`git ${label}`] = (await get(`${base}/commits?ref=${change}&path=${encodeURIComponent(path)}`)).status;
+  }
+  return {
+    commits: [
+      [volumeCommit.status, commitFiles(volumeCommit.body)],
+      [gitCommit.status, commitFiles(gitCommit.body)],
+    ],
+    compare: [compare.status, compare.body.files_changed, compare.body.additions, compare.body.deletions],
+    conflicts: [preview.status, Array.isArray(preview.body.conflicts) ? [...(preview.body.conflicts as string[])].sort() : null],
+    history,
+    text: JSON.stringify([volumeCommit.body, gitCommit.body, compare.body, preview.body]),
+  };
+}
+
+/** What {@link namedAs} answers a caller who reads `files` (sorted) of the two: one line count each way per file. */
+function namedFor(files: string[]) {
+  const n = files.length;
+  const hidden = [SKILL, DOC].filter((f) => !files.includes(f));
+  return {
+    commits: [
+      [200, files],
+      [200, files],
+    ],
+    compare: [200, n, n, n],
+    conflicts: [200, files],
+    history: Object.fromEntries(
+      (['skill', 'doc'] as const).flatMap((label) => {
+        const status = hidden.includes(label === 'skill' ? SKILL : DOC) ? 404 : 200;
+        return [[`volume ${label}`, status], [`git ${label}`, status]];
+      }),
+    ),
+  };
+}
 
 afterAll(() => {
   config.KORTIX_PATH_ACCESS = saved.pathAccess;
@@ -220,6 +298,40 @@ describe('view mode: a history read keeps only the files its caller may read', (
   test('the owner gets both files from every read', async () => {
     await setMetadata(VIEW);
     expect(await everyRead(w.token)).toEqual(both([DOC, SKILL]));
+  });
+});
+
+describe('view mode: a commit, a path\'s commit list, a compare and a merge preview name only the files their caller may read', () => {
+  test('a project member: no file in a commit, a compare\'s counts or a merge preview\'s conflicts; a file\'s commit list answers 404', async () => {
+    await setMetadata(VIEW);
+    await skillsGrant(false);
+    const { text, ...named } = await namedAs(member.token);
+    expect(named).toEqual(namedFor([]));
+    expect([text.includes('notes'), text.includes('open.md'), text.includes('open v')]).toEqual([false, false, false]);
+  });
+
+  test('a writer grant on /Skills: the skill file alone, in every read', async () => {
+    await setMetadata(VIEW);
+    await skillsGrant(true);
+    try {
+      const { text, ...named } = await namedAs(member.token);
+      expect(named).toEqual(namedFor([SKILL]));
+      expect(text.includes('open.md')).toBe(false);
+    } finally {
+      await skillsGrant(false);
+    }
+  });
+
+  test('the owner, and the member with the flag off or unseeded: both files, as today', async () => {
+    await setMetadata(VIEW);
+    const { text: _owner, ...owner } = await namedAs(w.token);
+    expect(owner).toEqual(namedFor([DOC, SKILL]));
+    await skillsGrant(false);
+    for (const metadata of [OFF, UNSEEDED]) {
+      await setMetadata(metadata);
+      const { text: _member, ...named } = await namedAs(member.token);
+      expect(named).toEqual(namedFor([DOC, SKILL]));
+    }
   });
 });
 

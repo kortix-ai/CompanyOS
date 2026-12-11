@@ -1223,10 +1223,13 @@ export function registerProjectFilesRoutes(): void {
     const skip = Number(c.req.query('skip') || '0');
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
     const treePath = normalizeTreePath(path ?? null);
-    // A path's history answers as files/history: a path that is, or holds, an agent or skill file outside the caller's scope is a missing file.
+    // A path's history answers as files/history: a path that is, or holds, an agent or skill file outside the caller's scope is a missing file,
+    // and so, in view mode, is a path the caller's level leaves at none (M1, `viewHistoryHides`).
     // Without a path the answer is the commit list, which names no file.
     // On a config volume the version read is the one the store serves; on git, the commit resolved first (`gitReadAt`).
-    const hidden = async (at: string) => !!treePath && !!(await resourceDenierAtRef(denierContext(loaded, projectId), at))?.containsDenied(treePath);
+    const viewHides = treePath ? await viewHistoryHides(loaded.actor, loaded.row) : null;
+    const hidden = async (at: string) =>
+      !!treePath && (!!viewHides?.(treePath) || !!(await resourceDenierAtRef(denierContext(loaded, projectId), at))?.containsDenied(treePath));
     if (store.kind !== 'git') {
       if (await hidden(servedVersion(store, ref))) return c.json({ error: 'File not found' }, 404);
       try {
@@ -1294,12 +1297,15 @@ export function registerProjectFilesRoutes(): void {
 
     // `sha` resolves any git ref, a session branch name included.
     if (!(await (await projectReadView(c, loaded)).refsVisible(sha))) return c.json({ error: 'Commit not found' }, 404);
+    // In view mode, also every changed file the caller may not read at its level, by name, rename source and line
+    // counts, as the diff leaves it out (M1, `viewHistoryHides`).
+    const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
     if (VOLUME_VERSION_ID.test(sha)) {
       try {
         const files = volumeFilesOf(await fileStoreFor(loaded.row, sha) as Exclude<FileStore, { kind: 'git' }>, sha);
         // An agent or skill file outside the caller's scope is left out before any read,
         // at the head's paths and at those of the version and the one before it.
-        const denier = await resourceDenierAtRef(denierContext(loaded, projectId), async () => [sha, await volumeVersionParent(files.cv, sha)]);
+        const denier = withViewHides(await resourceDenierAtRef(denierContext(loaded, projectId), async () => [sha, await volumeVersionParent(files.cv, sha)]), viewHides);
         return c.json(await volumeCommitDetail(files.cv, projectId, sha, { visible: denier ? (p) => !denier.isDenied(p) : undefined }), 200);
       } catch (error) {
         rethrowDatabaseError(error);
@@ -1314,7 +1320,7 @@ export function registerProjectFilesRoutes(): void {
       if (!commit) return c.json({ error: 'Commit not found' }, 404);
       // An agent or skill file outside the caller's scope is left out, under its new or its old name,
       // at the head's paths and at those of the commit and its first parent.
-      const denier = await resourceDenierAtRef(denierContext(loaded, projectId), async () => [sha, commit.parents[0]]);
+      const denier = withViewHides(await resourceDenierAtRef(denierContext(loaded, projectId), async () => [sha, commit.parents[0]]), viewHides);
       if (!denier) return c.json(commit, 200);
       return c.json({ ...commit, files: commit.files.filter((f) => !denier.isDenied(f.path) && !(f.old_path && denier.isDenied(f.old_path))) }, 200);
     } catch (error) {
@@ -1448,6 +1454,8 @@ export function registerProjectFilesRoutes(): void {
       }, 200);
     }
 
+    // In view mode, also every changed file the caller may not read at its level is left out of every count (M1, `viewHistoryHides`).
+    const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
     const [intoStore, fromStore] = await Promise.all([fileStoreFor(loaded.row, intoRef), fileStoreFor(loaded.row, fromRef)]);
     if (intoStore.kind !== 'git' || fromStore.kind !== 'git') {
       if (intoStore.kind === 'git' || fromStore.kind === 'git') {
@@ -1458,7 +1466,7 @@ export function registerProjectFilesRoutes(): void {
         const from = volumeFilesOf(fromStore, fromRef);
         // An agent or skill file outside the caller's scope is left out before any read, and from every count,
         // at the head's paths and at those of both versions.
-        const denier = await resourceDenierAtRef(denierContext(loaded, projectId), async () => [into.at, from.at]);
+        const denier = withViewHides(await resourceDenierAtRef(denierContext(loaded, projectId), async () => [into.at, from.at]), viewHides);
         // A config volume's history is one line: the two versions are compared directly, with no merge base.
         const diff = from.at === into.at
           ? { files_changed: 0, additions: 0, deletions: 0 }
@@ -1493,7 +1501,7 @@ export function registerProjectFilesRoutes(): void {
       const diff = await getBranchDiff(gitProject, intoRead, fromRead);
       // As on the volume: an agent or skill file outside the caller's scope is left out of every count,
       // at the head's paths and at those of the two commits the diff read and their merge base.
-      const denier = await resourceDenierAtRef(denierContext(loaded, projectId), async () => [diff.head_sha, diff.base_sha, diff.merge_base]);
+      const denier = withViewHides(await resourceDenierAtRef(denierContext(loaded, projectId), async () => [diff.head_sha, diff.base_sha, diff.merge_base]), viewHides);
       const visible = denier ? diff.files.filter((f) => !denier.isDenied(f.path) && !(f.old_path && denier.isDenied(f.old_path))) : null;
       return c.json({
         from: fromRef,

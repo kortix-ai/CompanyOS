@@ -991,8 +991,10 @@ export function registerChangeRequestsRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const cr = await readableCr(c, loaded, crId);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
-      // A held config change: read from Postgres only (held-changes.ts).
+      // A held config change: read from Postgres only (held-changes.ts). It names no conflicting file.
       if (isHeldChangeRequest(cr)) return c.json(await heldMergePreview(loaded.row, cr));
+      // In view mode, a conflicting file the caller may not read at its level is left out (M1, `viewHistoryHides`).
+      const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
 
       try {
         const preview = await previewMerge(
@@ -1000,7 +1002,7 @@ export function registerChangeRequestsRoutes(): void {
           cr.baseRef,
           cr.headRef,
         );
-        return c.json(preview);
+        return c.json(viewHides ? { ...preview, conflicts: preview.conflicts.filter((path) => !viewHides(path)) } : preview);
       } catch (error) {
         rethrowDatabaseError(error);
         return c.json(

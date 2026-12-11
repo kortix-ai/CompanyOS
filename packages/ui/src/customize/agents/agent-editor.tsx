@@ -57,6 +57,11 @@ import {
   PlugsConnectedIcon,
   ListChecksIcon,
   ShieldIcon,
+  SparkleIcon,
+  WrenchIcon,
+  PuzzlePieceIcon,
+  TerminalWindowIcon,
+  CubeIcon,
   SlidersHorizontalIcon,
   SquaresFourIcon,
   TimerIcon,
@@ -161,7 +166,11 @@ const ROW_ICON: Record<AgentEditorRow, ComponentType<{ className?: string }>> = 
   identity: IdentificationCardIcon,
   kortix: ShieldIcon,
   rules: ListChecksIcon,
-  advanced: SlidersHorizontalIcon,
+  skills: SparkleIcon,
+  tools: WrenchIcon,
+  extensions: PuzzlePieceIcon,
+  commands: TerminalWindowIcon,
+  workspace: CubeIcon,
 };
 
 /**
@@ -213,7 +222,11 @@ export function agentEditorRows({
     switch (row) {
       case 'connections':
       case 'secrets':
-      case 'advanced':
+      case 'skills':
+      case 'tools':
+      case 'extensions':
+      case 'commands':
+      case 'workspace':
         return mode === 'config';
       case 'apps':
         return mode === 'config' && appsScreen;
@@ -718,65 +731,63 @@ export function AgentEditor({
             </div>
           </EditorSectionStyleProvider>
         );
-      case 'advanced':
+      case 'skills':
         return (
-          <div className="mx-auto w-full max-w-3xl space-y-12">
-            <p className="text-muted-foreground text-sm text-pretty">
-              {t.rich('advanced.sharedDefaults', {
-                link: (chunks) => (
-                  <Link
-                    href={capabilityTabHref(projectId, 'config')}
-                    className="text-foreground decoration-border hover:decoration-foreground underline underline-offset-4 transition-colors"
-                  >
-                    {chunks}
-                  </Link>
-                ),
-              })}
-            </p>
+          <div className="mx-auto w-full max-w-3xl">
             <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
-              <section data-editor-focus="skills" className="scroll-mt-6">
-                <SkillsPage projectId={projectId} agent={{ name: agent.name, editor }} />
-              </section>
-              <section data-editor-focus="tools" className="scroll-mt-6">
-                <ToolsPage
-                  projectId={projectId}
-                  agent={{ name: agent.name, editor }}
-                  footer={
-                    <AgentApprovalRules
-                      projectId={projectId}
-                      editor={editor}
-                      rules={
-                        <EditorSectionStyleProvider value="panel">
-                          <ToolsSection
-                            permission={editor.oc.permission}
-                            onChange={(next) => editor.setOc('permission', next)}
-                            title={tCapabilities('rulesTitle')}
-                          />
-                        </EditorSectionStyleProvider>
-                      }
-                    />
-                  }
-                />
-              </section>
-              <section data-editor-focus="extensions" className="scroll-mt-6">
-                <ExtensionsPage projectId={projectId} agent={{ name: agent.name, editor }} />
-              </section>
+              <SkillsPage projectId={projectId} agent={{ name: agent.name, editor }} />
             </CapabilityShellEmbedProvider>
-            {(['commands', 'workspace'] as const).map((section) => (
-              <section key={section} data-editor-focus={section} className="scroll-mt-6">
-                <CapabilityShellEmbedProvider value={{ agentName: agent.name }}>
-                  <AgentConfigSections
-                    section={section}
+          </div>
+        );
+      case 'tools':
+        return (
+          <div className="mx-auto w-full max-w-3xl">
+            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
+              <ToolsPage
+                projectId={projectId}
+                agent={{ name: agent.name, editor }}
+                footer={
+                  <AgentApprovalRules
+                    projectId={projectId}
                     editor={editor}
-                    options={options}
-                    skillsOptions={skillsOptions}
-                    registryOptions={registryOptions}
-                    apps={null}
-                    sectionStyle="panel"
+                    rules={
+                      <EditorSectionStyleProvider value="panel">
+                        <ToolsSection
+                          permission={editor.oc.permission}
+                          onChange={(next) => editor.setOc('permission', next)}
+                          title={tCapabilities('rulesTitle')}
+                        />
+                      </EditorSectionStyleProvider>
+                    }
                   />
-                </CapabilityShellEmbedProvider>
-              </section>
-            ))}
+                }
+              />
+            </CapabilityShellEmbedProvider>
+          </div>
+        );
+      case 'extensions':
+        return (
+          <div className="mx-auto w-full max-w-3xl">
+            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
+              <ExtensionsPage projectId={projectId} agent={{ name: agent.name, editor }} />
+            </CapabilityShellEmbedProvider>
+          </div>
+        );
+      case 'commands':
+      case 'workspace':
+        return (
+          <div className="mx-auto w-full max-w-3xl">
+            <CapabilityShellEmbedProvider value={{ agentName: agent.name }}>
+              <AgentConfigSections
+                section={location.row}
+                editor={editor}
+                options={options}
+                skillsOptions={skillsOptions}
+                registryOptions={registryOptions}
+                apps={null}
+                sectionStyle="panel"
+              />
+            </CapabilityShellEmbedProvider>
           </div>
         );
     }
@@ -1016,8 +1027,8 @@ function AgentEditorNav({
         >
           {heading}
           {groups.map((group) => (
-            <div key={group.key} role="group" aria-label={group.key === 'advanced' ? undefined : t(`groups.${group.key}`)}>
-              {group.key === 'advanced' ? null : (
+            <div key={group.key} role="group" aria-label={t(`groups.${group.key}`)}>
+              {(
                 <div className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium">{t(`groups.${group.key}`)}</div>
               )}
               <div className="flex flex-col gap-px">{group.rows.map((row) => item(row, false))}</div>

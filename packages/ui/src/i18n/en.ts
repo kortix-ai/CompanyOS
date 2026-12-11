@@ -9224,7 +9224,8 @@ const catalog = {
         "agent": "Agent",
         "reach": "Reach",
         "work": "Work",
-        "boundary": "Boundary"
+        "boundary": "Boundary",
+        "build": "Build"
       },
       "rows": {
         "general": "General",
@@ -9240,6 +9241,11 @@ const catalog = {
         "identity": "Identity",
         "kortix": "In Kortix",
         "rules": "Rules",
+        "skills": "Skills",
+        "tools": "Tools",
+        "extensions": "Extensions",
+        "commands": "Commands",
+        "workspace": "Workspace",
         "advanced": "Advanced"
       }
     },

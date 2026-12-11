@@ -25920,7 +25920,8 @@
         "agent": "Agente",
         "reach": "Portata",
         "work": "Lavoro",
-        "boundary": "Limiti"
+        "boundary": "Limiti",
+        "build": "Costruzione"
       },
       "rows": {
         "general": "Generale",
@@ -25936,6 +25937,11 @@
         "identity": "Identità",
         "kortix": "In Kortix",
         "rules": "Regole",
+        "skills": "Competenze",
+        "tools": "Strumenti",
+        "extensions": "Estensioni",
+        "commands": "Comandi",
+        "workspace": "Spazio di lavoro",
         "advanced": "Avanzate"
       }
     },

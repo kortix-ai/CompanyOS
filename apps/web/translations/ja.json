@@ -25920,7 +25920,8 @@
         "agent": "エージェント",
         "reach": "利用範囲",
         "work": "作業",
-        "boundary": "境界"
+        "boundary": "境界",
+        "build": "構成"
       },
       "rows": {
         "general": "一般",
@@ -25936,6 +25937,11 @@
         "identity": "アイデンティティ",
         "kortix": "Kortix 内",
         "rules": "ルール",
+        "skills": "スキル",
+        "tools": "ツール",
+        "extensions": "拡張機能",
+        "commands": "コマンド",
+        "workspace": "ワークスペース",
         "advanced": "詳細設定"
       }
     },

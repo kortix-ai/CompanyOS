@@ -152,10 +152,10 @@ const row = (params: Partial<Record<'tab' | 'view' | 'section', string>>, rows: 
   resolveAgentEditorRow({ tab: params.tab ?? null, view: params.view ?? null, section: params.section ?? null }, rows);
 
 describe('the one editor nav', () => {
-  test('four groups and Advanced hold all thirteen rows once, in nav order', () => {
+  test('five groups hold all eighteen rows once, in nav order', () => {
     expect(AGENT_EDITOR_GROUPS.flatMap((group) => group.rows)).toEqual([...AGENT_EDITOR_ROWS]);
-    expect(AGENT_EDITOR_ROWS).toHaveLength(14);
-    expect(AGENT_EDITOR_GROUPS.map((group) => group.key)).toEqual(['agent', 'reach', 'work', 'boundary', 'advanced']);
+    expect(AGENT_EDITOR_ROWS).toHaveLength(18);
+    expect(AGENT_EDITOR_GROUPS.map((group) => group.key)).toEqual(['agent', 'reach', 'work', 'boundary', 'build']);
   });
 
   test('no params opens General; each row resolves to itself', () => {
@@ -168,7 +168,7 @@ describe('the one editor nav', () => {
       overview: { row: 'general' },
       basics: { row: 'general', focus: 'basics' },
       // The old Access tab opened Tools.
-      access: { row: 'advanced', focus: 'tools' },
+      access: { row: 'tools' },
       runtime: { row: 'model' },
       triggers: { row: 'triggers' },
       // Retired tabs: the instructions editor and the Share dialog.
@@ -187,10 +187,10 @@ describe('the one editor nav', () => {
       basics: { row: 'general', focus: 'basics' },
       agents: { row: 'rules', focus: 'agents' },
       channels: { row: 'channels' },
-      tools: { row: 'advanced', focus: 'tools' },
-      skills: { row: 'advanced', focus: 'skills' },
-      commands: { row: 'advanced', focus: 'commands' },
-      extensions: { row: 'advanced', focus: 'extensions' },
+      tools: { row: 'tools' },
+      skills: { row: 'skills' },
+      commands: { row: 'commands' },
+      extensions: { row: 'extensions' },
       connectors: { row: 'connections' },
       secrets: { row: 'secrets' },
       apps: { row: 'apps' },
@@ -198,7 +198,7 @@ describe('the one editor nav', () => {
       permissions: { row: 'rules', focus: 'actions' },
       drives: { row: 'files', focus: 'drives' },
       model: { row: 'model' },
-      workspace: { row: 'advanced', focus: 'workspace' },
+      workspace: { row: 'workspace' },
     };
     // Every old section key, and every old Access and Runtime view, has a case.
     const oldWords = new Set<string>([...AGENT_CONFIG_SECTIONS.map((s) => s.key), ...ACCESS_VIEWS, ...RUNTIME_VIEWS, 'permissions']);
@@ -212,7 +212,7 @@ describe('the one editor nav', () => {
       if ((RUNTIME_VIEWS as readonly string[]).includes(word)) expect(row({ tab: 'runtime', view: word })).toEqual(expected as never);
     }
     // An old Runtime > Tools link.
-    expect(row({ tab: 'runtime', view: 'tools' })).toEqual({ row: 'advanced', focus: 'tools' });
+    expect(row({ tab: 'runtime', view: 'tools' })).toEqual({ row: 'tools' });
   });
 
   test("every old href the page and its callers build resolves (agentGrantHref, the agent rail's settings rows)", () => {
@@ -225,7 +225,7 @@ describe('the one editor nav', () => {
     expect(at(agentLocationHref('/a', 'access', 'actions'))).toEqual({ row: 'rules', focus: 'actions' });
     expect(at(sectionLocationHref('/a', 'model'))).toEqual({ row: 'model' });
     expect(at(sectionLocationHref('/a', 'basics'))).toEqual({ row: 'general', focus: 'basics' });
-    expect(at(sectionLocationHref('/a', 'skills'))).toEqual({ row: 'advanced', focus: 'skills' });
+    expect(at(sectionLocationHref('/a', 'skills'))).toEqual({ row: 'skills' });
   });
 
   test("the Bot modal's panes and the rows' first names map onto rows", () => {
@@ -247,8 +247,10 @@ describe('the one editor nav', () => {
     expect(agentEditorHref('/a', 'general')).toBe('/a');
     expect(agentEditorHref('/a', 'apps')).toBe('/a?tab=apps');
     expect(agentEditorHref('/a', 'kortix', 'actions')).toBe('/a?tab=kortix&view=actions');
-    const params = new URL(agentEditorHref('/a', 'advanced', 'skills'), 'http://x').searchParams;
-    expect(row({ tab: params.get('tab')!, view: params.get('view')! })).toEqual({ row: 'advanced', focus: 'skills' });
+    const params = new URL(agentEditorHref('/a', 'files', 'drives'), 'http://x').searchParams;
+    expect(row({ tab: params.get('tab')!, view: params.get('view')! })).toEqual({ row: 'files', focus: 'drives' });
+    // The retired Advanced row opens Skills.
+    expect(row({ tab: 'advanced' })).toEqual({ row: 'skills' });
   });
 
   test('every agents.<name> key in kortix.yaml (v3) has an editor row', async () => {
@@ -270,6 +272,6 @@ describe('the one editor nav', () => {
         },
         { behavior: { prompt: 'old' } },
       ),
-    ).toEqual(['general', 'instructions', 'model', 'connections', 'secrets', 'kortix', 'advanced']);
+    ).toEqual(['general', 'instructions', 'model', 'connections', 'secrets', 'kortix', 'tools', 'workspace']);
   });
 });

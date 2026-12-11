@@ -51,14 +51,18 @@ describe('agentEditorRows', () => {
       'identity',
       'kortix',
       'rules',
-      'advanced',
+      'skills',
+      'tools',
+      'extensions',
+      'commands',
+      'workspace',
     ]);
   });
   test('an agent not in the sidebar has no Identity; without drives no Files', () => {
     const rows = agentEditorRows({ mode: 'config', isBot: false, drivesOn: false, capabilities: true });
     expect(rows).not.toContain('identity');
     expect(rows).not.toContain('files');
-    expect(rows).toContain('advanced');
+    expect(rows).toContain('skills');
   });
   test('a Bot has no Identity with no capability on: its folder is in Files', () => {
     const rows = agentEditorRows({ mode: 'bot', isBot: true, drivesOn: false, capabilities: false });

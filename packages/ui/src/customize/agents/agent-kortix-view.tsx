@@ -214,7 +214,8 @@ export function AgentKortixView({
   if (part === 'rules') {
     return (
       <div data-testid="agent-kortix-rules">
-        <EditorSection title={t('rulesTitle')} description={t('rulesDescription', { agent: agentLabel })}>
+        {/* Bare: the rules draw their own tables, so no box around them. */}
+        <EditorSection title={t('rulesTitle')} description={t('rulesDescription', { agent: agentLabel })} bare>
           {rulesBody}
         </EditorSection>
       </div>
@@ -233,9 +234,9 @@ export function AgentKortixView({
           />
         </SettingRow>
         <SettingRow label={t('role')} help={t('roleHelp')}>
-          <div className="sm:w-64" data-testid="agent-role-select">
+          <div className="flex sm:justify-end" data-testid="agent-role-select">
             {isLoading || detail.isPending ? (
-              <Skeleton className="h-9 w-full rounded-xl" />
+              <Skeleton className="h-8 w-40 rounded-lg" />
             ) : hidden || !accountId ? (
               <span className="text-muted-foreground text-sm">{t('roleHidden')}</span>
             ) : !mine ? (

@@ -233,7 +233,11 @@ export const AGENT_EDITOR_ROWS = [
   'identity',
   'kortix',
   'rules',
-  'advanced',
+  'skills',
+  'tools',
+  'extensions',
+  'commands',
+  'workspace',
 ] as const;
 export type AgentEditorRow = (typeof AGENT_EDITOR_ROWS)[number];
 
@@ -243,7 +247,7 @@ export const AGENT_EDITOR_GROUPS = [
   { key: 'reach', rows: ['people', 'channels', 'triggers'] },
   { key: 'work', rows: ['connections', 'apps', 'files', 'secrets', 'identity'] },
   { key: 'boundary', rows: ['kortix', 'rules'] },
-  { key: 'advanced', rows: ['advanced'] },
+  { key: 'build', rows: ['skills', 'tools', 'extensions', 'commands', 'workspace'] },
 ] as const satisfies ReadonlyArray<{ key: string; rows: readonly AgentEditorRow[] }>;
 export type AgentEditorGroup = (typeof AGENT_EDITOR_GROUPS)[number]['key'];
 
@@ -285,12 +289,13 @@ const EDITOR_LOCATION_OF: Record<string, AgentEditorLocation> = {
   identity: { row: 'identity' },
   kortix: { row: 'kortix' },
   rules: { row: 'rules' },
-  advanced: { row: 'advanced' },
+  // Advanced split into its own rows; its old address opens the first.
+  advanced: { row: 'skills' },
   // Old tabs.
   overview: { row: 'general' },
   basics: { row: 'general', focus: 'basics' },
   // The old Access tab opened its first view, Tools.
-  access: { row: 'advanced', focus: 'tools' },
+  access: { row: 'tools' },
   runtime: { row: 'model' },
   // Old views and sections.
   agents: { row: 'rules', focus: 'agents' },
@@ -298,11 +303,11 @@ const EDITOR_LOCATION_OF: Record<string, AgentEditorLocation> = {
   permissions: { row: 'rules', focus: 'actions' },
   connectors: { row: 'connections' },
   drives: { row: 'files', focus: 'drives' },
-  skills: { row: 'advanced', focus: 'skills' },
-  commands: { row: 'advanced', focus: 'commands' },
-  extensions: { row: 'advanced', focus: 'extensions' },
-  tools: { row: 'advanced', focus: 'tools' },
-  workspace: { row: 'advanced', focus: 'workspace' },
+  skills: { row: 'skills' },
+  commands: { row: 'commands' },
+  extensions: { row: 'extensions' },
+  tools: { row: 'tools' },
+  workspace: { row: 'workspace' },
   // The Bot modal's Capabilities pane, and the row's first name.
   capabilities: { row: 'identity' },
   abilities: { row: 'identity' },
@@ -368,17 +373,17 @@ export const YAML_KEY_EDITOR_ROW = {
   // Deprecated: which agents this one calls is a rule in its Rules row.
   subagents: 'rules',
   kortix_permissions: 'kortix',
-  tools: 'advanced',
-  codemode: 'advanced',
-  context: 'advanced',
-  permission: 'advanced',
-  skills: 'advanced',
-  commands: 'advanced',
-  extensions: 'advanced',
-  environment: 'advanced',
+  tools: 'tools',
+  codemode: 'tools',
+  context: 'tools',
+  permission: 'tools',
+  skills: 'skills',
+  commands: 'commands',
+  extensions: 'extensions',
+  environment: 'workspace',
 } as const satisfies Record<(typeof AGENT_BLOCK_KEYS_V3)[number], AgentEditorRow>;
 
-/** The editor rows that hold an unsaved edit. An unknown field lands on Advanced. */
+/** The editor rows that hold an unsaved edit. An unknown field lands on Workspace. */
 export function changedEditorRows(draft: object, baseline: object): AgentEditorRow[] {
   const a = fields(draft as Record<string, unknown>);
   const b = fields(baseline as Record<string, unknown>);
@@ -386,7 +391,7 @@ export function changedEditorRows(draft: object, baseline: object): AgentEditorR
   for (const key of new Set([...a.keys(), ...b.keys()])) {
     if (a.get(key) === b.get(key)) continue;
     const yamlKey = WIRE_KEY[key] ?? key.replace(/^behavior\./, '');
-    changed.add((YAML_KEY_EDITOR_ROW as Record<string, AgentEditorRow>)[yamlKey] ?? 'advanced');
+    changed.add((YAML_KEY_EDITOR_ROW as Record<string, AgentEditorRow>)[yamlKey] ?? 'workspace');
   }
   return AGENT_EDITOR_ROWS.filter((row) => changed.has(row));
 }

@@ -25920,7 +25920,8 @@
         "agent": "Агент",
         "reach": "Домет",
         "work": "Рад",
-        "boundary": "Границе"
+        "boundary": "Границе",
+        "build": "Izgradnja"
       },
       "rows": {
         "general": "Опште",
@@ -25936,6 +25937,11 @@
         "identity": "Идентитет",
         "kortix": "У Kortix-у",
         "rules": "Pravila",
+        "skills": "Veštine",
+        "tools": "Alati",
+        "extensions": "Proširenja",
+        "commands": "Komande",
+        "workspace": "Radni prostor",
         "advanced": "Напредно"
       }
     },

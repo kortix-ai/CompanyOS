@@ -25920,7 +25920,8 @@
         "agent": "智能体",
         "reach": "触达",
         "work": "工作",
-        "boundary": "边界"
+        "boundary": "边界",
+        "build": "构建"
       },
       "rows": {
         "general": "常规",
@@ -25936,6 +25937,11 @@
         "identity": "身份",
         "kortix": "Kortix 内",
         "rules": "规则",
+        "skills": "技能",
+        "tools": "工具",
+        "extensions": "扩展",
+        "commands": "命令",
+        "workspace": "工作区",
         "advanced": "高级"
       }
     },

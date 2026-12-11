@@ -21,41 +21,7 @@ function stripComments(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 }
 
-const page = stripComments(pageSource);
 const hook = stripComments(hookSource);
-
-/**
- * The page renders two `role="alert"` regions — the post-submit error block
- * (the retry affordance lives here) and the upfront plan-cap block (KRTX-2495,
- * gated on `capState && status === 'idle'`). These guards must anchor on the
- * RETRY region specifically, so resolve it by its own gate instead of "the
- * first alert in the file", which the cap block would otherwise satisfy.
- */
-function alertIndices(): number[] {
-  const indices: number[] = [];
-  let at = page.indexOf('role="alert"');
-  while (at !== -1) {
-    indices.push(at);
-    at = page.indexOf('role="alert"', at + 1);
-  }
-  return indices;
-}
-
-function errorAlertIndex(): number {
-  const found = alertIndices().find((at) => {
-    const guardStart = page.lastIndexOf('{', at);
-    return page.slice(guardStart, at).includes("status === 'error'");
-  });
-  expect(found).toBeDefined();
-  return found as number;
-}
-
-function errorAlertRegion(): string {
-  const alertStart = errorAlertIndex();
-  const containerStart = page.lastIndexOf('<div', alertStart);
-  expect(containerStart).toBeGreaterThan(0);
-  return page.slice(containerStart, page.indexOf('</div>', alertStart));
-}
 
 describe('/new failure states: pre-existing coverage (regression pin)', () => {
   // Raw source (comments intact) on purpose for this block, matching the
@@ -84,41 +50,12 @@ describe('/new failure states: pre-existing coverage (regression pin)', () => {
   });
 });
 
-describe('/new failure states: the retry affordance is wired to the UI', () => {
-  test('the retry control sits inside the role="alert" region and calls retry(), not create() again', () => {
-    const region = errorAlertRegion();
-
-    expect(region).toContain('onClick={retry}');
-    // A retry must never re-run create() directly — that path exists to
-    // mint/reuse a key from the CURRENT form state, not the failed attempt's
-    // persisted one. `retry` (use-create-workspace.ts) already closes over
-    // the last submitted state and reuses its key; calling create() again
-    // from the page would bypass that and risk composing a different
-    // payload from whatever the fields hold now.
-    expect(region).not.toContain('onClick={() => void create(state)}');
-    expect(region).not.toContain('onClick={create}');
-  });
-
-  test('the retry control is gated on canRetry so the 503 case (see below) can suppress it', () => {
-    const region = errorAlertRegion();
-
-    // Must be a real conditional on canRetry, not just the word floating
-    // nearby in a comment or unrelated prop.
-    const gated = /canRetry\s*(\?|&&)/.test(region);
-    expect(gated).toBe(true);
-  });
-
-  test('the workspace-create retry is a muted secondary button', () => {
-    // Trial checkout has its own retry (#14133). Only the button that calls
-    // the workspace create hook's retry belongs to this alert.
-    const retryButton = errorAlertRegion().match(/<Button\b[^>]*\bonClick=\{retry\}[^>]*>/)?.[0];
-    expect(retryButton).toContain('type="button"');
-    expect(retryButton).toContain('variant="ghost"');
-    expect(retryButton).toContain('size="sm"');
-    expect(retryButton).toContain('text-muted-foreground hover:text-foreground');
-    const bar = readFileSync(join(import.meta.dir, '../account-top-bar.tsx'), 'utf8');
-    expect(bar).toContain('backPillClass(');
-  });
+// The retry control itself (inside the create error alert, muted, enabled,
+// resending the failed request with its idempotency key, absent for a 503) is
+// checked on the rendered form in `workspace-create-form.test.tsx`.
+test('Back to projects is the shared back pill in the account top bar', () => {
+  const bar = readFileSync(join(import.meta.dir, '../account-top-bar.tsx'), 'utf8');
+  expect(bar).toContain('backPillClass(');
 });
 
 describe('/new failure states: 503 gets its own message and no retry', () => {

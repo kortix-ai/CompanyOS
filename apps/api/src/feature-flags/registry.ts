@@ -700,6 +700,27 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'new session only; saved entries stay in Platinum until their idle TTL.',
   },
   {
+    key: 'managed_pi',
+    name: 'Managed PI',
+    description:
+      "This workspace's new sessions run on Platinum's managed PI agents (/v1/agents, /v1/sessions) instead of the Kortix daemon in the sandbox. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    wip: true,
+    // Managed PI is a Platinum product: no Platinum, no Managed PI.
+    // KORTIX_MANAGED_PI=off is the kill switch.
+    available: () => Boolean(config.PLATINUM_API_KEY) && managedPiSwitch() !== 'off',
+    platformDefault: () => false,
+    // Internal-only while it is experimental: a Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features).
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'Decided once, at POST /sessions (projects/lib/session-create.ts): with the flag on, the session is created with ' +
+      "sandbox_provider 'managed_pi'. Its agent is compiled from kortix.yaml into a Platinum agent version (managed-pi/compile.ts), " +
+      'its runtime is a Platinum managed PI session, and every daemon call (/kortix/runtime/*) is answered by the in-API adapter ' +
+      '(managed-pi/adapter.ts). Turning it off changes the next new session only; running managed PI sessions keep their provider.',
+  },
+  {
     key: 'sidebar_rail',
     name: 'Sidebar rail',
     description:
@@ -1130,6 +1151,14 @@ export function buildFeatureFlagCatalog(metadata: unknown): FeatureFlagView[] {
  * volume version id (`vc_…`, a session or release pinned to one) still reaches
  * Platinum, because git cannot serve that version (`configSourceFor`).
  */
+/** KORTIX_MANAGED_PI: `off` is the kill switch for the `managed_pi` flag; anything else leaves it to each project. */
+export function managedPiSwitch(): 'on' | 'off' | null {
+  const value = (config.KORTIX_MANAGED_PI ?? '').trim().toLowerCase();
+  if (/^(1|on|true|yes)$/.test(value)) return 'on';
+  if (/^(0|off|false|no)$/.test(value)) return 'off';
+  return null;
+}
+
 export function configVolumesSwitch(): 'on' | 'off' | null {
   const value = (config.KORTIX_CONFIG_VOLUMES ?? '').trim().toLowerCase();
   if (/^(1|on|true|yes)$/.test(value)) return 'on';

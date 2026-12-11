@@ -961,6 +961,11 @@ const envSchema = z.object({
   // closes compute billing the instant a box stops; the reaper sweep is the
   // backstop, so this is optional.
   PLATINUM_WEBHOOK_SECRET: optStr,
+  // Managed PI (flag `managed_pi`): sessions on Platinum's /v1/agents and
+  // /v1/sessions instead of kortixd. `off` is the kill switch: the flag then
+  // resolves off for every project. Unset or `on` leaves it to each project
+  // (default off). It uses PLATINUM_API_URL and PLATINUM_API_KEY.
+  KORTIX_MANAGED_PI: optStr,
   // Local development switch. `local` points the provider at a Platinum
   // control plane on this machine (PLATINUM_API_URL_LOCAL / _KEY_LOCAL);
   // unset or `prod` keeps PLATINUM_API_URL / PLATINUM_API_KEY above.
@@ -1842,6 +1847,7 @@ export const config = {
   PLATINUM_TEMPLATE: env.PLATINUM_TEMPLATE,
   PLATINUM_TEMPLATE_QUOTA: env.PLATINUM_TEMPLATE_QUOTA,
   PLATINUM_WEBHOOK_SECRET: env.PLATINUM_WEBHOOK_SECRET,
+  KORTIX_MANAGED_PI: env.KORTIX_MANAGED_PI,
   // ─── Sandbox Provisioning (Platform) ──────────────────────────────────────
   KORTIX_URL: env.KORTIX_URL,
   ARTIFACT_CONTENT_URL: env.ARTIFACT_CONTENT_URL.replace(/\/+$/, ''),

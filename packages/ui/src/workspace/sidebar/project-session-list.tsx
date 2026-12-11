@@ -975,7 +975,7 @@ function SessionListHeader({
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          size="icon"
+          size="icon-xs"
           type="button"
           aria-label={t('sessionViewOptions')}
           className={filterSlot ? SESSION_MENU_TRIGGER_CLASS : controlClass}
@@ -1011,7 +1011,7 @@ function SessionListHeader({
           <Button
             asChild
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             className={controlClass}
           >
             <UiLink
@@ -1030,7 +1030,7 @@ function SessionListHeader({
         <Hint side="top" label={tGroups('newGroup')}>
           <Button
             variant="ghost"
-            size="icon"
+            size="icon-xs"
             type="button"
             aria-label={tGroups('newGroup')}
             className={controlClass}
@@ -1165,7 +1165,7 @@ function SessionSectionMenu({
       <DropdownMenuTrigger asChild>
         <Button
           variant="secondary"
-          size="icon"
+          size="icon-xs"
           type="button"
           aria-label={t('sectionOptions')}
           className={cn(
@@ -1741,7 +1741,7 @@ function ProjectSessionRow({
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
-              size="icon"
+              size="icon-xs"
               type="button"
               aria-label={t('sessionList.actionsFor', { title: displayTitle })}
               className={cn(

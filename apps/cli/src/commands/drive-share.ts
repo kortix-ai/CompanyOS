@@ -115,6 +115,7 @@ const FALLBACK: Record<DriveAccessRefusal['code'], string> = {
   grantee_not_in_workspace: 'This person has no access to this workspace. Add them to the workspace first, then share.',
   config_path_follows_agent: "Access to this path follows its agent's file (/Agents/<name>.yaml): share that instead.",
   project_folder_not_shareable: 'Who reaches /Project follows repository access, so it is not shared.',
+  project_folder_follows_repository: "A person's or a team's access to /Project is their repository access: share it with an agent instead.",
   agent_view_follows_release: "The agent's read access to this path stays: change it to read instead.",
   files_reserved_name_taken: 'Agents, Skills and Config are the config folders at the top of Files: rename that folder first.',
   files_move_crosses_config: 'Nothing moves between the config folders (/Agents, /Skills, /Config) and the rest of Files.',

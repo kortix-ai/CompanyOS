@@ -220,6 +220,7 @@ export function driveLimitRefusal(error: unknown): DriveLimitRefusal | null {
  * - `grantee_not_in_workspace` (400): the person does not reach the workspace, or the team is not one of the account.
  * - `config_path_follows_agent` (400): a path in `/Config/agents` takes the access of its agent's file; share that.
  * - `project_folder_not_shareable`: 400 on a share in `/Project` while `path_access` is off (it follows repository access); 409 on a move of a shared folder into `/Project`.
+ * - `project_folder_follows_repository` (409): a person or a team named in `/Project` while `path_access` is on; their access there is their repository access. Share it with an agent instead.
  * - `agent_view_follows_release` (409): the grant gives an agent its read of the config; lower it to read instead.
  * - `files_reserved_name_taken` (409): a top-level Drive name looks like `Agents`, `Skills` or `Config` (`folders` names them).
  * - `files_move_crosses_config` (409): nothing moves between the config tree and the rest of Files.
@@ -237,6 +238,7 @@ export const DRIVE_ACCESS_REFUSAL_CODES = [
   'grantee_not_in_workspace',
   'config_path_follows_agent',
   'project_folder_not_shareable',
+  'project_folder_follows_repository',
   'agent_view_follows_release',
   'files_reserved_name_taken',
   'files_move_crosses_config',
@@ -577,7 +579,8 @@ export async function listProjectMounts(driveId: string): Promise<AgentMountPlan
  * - With `path_access` on, a Files folder (a Bot's folder `/Agents/<agent>`
  *   too) is also shared with a person (`user`) or a team (`group`). The
  *   caller needs manage there. The share counts for the person or the team's
- *   members, never for a session of theirs.
+ *   members, never for a session of theirs. `/Project` and every path in it
+ *   follow repository access: 409 `project_folder_follows_repository`.
  * - With `path_access` on, a config path (`/Agents`, `/Skills`, `/Config` and
  *   below) is shared with a person, a team or an `agent`. The caller needs
  *   manage there, or is a workspace owner or admin. The path must exist in

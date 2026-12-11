@@ -32,7 +32,7 @@ const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
 const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { eq, sql } = await import('drizzle-orm');
-const { accountGroupMembers, accountGroups, accountMembers, accounts, drives, projectMembers, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
+const { accountGroupMembers, accountGroups, accountMembers, accounts, drives, iamRoleActions, iamRoles, projectMembers, projectSessions, projects, roleAssignments, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -442,6 +442,101 @@ describe('path_access on: a Files folder is shared with a person or a team (A2.1
   });
 });
 
+/** The 409 of a person or a team share at or below /Project (path_access on): its people's access is their repository access. */
+const FOLLOWS_REPOSITORY = 'project_folder_follows_repository';
+
+/**
+ * A workspace of an account of several workspaces, `path_access` on (so Kortix owns `/Project`), whose
+ * import made `/Project` or not yet, and a member who only reads the repository.
+ */
+async function projectFolderWorkspace(made = true) {
+  const ws = await peopleWorkspace({ pathAccess: true }, { 'Project/x/a.md': NOTES, 'Research/a.md': NOTES });
+  const { w } = ws;
+  await db
+    .update(projects)
+    .set({
+      splitPending: true,
+      metadata: {
+        experimental: { config_volume: true, path_access: true },
+        ...(made ? { project_folder: { made_at: '2026-12-03T00:00:00.000Z', git_sha: 'a'.repeat(40) } } : {}),
+      },
+    })
+    .where(eq(projects.projectId, w.projectId));
+  clearWorkspaceFacts();
+  const reader = await person(w, { projectRole: null });
+  // A project role that reads files and the repository, and neither writes nor pushes.
+  const roleId = crypto.randomUUID();
+  await db.insert(iamRoles).values({ roleId, accountId: w.accountId, key: `repo-reader-${roleId.slice(0, 8)}`, name: 'Repository reader', scopeType: 'project' });
+  await db.insert(iamRoleActions).values(['project.read', 'project.file.read', 'project.gitops.read'].map((action) => ({ roleId, action })));
+  await db.insert(roleAssignments).values({ accountId: w.accountId, principalType: 'user', principalId: reader.userId, roleId, scopeType: 'project', scopeId: w.projectId });
+  clearAuthorizeCaches();
+  return { ...ws, reader };
+}
+
+describe('path_access on: /Project follows repository access (A2.7): a person or a team share there is refused', () => {
+  test('an owner shares /Project/x (or /Project) with a member who only reads the repository, or their team: 409 project_folder_follows_repository, no row, still read', async () => {
+    const { w, driveId, reader } = await projectFolderWorkspace();
+    const d = on(driveId);
+    const crew = await team(w.accountId, [reader.userId]);
+    const level = async () => (await d.access(reader.token, '/Project/x')).json.access;
+    expect(await level()).toBe('read');
+    expect((await d.write(reader.token, '/Project/x/b.md')).json).toEqual(VIEW_ONLY);
+
+    const answers = [];
+    for (const [path, type, id] of [
+      ['/Project/x', 'user', reader.userId],
+      ['/Project/x', 'group', crew],
+      ['/Project', 'user', reader.userId],
+      ['/Project/x', 'user', crypto.randomUUID()],
+    ] as const) {
+      const r = await d.share(w.token, path, type, id, 'write');
+      answers.push([path, type, r.status, r.json.code]);
+    }
+    expect(answers).toEqual([
+      ['/Project/x', 'user', 409, FOLLOWS_REPOSITORY],
+      ['/Project/x', 'group', 409, FOLLOWS_REPOSITORY],
+      ['/Project', 'user', 409, FOLLOWS_REPOSITORY],
+      ['/Project/x', 'user', 409, FOLLOWS_REPOSITORY],
+    ]);
+    const refused = await d.share(w.token, '/Project/x', 'user', reader.userId, 'write');
+    expect(refused.json).toEqual({
+      error: true,
+      status: 409,
+      code: FOLLOWS_REPOSITORY,
+      message: '/Project follows repository access: a person or a team reaches it at their repository level. Share the folder with an agent, or change their repository access.',
+    });
+    expect(await folderShares(w)).toEqual([]);
+    expect([await level(), (await d.write(reader.token, '/Project/x/b.md')).status]).toEqual(['read', 403]);
+  });
+
+  test('before the import makes /Project (an owner manages it then): a person share there is refused (409), an agent share still takes (200)', async () => {
+    const { w, driveId, reader } = await projectFolderWorkspace(false);
+    const d = on(driveId);
+    const person409 = await d.share(w.token, '/Project/x', 'user', reader.userId, 'read');
+    expect([person409.status, person409.json.code]).toEqual([409, FOLLOWS_REPOSITORY]);
+    expect(await folderShares(w)).toEqual([]);
+    expect((await d.share(w.token, '/Project/x', 'agent', 'worker', 'read')).status).toBe(200);
+  });
+
+  test('an agent share in a made /Project answers as before: nobody holds manage there (403 share_needs_manage)', async () => {
+    const { w, driveId } = await projectFolderWorkspace();
+    const agent = await on(driveId).share(w.token, '/Project/x', 'agent', 'worker', 'read');
+    expect([agent.status, agent.json.code]).toEqual([403, 'share_needs_manage']);
+  });
+
+  test('no path brings a share with a person into /Project: a shared folder does not move there (409); a stored one there counts for nothing', async () => {
+    const { w, driveId, reader } = await projectFolderWorkspace();
+    const d = on(driveId);
+    expect((await d.share(w.token, '/Research', 'user', reader.userId, 'write')).status).toBe(200);
+    expect((await d.move(w.token, '/Research', '/Project/Research')).json.code).toBe('project_folder_not_shareable');
+    // A row written past the route (none can be today): the reader's level stays their repository level.
+    const drive = (await getDrive(driveId))!;
+    await setFolderGrant({ drive, path: '/Project/x', principal: { type: 'user', id: reader.userId }, level: 'write', grantedBy: w.owner, source: 'manual' });
+    clearAuthorizeCaches();
+    expect([(await d.access(reader.token, '/Project/x')).json.access, (await d.write(reader.token, '/Project/x/b.md')).status]).toEqual(['read', 403]);
+  });
+});
+
 describe('path_access off: as before', () => {
   test('a person or a team on a Files folder answers the validation 400; no row is written', async () => {
     const { w, driveId } = await peopleWorkspace({ pathAccess: false });
@@ -460,6 +555,10 @@ describe('path_access off: as before', () => {
     clearWorkspaceFacts();
     const people = ((await files(w.token, 'GET', `${driveId}/principals`)).json.people as Array<{ id: string }>).map((p) => p.id);
     expect(people.includes(outsider.userId)).toBe(true);
+    // /Project too: the validation 400.
+    const project = await d.share(w.token, '/Project/x', 'user', ana.userId, 'read');
+    expect([project.status, project.json]).toEqual([400, BEFORE]);
+    expect(await folderShares(w)).toEqual([]);
   });
 
   test('a write below write answers 403 level_insufficient, as with the flag on', async () => {

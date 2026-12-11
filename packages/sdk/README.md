@@ -1577,6 +1577,8 @@ access, you need manage on the path.
   `/Skills`, `/Config`). Any path, a config path or a Files folder, can be
   shared with a person (`user`), a team (`group`) or an `agent`. A share
   with a person or a team counts for them, never for a session of theirs.
+  `/Project` is the exception: people reach it at their repository level,
+  so only an agent is shared there.
 - With `path_access` off, no path takes a person or a team.
 - The `project` principal is deprecated. The API has not returned or
   accepted it since 2026-11-03.
@@ -1621,6 +1623,9 @@ try {
   - `session_cannot_share`, `key_scope_insufficient` (403);
   - `grantee_not_in_workspace`, `config_path_follows_agent` (400);
   - `project_folder_not_shareable` (400, or 409 on a move);
+  - `project_folder_follows_repository` (409): a person or a team named in
+    `/Project` while `path_access` is on. Their access there is their
+    repository access; share the folder with an agent instead;
   - `agent_view_follows_release`, `files_reserved_name_taken` (409; its
     `folders` names them), `files_move_crosses_config` (409);
   - `config_tree_folder_needs_file`, `config_tree_block_upload` (400).

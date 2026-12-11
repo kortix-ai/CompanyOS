@@ -553,6 +553,13 @@ const PROJECT_FOLDER_NOT_SHAREABLE = 'project_folder_not_shareable';
 const SHARE_NEEDS_MANAGE = 'share_needs_manage';
 
 /**
+ * 409: a person or a team named on `/Project` or a path in it while
+ * `path_access` is on. Its people's access is their repository access
+ * (A2.7); a share would outrank it. An agent is still shared there.
+ */
+const PROJECT_FOLDER_FOLLOWS_REPOSITORY = 'project_folder_follows_repository';
+
+/**
  * 403: a Files write where the caller only reads (the name `@kortix/sdk`
  * gives it, `DRIVE_ACCESS_REFUSAL_CODES`). The body is otherwise as before
  * the code (`error`, `message`, `status`).
@@ -1771,20 +1778,29 @@ async function granteeInWorkspace(drive: DriveRow, principal: { type: 'user' | '
  * PUT access naming a person or a team on a Files folder (`path_access` on,
  * Drive-style Access Plan A2.10): a Files grant, as for an agent. Never from
  * a session (403 `session_cannot_share`, as on a config path); a folder a
- * grant may name (400) outside a reserved name (409); manage there (403
+ * grant may name (400) outside a reserved name (409) and outside `/Project`
+ * (409 `project_folder_follows_repository`); manage there (403
  * `share_needs_manage`; an owner or admin has it); a principal of the
  * workspace (400 `grantee_not_in_workspace`); never over the access Kortix
- * gave them there (409: their own folder, the project folder). No running session changes:
+ * gave them there (409: their own folder). No running session changes:
  * a share with a person never reaches a session (AD12).
  */
 async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: string, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
   await refuseSessionShare(c, caller);
   if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
   await refuseReservedName(caller, path);
+  // `/Project` follows repository access (A2.7), made or not yet: a share would outrank a person's repository level there.
+  if (pathWithinFolder(path, PROJECT_FOLDER_DIR)) {
+    fail(
+      409,
+      `${PROJECT_FOLDER_DIR} follows repository access: a person or a team reaches it at their repository level. Share the folder with an agent, or change their repository access.`,
+      PROJECT_FOLDER_FOLLOWS_REPOSITORY,
+    );
+  }
   need(caller, path, 'manage');
   const principal = await granteeInWorkspace(caller.drive, { type: body.principalType as 'user' | 'group', id: body.principalId.trim() });
   const grantId = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: body.level, grantedBy: caller.userId });
-  // Kortix gave them their access here (their own folder, the project folder): a share would replace it.
+  // Kortix gave them their access here (a `system` row: their own folder): a share would replace it.
   if (!grantId) fail(409, `Kortix gives ${principal.type === 'user' ? 'this person' : 'this team'} their access to ${path}, and a share does not change it.`);
   return { grantId };
 }
@@ -1994,7 +2010,7 @@ drivesApp.openapi(
       'A path in `/Config/agents` takes the access of its agent\'s file (`/Agents/<name>.yaml`): 400 `config_path_follows_agent` names it. ' +
       'With `path_access` on, a Files folder (a Bot\'s folder `/Agents/<agent>` too) is also shared with a person or a team at `read`, `write` or `manage`: the caller needs manage there (403 `share_needs_manage`), a session never shares (403 `session_cannot_share`), ' +
       'and the share counts for its person or team at once but never reaches a session of theirs: a session sees its agent\'s folders and its person\'s own folder. ' +
-      'A share never replaces the access Kortix gives a person (their own folder, the project folder\'s repository access): 409. ' +
+      'A share never replaces the access Kortix gives a person (their own folder): 409. `/Project` and every path in it follow repository access: a person or team share there answers 409 `project_folder_follows_repository`; share it with an agent instead. ' +
       'A person must reach the workspace (an account owner or admin, a member of an account whose one workspace this is, a project member, or a member of a team with a project grant) and a team must be one of the account: 400 `grantee_not_in_workspace` otherwise. An unknown agent name answers 404. ' +
       'With `path_access` off, a person or team share answers the 400 validation error, as a Files folder takes an agent only. ' +
       'With `path_access` on, a top-level Drive folder whose name looks like `Agents`, `Skills` or `Config` (another case, a lookalike) is the config tree\'s: 409 `files_reserved_name_taken`.',

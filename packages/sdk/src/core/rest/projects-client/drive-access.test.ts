@@ -167,6 +167,13 @@ test('every sharing and config tree refusal reads as one typed value', async () 
       expected: { code: 'project_folder_not_shareable', status: 400, message: 'Kortix manages who reaches /Project.' },
     },
     {
+      // A person or a team in /Project while `path_access` is on: its people's access is their repository access.
+      call: () => shareFolder(D, { path: '/Project/docs', principalType: 'user', principalId: PERSON, level: 'write' }),
+      status: 409,
+      body: { error: true, message: '/Project follows repository access.', status: 409, code: 'project_folder_follows_repository' },
+      expected: { code: 'project_folder_follows_repository', status: 409, message: '/Project follows repository access.' },
+    },
+    {
       call: () => unshareFolder(D, 'g1'),
       status: 409,
       body: { error: true, message: "Change the agent's access to read instead.", status: 409, code: 'agent_view_follows_release' },
@@ -214,6 +221,7 @@ test('the refusal codes are exactly the listed ones; any other error is not an a
       'key_scope_insufficient',
       'level_insufficient',
       'principal_not_accepted',
+      'project_folder_follows_repository',
       'project_folder_not_shareable',
       'session_cannot_share',
       'share_needs_manage',

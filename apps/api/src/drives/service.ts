@@ -361,7 +361,10 @@ function folderGrantRowsWhere(accountId: string, projectId: string): SQL | undef
  * and those rows stay in `role_assignments`, inert. A share with a person
  * never reaches their sessions (`grantReachesSessions`, decision AD12). With
  * `opts.people`, an owner's takeover of a departed member's folder
- * ({@link takeoverGrantIds}) counts whatever its date: Kortix made it.
+ * ({@link takeoverGrantIds}) counts whatever its date: Kortix made it. A
+ * share with a person or a team in `/Project` never counts: there they reach
+ * the folder at their repository level (A2.7; `PUT access` refuses such a
+ * share, 409 `project_folder_follows_repository`).
  */
 export async function listFolderGrants(drive: DriveRow, opts: { people?: boolean } = {}): Promise<FolderGrant[]> {
   if (!drive.projectId) return [];
@@ -386,6 +389,8 @@ export async function listFolderGrants(drive: DriveRow, opts: { people?: boolean
           ? r.principalType
           : null;
     if (!principalType) return [];
+    // `/Project` follows repository access (A2.7): a share with a person or a team there never counts, however it was stored.
+    if (principalType !== 'agent' && r.source !== 'system' && pathWithinFolder(r.objectId, PROJECT_FOLDER_DIR)) return [];
     if (principalType !== 'agent' && r.source !== 'system' && !(r.source === 'manual' && r.createdAt && r.createdAt >= PEOPLE_GRANTS_FROM) && !takeovers?.has(r.assignmentId)) return [];
     return [{ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source }];
   });
@@ -670,9 +675,8 @@ export async function setFolderGrant(input: {
  * on the path made before {@link PEOPLE_GRANTS_FROM} goes first, one audited
  * revoke each: the store's upsert would keep its date, and the share would
  * never count (AD16). Null, and nothing written, when Kortix gave them their
- * access there (a `system` row: a person's own folder, the project folder's
- * repository access): a share would replace it ({@link setFolderGrant} keeps
- * one level per principal and folder). The caller checked who may share and
+ * access there (a `system` row: a person's own folder): a share would replace
+ * it ({@link setFolderGrant} keeps one level per principal and folder). The caller checked who may share and
  * who may receive.
  */
 export async function shareFolderWithPeople(input: {

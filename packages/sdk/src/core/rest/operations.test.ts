@@ -28,6 +28,16 @@ test('listOperations names every operation a client may call, with its method, p
   expect(new Set(ops.map((op) => op.id)).size).toBe(ops.length);
 });
 
+test('the workspace trial operation is available to human clients only', () => {
+  expect(listOperations().find((op) => op.id === 'workspaces.trial.start')).toMatchObject({
+    method: 'POST',
+    path: '/workspaces/trial',
+    action: 'project.create',
+    exposure: 'human',
+    body: true,
+  });
+});
+
 test('callOperation fills and encodes path parameters and sends `body` as JSON', async () => {
   nextResponse = { status: 200, body: { name: 'K' } };
   expect(await callOperation<Record<string, unknown>>('secrets.set', { workspaceId: 'w 1', body: { name: 'K', value: 'v' } })).toEqual({ name: 'K' });

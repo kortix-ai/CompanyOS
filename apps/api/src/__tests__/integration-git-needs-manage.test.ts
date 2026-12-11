@@ -11,7 +11,8 @@
  *   that names `kortix config pull`;
  * - an agent key whose agent holds manage at the root, a session-bound PAT,
  *   a sandbox token and a legacy account API key get the same `403`;
- * - `POST /git-token` refuses the manager with `code: git_needs_manage`;
+ * - `POST /git-token` and `POST /git/collaborators` refuse the manager with
+ *   `code: git_needs_manage`;
  * - a session created over HTTP stores `repository_access: false`, and the
  *   refresh path (the daemon's config release request) stores it too.
  * With the flag off, and with it on but unseeded, every answer is today's.
@@ -238,7 +239,7 @@ describe('M1: in view mode the Git proxy serves only manage at the root', () => 
   });
 });
 
-describe('M1: the raw git token route', () => {
+describe('M1: the raw git token route and collaborator invites', () => {
   const gitToken = (token: string) => app.request(`/v1/projects/${w.projectId}/git-token`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
 
   test('in view mode the manager gets 403 git_needs_manage; the owner passes on to the managed-repository check (409)', async () => {
@@ -252,6 +253,21 @@ describe('M1: the raw git token route', () => {
   test('flag off: the manager passes on to the managed-repository check (409), as today', async () => {
     await setMetadata(OFF);
     expect((await gitToken(tokens.manager)).status).toBe(409);
+  });
+
+  test('a collaborator invite: the manager gets 403 git_needs_manage in view mode; with the flag off, and the owner in view mode, it reaches the managed-GitHub check (409)', async () => {
+    const invite = (token: string) =>
+      app.request(`/v1/projects/${w.projectId}/git/collaborators`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ github_username: 'example-user' }),
+      });
+    await setMetadata(ON);
+    const refused = await invite(tokens.manager);
+    expect([refused.status, ((await refused.json()) as { code?: string }).code]).toEqual([403, CODE]);
+    expect((await invite(tokens.owner)).status).toBe(409);
+    await setMetadata(OFF);
+    expect((await invite(tokens.manager)).status).toBe(409);
   });
 });
 

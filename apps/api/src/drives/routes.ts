@@ -1792,7 +1792,7 @@ drivesApp.openapi(
       'the caller needs manage there or must be a workspace owner or admin (403), a workspace key shares only where its scope holds the path\'s write action (403 `key_scope_insufficient`), ' +
       'and a session never shares (403 `session_cannot_share`). A path of an agent or a skill the caller cannot see answers 404. ' +
       'A path in `/Config/agents` takes the access of its agent\'s file (`/Agents/<name>.yaml`): 400 `config_path_follows_agent` names it. ' +
-      'A person must reach the workspace (an account owner or admin, a project member, or a member of a team with a project grant) and a team must be one of the account: 400 `grantee_not_in_workspace` otherwise. An unknown agent name answers 404. ' +
+      'A person must reach the workspace (an account owner or admin, a member of an account whose one workspace this is, a project member, or a member of a team with a project grant) and a team must be one of the account: 400 `grantee_not_in_workspace` otherwise. An unknown agent name answers 404. ' +
       'Any other person or team share answers the 400 validation error, as a Files folder takes an agent only. ' +
       'With `path_access` on, a top-level Drive folder whose name looks like `Agents`, `Skills` or `Config` (another case, a lookalike) is the config tree\'s: 409 `files_reserved_name_taken`.',
     ...auth,

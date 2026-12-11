@@ -259,7 +259,7 @@ describe('the switch prunes what holds nothing any more, and refuses when it can
   const configGrant = (w: { accountId: string; projectId: string; owner: string }, path: string, principal: { type: 'user' | 'group' | 'agent'; id: string }) =>
     withConfigGrantLock(w.projectId, () => setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path, principal, level: 'write', source: 'manual', grantedBy: w.owner }));
 
-  test('a person no longer in the workspace, a team the account no longer has, a service account with no row: their grants go; a member\'s, a custom role\'s, a team\'s and a bot-like service account\'s stay', async () => {
+  test('a person no longer in the workspace, a team the account no longer has, a service account with no row: their grants go; a member\'s, an account member\'s (the account\'s one workspace), a custom role\'s, a team\'s and a bot-like service account\'s stay', async () => {
     const w = await workspaceAt('off');
     const person = async (inProject: boolean | 'custom') => {
       const userId = crypto.randomUUID();
@@ -280,11 +280,14 @@ describe('the switch prunes what holds nothing any more, and refuses when it can
     };
     const member = await person(true);
     const custom = await person('custom');
+    // An account member with no project role reaches the account's one workspace (membership is access).
+    const accountOnly = await person(false);
     const left = await person(false);
     const [team] = await db.insert(accountGroups).values({ accountId: w.accountId, name: 'Synthetic team' }).returning({ groupId: accountGroups.groupId });
     const [gone] = await db.insert(accountGroups).values({ accountId: w.accountId, name: 'Synthetic gone team' }).returning({ groupId: accountGroups.groupId });
     await configGrant(w, '/Skills/triage', { type: 'user', id: member });
     await configGrant(w, '/Skills/triage', { type: 'user', id: left });
+    await configGrant(w, '/Skills/triage', { type: 'user', id: accountOnly });
     await configGrant(w, '/Skills/triage', { type: 'user', id: custom });
     await configGrant(w, '/Skills/triage', { type: 'group', id: team!.groupId });
     await configGrant(w, '/Skills/triage', { type: 'group', id: gone!.groupId });
@@ -293,13 +296,14 @@ describe('the switch prunes what holds nothing any more, and refuses when it can
     // A bot: a service account of no agent (it may have created an agent file).
     const bot = await createServiceAccount({ accountId: w.accountId, name: 'synthetic-seed-bot', createdBy: w.owner, issueBearer: false });
     await configGrant(w, '/Skills/triage', { type: 'agent', id: bot.serviceAccountId });
-    // The team is deleted, and the service account row is gone.
+    // The person left the account, the team is deleted, and the service account row is gone.
+    await db.execute(sql`delete from kortix.account_memberships where account_id = ${w.accountId}::uuid and user_id = ${left}::uuid`);
     await db.delete(accountGroups).where(eq(accountGroups.groupId, gone!.groupId));
     await db.execute(sql`delete from kortix.service_accounts where service_account_id = ${orphan}::uuid`);
 
     expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
     const manual = (await configRows(w)).filter((r) => r.source === 'manual').map((r) => r.who).sort();
-    expect(manual).toEqual([`group:${team!.groupId}`, `service_account:${bot.serviceAccountId}`, `user:${custom}`, `user:${member}`].sort());
+    expect(manual).toEqual([`group:${team!.groupId}`, `service_account:${bot.serviceAccountId}`, `user:${accountOnly}`, `user:${custom}`, `user:${member}`].sort());
   });
 
   test('the config volume does not answer a stat: the switch answers 503 path_access_prune_unavailable; no flag, no marker, no seed row, the stale grant stays', async () => {

@@ -1,6 +1,6 @@
 -- Migration: config_object_grants_validate
 --
--- Step 2/2 for 20261210162643066_config_object_grants.sql, which added the
+-- Step 2/2 for 20261211145157000_config_object_grants.sql, which added the
 -- source CHECK NOT VALID. It already governs every INSERT and UPDATE; this
 -- marks the pre-existing rows as checked. Every existing row has a source the
 -- old CHECK accepted, and the new list holds every one of them, so the

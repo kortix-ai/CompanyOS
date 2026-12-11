@@ -20,7 +20,7 @@ set statement_timeout = '30s';
 --    rewrites only its own rows, so it never undoes a person's share
 --    (`manual`) or a row Kortix wrote for an agent's creator (`system`).
 --    The new CHECK is added NOT VALID (a catalog update, no scan);
---    20261210162644383_config_object_grants_validate.sql validates it.
+--    20261211145158000_config_object_grants_validate.sql validates it.
 --
 -- mixed-version-safe: the source CHECK is replaced by a strict superset:
 -- every value the old one accepted ('manual', 'scim', 'sso', 'invite',

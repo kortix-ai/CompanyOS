@@ -1626,8 +1626,11 @@ try {
   - `project_folder_follows_repository` (409): a person or a team named in
     `/Project` while `path_access` is on. Their access there is their
     repository access; share the folder with an agent instead;
-  - `agent_view_follows_release`, `files_reserved_name_taken` (409; its
-    `folders` names them), `files_move_crosses_config` (409);
+  - `files_reserved_name_taken` (409; its `folders` names them),
+    `files_move_crosses_config` (409);
+  - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
+    the API now removes an agent's config grant, and the agent's running
+    sessions take their narrower view;
   - `config_tree_folder_needs_file`, `config_tree_block_upload` (400).
 
   `shareFolder` and `unshareFolder` raise no app-wide error. The caller

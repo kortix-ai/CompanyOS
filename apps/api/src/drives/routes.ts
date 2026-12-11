@@ -44,7 +44,6 @@ import {
   moveConfigTreePath,
   projectCapabilityAllowed,
   readConfigTreeFile,
-  removalDropsAgentRead,
   removeConfigTreePath,
   resolveUserIdentities,
   shareConfigPath,
@@ -1805,18 +1804,10 @@ async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: stri
   return { grantId };
 }
 
-/** DELETE access for a config grant; an agent never drops below read at the path (409, T15). */
+/** DELETE access for a config grant. An agent's running sessions take their narrower view (iam/assignments.ts `followAssignment`, A5.2). */
 async function unshareConfig(c: DriveContext, caller: Caller, grant: Awaited<ReturnType<typeof configGrantById>> & object): Promise<void> {
   await mayShareConfig(c, caller, grant.path);
-  const projectId = caller.drive.projectId!;
-  if (await removalDropsAgentRead(projectId, grant)) {
-    fail(
-      409,
-      `A session reads the config its agent started with, so taking away the agent's read access to ${grant.path} would not reach its running sessions yet. Change the agent's access to read instead.`,
-      'agent_view_follows_release',
-    );
-  }
-  await unshareConfigGrant(caller.drive.accountId, projectId, grant.grantId);
+  await unshareConfigGrant(caller.drive.accountId, caller.drive.projectId!, grant.grantId);
 }
 
 // GET /v1/drives/:driveId/access?path=
@@ -2075,7 +2066,7 @@ drivesApp.openapi(
     description:
       'Running sessions that no longer reach the folder lose it at once; later ones never mount it. The caller needs manage where the grant is (403 `share_needs_manage`). ' +
       'With `path_access` on, a share of a Files folder with a person or a team is removed the same way, and counts for them no more on their next request. ' +
-      'With `path_access` on, a config grant (a path of `/Agents`, `/Skills`, `/Config`) is removed the same way; removing the grant that gives an agent its read access there answers 409 `agent_view_follows_release`.',
+      'With `path_access` on, a config grant (a path of `/Agents`, `/Skills`, `/Config`) is removed the same way; a removed agent grant narrows the config of the agent\'s running sessions to their new view.',
     ...auth,
     request: { params: z.object({ driveId: z.string(), grantId: z.string() }) },
     responses: {

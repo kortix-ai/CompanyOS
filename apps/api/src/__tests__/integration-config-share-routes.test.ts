@@ -432,12 +432,12 @@ describe('path_access off: a share with a person answers as before config shares
     issues: [{ code: 'invalid_value', values: ['agent'], path: ['principalType'], message: 'Invalid input: expected "agent"' }],
   };
 
-  test('a Files folder: the same 400 body, before any read (a Drive that does not exist answers it too)', async () => {
+  test('a Files folder: the same 400 body, with no caller loaded (a Drive that does not exist answers it too)', async () => {
     const { w, put } = await sharing('off');
     const member = await person(w, { actions: READS_FILES });
     const body = { path: '/Sales', principalType: 'user', principalId: member.userId, level: 'read' };
     expect(await put(w, body)).toMatchObject({ status: 400, body: BEFORE });
-    // No Drive is read: an unknown Drive gives the validation answer, not a 404.
+    // Only the Drive's flag is read: an unknown Drive gives the validation answer, not a 404.
     expect(await call(w, 'PUT', `/v1/drives/${crypto.randomUUID()}/access`, body)).toMatchObject({ status: 400, body: BEFORE });
     expect(await call(w, 'PUT', `/v1/drives/${crypto.randomUUID()}/access`, { ...body, principalType: 'group' })).toMatchObject({ status: 400 });
   });
@@ -457,13 +457,14 @@ describe('path_access off: a share with a person answers as before config shares
     }
   });
 
-  test('a config tree path with the flag off: the same 400 body; on, a person on a Files folder: the same 400 too', async () => {
+  test('a config tree path with the flag off: the same 400 body; on, a person on a Files folder: a Files share (A2.10), never a config grant', async () => {
     const off = await sharing('off');
     const member = await person(off.w, { actions: READS_FILES });
     expect(await off.put(off.w, { path: '/Agents/writer.yaml', principalType: 'user', principalId: member.userId, level: 'read' })).toMatchObject({ status: 400, body: BEFORE });
     const on = await sharing();
     const onMember = await person(on.w, { actions: READS_FILES });
-    expect(await on.put(on.w, { path: '/Sales', principalType: 'user', principalId: onMember.userId, level: 'read' })).toMatchObject({ status: 400, body: BEFORE });
+    expect(await on.put(on.w, { path: '/Sales', principalType: 'user', principalId: onMember.userId, level: 'read' })).toMatchObject({ status: 200 });
+    expect((await configRows(on.w)).some((r) => r.who === `user:${onMember.userId}`)).toBe(false);
   });
 });
 

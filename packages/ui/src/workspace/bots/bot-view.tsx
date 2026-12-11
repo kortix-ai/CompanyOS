@@ -12,6 +12,7 @@ import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
 import { uiRoutes } from '../../lib/routes';
 import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
+import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
@@ -330,6 +331,21 @@ function BotLayout({
     [setTabState],
   );
   const mode: PanelMode | null = fileOpen ? 'file' : detailsOpen ? 'details' : null;
+  // Full screen (the viewer's expand button): the file panel covers the whole Bot page,
+  // as on a session page. It is the same panel, restyled, so a live shell keeps its
+  // connection. Closing the file, or leaving the page, ends full screen.
+  const isExpanded = useKortixComputerStore((state) => state.isExpanded);
+  const toggleExpanded = useKortixComputerStore((state) => state.toggleExpanded);
+  const expanded = isExpanded && mode === 'file';
+  useEffect(() => {
+    if (isExpanded && mode !== 'file') toggleExpanded();
+  }, [isExpanded, mode, toggleExpanded]);
+  useEffect(
+    () => () => {
+      if (useKortixComputerStore.getState().isExpanded) useKortixComputerStore.getState().toggleExpanded();
+    },
+    [],
+  );
 
   const toggleDetails = useCallback(() => {
     if (fileOpen) {
@@ -381,13 +397,15 @@ function BotLayout({
   }, [mode, setDetailsOpen]);
 
   return (
-    <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bot-panel-split" className="min-h-0 flex-1 overflow-hidden">
+    <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:bot-panel-split" className="relative min-h-0 flex-1 overflow-hidden">
       <ResizablePanel
         id="bot-chat"
         order={1}
         minSize={35}
         defaultSize={65}
         className={cn('flex min-w-0 flex-col', mode && 'max-xl:hidden')}
+        aria-hidden={expanded || undefined}
+        inert={expanded || undefined}
       >
         <BotHeader
           projectId={projectId}
@@ -403,7 +421,15 @@ function BotLayout({
         <>
           {/* A 1px hairline with a 12px hit strip, as between a channel and its details. */}
           <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3 max-xl:hidden" />
-          <ResizablePanel id="bot-details" order={2} minSize={25} maxSize={50} defaultSize={35} className="flex min-w-0 flex-col">
+          <ResizablePanel
+            id="bot-details"
+            order={2}
+            minSize={25}
+            maxSize={50}
+            defaultSize={35}
+            // Full screen: out of the split and over the chat, edge to edge.
+            className={cn('bg-background flex min-w-0 flex-col', expanded && 'absolute inset-0 z-[35]')}
+          >
             {mode === 'file' ? (
               <SessionDetailPanel />
             ) : (

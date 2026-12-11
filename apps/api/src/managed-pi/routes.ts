@@ -33,6 +33,7 @@ import { parseSse, sseFrame, StreamTranslator, toSessionLogMessage, type MpMessa
 const EPOCH = 'managed-pi-1';
 const HEARTBEAT_MS = 15_000;
 const PAGE_DEFAULT = 50;
+const INTERRUPT_ANSWER_MS = 3_000;
 
 async function authorized(externalId: string, header: string | undefined): Promise<boolean> {
   const got = header?.replace(/^Bearer\s+/i, '') ?? '';
@@ -141,15 +142,25 @@ export function registerManagedPiRoutes(): void {
     }
   });
 
+  // Managed PI answers an interrupt once the running tool has stopped, which can
+  // take as long as the tool. The abort is idempotent: answer after at most
+  // INTERRUPT_ANSWER_MS and let the call finish (a failure is logged).
   const interrupt = async (id: string) => {
-    try {
-      await managedPiJson(`${sessionPath(id)}/events`, { method: 'POST', body: JSON.stringify({ events: [{ type: 'user.interrupt' }] }) });
-      return { status: 200, body: true as unknown };
-    } catch (err) {
-      // A stopped session has nothing to abort.
-      if (err instanceof ManagedPiHttpError && err.status === 409) return { status: 200, body: true as unknown };
-      return upstreamError(err);
-    }
+    const call = managedPiJson(`${sessionPath(id)}/events`, {
+      method: 'POST',
+      body: JSON.stringify({ events: [{ type: 'user.interrupt' }] }),
+      signal: AbortSignal.timeout(120_000),
+    }).then(
+      () => ({ status: 200, body: true as unknown }),
+      (err: unknown) => {
+        // A stopped session has nothing to abort.
+        if (err instanceof ManagedPiHttpError && err.status === 409) return { status: 200, body: true as unknown };
+        logger.warn('[managed-pi] interrupt failed', { externalId: id, error: err instanceof Error ? err.message : String(err) });
+        return upstreamError(err);
+      },
+    );
+    const pending = Bun.sleep(INTERRUPT_ANSWER_MS).then(() => ({ status: 200, body: true as unknown }));
+    return Promise.race([call, pending]);
   };
 
   // The daemon-wide abort (the pre-stop abort, `abortLiveTurnBeforeStop`).
@@ -161,15 +172,8 @@ export function registerManagedPiRoutes(): void {
   app.post('/:externalId/kortix/runtime/sessions/:root/abort', async (c) => {
     const id = c.req.param('externalId');
     if (c.req.param('root') !== id) return c.json({ error: 'not the session root' }, 404);
-    try {
-      await managedPiJson(`${sessionPath(id)}/events`, { method: 'POST', body: JSON.stringify({ events: [{ type: 'user.interrupt' }] }) });
-      return c.json(true, 200);
-    } catch (err) {
-      // A stopped session has nothing to abort.
-      if (err instanceof ManagedPiHttpError && err.status === 409) return c.json(true, 200);
-      const e = upstreamError(err);
-      return c.json(e.body, e.status as 502);
-    }
+    const r = await interrupt(id);
+    return c.json(r.body as object, r.status as 200);
   });
 
   app.get('/:externalId/kortix/runtime/log', async (c) => {

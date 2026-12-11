@@ -207,11 +207,11 @@ export function CanvasStage({
     return () => el.removeEventListener('wheel', onWheel);
   }, [zoomAt, live]);
 
-  // A board opened for design comes into view, left of the design panel (288 px and its margin).
+  // A board opened for design comes into view.
   useEffect(() => {
     if (!designing) return;
     const box = itemBox(docRef.current, designing);
-    if (box) fit({ x: box.x, y: box.y - 28, w: box.w, h: box.h + 28 }, 312);
+    if (box) fit({ x: box.x, y: box.y - 28, w: box.w, h: box.h + 28 });
     // Only when a board is opened: later edits keep the view where the person put it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [designing]);
@@ -641,7 +641,7 @@ export function CanvasStage({
                 data-live={live === id || designing === id ? '' : undefined}
                 style={{ left: board.x, top: board.y, width: board.w, height: board.h, borderRadius: board.radius ?? 0 }}
               >
-                <div className="cv-name" style={{ transform: `scale(${Math.min(4, 1 / z)})` }}>
+                <div className="cv-name" style={{ transform: `scale(${Math.min(4, 1 / z)})`, maxWidth: board.w / Math.min(4, 1 / z) }}>
                   {board.is_interactive ? <span className="cv-play" /> : null}
                   <b>{board.title ?? id.replace(/\.html$/, '')}</b>
                 </div>

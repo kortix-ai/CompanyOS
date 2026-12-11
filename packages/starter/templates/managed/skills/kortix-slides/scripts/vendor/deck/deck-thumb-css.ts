@@ -131,7 +131,12 @@ const FONT_DESCRIPTORS = new Set([
   'size-adjust',
 ]);
 
-function fontFace(style: NonNullable<CssRuleLike['style']>, base: string): string | null {
+/** A font family name as a comparable key: quotes and case dropped. */
+export const familyKey = (family: string) => family.trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+
+function fontFace(style: NonNullable<CssRuleLike['style']>, base: string, reserved: ReadonlySet<string>): string | null {
+  // A family the page already declares (the app's own fonts): the deck's face would restyle the app.
+  if (reserved.has(familyKey(style.getPropertyValue('font-family')))) return null;
   const decls: string[] = [];
   for (let i = 0; i < style.length; i++) {
     const name = style.item(i).toLowerCase();
@@ -147,11 +152,13 @@ function fontFace(style: NonNullable<CssRuleLike['style']>, base: string): strin
 
 /**
  * The deck's web fonts from its parsed CSS: `stylesheets` are the `@import`s on a font host;
- * `css` holds its `@font-face` rules, rebuilt from font descriptors only. Nothing else passes.
+ * `css` holds its `@font-face` rules, rebuilt from font descriptors only. Nothing else passes,
+ * and no face for a family in `reserved` (keys of `familyKey`: the page's own fonts).
  */
 export function deckFontCss(
   rules: Iterable<CssRuleLike> | ArrayLike<CssRuleLike>,
   base: string,
+  reserved: ReadonlySet<string> = new Set(),
 ): { stylesheets: string[]; css: string } {
   const stylesheets: string[] = [];
   const faces: string[] = [];
@@ -161,7 +168,7 @@ export function deckFontCss(
         const url = absoluteUrl(rule.href, base);
         if (isFontStylesheet(url)) stylesheets.push(url);
       } else if (rule.type === FONT_FACE_RULE && rule.style) {
-        const face = fontFace(rule.style, base);
+        const face = fontFace(rule.style, base, reserved);
         if (face) faces.push(face);
       } else if (rule.cssRules) {
         walk(rule.cssRules);

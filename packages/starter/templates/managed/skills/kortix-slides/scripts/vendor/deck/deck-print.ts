@@ -50,6 +50,8 @@ export function deckPrintHtml(html: string, baseUrl: string, options: PrintOptio
     page.append(h2, p);
     slide.after(page);
   });
+  // Review comments (names, user ids, text) never leave in a print or a PDF.
+  for (const t of doc.querySelectorAll('template[data-comments]')) t.remove();
   for (const img of doc.querySelectorAll('img[loading]')) img.removeAttribute('loading');
   // A link keeps its written target when it is safe to print; `absolutizeTree` would point a
   // relative one at the signed view (a PDF keeps its links, and that URL carries the token).
@@ -165,6 +167,7 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /**
  * The deck HTML to download: any absolute URL under the signed view folder (with the view's
  * query) turned back into the relative path it stands for, so the file never carries the token.
+ * The review comments are left out.
  */
 export function portableDeckHtml(html: string, viewUrl: string): string {
   let dir: string;
@@ -197,8 +200,14 @@ function isViewUrl(value: string, viewUrl: string): boolean {
  */
 function dropViewUrls(html: string, viewUrl: string): string {
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  // Review comments (names, user ids, text) stay in Kortix: a downloaded deck leaves without them.
+  for (const t of doc.querySelectorAll('template[data-comments]')) t.remove();
   const bad = (v: string | null) => !!v && isViewUrl(v, viewUrl);
-  const css = (text: string) => text.replace(URL_RE, (m, _q: string, u: string) => (bad(u) ? 'none' : m));
+  const css = (text: string) =>
+    text
+      // `@import "<url>"` (the string form, no `url()`): the whole rule goes.
+      .replace(/@import\s+(['"])([^'"]+)\1[^;]*;?/g, (m, _q: string, u: string) => (bad(u) ? '' : m))
+      .replace(URL_RE, (m, _q: string, u: string) => (bad(u) ? 'none' : m));
   for (const a of doc.querySelectorAll('a')) {
     for (const name of ['href', 'xlink:href']) {
       const v = a.getAttribute(name);

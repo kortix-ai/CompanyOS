@@ -53,19 +53,22 @@ export function sanitize(root: Document | DocumentFragment | Element): void {
   }
 }
 
+/** Elements plus attributes outside template contents: the things `sanitize` removes, counted. */
+function weight(doc: Document): number {
+  let n = 0;
+  for (const el of doc.querySelectorAll('*')) n += 1 + el.attributes.length;
+  return n;
+}
+
 /**
- * True when `sanitize` would take something that runs from this HTML: a `<script>`, an `on*`
- * attribute or a script URL. A deck with any of them loses them on its first save.
+ * True when `sanitize` would remove anything from this HTML: a `<script>`, an `on*` attribute, a
+ * script URL, and also an `<iframe>`, `<object>`, `<embed>`, `<noscript>`, a `<template>` that is
+ * not the comments one, or an SVG animation of an href. A deck with any of them loses them on its
+ * first save. Runs `sanitize` on the parsed copy and compares what is left.
  */
 export function hasActiveContent(html: string): boolean {
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  if (doc.querySelector('script')) return true;
-  for (const el of doc.querySelectorAll('*')) {
-    for (const attr of el.attributes) {
-      const name = attr.name.toLowerCase();
-      if (name.startsWith('on')) return true;
-      if (URL_ATTRS.has(name) && isScriptUrl(attr.value)) return true;
-    }
-  }
-  return false;
+  const before = weight(doc);
+  sanitize(doc);
+  return weight(doc) !== before;
 }

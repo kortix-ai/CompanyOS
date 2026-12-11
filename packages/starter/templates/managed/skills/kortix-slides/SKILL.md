@@ -106,7 +106,9 @@ c. Repeat b until every slide of the outline is in the deck. One slide per
    Warnings can wait for step 5; errors cannot.
 
 If a publish refuses with `version_conflict`, the person edited the deck
-while you built it: pull it and go on from the pulled file (step 9).
+while you built it and that slide was not saved: pull it (step 9), add the
+refused slide again to the pulled file, and publish again. Keep the person's
+edits; never drop a slide of the outline.
 
 **5. Validate.** After every slide (step 4) and once on the whole deck:
 

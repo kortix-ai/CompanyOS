@@ -457,6 +457,7 @@ const CALL_RESOLVERS: Record<string, Resolver> = {
   'sessions.start': pathSession,
   'sessions.restart': pathSession,
   'sessions.recover': pathSession,
+  'sessions.resize': pathSession,
   'sessions.reload': pathSession,
   'sessions.reload_stream': pathSession,
   'sessions.restore': pathSession,

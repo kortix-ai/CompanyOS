@@ -85,6 +85,8 @@ export const FeatureFlagMapSchema = z.object({
   config_volume: z.boolean(),
   change_request_automerge: z.boolean(),
   change_request_lifecycle: z.boolean(),
+  /** Drive-style access: read, write or manage on single files and folders of config and Files. Operator-only, needs `config_volume`. */
+  path_access: z.boolean(),
   /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
   agent_vault: z.boolean(),
   /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */

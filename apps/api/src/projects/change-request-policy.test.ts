@@ -302,6 +302,24 @@ describe('requiredManifestActions — a merge needs what the direct route assert
     const changed = `${base.replace('["project.read"]', 'all')}connectors:\n  - slug: desk\n    provider: mcp\n    url: https://desk.example.test/mcp\n`;
     expect(requiredManifestActions(base, changed)).toEqual(['project.agent.write', 'project.connector.write']);
   });
+
+  test('adding or removing only the agent folder entry of `imports` is an agent write; any other imports change is a settings write', () => {
+    const root = 'skills:\n  triage: skills/triage\n';
+    const one = `${root}imports:\n  - team/shared.yaml\n`;
+    // The first agent file adds `agents/`, the last one removes it (path_access on).
+    expect(requiredManifestActions(root, `${root}imports:\n  - agents/\n`)).toEqual(['project.agent.write']);
+    expect(requiredManifestActions(`${root}imports:\n  - agents/\n`, root)).toEqual(['project.agent.write']);
+    expect(requiredManifestActions(one, `${root}imports:\n  - team/shared.yaml\n  - agents/\n`)).toEqual(['project.agent.write']);
+    // Beside a manifest in a folder, the entry is that folder's `agents/`.
+    expect(requiredManifestActions(root, `${root}imports:\n  - config/agents/\n`, 'config/kortix.yaml')).toEqual(['project.agent.write']);
+    expect(requiredManifestActions(root, `${root}imports:\n  - agents/\n`, 'config/kortix.yaml')).toEqual(['project.settings.write']);
+    // Anything else: another entry, another spelling, a reorder, or `agents/` with another entry.
+    expect(requiredManifestActions(root, one)).toEqual(['project.settings.write']);
+    expect(requiredManifestActions(root, `${root}imports:\n  - agents\n`)).toEqual(['project.settings.write']);
+    expect(requiredManifestActions(`${root}imports:\n  - a.yaml\n  - agents/\n`, `${root}imports:\n  - agents/\n  - a.yaml\n`)).toEqual(['project.settings.write']);
+    expect(requiredManifestActions(root, `${root}imports:\n  - agents/\n  - team/shared.yaml\n`)).toEqual(['project.settings.write']);
+    expect(requiredManifestActions(`${root}imports:\n  - agents/\n`, `${root}imports:\n  - agents/\n  - agents/delta.yaml\n`)).toEqual(['project.settings.write']);
+  });
 });
 
 describe('secretMergeRefusal — a person may override, an agent may not', () => {

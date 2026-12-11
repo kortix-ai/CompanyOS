@@ -13,6 +13,7 @@ import { DriveStorageError } from '../../drives/volumes';
 import { withProjectGitAuth } from './git';
 import { isVolumeVersion, routeRefusalOf, saveConfigChange, type ConfigWriterRef } from './config-save';
 import { heldManifestFor } from '../held-changes';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 
 /** A manifest write that did not land: its status, and on a config volume refusal its code and response body. */
 export type ManifestCommitFailure = { error: string; status: number; code?: string; body?: Record<string, unknown> };
@@ -111,13 +112,16 @@ export async function loadManifestForEdit(
   opts?: { rethrowReadErrors?: boolean; heldFor?: ConfigWriterRef },
 ): Promise<ParsedManifest> {
   const at = reader ?? (await configReaderAt(project, project.defaultBranch, { gitAuth: 'eager' }));
+  // Drive-style access (flag `path_access`, config volume only): each agent a write adds goes to its own file.
+  const agentFiles = at.store === 'volume' && resolveFeatureFlag(project.metadata, 'path_access');
+  const withLayout = (manifest: ParsedManifest): ParsedManifest => (agentFiles ? { ...manifest, agentFiles: true } : manifest);
   if (at.store === 'volume' && at.version && opts?.heldFor) {
     const held = await heldManifestFor(project, at.version, opts.heldFor);
-    if (held) return held;
+    if (held) return withLayout(held);
   }
   const strict = opts?.rethrowReadErrors === true || at.store === 'volume';
   const existing = await at.readServedManifest({ forceRefresh: true, ...(strict ? { rethrowReadErrors: true } : {}) });
-  if (existing) return existing;
+  if (existing) return withLayout(existing);
   if (at.store === 'volume') throw new ConfigVolumeNoManifestError(project.projectId, at.version ?? '');
   return synthesizeBlankManifest({ name: project.name, manifestPath: project.manifestPath });
 }

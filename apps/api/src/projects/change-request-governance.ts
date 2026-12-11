@@ -136,7 +136,7 @@ export async function classifyCommits(
     headSha,
     baseSha,
     manifestRef,
-    required: requiredManifestActions(baseText, headText),
+    required: requiredManifestActions(baseText, headText, after?.path ?? before?.path ?? null),
     grantsBefore: grantsOfManifestText(baseText),
     grantsAfter: grantsOfManifestText(headText),
     secrets,

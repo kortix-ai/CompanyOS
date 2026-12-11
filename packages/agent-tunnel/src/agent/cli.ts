@@ -547,7 +547,7 @@ async function commandLogout(flags: Flags): Promise<void> {
     ? `  ${glyph.warn} ${c.dim}Background service kept — it cannot authenticate until you connect again${c.reset}`
     : `  ${c.dim}Background service removed${c.reset}`);
   blankLine();
-  console.log(`  ${c.dim}Pair again with:${c.reset} ${c.white}agent-tunnel connect --api-url <url>${c.reset}`);
+  console.log(`  ${c.dim}Pair again with:${c.reset} ${c.white}${agentCommand()} connect${c.reset}`);
   blankLine();
 }
 

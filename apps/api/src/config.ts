@@ -774,6 +774,10 @@ const envSchema = z.object({
   // whatever it stored. Unset or anything else: each project's own choice,
   // default off (feature-flags/registry.ts configVolumesSwitch).
   KORTIX_CONFIG_VOLUMES: optStr,
+  // The `path_access` flag (Drive-style access on config and Files; it needs
+  // `config_volume`). Same values as KORTIX_CONFIG_VOLUMES
+  // (feature-flags/registry.ts pathAccessSwitch).
+  KORTIX_PATH_ACCESS: optStr,
   // The `us_region` default for a project that has made no choice: true puts
   // its new Files and sessions in KORTIX_PLATINUM_US_REGION. Off by default;
   // dev sets it (deploy-dev.yml). Inert while KORTIX_PLATINUM_US_REGION is unset.
@@ -1773,6 +1777,7 @@ export const config = {
   KORTIX_SHARED_DRIVES: env.KORTIX_SHARED_DRIVES,
   KORTIX_WORKSPACE_VOLUMES: env.KORTIX_WORKSPACE_VOLUMES,
   KORTIX_CONFIG_VOLUMES: env.KORTIX_CONFIG_VOLUMES,
+  KORTIX_PATH_ACCESS: env.KORTIX_PATH_ACCESS,
   KORTIX_PLATINUM_US_REGION_DEFAULT: env.KORTIX_PLATINUM_US_REGION_DEFAULT,
   KORTIX_HOSTING_IN_EU: env.KORTIX_HOSTING_IN_EU,
   KORTIX_PROJECT_SNAPSHOT_MODE: env.KORTIX_PROJECT_SNAPSHOT_MODE,

@@ -61,7 +61,8 @@ import {
   type ImageStep,
   type SandboxImageSpec,
 } from '../../snapshots/builder';
-import { templateResidentialProxy } from '../../snapshots/templates';
+import { defaultEnvironmentSize, templateResidentialProxy } from '../../snapshots/templates';
+import { sessionBoxSize, sessionSizeOf, type SessionBoxSize } from './session-box-size';
 import { config } from '../../config';
 import { providerFallbackSetting } from './runtime-settings';
 import { selectProvider } from './provider-balancer';
@@ -372,6 +373,8 @@ type FirstImage = EnsureSandboxImageResult & { gitProject: GitBackedProject };
 
 /** Mutable state of one provisionSessionSandbox() call, shared by its detached loop. */
 interface SessionProvisionState {
+  /** The size the box is created at when it differs from its image's (`sessionBoxSize`). */
+  boxSize?: SessionBoxSize | null;
   // Provider failover (one-shot, admin-gated) reassigns these two in the
   // provision loop's catch when the primary fails at birth.
   providerName: ProviderName;
@@ -431,6 +434,8 @@ interface SessionProvisionContext {
   reportImageStep: (step: ImageStep) => void;
   /** The template slug this session boots. */
   slug: string;
+  /** The size asked for this session's box (`session-box-size.ts`); null: the image's size. */
+  requestedSize: Partial<SessionBoxSize> | null;
   // Kortix Drive: a project with drives boots its sessions on Platinum only,
   // and never without their drives (see drives/service.ts sessionVolumeMounts).
   drivesRequirePlatinum: boolean;
@@ -774,6 +779,12 @@ export async function provisionSessionSandbox(opts: {
     // idle-stops + CoW-resumes natively too.
   };
 
+  // The box's size: one saved for this session, else (My Kortix) the
+  // workspace's default environment's. A failed read boots the image's size.
+  const requestedSize =
+    sessionSizeOf(sandbox.metadata) ??
+    (isMyKortixSandboxSlug(slug) ? await defaultEnvironmentSize(projectId, opts.projectMetadata).catch(() => null) : null);
+
   // Detach the actual provisioning — the API caller navigates immediately
   // and the dashboard's ConnectingScreen handles the long tail.
   void runSessionSandboxProvisioning(
@@ -789,6 +800,7 @@ export async function provisionSessionSandbox(opts: {
       resolveImage,
       reportImageStep,
       slug,
+      requestedSize,
       drivesRequirePlatinum,
       drivesSyncAllowed,
       myKortixSpaceDrives,
@@ -830,6 +842,12 @@ async function resolveAttemptImage(
   };
   tl.mark(image.built ? 'image-built' : 'image-cached');
   providerCreateInput.snapshot = image.snapshotName;
+  // A size apart from the image's: Platinum creates the box at it (a cold
+  // boot from the template's disk). The image's own size keeps the warm restore.
+  state.boxSize = sessionBoxSize(image.spec, ctx.requestedSize);
+  providerCreateInput.resourceSpec = state.boxSize
+    ? { cpuCores: state.boxSize.cpu, memoryGb: state.boxSize.memoryGb, diskGb: state.boxSize.diskGb }
+    : undefined;
   console.log(
     `[session-sandbox] Booting ${sandbox.sandboxId} from ${image.snapshotName} ` +
     `(template "${image.slug}"${image.isDefault ? ' [platform default]' : ''}, ` +
@@ -1398,7 +1416,8 @@ async function activateProvisionedSandbox(
   }
 
   // Billing v2 — open a compute metering row. No-op for legacy accounts.
-  // Billed at the size of the image that booted (computeMeteringSpec).
+  // Billed at the size the box was created at: its own size, else its image's
+  // (computeMeteringSpec).
   void openComputeSessionForSandbox(
     sandbox.sandboxId,
     accountId,
@@ -1406,7 +1425,7 @@ async function activateProvisionedSandbox(
     userId,
     state.imageInfo?.slug,
     providerName,
-    state.imageInfo?.spec,
+    state.boxSize ?? state.imageInfo?.spec,
   ).catch(
     (err) =>
       console.warn(

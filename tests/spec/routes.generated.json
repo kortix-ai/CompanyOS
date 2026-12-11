@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2044,
-  "aliases": 814,
+  "count": 2047,
+  "aliases": 815,
   "routes": [
     {
       "method": "GET",
@@ -5187,6 +5187,11 @@
     },
     {
       "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/resize",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/resize"
+    },
+    {
+      "method": "POST",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/restart",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/restart"
     },
@@ -8623,6 +8628,10 @@
     },
     {
       "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/resize"
+    },
+    {
+      "method": "POST",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/restart"
     },
     {
@@ -8992,6 +9001,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/managed-git/status"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/trial"
     }
   ]
 }

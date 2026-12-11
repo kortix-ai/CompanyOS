@@ -1,7 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 import { IntlTestProvider } from '../../../test-utils/intl';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { act, create } from 'react-test-renderer';
 
 import { FileExplorerSourceProvider, type FileExplorerSource } from '../explorer-source';
 import { FileSearch } from './file-search';
@@ -14,6 +15,7 @@ import { isPartialListing, LoadMoreRow } from './load-more-row';
  */
 const messages = {
   hardcodedUi: {
+    i18nComplete: { text0c953ab32c60: 'Something went wrong.' },
     featuresProjectFilesComponentsFileSearch: { searchContents: 'Search contents' },
     featuresProjectFilesComponentsDriveListView: {
       loadMoreItems: 'Load more items',
@@ -62,6 +64,23 @@ describe('FileSearch', () => {
     );
     expect(html).not.toContain('role="switch"');
   });
+});
+
+test('a failed search says so instead of showing no results', async () => {
+  jest.useFakeTimers();
+  const failing: FileExplorerSource = { ...source(false), useFileSearch: (q) => ({ data: undefined, isLoading: false, error: q ? new Error('search failed') : null }) };
+  let tree = create(<></>);
+  await act(async () => { tree = create(
+    <IntlTestProvider locale="en" messages={messages} onError={() => {}}>
+      <FileExplorerSourceProvider value={failing}>
+        <FileSearch />
+      </FileExplorerSourceProvider>
+    </IntlTestProvider>,
+  ); });
+  await act(async () => tree.root.findByType('input').props.onChange({ target: { value: 'notes' } }));
+  await act(async () => { jest.advanceTimersByTime(200); });
+  expect(JSON.stringify(tree.toJSON())).toContain('Something went wrong.');
+  jest.useRealTimers();
 });
 
 describe('LoadMoreRow', () => {

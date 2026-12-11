@@ -203,6 +203,23 @@ export function move(src: HtmlSource, tid: number, by: -1 | 1): number {
   return tidOf(src.doc, el);
 }
 
+/**
+ * Move an element to another place in the page: into `parent`, before the
+ * child `before` (null: as its last child). Refused into itself or inside
+ * itself. Returns the element's new tid.
+ */
+export function moveTo(src: HtmlSource, tid: number, parentTid: number, beforeTid: number | null): number {
+  const el = need(src, tid);
+  const parent = need(src, parentTid);
+  const before = beforeTid === null ? null : need(src, beforeTid);
+  if (parent === el || el.contains(parent)) throw new Error('Cannot move an element into itself');
+  if (!parent.closest('body')) throw new Error('Elements move only within the page body');
+  if (before && before.parentElement !== parent) throw new Error('`before` is not a child of `parent`');
+  if (before === el) return tidOf(src.doc, el);
+  parent.insertBefore(el, before);
+  return tidOf(src.doc, el);
+}
+
 /** Wrap in a flex row, flex column or grid: the editor's "Wrap in flex / grid". */
 export function wrap(src: HtmlSource, tid: number, as: 'row' | 'column' | 'grid'): number {
   const el = need(src, tid);

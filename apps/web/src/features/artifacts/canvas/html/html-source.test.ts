@@ -8,6 +8,7 @@ import {
   insert,
   kindOf,
   move,
+  moveTo,
   parseSource,
   remove,
   renderForEditing,
@@ -115,6 +116,18 @@ describe('edits', () => {
     const now = move(src, tid, -1);
     expect(src.doc.querySelector('main')!.firstElementChild!.tagName).toBe('P');
     expect(byTid(src.doc, now)!.tagName).toBe('P');
+  });
+
+  test('moveTo drops an element before a sibling, or into another box; never into itself', () => {
+    const src = parseSource(PAGE);
+    const at = (sel: string) => tidOf(src.doc, src.doc.querySelector(sel)!);
+    // The price moves before the plan name in its row.
+    moveTo(src, at('.row b'), at('.row'), at('.row span'));
+    expect(src.doc.querySelector('.row')!.innerHTML).toBe('<b>$240</b><span>Pro</span>');
+    // The heading moves into the row, as its last child.
+    const h1 = moveTo(src, at('h1'), at('.row'), null);
+    expect(byTid(src.doc, h1)!.parentElement!.className).toBe('row');
+    expect(() => moveTo(src, at('main'), at('.row'), null)).toThrow(/into itself/);
   });
 
   test('wrap in a flex row puts the element in a new box with that layout', () => {

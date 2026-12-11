@@ -756,6 +756,8 @@ export function CanvasStage({
         <BoardDesigner
           key={designing}
           file={designing}
+          title={doc.boards[designing]?.title ?? ''}
+          camera={cam}
           host={designHost}
           fileUrl={fileUrl}
           writeFiles={writeFiles}

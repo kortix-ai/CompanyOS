@@ -4,13 +4,17 @@
  * editor and the page talk only by postMessage on one channel id:
  *
  *   page → editor  ready · hover {tid} · select {tid} · text {tid, html} ·
- *                  info {tid, tag, kind, rect, computed} · key {key, mod, shift}
+ *                  info {tid, tag, kind, rect, computed} · key {key, mod, shift} ·
+ *                  move {tid, parent, before}
  *   editor → page  select {tid} · style {tid, prop, value} · rootVar {name, value} ·
  *                  editText {tid}
  *
  * In the page it draws the hover and selection outlines, stops the page's
- * own clicks (a design click selects, it does not follow a link), and turns a
- * double-clicked text element into an editable one until Escape or a click away.
+ * own clicks (a design click selects, it does not follow a link), turns a
+ * double-clicked text element into an editable one until Escape or a click away,
+ * and lets a person drag an element to another place in the page: a line shows
+ * where it lands (before or after a neighbour, along its container's direction,
+ * or inside an empty box).
  */
 
 export const BRIDGE_STYLE_PROPS = [
@@ -29,7 +33,9 @@ export type BridgeIn =
   | { type: 'select'; tid: number | null }
   | { type: 'text'; tid: number; html: string }
   | { type: 'info'; tid: number; tag: string; rect: { x: number; y: number; w: number; h: number }; computed: Record<string, string>; editing: boolean }
-  | { type: 'key'; key: string; mod: boolean; shift: boolean };
+  | { type: 'key'; key: string; mod: boolean; shift: boolean }
+  /** A dragged element dropped: into `parent`, before `before` (null: last). */
+  | { type: 'move'; tid: number; parent: number; before: number | null };
 
 export type BridgeOut =
   | { type: 'select'; tid: number | null }
@@ -42,12 +48,23 @@ export function bridgeScript(channel: string, accent = '#2f6fdf'): string {
   // Plain ES5-ish code: it runs in any page, before the page's own scripts.
   return `(function(){
 var CH=${JSON.stringify(channel)},ACC=${JSON.stringify(accent)},PROPS=${props};
-var sel=null,hov=null,editing=null,ui=null,lastInfo='';
+var sel=null,hov=null,editing=null,ui=null,lastInfo='',drag=null,justDragged=false;
 function send(m){m.kx=CH;parent.postMessage(m,'*');}
 function tidOf(el){while(el&&el.nodeType===1){if(el.hasAttribute&&el.hasAttribute('data-kx-tid')){var t=el.tagName.toLowerCase();if(t!=='html'&&t!=='body'&&t!=='head')return el;return null;}el=el.parentNode;}return null;}
 function byTid(t){return t==null?null:document.querySelector('[data-kx-tid="'+t+'"]');}
 function box(color,width,chip){var d=document.createElement('div');d.setAttribute('data-kx-ui','');d.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box;display:none;border:'+width+'px solid '+color+';';if(chip){var c=document.createElement('div');c.style.cssText='position:absolute;left:-'+width+'px;bottom:100%;margin-bottom:2px;background:'+color+';color:#fff;font:600 10px/16px ui-sans-serif,system-ui,sans-serif;padding:0 5px;border-radius:3px;white-space:nowrap;';d.appendChild(c);}return d;}
-function mount(){if(ui||!document.body)return;ui={hov:box(ACC,1,false),sel:box(ACC,2,true)};document.documentElement.appendChild(ui.hov);document.documentElement.appendChild(ui.sel);}
+function mount(){if(ui||!document.body)return;ui={hov:box(ACC,1,false),sel:box(ACC,2,true),line:box(ACC,0,false)};ui.line.style.background=ACC;ui.line.style.borderRadius='2px';document.documentElement.appendChild(ui.hov);document.documentElement.appendChild(ui.sel);document.documentElement.appendChild(ui.line);}
+function anyTid(el){while(el&&el.nodeType===1){if(el.hasAttribute('data-kx-tid')&&!el.hasAttribute('data-kx-ui'))return el;el=el.parentNode;}return null;}
+var BOXES=/^(div|section|main|header|footer|nav|article|aside|figure|ul|ol|form|li|td)$/;
+function dropAt(x,y){var hit=document.elementFromPoint(x,y);var t=anyTid(hit);var d=drag.el;if(!t||t===d||d.contains(t)||t.tagName==='HTML')return null;
+if(t.tagName==='BODY'){var last=null;for(var i=t.children.length-1;i>=0;i--){var c=t.children[i];if(c.hasAttribute('data-kx-tid')&&c.tagName!=='SCRIPT'&&c!==d){last=c;break;}}var lr=(last||t).getBoundingClientRect();return {parent:t,before:null,line:{x:lr.left,y:(last?lr.bottom:lr.top)+2,w:lr.width,h:3}};}
+var r=t.getBoundingClientRect();
+if(BOXES.test(t.tagName.toLowerCase())&&t.children.length===0)return {parent:t,before:null,line:{x:r.left+4,y:r.top+r.height/2-1,w:Math.max(8,r.width-8),h:3}};
+var P=t.parentElement;if(!P||!P.hasAttribute('data-kx-tid')||P.tagName==='HTML')return null;
+var cs=getComputedStyle(P),side=(/flex/.test(cs.display)&&/^row/.test(cs.flexDirection))||/grid/.test(cs.display);
+var after=side?x>r.left+r.width/2:y>r.top+r.height/2;var before=t;if(after){before=t.nextElementSibling;while(before&&(before===d||before.hasAttribute('data-kx-ui')))before=before.nextElementSibling;}
+return {parent:P,before:before,line:side?{x:(after?r.right:r.left)-1,y:r.top,w:3,h:r.height}:{x:r.left,y:(after?r.bottom:r.top)-1,w:r.width,h:3}};}
+function showLine(l){if(!ui)return;if(!l){ui.line.style.display='none';return;}var s=ui.line.style;s.display='block';s.left=l.x+'px';s.top=l.y+'px';s.width=l.w+'px';s.height=l.h+'px';}
 function place(d,el){if(!el||!el.isConnected){d.style.display='none';return;}var r=el.getBoundingClientRect();d.style.display='block';d.style.left=r.left+'px';d.style.top=r.top+'px';d.style.width=r.width+'px';d.style.height=r.height+'px';}
 function info(){if(!sel)return;var el=byTid(sel);if(!el)return;var cs=getComputedStyle(el),c={};for(var i=0;i<PROPS.length;i++)c[PROPS[i]]=cs.getPropertyValue(PROPS[i]);var r=el.getBoundingClientRect();var m={type:'info',tid:+sel,tag:el.tagName.toLowerCase(),rect:{x:Math.round(r.left),y:Math.round(r.top),w:Math.round(r.width),h:Math.round(r.height)},computed:c,editing:editing===el};var k=JSON.stringify(m);if(k===lastInfo)return;lastInfo=k;send(m);}
 function draw(){mount();if(!ui)return;var s=byTid(sel);place(ui.sel,s);if(s&&ui.sel.firstChild)ui.sel.firstChild.textContent=s.tagName.toLowerCase();place(ui.hov,hov&&hov!==s?hov:null);}
@@ -61,7 +78,13 @@ document.addEventListener('mouseleave',function(){hov=null;draw();send({type:'ho
 ['mousedown','mouseup','pointerdown','pointerup','submit','auxclick'].forEach(function(n){document.addEventListener(n,function(e){if(!(editing&&editing.contains(e.target))){e.preventDefault();e.stopPropagation();
 // Cancelling the press keeps focus where it was (the app around the frame): take it, so keys reach this page.
 if(n==='pointerdown'||n==='mousedown'){try{window.focus();if(document.activeElement&&document.activeElement!==document.body&&document.activeElement.blur)document.activeElement.blur();}catch(x){}}}},true);});
-document.addEventListener('click',function(e){if(swallow(e))return;var el=tidOf(e.target);if(editing&&el!==editing)stopEdit();select(el?el.getAttribute('data-kx-tid'):null,true);},true);
+document.addEventListener('pointerdown',function(e){if(e.button!==0||(editing&&editing.contains(e.target)))return;var el=tidOf(e.target);drag=el?{el:el,x:e.clientX,y:e.clientY,on:false,drop:null}:null;},true);
+document.addEventListener('pointermove',function(e){if(!drag)return;if(!(e.buttons&1)){drag=null;showLine(null);return;}
+if(!drag.on){if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)<6)return;drag.on=true;if(editing)stopEdit();select(drag.el.getAttribute('data-kx-tid'),true);document.documentElement.style.cursor='grabbing';}
+drag.drop=dropAt(e.clientX,e.clientY);showLine(drag.drop&&drag.drop.line);},true);
+document.addEventListener('pointerup',function(){if(!drag)return;var d=drag;drag=null;showLine(null);document.documentElement.style.cursor='';if(!d.on)return;justDragged=true;setTimeout(function(){justDragged=false;},0);
+if(d.drop)send({type:'move',tid:+d.el.getAttribute('data-kx-tid'),parent:+d.drop.parent.getAttribute('data-kx-tid'),before:d.drop.before?+d.drop.before.getAttribute('data-kx-tid'):null});},true);
+document.addEventListener('click',function(e){if(justDragged){e.preventDefault();e.stopPropagation();return;}if(swallow(e))return;var el=tidOf(e.target);if(editing&&el!==editing)stopEdit();select(el?el.getAttribute('data-kx-tid'):null,true);},true);
 document.addEventListener('dblclick',function(e){if(swallow(e))return;var el=tidOf(e.target);if(!el)return;select(el.getAttribute('data-kx-tid'),true);if(isText(el))startEdit(el);},true);
 document.addEventListener('keydown',function(e){if(editing){if(e.key==='Escape'||(e.key==='Enter'&&(e.metaKey||e.ctrlKey))){e.preventDefault();stopEdit();}return;}
 var mod=e.metaKey||e.ctrlKey;if(e.key==='Enter'&&sel){var el=byTid(sel);if(el&&isText(el)){e.preventDefault();startEdit(el);return;}}

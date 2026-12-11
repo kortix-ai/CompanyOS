@@ -17,7 +17,7 @@ updated: 2026-12-10
 
 - One model, as in Google Drive: share a file or folder with a person, a team or an agent at read, write or manage. A level inherits down the tree.
 - Write saves directly. Read makes a suggestion: a held change that a person with write accepts. No access: the path answers 404.
-- Each agent is one file, `agents/<name>.yaml`, with its prompt inside. Skills stay folders. Who may read, change or delete an agent is who has access to that file. A change to the agent's permission lines (`kortix_permissions`, `connectors`, `secrets`, `apps`, `policy_sets`, `tools`, `skills`) needs manage.
+- Each agent is one file, `agents/<name>.yaml`, with its prompt inside. Skills stay folders. Who may read, change or delete an agent is who has access to that file. A change to the agent's permission lines (`kortix_permissions`, `connectors`, `secrets`, `apps`, `policy_sets`, `tools`) needs manage. Write changes the prompt and the skills list; adding a skill also needs read on that skill (AD39).
 - A session's box holds only the files its agent may read. A session a person starts also sees the person's own folder, and the person can narrow that to picked files or folders.
 - One live tree: no branches and no per-session copies. `kortix config pull` and `kortix config push` edit it from a laptop.
 

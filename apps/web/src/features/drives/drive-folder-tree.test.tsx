@@ -241,6 +241,31 @@ test('a previewed file that leaves its folder listing hands the mark back to the
   expect(marked()).toEqual(['A']);
 });
 
+for (const [label, folder, holderRow] of [
+  ['a folder', '/A', entry('A', 'dir')],
+  ['a flattened channel drive', '/Channels/c1', { ...entry('#chan', 'dir'), path: '/Channels/c1' }],
+] as const) {
+  test(`a previewed file whose ancestor leaves the tree hands the mark back to All files: ${label}`, async () => {
+    entries = [holderRow];
+    folderEntries.set(folder, [{ ...entry('a.txt', 'file'), path: `${folder}/a.txt` }]);
+    await show('/');
+    await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label^="Open "]')?.click());
+    await act(async () => document.querySelector<HTMLButtonElement>('button[title="a.txt"]')?.click());
+    expect(marked()).toEqual(['a.txt']);
+    // A refresh drops the folder from All files; its own listing stays cached.
+    entries = [];
+    await act(async () => root?.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FilesStoreProvider store={store}>
+          <DriveFolderTree drive={drive} path="/" onOpen={() => {}} />
+        </FilesStoreProvider>
+      </QueryClientProvider>,
+    ));
+    expect(document.querySelector('button[title="a.txt"]')).toBeNull();
+    expect(marked()).toEqual(['All files']);
+  });
+}
+
 test('Repo open marks only Repo; your own folder is marked once, on My files', async () => {
   folderEntries.set('/Users', [{ ...entry('me', 'dir'), path: '/Users/me' }]);
   entries = [entry('Users', 'dir')];

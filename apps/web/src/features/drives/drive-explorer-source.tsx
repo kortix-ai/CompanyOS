@@ -96,10 +96,7 @@ const fromDrivePath = (p: string) => p.replace(/^\/+/, '');
  */
 const HOLDERS: readonly string[] = ['/Users', '/Agents', '/Spaces', '/Bots', '/Channels'];
 
-/** A holder the tree never draws: its drives sit straight under All files. */
-export const isFlatHolder = (path: string) => path !== '/Users' && HOLDERS.includes(path);
-
-const isHolder = (e: DriveEntry) => e.type === 'dir' && isFlatHolder(e.path);
+const isHolder = (e: DriveEntry) => e.type === 'dir' && e.path !== '/Users' && HOLDERS.includes(e.path);
 
 /** `/Users/ana` for any path inside a held drive (`/Users/ana/notes`), else null. */
 export function heldDriveOf(path: string): string | null {

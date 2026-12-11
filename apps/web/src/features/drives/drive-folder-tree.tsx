@@ -9,11 +9,11 @@ import { Home } from '@kortix/ui/internal/icons/home';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { cn } from '@kortix/ui';
 import { CaretRightIcon, FolderSimpleIcon, HardDriveIcon, HardDrivesIcon, HashIcon, UserIcon, UsersIcon, GitBranchIcon } from '@phosphor-icons/react';
-import { type ComponentType, type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ComponentType, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
-import { distinguishPeople, driveFolderTest, isFlatHolder, toDrivePath, useHeldDrives } from './drive-explorer-source';
+import { distinguishPeople, driveFolderTest, toDrivePath, useHeldDrives } from './drive-explorer-source';
 
 const USERS = '/Users';
 
@@ -72,22 +72,14 @@ export function DriveFolderTree({
   );
   const personal = drive.personalFolder;
   const isDrive = useMemo(() => driveFolderTest(drive.sharedWithMe), [drive.sharedWithMe]);
-  // One row is marked: the file the preview shows while its row is in view
-  // (every drawn folder above it open, no hidden name on the way), else the
-  // place or folder being browsed. The grid opens files by relative path.
+  // One row is marked: the file the preview shows while its row is drawn, else
+  // the place or folder being browsed. The row itself reports that it is drawn
+  // (`FileRow`), so a collapsed, hidden, removed or moved way to it marks the
+  // folder. The grid opens files by relative path.
   const openFile = useFilesStore((s) => (s.view === 'viewer' && s.selectedFilePath ? toDrivePath(s.selectedFilePath) : null));
-  // The file's own folder listing: the same cached query its row renders from.
-  // A file gone from it (deleted or moved while its preview stays open) has no row.
-  const fileFolder = useDriveFolder(drive.driveId, openFile ? openFile.slice(0, openFile.lastIndexOf('/')) || '/' : '/');
-  const fileShown =
-    !!openFile &&
-    !openFile.split('/').some((part) => part.startsWith('.')) &&
-    ancestors(openFile)
-      .slice(0, -1)
-      .every((p) => isFlatHolder(p) || (expanded.has(p) && !leaves.has(p))) &&
-    !!fileFolder.data?.entries.some((e) => e.type === 'file' && toDrivePath(e.path) === openFile);
-  const marked = repo?.active ? null : fileShown ? openFile : path;
-  const tree = { drive, isDrive, current: repo?.active ? null : path, marked, expanded, leaves, onToggle: toggle, onLeaf: markLeaf, onOpen };
+  const [drawn, setDrawn] = useState<string | null>(null);
+  const marked = repo?.active ? null : openFile && drawn === openFile ? openFile : path;
+  const tree = { drive, isDrive, current: repo?.active ? null : path, openFile, onDrawn: setDrawn, marked, expanded, leaves, onToggle: toggle, onLeaf: markLeaf, onOpen };
 
   return (
     // Absolute, so the tree scrolls by itself and never sets the page's height:
@@ -153,6 +145,9 @@ interface TreeProps {
   /** The folder is a drive of its own (see `driveFolderTest`). */
   isDrive: (path: string) => boolean;
   current: string | null;
+  /** The file the preview shows; its row reports itself through `onDrawn`. */
+  openFile: string | null;
+  onDrawn: Dispatch<SetStateAction<string | null>>;
   /** The one marked row's path (see `DriveFolderTree`); null while Repo is open. */
   marked: string | null;
   expanded: ReadonlySet<string>;
@@ -204,25 +199,20 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
     <>
       {entries.map((e) => {
         if (e.type !== 'dir') {
-          const active = tree.marked === e.path;
           return (
-            <li key={e.path} className={cn(ROW, rowFill(active))} style={indent(depth)}>
-              <span aria-hidden className={SLOT} />
-              <button
-                type="button"
-                title={e.name}
-                aria-current={active ? 'true' : undefined}
-                {...PICK}
-                onClick={() => {
-                  if (tree.current === null) tree.onOpen(parent);
-                  openFileWithList(e.path, files, files.indexOf(e.path));
-                }}
-                className={ROW_TARGET}
-              >
-                {getFileIcon(e.name, { className: cn('size-4 shrink-0', active ? 'text-foreground' : 'text-muted-foreground') })}
-                <span className="truncate">{e.name}</span>
-              </button>
-            </li>
+            <FileRow
+              key={e.path}
+              path={e.path}
+              name={e.name}
+              depth={depth}
+              active={tree.marked === e.path}
+              open={tree.openFile === e.path}
+              onDrawn={tree.onDrawn}
+              onClick={() => {
+                if (tree.current === null) tree.onOpen(parent);
+                openFileWithList(e.path, files, files.indexOf(e.path));
+              }}
+            />
           );
         }
         const mine = e.path === drive.personalFolder;
@@ -235,6 +225,24 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
         );
       })}
     </>
+  );
+}
+
+/** A file's row; the one the preview shows tells the tree it is drawn, before paint. */
+function FileRow({ path, name, depth, active, open, onDrawn, onClick }: { path: string; name: string; depth: number; active: boolean; open: boolean; onDrawn: TreeProps['onDrawn']; onClick: () => void }) {
+  useLayoutEffect(() => {
+    if (!open) return;
+    onDrawn(path);
+    return () => onDrawn((p) => (p === path ? null : p));
+  }, [open, path, onDrawn]);
+  return (
+    <li className={cn(ROW, rowFill(active))} style={indent(depth)}>
+      <span aria-hidden className={SLOT} />
+      <button type="button" title={name} aria-current={active ? 'true' : undefined} {...PICK} onClick={onClick} className={ROW_TARGET}>
+        {getFileIcon(name, { className: cn('size-4 shrink-0', active ? 'text-foreground' : 'text-muted-foreground') })}
+        <span className="truncate">{name}</span>
+      </button>
+    </li>
   );
 }
 

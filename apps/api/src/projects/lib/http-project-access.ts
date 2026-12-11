@@ -23,10 +23,9 @@ import {
   SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE,
   isRepositoryProjectAction,
   sessionRepositoryAccessHint,
-  sessionWorkspaceAllowsRepositoryAccess,
   sessionWorkspaceRepositoryVerdict,
 } from './session-workspace-access';
-import type { ViewedProject } from './session-repository-access';
+import type { SessionRepositoryVerdict, ViewedProject } from './session-repository-access';
 
 export async function resolveProjectAccount(c: Context<AppEnv>, body?: Record<string, unknown>) {
   const userId = c.get('userId') as string;
@@ -67,9 +66,11 @@ export async function assertProjectCapability(
   resource?: { type: 'agent' | 'skill' | 'trigger'; id: string },
   // The config paths the request reads or writes (`project.file.read` only): see {@link ConfigRequestPaths}.
   configPaths?: ConfigRequestPaths,
+  // A config request at the config volume head: in view mode an agent session's level decides it ({@link ConfigVolumeRequest}).
+  configVolume?: ConfigVolumeRequest,
 ): Promise<void> {
   if (isRepositoryProjectAction(action)) {
-    await assertAgentSessionWorkspaceAllowsRepository(c, accountId, projectId);
+    await assertAgentSessionWorkspaceAllowsRepository(c, accountId, projectId, undefined, configVolume);
   }
   const actor = await actorOf(c, accountId);
   const obj = { type: 'project' as const, id: projectId, ...(resource ? { resource } : {}) };
@@ -155,10 +156,11 @@ export async function projectCapabilityAllowed(
   accountId: string,
   projectId: string,
   action: string,
+  configVolume?: ConfigVolumeRequest,
 ): Promise<boolean> {
   if (
     isRepositoryProjectAction(action) &&
-    !(await agentSessionWorkspaceAllowsRepository(c, accountId, projectId))
+    !(await agentSessionWorkspaceAllowsRepository(c, accountId, projectId, undefined, configVolume))
   ) {
     return false;
   }
@@ -187,31 +189,58 @@ function requestProjectRow(c: Context, projectId: string, project?: ViewedProjec
   return row?.projectId === projectId ? row : undefined;
 }
 
+/**
+ * Whether a request reads or writes only config files at the config volume
+ * head, through a route that decides each path by the caller's level: the
+ * config versions' writes, a config file or a config folder read at the head,
+ * the Files config tree. M1 makes git admin-only, not the config: in view
+ * mode an agent session's repository gate does not refuse such a request,
+ * and the session's level decides it (AD2, A7.x, Q5: write saves, read
+ * suggests, none answers 404). Asked only when view mode refused the session
+ * in this request (`viewMode`), so it adds no read to any other. Every other
+ * request (git, workspace content, an older version) keeps the refusal.
+ */
+export type ConfigVolumeRequest = () => Promise<boolean>;
+
+/** {@link ConfigVolumeRequest} of a route that serves only the config volume head (it answers 409 `config_volume_off` without one). */
+export const CONFIG_VOLUME_ROUTE: ConfigVolumeRequest = async () => true;
+
+/** Whether `verdict` lets the request through: repository access, or in view mode a {@link ConfigVolumeRequest}. */
+async function sessionGatePasses(verdict: SessionRepositoryVerdict, configVolume?: ConfigVolumeRequest): Promise<boolean> {
+  if (verdict.access) return true;
+  return verdict.viewMode && !!configVolume && (await configVolume());
+}
+
 /** `project`: the project row the route read ({@link requestProjectRow}); without one the gate reads it for a stored grant. */
 export async function agentSessionWorkspaceAllowsRepository(
   c: Context,
   accountId: string,
   projectId: string,
   project?: ViewedProject,
+  configVolume?: ConfigVolumeRequest,
 ): Promise<boolean> {
   const sessionId = agentSessionIdFromRequest(c);
   if (!sessionId) return true;
-  return sessionWorkspaceAllowsRepositoryAccess({ sessionId, accountId, projectId, project: requestProjectRow(c, projectId, project) });
+  return sessionGatePasses(await sessionWorkspaceRepositoryVerdict({ sessionId, accountId, projectId, project: requestProjectRow(c, projectId, project) }), configVolume);
 }
 
 export const SESSION_REPOSITORY_ACCESS_DENIED = 'session_repository_access_denied';
 
-/** `project`: the project row the route read ({@link requestProjectRow}); without one the gate reads it for a stored grant. */
+/**
+ * `project`: the project row the route read ({@link requestProjectRow}); without one the gate reads it for a stored
+ * grant. `configVolume`: see {@link ConfigVolumeRequest}.
+ */
 export async function assertAgentSessionWorkspaceAllowsRepository(
   c: Context,
   accountId: string,
   projectId: string,
   project?: ViewedProject,
+  configVolume?: ConfigVolumeRequest,
 ): Promise<void> {
   const sessionId = agentSessionIdFromRequest(c);
   if (!sessionId) return;
   const verdict = await sessionWorkspaceRepositoryVerdict({ sessionId, accountId, projectId, project: requestProjectRow(c, projectId, project) });
-  if (verdict.access) return;
+  if (await sessionGatePasses(verdict, configVolume)) return;
   // Typed: the CLI keys its remedy on the code. The check above already asked
   // the current kortix.yaml again, so `hint` names the grant that is missing;
   // in view mode it says git is admin-only (M1), which no grant changes.

@@ -92,6 +92,12 @@ afterAll(async () => {
 const FILE_WRITE = 'project.file.write';
 /** What every agent session reads with: the route asks `project.file.read`, the repository `project.gitops.read`. */
 const AGENT_READS = ['project.file.read', 'project.gitops.read'];
+/** A session's metadata as session create stores it before the seed, with its agent's repository grant. */
+const BEFORE_SEED = { repository_access: true };
+/** A session's metadata in view mode (M1), as the refresh after the seed stores it: no repository, the view marker. */
+const VIEW_SESSION = { repository_access: false, repository_access_view: true };
+/** Store {@link VIEW_SESSION} on session `sessionId`: what its next refresh stores once the workspace is seeded. */
+const enterViewMode = (sessionId: string) => db.update(projectSessions).set({ metadata: VIEW_SESSION }).where(eq(projectSessions.sessionId, sessionId));
 
 const agentFile = (name: string, description: string) =>
   `agents:\n  ${name}:\n    description: ${description}\n    tools: "*"\n    kortix_permissions: []\n    connectors: []\n    secrets: []\n`;
@@ -335,18 +341,20 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
   test('a seeded workspace (Q5): an agent session takes its config grants only, never its list', async () => {
     const w = await treeWorkspace(true);
     const { driveId } = await driveOf(w, {});
-    const session = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE_WRITE]);
+    const session = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE_WRITE], 'worker', BEFORE_SEED);
     const tops = async () => configTops(await files(session.bearer.token, 'GET', `${driveId}/files?path=/`));
     const daily = async () => (await files(session.bearer.token, 'GET', `${driveId}/files/content?path=${q('/Config/workflows/daily.md')}`)).status;
     // Not seeded: the live agent rule, its list: /Config at write.
     expect((await tops()).find((t) => t.path === '/Config')).toEqual({ path: '/Config', type: 'dir', access: 'write' });
     expect(await daily()).toBe(200);
 
-    // Seeded (the switch's marker), and no config grant of its own: no config folder, no config file.
+    // Seeded (the switch's marker), and no config grant of its own: no config folder, no config file. The session is
+    // in view mode: no repository (M1), and its level decides the config tree.
     await db
       .update(projects)
       .set({ metadata: { experimental: { config_volume: true, path_access: true }, path_access_seed: { version: 'synthetic', at: new Date(0).toISOString() } } })
       .where(eq(projects.projectId, w.projectId));
+    await enterViewMode(session.sessionId);
     expect(await tops()).toEqual([]);
     expect(await daily()).toBe(404);
 
@@ -363,7 +371,7 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
   test('a seeded workspace (Q5): the raw file routes read an agent session by its config grants only, as the tree does', async () => {
     const w = await treeWorkspace(true);
     // Its list holds project.file.read: the live rule reads /Skills and /Config.
-    const session = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE_WRITE]);
+    const session = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE_WRITE], 'worker', BEFORE_SEED);
     const read = async (path: string) => (await rawRead(w, session.bearer.token, `files/content?path=${q(path)}`)).status;
     const archive = async (path: string) => (await rawRead(w, session.bearer.token, `files/archive?path=${q(path)}`)).status;
     const reads = async () => ({ skill: await read('skills/triage/SKILL.md'), daily: await read('workflows/daily.md'), agent: await read('agents/worker.yaml'), root: await read('kortix.yaml') });
@@ -371,11 +379,13 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
     expect(await reads()).toEqual({ skill: 200, daily: 200, agent: 200, root: 200 });
     expect((await rawRead(w, session.bearer.token, 'files?path=skills/triage')).paths).toEqual(['skills/triage/SKILL.md']);
 
-    // Seeded, with grants on /Agents and /Config but none on /Skills: its list's project.file.read opens no skill.
+    // Seeded, with grants on /Agents and /Config but none on /Skills: its list's project.file.read opens no skill. The
+    // session is in view mode: no repository (M1), and its level decides each config read at the volume head.
     await db
       .update(projects)
       .set({ metadata: { experimental: { config_volume: true, path_access: true }, path_access_seed: { version: 'synthetic', at: new Date(0).toISOString() } } })
       .where(eq(projects.projectId, w.projectId));
+    await enterViewMode(session.sessionId);
     const serviceAccount = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
     const grant = (path: string) => db.execute(sql`
       insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
@@ -389,6 +399,8 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
     expect(await archive('skills')).toBe(403);
     expect(await archive('')).toBe(403);
     expect(await archive('workflows')).toBe(200);
+    // The whole tree holds workspace content, which a session never reads in view mode (M1): the repository refusal.
+    expect((await rawRead(w, session.bearer.token, 'files/archive?path=')).body).toMatchObject({ code: 'session_repository_access_denied', reason: 'git_needs_manage' });
     // The Files tree agrees: no /Skills.
     const { driveId } = await driveOf(w, {});
     expect(configTops(await files(session.bearer.token, 'GET', `${driveId}/files?path=/`)).map((t) => t.path)).toEqual(['/Agents', '/Config']);
@@ -396,7 +408,8 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
     // A grant on /Skills: every top folder reads, and the skill reads again.
     await grant('/Skills');
     expect(await reads()).toEqual({ skill: 200, daily: 200, agent: 200, root: 200 });
-    expect(await archive('')).toBe(200);
+    expect(await archive('skills')).toBe(200);
+    expect(await archive('')).toBe(403);
   });
 
   test('writes go through the config write path: a writer saves a version, an agent session\'s change is held (202, unchanged)', async () => {

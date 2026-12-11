@@ -271,6 +271,12 @@ export interface SessionRepositoryVerdict {
   access: boolean;
   /** View mode decided `access` (the session's marker, {@link REPOSITORY_ACCESS_BY_VIEW}, as stored after this call). */
   byView: boolean;
+  /**
+   * This call read that the workspace is in view mode now (M1 decided `access: false`), not a marker it kept. A
+   * config request at the config volume head is then decided by the session's level (http-project-access.ts
+   * `ConfigVolumeRequest`). False when view mode could not be told: the refusal stands.
+   */
+  viewMode: boolean;
 }
 
 /** {@link refreshSessionRepositoryAccess} with the reason of its answer ({@link SessionRepositoryVerdict}): the same reads and writes. */
@@ -281,7 +287,7 @@ export async function refreshSessionRepositoryVerdict(
 ): Promise<SessionRepositoryVerdict> {
   const stored = repositoryAccessFromSessionMetadata(session.metadata);
   const storedByView = decidedByView(session.metadata);
-  const keep = (): SessionRepositoryVerdict => ({ access: stored, byView: storedByView });
+  const keep = (): SessionRepositoryVerdict => ({ access: stored, byView: storedByView, viewMode: false });
   const gate = opts.only === 'grant';
   // View mode first, from the caller's project row: in view mode nothing else decides (M1). A gate decides
   // every stored `true` against it, marker or not (a session from before the flip holds no marker: Strix,
@@ -299,9 +305,9 @@ export async function refreshSessionRepositoryVerdict(
         project_id: session.projectId,
         error: errorMessage(error),
       });
-      return { access: false, byView: true };
+      return { access: false, byView: true, viewMode: false };
     }
-    if (gate && stored && !viewed) return { access: true, byView: storedByView };
+    if (gate && stored && !viewed) return { access: true, byView: storedByView, viewMode: false };
   }
   let byView = storedByView;
   let decided: boolean;
@@ -348,7 +354,8 @@ export async function refreshSessionRepositoryVerdict(
       return keep();
     }
   }
-  if (decided === stored && byView === storedByView) return keep();
+  // `byView` was read in this call whenever it is true here: from the row (`viewed`) or from the agents' project.
+  if (decided === stored && byView === storedByView) return { ...keep(), viewMode: byView };
   // The marker moves only when view mode did: outside it, the statement of today.
   await deps.persist(session.sessionId, decided, session.projectId, byView === storedByView ? undefined : byView);
   if (decided !== stored) {
@@ -360,7 +367,7 @@ export async function refreshSessionRepositoryVerdict(
       to: decided,
     });
   }
-  return { access: decided, byView };
+  return { access: decided, byView, viewMode: byView };
 }
 
 /**
@@ -413,7 +420,7 @@ export async function sessionRepositoryVerdictNow(
       ),
     )
     .limit(1);
-  if (!session) return { access: false, byView: false };
+  if (!session) return { access: false, byView: false, viewMode: false };
   const { project, ...ids } = input;
   // The caller's row counts only for this project.
   const viewed = project && project.projectId === input.projectId ? { project } : {};

@@ -83,7 +83,7 @@ import {
 import { projectsApp } from '../lib/app';
 import { configHoldRule } from '../lib/config-save';
 import { servedConfigVolume } from '../lib/config-volume-files';
-import { assertProjectCapability, loadProjectForUser } from '../lib/http-project-access';
+import { assertProjectCapability, CONFIG_VOLUME_ROUTE, loadProjectForUser } from '../lib/http-project-access';
 import { resourceDeniersAtVersions, resourceScopeApplies, type ResourceDenier } from '../lib/project-resources';
 
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
@@ -116,7 +116,7 @@ async function forRead(c: Context<AppEnv>) {
   const projectId = workspaceIdParam(c);
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return { response: c.json({ error: 'Not found' }, 404) as Response };
-  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, undefined, CONFIG_VOLUME_ROUTE);
   const cv = await servedConfigVolume(loaded.row);
   if (!cv) return { response: refuse(c, configVolumeOff()) };
   return { projectId, loaded, cv };
@@ -175,7 +175,8 @@ async function forWrite(c: Context<AppEnv>, paths: readonly string[] | null) {
   // A write reads the files it restores or reverts: the read right of `GET /files` first, or, with `path_access` on,
   // a config grant at read or above on every path it changes (S4, `ConfigRequestPaths`). As a repository action it
   // also runs `assertAgentSessionWorkspaceAllowsRepository` (an agent session whose workspace has no repository
-  // access: 403 `session_repository_access_denied`).
+  // access: 403 `session_repository_access_denied`), but in view mode: a write saves only on the config volume, and
+  // the write path decides each path by the session's level (M1 is git only; `ConfigVolumeRequest`).
   await assertProjectCapability(
     c,
     loaded.userId,
@@ -184,6 +185,7 @@ async function forWrite(c: Context<AppEnv>, paths: readonly string[] | null) {
     PROJECT_ACTIONS.PROJECT_FILE_READ,
     undefined,
     paths ? { row: loaded.row, paths } : undefined,
+    CONFIG_VOLUME_ROUTE,
   );
   const cv = await servedConfigVolume(loaded.row);
   if (!cv) return { response: refuse(c, configVolumeOff()) };

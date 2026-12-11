@@ -31,6 +31,7 @@ import {
   agentSessionWorkspaceAllowsRepository,
   assertAgentSessionWorkspaceAllowsRepository,
   assertProjectCapability,
+  CONFIG_VOLUME_ROUTE,
   configGrantById,
   configGranteeInWorkspace,
   configShareView,
@@ -658,12 +659,14 @@ async function projectAgentNames(projectId: string): Promise<string[]> {
 async function configTreeOf(c: DriveContext, caller: Caller): Promise<ConfigTree | null> {
   const { row, actor } = caller.project;
   // IAM's answers as the raw config routes ask them: an agent session's repository gate runs for the repository actions.
-  const may = (action: string) => projectCapabilityAllowed(c, caller.userId, row.accountId, row.projectId, action);
+  // The tree serves only the config volume head, at the caller's level: in view mode the gate does not refuse a
+  // session (M1 is git only; `ConfigVolumeRequest`).
+  const may = (action: string) => projectCapabilityAllowed(c, caller.userId, row.accountId, row.projectId, action, CONFIG_VOLUME_ROUTE);
   return loadConfigTree(row, {
     actor,
     fileRead: () => may(PROJECT_ACTIONS.PROJECT_FILE_READ),
     may,
-    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId, row),
+    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId, row, CONFIG_VOLUME_ROUTE),
   });
 }
 
@@ -674,7 +677,7 @@ async function configTreeOf(c: DriveContext, caller: Caller): Promise<ConfigTree
  * caller.
  */
 async function configTreeReadGate(c: DriveContext, caller: Caller, tree: ConfigTree): Promise<void> {
-  if (!tree.repository) await assertAgentSessionWorkspaceAllowsRepository(c, caller.project.row.accountId, caller.project.row.projectId, caller.project.row);
+  if (!tree.repository) await assertAgentSessionWorkspaceAllowsRepository(c, caller.project.row.accountId, caller.project.row.projectId, caller.project.row, CONFIG_VOLUME_ROUTE);
 }
 
 /** One entry of a Files listing (`DriveEntrySchema`). */

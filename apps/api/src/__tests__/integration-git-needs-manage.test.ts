@@ -50,7 +50,7 @@ const { createApiKey } = await import('../repositories/api-keys');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { __resetGitProxyAuthzMemoForTests } = await import('../projects/lib/git');
-const { refreshSessionRepositoryAccess } = await import('../projects/lib/session-repository-access');
+const { refreshSessionRepositoryAccess, refreshSessionRepositoryVerdict } = await import('../projects/lib/session-repository-access');
 const { sessionWorkspaceAllowsRepositoryAccess } = await import('../projects/lib/session-workspace-access');
 const { loadProjectRow } = await import('../projects/lib/project-access');
 
@@ -65,6 +65,10 @@ agents:
   'AGENTS.md': '# Rules\n',
 };
 const SEED = { path_access_seed: { version: V(1), at: '2026-12-11T00:00:00.000Z' } };
+/** Workspace content (no config path): in view mode no level opens it to a session. */
+const CONTENT_PATH = 'memory/notes.md';
+/** Repository reads a session in view mode is refused: workspace content, branches, commits. */
+const VIEW_REFUSED = [`/files/content?path=${encodeURIComponent(CONTENT_PATH)}`, '/branches', '/commits'];
 const ON = { experimental: { config_volume: true, path_access: true, program_agents: true }, ...SEED };
 const UNSEEDED = { experimental: { config_volume: true, path_access: true, program_agents: true } };
 const OFF = { experimental: { config_volume: true, path_access: false, program_agents: true }, ...SEED };
@@ -314,7 +318,8 @@ describe('M1: a session never gets the repository in view mode', () => {
     await setMetadata(ON);
     // As the refresh left it: no access, decided by view mode.
     await db.update(projectSessions).set({ metadata: { repository_access: false, repository_access_view: true } }).where(eq(projectSessions.sessionId, sessionId));
-    const res = await app.request(`/v1/projects/${w.projectId}/files/content?path=AGENTS.md`, { headers: { Authorization: `Bearer ${tokens.sessionPat}` } });
+    // Workspace content: no config path, so no level opens it (a config file reads at the session's level).
+    const res = await app.request(`/v1/projects/${w.projectId}/files/content?path=${encodeURIComponent(CONTENT_PATH)}`, { headers: { Authorization: `Bearer ${tokens.sessionPat}` } });
     const body = (await res.json()) as { code?: string; hint?: string; reason?: string };
     expect([res.status, body.code, body.reason]).toEqual([403, 'session_repository_access_denied', 'git_needs_manage']);
     expect(body.hint).toContain('git is admin-only');
@@ -327,7 +332,7 @@ describe('M1: a session never gets the repository in view mode', () => {
     const answers: Array<[string, string, number, string | undefined, string | undefined]> = [];
     for (const [label, metadata] of [['pre-flip', { repository_access: true }], ['legacy', {}]] as const) {
       await setMetadata(ON);
-      for (const path of ['/files/content?path=AGENTS.md', '/branches', '/commits']) {
+      for (const path of VIEW_REFUSED) {
         await db.update(projectSessions).set({ metadata }).where(eq(projectSessions.sessionId, sessionId));
         const res = await asSession(path);
         const body = (await res.json()) as { code?: string; reason?: string };
@@ -336,7 +341,7 @@ describe('M1: a session never gets the repository in view mode', () => {
     }
     expect(answers).toEqual(
       ['pre-flip', 'legacy'].flatMap((label) =>
-        ['/files/content?path=AGENTS.md', '/branches', '/commits'].map((path) => [label, path, 403, 'session_repository_access_denied', 'git_needs_manage'] as [string, string, number, string, string]),
+        VIEW_REFUSED.map((path) => [label, path, 403, 'session_repository_access_denied', 'git_needs_manage'] as [string, string, number, string, string]),
       ),
     );
     // The gate stored the decision: the next request reads the marker.
@@ -376,6 +381,20 @@ describe('M1: a session never gets the repository in view mode', () => {
     persisted.length = 0;
     expect(await refreshSessionRepositoryAccess(session, { project: (await loadProjectRow(w.projectId))! }, deps)).toBe(true);
     expect(persisted).toEqual([]);
+  });
+
+  test('viewMode says view mode was read now: a kept marker (flag off, kortix.yaml unreadable) is not view mode, so no config request passes on it', async () => {
+    const deps = {
+      loadAgents: async () => null,
+      isServiceAccount: async () => false,
+      launcherMayRead: async () => true,
+      persist: async () => undefined,
+    };
+    const session = { sessionId, projectId: w.projectId, accountId, agentName: 'worker', createdBy: null, metadata: { repository_access: false, repository_access_view: true } };
+    await setMetadata(ON);
+    expect(await refreshSessionRepositoryVerdict(session, { only: 'grant', project: (await loadProjectRow(w.projectId))! }, deps)).toEqual({ access: false, byView: true, viewMode: true });
+    await setMetadata(OFF);
+    expect(await refreshSessionRepositoryVerdict(session, { only: 'grant', project: (await loadProjectRow(w.projectId))! }, deps)).toEqual({ access: false, byView: true, viewMode: false });
   });
 
   test('flag off: the refresh path keeps the access of today', async () => {

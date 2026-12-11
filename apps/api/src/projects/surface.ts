@@ -243,6 +243,7 @@ export {
   agentSessionWorkspaceAllowsRepository,
   assertAgentSessionWorkspaceAllowsRepository,
   assertProjectCapability,
+  CONFIG_VOLUME_ROUTE,
   loadProjectForUser,
   projectCapabilityAllowed,
 } from './lib/access';

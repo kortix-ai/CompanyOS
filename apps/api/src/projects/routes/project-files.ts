@@ -42,7 +42,7 @@ import {
   resolveServedCommit,
 } from '../git/files';
 import { createRoute, z } from '@hono/zod-openapi';
-import { assertProjectCapability, loadProjectForUser } from '../lib/access';
+import { assertProjectCapability, loadProjectForUser, type ConfigVolumeRequest } from '../lib/access';
 import { resourceDenierAtRef } from '../lib/project-resources';
 import { viewHistoryHides, withViewHides } from '../lib/workspace-git-access';
 import { CommitSchema, projectsApp } from '../lib/app';
@@ -60,7 +60,9 @@ import { ConfigPathInvalidError, ConfigVersionInvalidError, configVolumeUnavaila
 import { VOLUME_VERSION_ID } from '../config-source/volume';
 import { RepoFileNotFoundError, rankFileNameMatches } from '../git/files';
 import { CONFIG_VOLUME_SERVED_CODE } from '../manifest-io';
-import { refusedServedConfigPaths, volumeServedWriteRule } from '../lib/config-volume-head';
+import { refusedServedConfigPaths, servedConfigWriteRule, volumeServedWriteRule } from '../lib/config-volume-head';
+import { configFolderOf } from '../../shared/config-folders';
+import type { ProjectRow } from '../lib/serializers';
 import { revisionConflictMessage, saveConfigChange } from '../lib/config-save';
 import { configReaderAt } from '../config-source';
 import { requestConfigWriter } from '../../middleware/config-writer';
@@ -379,6 +381,28 @@ async function saveFileOnVolume(
   return c.json({ commit_sha: saved.version.id }, 200);
 }
 
+/**
+ * A read of `paths` at `ref` as a {@link ConfigVolumeRequest}: each path a config file of the served config (never
+ * workspace content), read at the config volume head (never git, never an older version). Asked only when view mode
+ * refused an agent session.
+ */
+function configFilesAtHead(row: ProjectRow, paths: readonly string[], ref: string | undefined): ConfigVolumeRequest {
+  return async () => {
+    if (!(await readsConfigVolumeHead(row, ref))) return false;
+    const rule = await servedConfigWriteRule(row);
+    return !!rule && refusedServedConfigPaths(rule, paths).length === paths.length;
+  };
+}
+
+/**
+ * A listing, an archive or a search under `path` at `ref` as a {@link ConfigVolumeRequest}: `path` is in a fixed
+ * config folder (every file under one is config), read at the config volume head. The root and workspace content are
+ * not. Asked only when view mode refused an agent session.
+ */
+function configFolderAtHead(row: ProjectRow, path: string | null | undefined, ref: string | undefined): ConfigVolumeRequest {
+  return async () => configFolderOf(path ?? '') !== null && (await readsConfigVolumeHead(row, ref));
+}
+
 export function registerProjectFilesRoutes(): void {
   projectsApp.openapi(
     createRoute({
@@ -517,11 +541,14 @@ export function registerProjectFilesRoutes(): void {
     const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
-
     const query = c.req.valid('query');
     // A folder page's cursor names the version its first page read: a volume version keeps reading the volume.
     const cursorAt = query.depth === '1' && query.cursor ? decodeDirectoryCursor(query.cursor, query.path)?.commit : undefined;
+    // In view mode an agent session lists a config folder at the volume head at its level (M1 is git only): the version
+    // a cursor names counts as the one read.
+    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, undefined,
+      configFolderAtHead(loaded.row, query.path, cursorAt ?? (query.ref || undefined)));
+
     const store = await fileStoreFor(loaded.row, cursorAt && VOLUME_VERSION_ID.test(cursorAt) ? cursorAt : query.ref || undefined);
     if (store.kind !== 'git') return (await listVolumeFolder(c, loaded, store, query)) as never;
     const gitProject = await withProjectGitAuth(loaded.row);
@@ -625,7 +652,9 @@ export function registerProjectFilesRoutes(): void {
     const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+    // In view mode an agent session archives a config folder at the volume head at its level (M1 is git only).
+    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, undefined,
+      configFolderAtHead(loaded.row, c.req.query('path'), c.req.query('ref') || undefined));
 
     const path = normalizeString(c.req.query('path'));
     const ref = c.req.query('ref') || loaded.row.defaultBranch;
@@ -814,12 +843,13 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    // The read right, or with `path_access` on a config grant that opens this path (S4, `ConfigRequestPaths`).
+    // The read right, or with `path_access` on a config grant that opens this path (S4, `ConfigRequestPaths`). In view
+    // mode an agent session reads a config file at the volume head at its level (M1 is git only).
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, {
       row: loaded.row,
       paths: [treePath],
       readAtHead: () => readsConfigVolumeHead(loaded.row, c.req.query('ref') || undefined),
-    });
+    }, configFilesAtHead(loaded.row, [treePath], c.req.query('ref') || undefined));
 
     // Visibility isolation: a scoped-out member can't read the raw file of an
     // agent/skill they aren't granted — return the same 404 as a missing file so
@@ -896,12 +926,13 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    // The read right, or with `path_access` on a config grant that opens this path (S4, `ConfigRequestPaths`).
+    // The read right, or with `path_access` on a config grant that opens this path (S4, `ConfigRequestPaths`). In view
+    // mode an agent session reads a config file at the volume head at its level (M1 is git only).
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, {
       row: loaded.row,
       paths: [treePath],
       readAtHead: () => readsConfigVolumeHead(loaded.row, c.req.query('ref') || undefined),
-    });
+    }, configFilesAtHead(loaded.row, [treePath], c.req.query('ref') || undefined));
 
     // Visibility isolation: a scoped-out member can't read the raw bytes of an
     // agent/skill they aren't granted — the same 404 as a missing file, so the

@@ -32,7 +32,14 @@ function fitSlide(doc: Document, slideId: string | null, editingId: string | nul
   fitAll(slide, editing);
 }
 
-export function DeckStage({ title }: { title: string }) {
+export function DeckStage({
+  title,
+  fitMargin = FIT_MARGIN,
+}: {
+  title: string;
+  /** The space between the slide and each stage edge at Fit. A phone gives the slide more room. */
+  fitMargin?: number;
+}) {
   const store = useDeckStore();
   const base = useContext(DeckBaseContext);
   const slideHtml = useDeck((s) => s.slideHtml);
@@ -89,12 +96,12 @@ export function DeckStage({ title }: { title: string }) {
     const el = scroller.current;
     if (!el) return;
     const measure = () =>
-      store.getState().setFitScale(fitScale(el.clientWidth, el.clientHeight - BAR_ROOM));
+      store.getState().setFitScale(fitScale(el.clientWidth, el.clientHeight - BAR_ROOM, fitMargin));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [store]);
+  }, [store, fitMargin]);
 
   // A new zoom keeps the middle of the slide in the middle of the stage.
   useLayoutEffect(() => {
@@ -153,8 +160,8 @@ export function DeckStage({ title }: { title: string }) {
       <div
         className="flex min-h-full min-w-full items-center justify-center"
         style={{
-          padding: FIT_MARGIN,
-          paddingBottom: FIT_MARGIN + BAR_ROOM,
+          padding: fitMargin,
+          paddingBottom: fitMargin + BAR_ROOM,
           width: 'max-content',
           height: 'max-content',
         }}

@@ -53,3 +53,15 @@ export function parseSlideHash(hash: string): string | null {
 }
 
 export const slideHash = (id: string) => `#slide-${id}`;
+
+/** A touch swipe turns the slide when it is at least this long (px). */
+export const SWIPE_MIN = 48;
+
+/**
+ * The slide step of a touch swipe that moved `dx` × `dy` px: a swipe to the left shows the next
+ * slide (1), to the right the previous one (-1). A short or mostly vertical move turns nothing (0).
+ */
+export function swipeStep(dx: number, dy: number, min = SWIPE_MIN): -1 | 0 | 1 {
+  if (Math.abs(dx) < min || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
+  return dx < 0 ? 1 : -1;
+}

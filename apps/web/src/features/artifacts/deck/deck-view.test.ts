@@ -9,6 +9,8 @@ import {
   zoomIn,
   zoomLabel,
   zoomOut,
+  swipeStep,
+  SWIPE_MIN,
 } from './deck-view';
 
 describe('fitScale', () => {
@@ -47,5 +49,20 @@ describe('deep link', () => {
     expect(parseSlideHash('#slide-ABC1234')).toBeNull();
     expect(parseSlideHash('#slide-ab')).toBeNull();
     expect(parseSlideHash('#other-abc1234')).toBeNull();
+  });
+});
+
+describe('swipeStep', () => {
+  test('a swipe to the left shows the next slide, to the right the previous one', () => {
+    expect(swipeStep(-120, 10)).toBe(1);
+    expect(swipeStep(120, -10)).toBe(-1);
+  });
+  test('a short move or a mostly vertical one turns nothing', () => {
+    expect(swipeStep(-40, 0)).toBe(0);
+    expect(swipeStep(-100, 80)).toBe(0);
+    expect(swipeStep(0, 0)).toBe(0);
+  });
+  test('the threshold is inclusive', () => {
+    expect(swipeStep(-SWIPE_MIN, 0)).toBe(1);
   });
 });

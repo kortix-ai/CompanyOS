@@ -6,8 +6,16 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import Hint from '@kortix/ui/hint';
 import { DownloadSimpleIcon } from '@phosphor-icons/react';
 
+import { relativeTime } from '@/features/artifacts/artifact-meta';
 import { DOWNLOAD_FORMAT_ICON } from '@/features/artifacts/download-format';
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
+
+/** "Updated 3 hours ago": the header's one line of meta. Read where it renders, so a cached page never lies. */
+export function PublicArtifactUpdated({ at }: { at: string }) {
+  const t = useTranslations('artifacts');
+  const locale = useLocale();
+  return <span suppressHydrationWarning>{t('updated', { time: relativeTime(at, locale) })}</span>;
+}
 
 /** A public file artifact (a deck, a sheet, a PDF): the Files viewer over its public content URL. */
 export function PublicArtifactFile({ contentUrl, entry }: { contentUrl: string; entry: string }) {
@@ -42,7 +50,9 @@ export function PublicArtifactDownload({
   const downloads = artifactDownloads({ entry, files: (files ?? [entry]).map((path) => ({ path })) });
   const button = (onClick?: () => void) => (
     <Button variant="secondary" onClick={onClick}>
-      <DownloadSimpleIcon className="size-3.5" aria-hidden /> {t('download')}
+      <DownloadSimpleIcon className="size-3.5" aria-hidden />
+      {/* A phone keeps the title room: the glyph alone, the name for screen readers. */}
+      <span className="max-sm:sr-only">{t('download')}</span>
     </Button>
   );
   const [only] = downloads;

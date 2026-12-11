@@ -1039,7 +1039,7 @@
     "typed": true,
     "operation_id": "gateway.keys.delete",
     "action": "project.gateway.keys.manage",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "Revoke a workspace LLM gateway API key",
     "tags": [
       "workspaces"
@@ -8825,7 +8825,7 @@
     "typed": true,
     "operation_id": "billing.subscription.cancel",
     "action": "billing.write",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "Cancel the active subscription",
     "tags": [
       "billing"
@@ -9025,7 +9025,7 @@
     "typed": true,
     "operation_id": "billing.subscription.reactivate",
     "action": "billing.write",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "Reactivate a cancelled subscription",
     "tags": [
       "billing"

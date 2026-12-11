@@ -1156,6 +1156,18 @@ const catalog = {
     }
   },
   "sidebar": {
+    "customizeSidebar": "Customize sidebar",
+    "customizeSidebarDescription": "Drag rows between the two groups.",
+    "resetSidebar": "Reset to default",
+    "reorderItem": "Reorder {name}",
+    "reorderHint": "Drag to reorder. Or press the up and down arrow keys; moving past More hides the row from the sidebar.",
+    "reorderAnnouncement": "{name}: {group}, position {position} of {total}",
+    "more": "More",
+    "inSidebar": "Sidebar",
+    "underMore": "More",
+    "sidebarEmpty": "Drag a row here to show it in the sidebar.",
+    "moreEmpty": "Drag a row here to move it under More.",
+    "moreCaption": "Rows under More open from the More menu, below the nav.",
     "goals": "Goals",
     "evals": "Evals",
     "referAndEarn": "Refer & Earn",
@@ -2082,7 +2094,7 @@ const catalog = {
       "oneMoment": "One moment…",
       "useDifferentEmail": "Use a different email",
       "usePasswordInstead": "Use a password",
-      "emailLinkInstead": "Email me a code",
+      "emailLinkInstead": "Email me a link",
       "forgotPassword": "Forgot password?",
       "automaticAccount": "Sign in or create an account.",
       "sso": {
@@ -2096,12 +2108,12 @@ const catalog = {
       },
       "link": {
         "title": "Check your email",
-        "description": "Enter the code sent to <address>{email}</address>.",
+        "description": "Open the link we sent to <address>{email}</address>.",
         "confirmDescription": "Confirm the email we sent to <address>{email}</address> to continue.",
-        "unknownDescription": "Enter the code sent to <address>{email}</address>.",
-        "closedDescription": "If <address>{email}</address> has an account, a code is on its way.",
+        "unknownDescription": "Open the link we sent to <address>{email}</address>.",
+        "closedDescription": "If <address>{email}</address> has an account, a sign-in link is on its way.",
         "resendIn": "Resend in {seconds}s",
-        "resend": "Resend code"
+        "resend": "Resend link"
       },
       "credentials": {
         "signin": {
@@ -2125,8 +2137,7 @@ const catalog = {
         "ssoRequired": "Your organization requires single sign-on. Continue with SSO instead.",
         "incorrectPassword": "Incorrect password.",
         "existingAccountWrongPassword": "This email already has an account. Enter its password.",
-        "confirmAccount": "Check your email to confirm your account",
-        "invalidCode": "Invalid or expired code"
+        "confirmAccount": "Check your email to confirm your account"
       },
       "or": "or"
     },
@@ -2152,7 +2163,7 @@ const catalog = {
       },
       "success": {
         "title": "Password updated",
-        "description": "You can now sign in with your new password.",
+        "description": "You can now sign in with your new password. Your other devices, CLI logins and connected apps were signed out.",
         "signIn": "Go to sign in"
       },
       "form": {
@@ -2189,6 +2200,12 @@ const catalog = {
       "description": "Continue to finish. This step keeps email security scanners from using your link before you do.",
       "continue": "Continue",
       "continuing": "Continuing…",
+      "desktop": {
+        "title": "Continue in the Kortix app",
+        "description": "You asked for this link in the Kortix desktop app. Open the app to finish there.",
+        "open": "Open the Kortix app",
+        "inBrowser": "Continue in this browser"
+      },
       "invalid": {
         "title": "This link is incomplete",
         "description": "Request a new email from the sign-in page."
@@ -11952,6 +11969,7 @@ const catalog = {
     "sortActivity": "Last activity",
     "sortName": "Name",
     "sortCreated": "Date created",
+    "scopeAll": "All",
     "yourSpaces": "Your spaces",
     "sharedWithYou": "Shared with you",
     "sharedShort": "Shared",
@@ -12196,7 +12214,7 @@ const catalog = {
   "botPage": {
     "title": "Bots",
     "description": "A bot works in the background and brings you the result.",
-    "newBot": "New bot",
+    "newBot": "New Bot",
     "emptyTitle": "No bots yet",
     "emptyDescription": "Bots you create will show up here.",
     "pickTitle": "Pick a bot",
@@ -12206,18 +12224,18 @@ const catalog = {
     "botLoadFailed": "Could not load this bot",
     "botLoadFailedDescription": "The bot keeps working in the background.",
     "notFoundTitle": "This bot is gone",
-    "notFoundDescription": "Someone archived it, or you cannot use it.",
+    "notFoundDescription": "It was removed, or you cannot use it.",
     "backToBots": "Back to bots",
     "tryAgain": "Try again",
     "archivedGroup": "Archived",
     "needsYouCount": "{count, plural, one {# item needs you} other {# items need you}}",
     "status": {
       "working": "Working",
-      "waiting": "Waiting on you",
+      "waiting": "Needs you",
       "archived": "Archived"
     },
     "create": {
-      "title": "New bot",
+      "title": "New Bot",
       "description": "A bot works in the background and brings you the result.",
       "nameLabel": "Name",
       "namePlaceholder": "Release notes",
@@ -12227,7 +12245,7 @@ const catalog = {
       "visibilityLabel": "Who can use it",
       "visibilityPrivate": "Only me",
       "visibilityWorkspace": "Everyone in the workspace",
-      "submit": "Create bot",
+      "submit": "Create Bot",
       "cancel": "Cancel",
       "created": "Bot created",
       "failed": "Could not create the bot. Try again.",
@@ -12260,10 +12278,8 @@ const catalog = {
       "placeholder": "Message {name}",
       "openFailed": "Could not open the chat",
       "openFailedDescription": "The bot keeps its work and memory.",
-      "archivedTitle": "This bot is archived",
-      "archivedDescription": "Unarchive it in Settings to chat again.",
       "startFailed": "Could not start the bot",
-      "viewWork": "View work",
+      "viewWork": "View tasks",
       "newMessages": "New messages",
       "earlier": "Show earlier messages",
       "today": "Today {time}",
@@ -12291,20 +12307,18 @@ const catalog = {
       "replyFailed": "Reply failed.",
       "notSent": "Not sent",
       "retry": "Retry",
-      "archivedLine": "This bot is archived.",
+      "reattachToRetry": "Attach the file again to retry",
       "noAccessLine": "You can no longer chat with this bot.",
-      "unarchive": "Unarchive",
-      "unarchiveFailed": "Could not unarchive the bot",
-      "rememberThis": "Remember this",
-      "rememberedShared": "Saved to shared memory. Everyone who uses {name} sees it.",
-      "rememberedMine": "Saved to your memory. Only you see it.",
-      "rememberFailed": "Could not save to memory",
       "sendFailed": "Could not send the message",
       "reply": "Reply",
       "replyingTo": "Replying to {name}",
       "replyingToYourself": "Replying to yourself",
       "cancelReply": "Cancel reply",
-      "earlierFailed": "Could not load earlier messages."
+      "earlierFailed": "Could not load earlier messages.",
+      "dismissFailed": "Could not dismiss the question. Try again.",
+      "waitsElsewhere": "{count, plural, one {# ask waits outside this chat} other {# asks wait outside this chat}}",
+      "openAsk": "Open",
+      "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}"
     },
     "panel": {
       "label": "{name} details",
@@ -12320,7 +12334,7 @@ const catalog = {
     },
     "tabs": {
       "needsYou": "Needs you",
-      "work": "Work",
+      "work": "Tasks",
       "settings": "Settings",
       "media": "Media",
       "apps": "Apps"
@@ -12458,7 +12472,8 @@ const catalog = {
       "loadFailed": "Could not load bots",
       "archived": "Archived",
       "allBots": "All bots",
-      "moreOptions": "More options",
+      "showBots": "Show bots",
+      "hideBots": "Hide bots",
       "showArchived": "Show archived"
     },
     "home": {
@@ -12482,10 +12497,10 @@ const catalog = {
       "textFromPhone": "Text from your phone"
     },
     "work": {
-      "emptyTitle": "No work yet",
-      "emptyDescription": "Runs show here when {name} starts work.",
-      "loadFailed": "Work did not load",
-      "untitled": "Untitled run",
+      "emptyTitle": "No tasks yet",
+      "emptyDescription": "Tasks show here when {name} starts one.",
+      "loadFailed": "Tasks did not load",
+      "untitled": "Untitled task",
       "group": {
         "running": "Running",
         "needs": "Needs you",
@@ -12537,6 +12552,7 @@ const catalog = {
       "navApps": "Apps",
       "navMemory": "Memory",
       "instructions": "Instructions",
+      "instructionsUnavailable": "The instructions file could not be read. Try again later.",
       "editName": "Rename",
       "editDescription": "Edit description",
       "addDescription": "Add a description",
@@ -12950,6 +12966,150 @@ const catalog = {
     "phoneNumbers": "Phone numbers",
     "emailInboxes": "Email inboxes",
     "chatThreads": "Chat threads"
+  },
+  "bots": {
+    "nav": {
+      "title": "Bots",
+      "you": "You: {text}",
+      "unread": "Unread",
+      "working": "Working",
+      "needsYou": "Needs you",
+      "resolvedToday": "Resolved today",
+      "sessions": "Tasks",
+      "workingFor": "Working · {duration}",
+      "minutes": "{minutes}m",
+      "hours": "{hours}h {minutes}m",
+      "done": "Done",
+      "failed": "Failed",
+      "progress": "{done} of {total}",
+      "showAll": "Show all {count}",
+      "showLess": "Show less",
+      "untitledTask": "Untitled task",
+      "loadFailed": "Could not load",
+      "partial": "Some items did not load"
+    },
+    "home": {
+      "title": "All bots",
+      "tabs": "Bot groups",
+      "personal": "Personal",
+      "team": "Team",
+      "createBot": "New Bot",
+      "needsYou": "Needs you",
+      "sessions": "Tasks",
+      "emptyPersonalTitle": "No personal bots yet",
+      "emptyPersonalDescription": "Create a bot that only you can use.",
+      "emptyTeamTitle": "No team bots yet",
+      "emptyTeamDescription": "Bots shared with the workspace show here.",
+      "activityLoadFailed": "Could not load Needs you and Tasks"
+    },
+    "create": {
+      "nameTaken": "Another bot or agent already has this name. Pick another.",
+      "personal": "Only you",
+      "team": "Everyone in the workspace"
+    },
+    "page": {
+      "needsYou": {
+        "label": "Needs you",
+        "loadFailed": "Needs you did not load",
+        "empty": "Nothing needs you",
+        "kind": {
+          "question": "Question",
+          "permission": "Permission",
+          "approval": "Approval",
+          "access": "Access",
+          "review": "Review",
+          "change_request": "Change request",
+          "goal": "Goal"
+        }
+      },
+      "files": {
+        "tab": "Folder",
+        "label": "Bot files",
+        "off": "{name}'s folder is off. Turn it on in its settings.",
+        "loadFailed": "Files did not load",
+        "empty": "{name} has not saved a file yet.",
+        "open": "Open in Files",
+        "openAll": "Open all {count} in Files"
+      }
+    },
+    "modal": {
+      "saveFailed": "Could not save the bot",
+      "color": "Color",
+      "colorHint": "Its color in pickers and lists.",
+      "colorNone": "No color",
+      "colorCustom": "Custom color",
+      "colors": {
+        "blue": "Blue",
+        "green": "Green",
+        "yellow": "Yellow",
+        "orange": "Orange",
+        "red": "Red",
+        "purple": "Purple"
+      },
+      "model": "Model",
+      "modelDefault": "Workspace default",
+      "modelDefaultHint": "Follows the workspace default",
+      "modelPinned": "Pinned for this bot",
+      "modelUseDefault": "Use default",
+      "builtinNote": "Kortix manages the instructions and model of {name}.",
+      "nav": {
+        "access": "Access",
+        "capabilities": "Capabilities"
+      },
+      "subtitle": {
+        "access": "Who can use {name}. Each person gets their own chat.",
+        "apps": "The apps {name} may use in every session.",
+        "capabilities": "What {name} may use beyond apps. Each also needs its workspace setting."
+      },
+      "advanced": {
+        "title": "Full agent settings",
+        "hint": "Skills, tools, secrets and triggers of {name}.",
+        "open": "Open"
+      },
+      "access": {
+        "personalTitle": "Personal",
+        "personalHint": "{name} is not shared with the workspace. Only people granted it can use it, each in their own chat.",
+        "shareWithWorkspace": "Share with workspace",
+        "shareTitle": "Share {name} with the workspace?",
+        "shareDescription": "Everyone in the workspace can use {name}, each in their own chat. It becomes a Team bot.",
+        "share": "Share",
+        "shared": "{name} is now a Team bot",
+        "shareFailed": "Could not share the bot",
+        "teamTitle": "Team bot",
+        "teamHint": "Everyone granted {name} can use it, each in their own chat.",
+        "ownedHint": "You own {name}. Everyone granted it can use it, each in their own chat.",
+        "manage": "Manage access"
+      },
+      "drive": {
+        "folder": "Own folder",
+        "folderHint": "Its files and notes. Its sessions see it at /drives/agent.",
+        "pathHint": "Where the folder lives in Drive",
+        "open": "Open folder",
+        "failed": "Could not change the folder setting"
+      },
+      "capabilities": {
+        "noneAvailable": "No capability is on in this workspace. Turn them on in workspace settings.",
+        "failed": "Could not change the capabilities",
+        "followsWorkspace": "Follows workspace settings until you change a switch here.",
+        "vault": {
+          "title": "Vault",
+          "hint": "Keeps and uses its own passwords and keys."
+        },
+        "payments": {
+          "title": "Payments",
+          "hint": "Pays with a card someone shared with it."
+        },
+        "browser": {
+          "title": "Browser",
+          "hint": "Signs in and works in a cloud browser."
+        }
+      },
+      "apps": {
+        "readOnly": "Only people who can edit agents change the apps of a bot.",
+        "allNote": "Apps connected later are on for {name} too.",
+        "listNote": "Apps connected later stay off for {name} until you turn them on."
+      }
+    }
   }
 };
 

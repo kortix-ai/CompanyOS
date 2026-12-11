@@ -104,7 +104,7 @@ export function AgentConnections({
           <p className="text-muted-foreground text-sm text-pretty">{t('description', { agent: agentLabel })}</p>
         </div>
         {editable ? (
-          <Button variant="secondary" size="sm" onClick={() => setAdding(true)} data-testid="add-connection">
+          <Button variant="secondary" onClick={() => setAdding(true)} data-testid="add-connection">
             <PlusIcon className="size-4 shrink-0" />
             {t('addConnection')}
           </Button>
@@ -114,13 +114,13 @@ export function AgentConnections({
       {data.isLoading ? (
         <div className="space-y-2">
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-14 rounded-lg" />
+            <Skeleton key={i} className="h-14 rounded-xl" />
           ))}
         </div>
       ) : data.error ? (
         <ErrorState title={t('loadFailed')} />
       ) : (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-xl border">
           {data.given.map((row) => (
             <GivenRow
               key={row.key}
@@ -257,7 +257,7 @@ function GivenRow({
           <span className="text-muted-foreground text-xs">{t('alwaysOn')}</span>
         ) : isKortix ? (
           // Kortix has one editor, its own page: the role, and Allow, Ask or Block by topic.
-          <Button variant="ghost" size="sm" asChild className="text-muted-foreground hover:text-foreground">
+          <Button variant="ghost" asChild className="text-muted-foreground hover:text-foreground">
             <Link href={kortixHref}>
               {row.policySet === agentRuleSetName(row.agent) ? tAccess('ownRules') : tSets('baseRules')}
               <CaretRightIcon className="size-3.5 shrink-0" />
@@ -278,7 +278,7 @@ function GivenRow({
         {toolbox ? null : (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={t('moreFor', { account: row.label })}>
+              <Button variant="ghost" size="icon" aria-label={t('moreFor', { account: row.label })}>
                 <DotsThreeIcon className="size-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -359,7 +359,7 @@ function AddConnectionDialog({
           </div>
 
           {accounts.length > 0 ? (
-            <ul className="divide-y rounded-lg border" data-testid="available-accounts">
+            <ul className="divide-y rounded-xl border" data-testid="available-accounts">
               {accounts.map((row) => (
                 <li key={row.key} className="flex items-center gap-3 px-4 py-3">
                   <ConnectorLogo source={logoOf(row.slug)} size="md" />
@@ -389,7 +389,7 @@ function AddConnectionDialog({
                   key={connector.slug}
                   type="button"
                   onClick={() => onConnect(connector)}
-                  className="hover:bg-muted/50 flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors"
+                  className="hover:bg-muted/50 flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors"
                 >
                   <ConnectorLogo source={logoOf(connector.slug)} size="sm" />
                   <span className="truncate text-sm">{connector.name ?? connector.slug}</span>
@@ -398,7 +398,7 @@ function AddConnectionDialog({
               <button
                 type="button"
                 onClick={onBrowse}
-                className="hover:bg-muted/50 text-muted-foreground flex items-center gap-3 rounded-lg border border-dashed px-3 py-2.5 text-left text-sm transition-colors"
+                className="hover:bg-muted/50 text-muted-foreground flex items-center gap-3 rounded-xl border border-dashed px-3 py-2.5 text-left text-sm transition-colors"
                 data-testid="browse-apps"
               >
                 <PlusIcon className="size-4 shrink-0" />
@@ -623,9 +623,9 @@ export function ConnectorAgents({ projectId, slug, canEdit }: { projectId: strin
       </header>
       {data.isLoading ? (
         <div className="space-y-2">
-          <Skeleton className="h-5 w-48 rounded-md" />
+          <Skeleton className="h-5 w-48 rounded-lg" />
           {[0, 1].map((i) => (
-            <Skeleton key={i} className="h-14 rounded-lg" />
+            <Skeleton key={i} className="h-14 rounded-xl" />
           ))}
         </div>
       ) : data.error ? (
@@ -634,7 +634,7 @@ export function ConnectorAgents({ projectId, slug, canEdit }: { projectId: strin
         data.given.length === 0 ? (
           <EmptyState title={t('noAgentsTitle', { connector: connectorName })} description={t('noAgentsDescription')} />
         ) : (
-          <ul className="divide-y rounded-lg border">{data.given.map((row) => agentRow(row, false))}</ul>
+          <ul className="divide-y rounded-xl border">{data.given.map((row) => agentRow(row, false))}</ul>
         )
       ) : data.accounts.length === 0 ? (
         <EmptyState size="sm" title={tSharing('noAccountsTitle')} description={tSharing('noAccountsDescription', { connector: connectorName })} />
@@ -660,13 +660,13 @@ export function ConnectorAgents({ projectId, slug, canEdit }: { projectId: strin
                     ) : null}
                   </span>
                   {canEdit ? (
-                    <Button variant="secondary" size="sm" onClick={() => setGiving(account)} data-testid="give-agent-access">
+                    <Button variant="secondary" onClick={() => setGiving(account)} data-testid="give-agent-access">
                       <PlusIcon className="size-4 shrink-0" />
                       {t('giveAccess')}
                     </Button>
                   ) : null}
                 </div>
-                <ul className="divide-y rounded-lg border">
+                <ul className="divide-y rounded-xl border">
                   <PeopleRow account={account} canChange={share.canChange(account)} onChange={() => setSharing(account)} />
                   {rows.map((row) => agentRow(row, true))}
                   {rows.length === 0 ? (
@@ -734,7 +734,7 @@ function PeopleRow({ account, canChange, onChange }: { account: ConnectorAccount
       </span>
       <span className="flex w-40 shrink-0 justify-end">
         {canChange ? (
-          <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={onChange} data-testid="change-who-may-use">
+          <Button variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={onChange} data-testid="change-who-may-use">
             {tI18nComplete.raw('textc0bf75bd78bf')}
           </Button>
         ) : null}
@@ -808,7 +808,7 @@ function GiveList({
 }) {
   if (rows.length === 0) return <p className="text-muted-foreground text-sm">{empty}</p>;
   return (
-    <ul className="divide-y rounded-lg border" data-testid="agents-to-give">
+    <ul className="divide-y rounded-xl border" data-testid="agents-to-give">
       {rows.map((row) => (
         <li key={row.key} className="flex items-center gap-3 px-4 py-3">
           <LeadSlot>

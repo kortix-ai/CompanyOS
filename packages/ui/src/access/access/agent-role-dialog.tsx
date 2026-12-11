@@ -81,11 +81,10 @@ export function AgentRoleDialog({
           </Field>
         </ModalBody>
         <ModalFooter>
-          <Button variant="outline-ghost" size="sm" disabled={saving} onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
             {t('cancel')}
           </Button>
           <Button
-            size="sm"
             className="gap-1.5"
             disabled={saving || !target || roleValuesEqual(value, target.value)}
             onClick={() => {

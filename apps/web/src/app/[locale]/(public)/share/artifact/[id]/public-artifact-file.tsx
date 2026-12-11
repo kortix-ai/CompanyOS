@@ -41,7 +41,7 @@ export function PublicArtifactDownload({
   const t = useTranslations('artifacts');
   const downloads = artifactDownloads({ entry, files: (files ?? [entry]).map((path) => ({ path })) });
   const button = (onClick?: () => void) => (
-    <Button size="sm" variant="secondary" onClick={onClick}>
+    <Button variant="secondary" onClick={onClick}>
       <DownloadSimpleIcon className="size-3.5" aria-hidden /> {t('download')}
     </Button>
   );

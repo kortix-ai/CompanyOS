@@ -10,8 +10,8 @@ import { cn } from '../lib/utils';
  * styling, so the same menu rendered two different ways depending on whether
  * you reached it by click or by right-click:
  *
- *   dropdown Item   rounded-md  px-2.5 py-1.5  focus:bg-primary/10  text-foreground/80
- *   context  Item   rounded-sm  px-2   py-1.5  focus:bg-accent      (inherited colour)
+ *   dropdown Item   rounded-lg  px-2.5 py-1.5  focus:bg-primary/10  text-foreground/80
+ *   context  Item   rounded-md  px-2   py-1.5  focus:bg-accent      (inherited colour)
  *
  * Duplicating the recipe into the second file would recreate exactly the drift
  * the first file's comment describes. It lives here instead, imported by both.
@@ -63,14 +63,14 @@ export const MENU_INSET_END = 'pr-8';
  * rather than trailing it.
  */
 /**
- * `rounded-sm` (6px) is concentric with the panel: `rounded-lg` (10px) minus
+ * `rounded-md` (6px) is concentric with the panel: `rounded-xl` (10px) minus
  * its `p-1` inset. `[&_svg:not([class*='size-'])]` defaults a bare icon to the
  * slot size without overriding an explicit one — the old `[&_svg]:size-4`
  * out-ranked every `size-3.5` check and caret, so they all rendered at 16px
  * inside 14px boxes.
  */
 const MENU_ROW_BASE =
-  "relative flex w-full items-center gap-2 rounded-sm px-2 text-sm font-medium outline-none select-none transition-colors duration-normal ease-out data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+  "relative flex w-full items-center gap-2 rounded-md px-2 text-sm font-medium outline-none select-none transition-colors duration-normal ease-out data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 /**
  * Keyboard focus and pointer hover resolve to the same treatment on purpose —
@@ -98,9 +98,9 @@ export function menuRow(size: MenuRowSize, tone: MenuRowTone, className?: string
  * and they had four different descriptions of it:
  *
  *   dropdown  bg-background  radius calc(--radius+0.2rem)  shadow-md  p-1
- *   context   bg-popover     radius --radius-md            shadow-md  p-1
+ *   context   bg-popover     radius --radius-lg            shadow-md  p-1
  *   select    bg-background  radius calc(--radius+0.2rem)  shadow-md  p-1  + hover:text-foreground
- *   popover   bg-popover     radius --radius-lg            (none)     p-4
+ *   popover   bg-popover     radius --radius-xl            (none)     p-4
  *
  * `bg-popover` is the resolved answer. In light mode `--popover` and
  * `--background` are both `oklch(1 0 0)`, so nothing moves; in dark mode
@@ -145,7 +145,7 @@ export function menuRow(size: MenuRowSize, tone: MenuRowTone, className?: string
 // outline around the whole panel, a second heavy edge outside the hairline.
 // Focus inside a panel shows on the row (`data-highlighted`), never the panel.
 export const FLOATING_PANEL_SURFACE =
-  'bg-popover text-popover-foreground border-border rounded-lg border shadow-xs outline-none';
+  'bg-popover text-popover-foreground border-border rounded-xl border shadow-xs outline-none';
 
 /** Enter/exit for panels that appear away from the pointer's path. */
 export const FLOATING_PANEL_MOTION =

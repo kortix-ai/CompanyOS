@@ -196,7 +196,7 @@ export function SpaceLinks({
           size="sm"
           title={t('links.loadError')}
           action={
-            <Button variant="outline" size="sm" onClick={() => links.refetch()}>
+            <Button variant="outline" onClick={() => links.refetch()}>
               {t('retry')}
             </Button>
           }
@@ -213,7 +213,7 @@ export function SpaceLinks({
         title={t('empty.links.title')}
         description={t('empty.links.description', { place })}
         action={
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setAdding(true)}>
+          <Button variant="outline" className="gap-1.5" onClick={() => setAdding(true)}>
             <PlusIcon className="size-3.5 shrink-0" />
             {t('links.add')}
           </Button>
@@ -228,7 +228,7 @@ export function SpaceLinks({
         title={t('links.noMatch')}
         description={tf('noMatchHint')}
         action={
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={clearAll}>
+          <Button variant="outline" className="gap-1.5" onClick={clearAll}>
             <XIcon className="size-3.5 shrink-0" />
             {tf('clearFilters')}
           </Button>
@@ -301,7 +301,7 @@ export function SpaceLinks({
             </Facet>
           </FilterMenu>
           <FilterTokens tokens={tokens} onRemove={(key) => setParam(key, null)} onClear={clearAll} />
-          <Button variant="outline" size="sm" className="ml-auto gap-1.5" onClick={() => setAdding(true)}>
+          <Button variant="outline" className="ml-auto gap-1.5" onClick={() => setAdding(true)}>
             <PlusIcon className="size-3.5 shrink-0" />
             {t('links.add')}
           </Button>
@@ -361,7 +361,7 @@ function LinkRow({
   const pinLabel = link.pinned ? t('links.unpin') : t('links.pin');
   const action = (label: string, hint: string, onClick: () => void, icon: ReactNode, disabled?: boolean) => (
     <Hint label={hint} side="top">
-      <Button variant="outline" size="icon-xs" aria-label={label} disabled={disabled} onClick={onClick}>
+      <Button variant="outline" size="icon" aria-label={label} disabled={disabled} onClick={onClick}>
         {icon}
       </Button>
     </Hint>
@@ -525,7 +525,7 @@ function AddLinkModal({
             </FieldGroup>
           </ModalBody>
           <ModalFooter className="sm:justify-between">
-            <Button type="button" variant="outline-ghost" onClick={close} disabled={add.isPending}>
+            <Button type="button" variant="outline" onClick={close} disabled={add.isPending}>
               {tI18nComplete.raw('text19766ed6ccb2')}
             </Button>
             <Button type="submit" disabled={add.isPending} aria-busy={add.isPending || undefined}>

@@ -2,7 +2,7 @@
 
 import type { ToolCallBlock } from '@kortix/sdk';
 import type { BotRun } from '@kortix/sdk';
-import { useWorkspaceSession } from '@kortix/sdk/react';
+import { useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
 import { GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 
@@ -16,6 +16,7 @@ import { Button } from '../../primitives/button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '../../primitives/item';
 import { Dotm3x3_19 } from '../../primitives/dot-matrix/dotm-3x3-19';
 import { STATUS_TEXT } from '../../primitives/status';
+import { TurnErrorDisplay } from '../../session/status/session-error-banner';
 import { SessionBusyIndicator } from '../../session/status/session-busy-indicator';
 import { ShowGroupRenderer } from '../../session/tool/show-group-renderer';
 import { ToolPartRenderer } from '../../session/tool/tool-part-renderer';
@@ -24,10 +25,11 @@ import { parseFileReferences } from '../../session/thread/message-parsing';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
-import { bubbleCorners, messageTime, parseReply, taskTitle, type ConversationItem, type ConversationRow } from './bot-conversation-items';
+import { bubbleCorners, messageTime, parseReply, sendFailureIsTransient, taskTitle, type ConversationItem, type ConversationRow } from './bot-conversation-items';
 import { BotTaskSteps, shownSteps, type ShownStep } from './bot-task-steps';
 import { shownResultDetail, shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { BotMessageActions } from './bot-message-actions';
+import { BotFileCard } from './bot-result-card';
 
 /**
  * The rows of a Bot chat, drawn: time lines, the Bot's runs and other
@@ -64,8 +66,8 @@ export interface GroupProps {
   sessionId: string;
   /** The Bot works and no reply streams in yet: this group ends in the session's working indicator. */
   typing: boolean;
-  /** Resend the person's last message (a reply that failed). */
-  retry?: () => void;
+  /** The Retry of a failed reply: it sends that turn's own message again. Undefined when there is none; offered only for a transient failure. `'reattach'`: only a file blocks it. */
+  retry?: (item: ConversationItem) => (() => void) | 'reattach' | undefined;
   unread: UnreadMarker;
   /** Reply to a message (absent when the viewer cannot write). */
   onReply?: (item: ConversationItem) => void;
@@ -75,8 +77,10 @@ export interface GroupProps {
 
 type RowViewProps = GroupProps & {
   row: ConversationRow;
-  unsent: string | null;
-  resend?: (text: string) => void;
+  /** Unused: a person item carries its own send state (`unsent`). Older callers still pass null. */
+  unsent?: null;
+  /** Send a message that did not send again. */
+  resend?: (item: ConversationItem) => void;
 };
 
 /** One level of `===`: two arrays or plain objects whose entries are the same values. */
@@ -107,7 +111,7 @@ function sameRow(a: ConversationRow, b: ConversationRow): boolean {
  * One row of the chat. Memoized: a streamed word re-draws only the row whose
  * items changed, not every row above it.
  */
-export const RowView = memo(function RowView({ row, unsent, resend, ...props }: RowViewProps) {
+export const RowView = memo(function RowView({ row, unsent: _unsent, resend, ...props }: RowViewProps) {
   if (row.type === 'time') return <TimeLine at={row.at} />;
   if (row.side === 'person' || row.side === 'peer') {
     const first = row.items[0];
@@ -116,7 +120,6 @@ export const RowView = memo(function RowView({ row, unsent, resend, ...props }: 
         align={row.side === 'peer' ? 'start' : 'end'}
         items={row.items}
         enter={props.enter}
-        unsent={unsent}
         unread={props.unread}
         resend={resend}
         onReply={props.onReply}
@@ -175,7 +178,7 @@ export function BotGroup({
             entering={enter.has(item.key)}
             workHref={workHref}
             runtimeSessionId={runtimeSessionId}
-            retry={item === last ? retry : undefined}
+            retry={item === last && item.kind === 'failed' ? retry?.(item) : undefined}
             onReply={onReply}
           />,
         ),
@@ -204,7 +207,7 @@ function BotItem({
   entering: boolean;
   workHref: string;
   runtimeSessionId?: string;
-  retry?: () => void;
+  retry?: (() => void) | 'reattach';
   onReply?: (item: ConversationItem) => void;
 }) {
   const t = useTranslations('botPage');
@@ -218,14 +221,14 @@ function BotItem({
     if (results.length > 0)
       return (
         <div className={cn('flex w-full flex-col gap-1', BUBBLE_WIDTH)}>
-          <div className={cn('w-full rounded-xl *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', entering && ENTER)}>
+          <div className={cn('w-full rounded-2xl *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', entering && ENTER)}>
             <ResultCards calls={viewer} runtimeSessionId={runtimeSessionId} />
           </div>
           <ResultItems items={results} shape={shape} entering={entering} />
         </div>
       );
     return (
-      // The card takes its run's corners like a bubble (joins tight, outer corners round), not its own `rounded-lg`.
+      // The card takes its run's corners like a bubble (joins tight, outer corners round), not its own `rounded-xl`.
       <div className={cn('w-full *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', shape, BUBBLE_WIDTH, entering && ENTER)}>
         <ResultCards calls={item.calls} runtimeSessionId={runtimeSessionId} />
       </div>
@@ -233,7 +236,25 @@ function BotItem({
   }
   if (item.kind === 'task') return <TaskCard item={item} shape={shape} entering={entering} />;
   if (item.kind === 'failed') {
-    return <FailedLine className={cn(entering && ENTER)} label={t('chat.replyFailed')} retry={retry} />;
+    // A Retry that only a file blocks says so, where the Retry would stand.
+    const reattach = retry === 'reattach' ? <p className="text-muted-foreground text-xs">{t('chat.reattachToRetry')}</p> : null;
+    const again = retry === 'reattach' ? undefined : retry;
+    if (!item.error)
+      return reattach ? (
+        <div className={cn('flex flex-col items-start gap-1', entering && ENTER)}>
+          <FailedLine label={t('chat.replyFailed')} />
+          {reattach}
+        </div>
+      ) : (
+        <FailedLine className={cn(entering && ENTER)} label={t('chat.replyFailed')} retry={again} />
+      );
+    // The session page's error row: the reason and its fix (credits, plan, provider key). Retry only where a second try can work.
+    return (
+      <div className={cn('flex w-full flex-col items-start gap-1', BUBBLE_WIDTH, entering && ENTER)}>
+        <TurnErrorDisplay errorText={item.error.text} errorDetails={item.error.details} errorRaw={item.error.raw} className="w-full" />
+        {item.error.transient ? (again ? <RetryButton onClick={again} /> : reattach) : null}
+      </div>
+    );
   }
   if (item.kind !== 'bot') return null;
   return (
@@ -250,6 +271,7 @@ function BotItem({
           workHref={workHref}
           onReply={onReply ? () => onReply(item) : undefined}
           time={<FullTime at={item.at} />}
+          at={item.at}
         />
       )}
     </div>
@@ -263,13 +285,13 @@ function BotItem({
  * bubble's right). In a shared chat, a run from someone else opens with their
  * name. A reply opens
  * with the message it answers as a quote strip; Copy copies the person's own
- * text only. A message that did not send says so under its bubble, with Retry.
+ * text only. A message that did not send says so under its bubble, with the
+ * send error's row when it has one, and Retry when a second try can work.
  */
 function PersonGroup({
   align,
   items,
   enter,
-  unsent,
   unread,
   resend,
   onReply,
@@ -279,16 +301,13 @@ function PersonGroup({
   align: 'start' | 'end';
   items: ConversationItem[];
   enter: ReadonlySet<string>;
-  unsent: string | null;
   unread: UnreadMarker;
   /** Send a message again (one that did not send). */
-  resend?: (text: string) => void;
+  resend?: (item: ConversationItem) => void;
   onReply?: (item: ConversationItem) => void;
   /** The name over the run; null draws none. */
   sender: string | null;
 }) {
-  const t = useTranslations('botPage');
-  const last = items[items.length - 1];
   const people = items.filter((item) => item.kind === 'person');
   return (
     <div className={cn('flex flex-col gap-1', align === 'end' ? 'items-end' : 'items-start')}>
@@ -299,20 +318,19 @@ function PersonGroup({
               item,
               index,
               unread,
-              <PersonItem
-                key={item.key}
-                align={align}
-                item={item}
-                shape={bubbleCorners(people.indexOf(item), people.length)}
-                entering={enter.has(item.key)}
-                onReply={onReply}
-              />,
+              <Fragment key={item.key}>
+                <PersonItem
+                  align={align}
+                  item={item}
+                  shape={bubbleCorners(people.indexOf(item), people.length)}
+                  entering={enter.has(item.key)}
+                  onReply={onReply}
+                />
+                {item.unsent !== undefined ? <NotSent error={item.unsent} retry={resend ? () => resend(item) : undefined} /> : null}
+              </Fragment>,
             )
           : null,
       )}
-      {last && unsent && unsent === (last.kind === 'person' ? last.text : null) ? (
-        <FailedLine label={t('chat.notSent')} retry={resend ? () => resend(unsent) : undefined} />
-      ) : null}
     </div>
   );
 }
@@ -351,7 +369,7 @@ function PersonItem({
   const own = align === 'end';
   // The bubble's inner edge: `ml-0` on the right (own), `mr-0` on the left (someone else's).
   const edge = own ? 'ml-0' : 'mr-0';
-  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} />;
+  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} at={item.at} side={own ? 'end' : 'start'} />;
   const bubble = quote || text;
   return (
     <div className={cn('group/message flex w-full items-center gap-1', own && 'justify-end', entering && ENTER)}>
@@ -400,10 +418,10 @@ function PersonBubble({
     <Bubble align={align} className={cn(edge, 'flex flex-col gap-0.5 p-1 pb-1.5', shape, width)}>
       <blockquote
         className={cn(
-          'bg-background min-w-0 rounded-b-sm px-2 py-1',
+          'bg-background min-w-0 rounded-b-md px-2 py-1',
           // Concentric with the bubble: its top radius minus the p-1 inset (xl 14px → lg 10px,
           // a run's 6px join → xs 2px).
-          shape.includes('rounded-t-sm') || shape === 'rounded-sm' ? 'rounded-t-xs' : 'rounded-t-lg',
+          shape.includes('rounded-t-md') || shape === 'rounded-md' ? 'rounded-t-xs' : 'rounded-t-xl',
         )}
       >
         <p className="text-muted-foreground truncate text-xs leading-5">{quote.replace(/\s+/g, ' ')}</p>
@@ -414,55 +432,46 @@ function PersonBubble({
 }
 
 /**
- * What the Bot made, as a short card per file or link: the type's icon, the
- * title, its kind and file name, and Preview, which opens the file in the
- * panel on the right (a link opens in a new tab). The whole row opens it too.
- * The card takes its run's corners like a bubble.
+ * What the Bot made. A file is a card with its first page (`BotFileCard`), in a
+ * grid of equal tiles; the card opens it in the panel on the right. A link is
+ * a short row (its icon, title, host, Open) that opens in a new tab.
  */
 function ResultItems({ items, shape, entering }: { items: BotMediaItem[]; shape: string; entering: boolean }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const preview = (path: string) => useFilePreviewStore.getState().openPreview(path);
+  const files = items.filter((item): item is Extract<BotMediaItem, { kind: 'file' }> => item.kind === 'file');
+  const links = items.filter((item): item is Extract<BotMediaItem, { kind: 'link' }> => item.kind === 'link');
   return (
-    <div className={cn('bg-background divide-y overflow-hidden border', shape, BUBBLE_WIDTH, 'w-full', entering && ENTER)}>
-      {items.map((result) => {
-        const open = result.kind === 'file' ? () => preview(result.path) : undefined;
-        return (
-          <Item
-            key={result.key}
-            size="sm"
-            className={cn('rounded-none border-0 px-3 py-2.5', open && 'hover:bg-hover cursor-pointer')}
-            onClick={open}
-          >
-            <ItemMedia variant="icon" className="text-muted-foreground rounded-md">
-              {shownResultGlyph(result)}
-            </ItemMedia>
-            <ItemContent className="min-w-0 gap-0.5">
-              <ItemTitle className="text-foreground block w-full truncate font-normal">{result.name}</ItemTitle>
-              <ItemDescription className="truncate text-xs">{shownResultDetail(result)}</ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              {result.kind === 'file' ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    preview(result.path);
-                  }}
-                >
-                  {t.raw('text324b134f57c7')}
-                </Button>
-              ) : (
-                <Button variant="outline" size="sm" asChild>
+    <div className={cn('flex flex-col gap-2', BUBBLE_WIDTH, 'w-full', entering && ENTER)}>
+      {files.length > 0 ? (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {files.map((result) => (
+            <BotFileCard key={result.key} result={result} onOpen={preview} />
+          ))}
+        </div>
+      ) : null}
+      {links.length > 0 ? (
+        <div className={cn('bg-background divide-y overflow-hidden border', files.length > 0 ? 'rounded-2xl' : shape)}>
+          {links.map((result) => (
+            <Item key={result.key} size="sm" className="rounded-none border-0 px-3 py-2.5">
+              <ItemMedia variant="icon" className="text-muted-foreground rounded-lg">
+                {shownResultGlyph(result)}
+              </ItemMedia>
+              <ItemContent className="min-w-0 gap-0.5">
+                <ItemTitle className="text-foreground block w-full truncate font-normal">{result.name}</ItemTitle>
+                <ItemDescription className="truncate text-xs">{shownResultDetail(result)}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button variant="outline" asChild>
                   <a href={result.url} target="_blank" rel="noopener noreferrer">
                     {t.raw('texted077f3d8125')}
                   </a>
                 </Button>
-              )}
-            </ItemActions>
-          </Item>
-        );
-      })}
+              </ItemActions>
+            </Item>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -536,7 +545,6 @@ function TaskAppRow({ sessionId, port, title }: { sessionId: string; port: numbe
       <ItemActions>
         <Button
           variant="outline"
-          size="sm"
           disabled={!open}
           onClick={(event) => {
             event.stopPropagation();
@@ -550,19 +558,44 @@ function TaskAppRow({ sessionId, port, title }: { sessionId: string; port: numbe
   );
 }
 
+/**
+ * Under a message that did not send: "Not sent", then the send error's row
+ * (the session page's `TurnErrorDisplay`: a billing card, a provider-key fix)
+ * when the send gave a typed error. Retry shows when a second try can work:
+ * a prompt the server gave up on (no typed error) or a transient failure.
+ */
+function NotSent({ error, retry }: { error: KortixSendError | null; retry?: () => void }) {
+  const t = useTranslations('botPage');
+  const again = retry && (!error || sendFailureIsTransient(error)) ? retry : undefined;
+  if (!error) return <FailedLine label={t('chat.notSent')} retry={again} />;
+  return (
+    <div className={cn('flex w-full flex-col items-end gap-1', BUBBLE_WIDTH)}>
+      <FailedLine label={t('chat.notSent')} retry={again} />
+      <TurnErrorDisplay error={error} className="w-full" />
+    </div>
+  );
+}
+
 /** A small muted line under a bubble that did not go through, with Retry. */
 function FailedLine({ label, retry, className }: { label: string; retry?: () => void; className?: string }) {
-  const t = useTranslations('botPage');
   return (
     <p className={cn('text-muted-foreground flex items-center gap-1.5 text-xs', className)}>
       <XCircleIcon className={cn('size-3.5 shrink-0', STATUS_TEXT.destructive)} />
-      {label}
-      {retry ? (
-        <Button variant="link" size="sm" className="text-foreground h-auto px-0 text-xs" onClick={retry}>
-          {t('chat.retry')}
-        </Button>
-      ) : null}
+      <span className="min-w-0 truncate" title={label}>
+        {label}
+      </span>
+      {retry ? <RetryButton onClick={retry} /> : null}
     </p>
+  );
+}
+
+/** The inline Retry of a failed line. */
+function RetryButton({ onClick }: { onClick: () => void }) {
+  const t = useTranslations('botPage');
+  return (
+    <Button variant="link" className="text-foreground h-auto px-0 text-xs" onClick={onClick}>
+      {t('chat.retry')}
+    </Button>
   );
 }
 

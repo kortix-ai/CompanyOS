@@ -128,7 +128,7 @@ export function AgentBoundaryRows({
         <p className="text-foreground text-sm font-medium">{t('agentsTitle')}</p>
         <p className="text-muted-foreground text-xs text-pretty">{t('agentsDescription', { agent: agentLabel })}</p>
       </div>
-      <ul className="border-border divide-border divide-y rounded-md border px-3">
+      <ul className="border-border divide-border divide-y rounded-lg border px-3">
         <li className={cn('text-muted-foreground hidden gap-x-6 py-2 text-xs lg:grid', COLUMNS)} aria-hidden>
           <span className="pl-7">{t('columnAgent')}</span>
           <span className="lg:justify-self-end">{t('columnConfigure')}</span>

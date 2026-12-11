@@ -81,7 +81,7 @@ describe('public share chrome', () => {
     expect(header?.querySelector('a')?.getAttribute('href')).toBe('/');
     const sheet = main?.querySelector('section');
     expect(sheet?.className.replace(/\s+/g, ' ').trim()).toBe(
-      'bg-background border-border relative min-h-0 flex-1 overflow-hidden rounded-t-md border-x border-t',
+      'bg-background border-border relative min-h-0 flex-1 overflow-hidden rounded-t-lg border-x border-t',
     );
     const iframe = sheet?.querySelector('iframe');
     expect(iframe?.getAttribute('src')).toBe('https://cdn.example.test/synthetic.html');
@@ -103,7 +103,7 @@ describe('public share chrome', () => {
     expect(main?.querySelector('header h1')?.textContent).toBe('Synthetic response');
     const sheet = main?.querySelector('section');
     expect(sheet?.className.replace(/\s+/g, ' ').trim()).toBe(
-      'bg-background border-border relative min-h-0 flex-1 overflow-y-auto rounded-t-md border-x border-t',
+      'bg-background border-border relative min-h-0 flex-1 overflow-y-auto rounded-t-lg border-x border-t',
     );
     // The date renders in the page's locale; the prompt stays quoteable.
     expect(document.querySelector('article p')?.textContent).toMatch(/Jan|2026/);

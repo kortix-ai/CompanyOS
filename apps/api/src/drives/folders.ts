@@ -31,7 +31,7 @@
 // session of those agents mounts it, and everyone who may use one of them
 // reaches it (`FolderSubject.agentIds`). Off, people have only their own folder.
 
-import { PRIVATE_CHANNELS_DIR, PROJECT_FOLDER_DIR, SESSION_GROUPS_DIR, spaceDriveFolders } from '@kortix/shared';
+import { PRIVATE_CHANNELS_DIR, PROJECT_FOLDER_DIR, SESSION_GROUPS_DIR, isMyKortixAgentName, spaceDriveFolders } from '@kortix/shared';
 import { pathLevel } from '../iam/path-access';
 
 export { PRIVATE_CHANNELS_DIR };
@@ -305,6 +305,8 @@ export interface FolderMountCandidate {
   desktop?: boolean;
   /** The mount reaches the session through its person (their folder or a share with them), not its agent. */
   viaPerson?: boolean;
+  /** The agent's own folder (`/Agents/<agent>`, Bots `kortix_bot`): always mounted at {@link AGENT_MOUNT_PATH}. */
+  agentOwn?: boolean;
 }
 
 export interface PlannedFolderMount {
@@ -326,6 +328,101 @@ export const BOTS_DIR = '/Bots';
 
 // `bot`: only a Bot's own folder mounts as /drives/bot (keys.ts `BOT_MOUNT_PATH`).
 const RESERVED_MOUNT_NAMES = new Set(['me', 'readme-md', 'bot']);
+
+/**
+ * Agents' own folders (Bots v1, flag `kortix_bot`): `/Agents/<agent>`, where
+ * `<agent>` is the agent's key in kortix.yaml. The same place the fold of the
+ * old per-agent Drives used (drives/fold.ts), so a folder made then becomes
+ * the agent's own.
+ */
+export const AGENTS_DIR = '/Agents';
+/** Where a session sees its agent's own folder. */
+export const AGENT_MOUNT_PATH = `${DRIVES_ROOT}/agent`;
+const AGENT_MOUNT_NAME = 'agent';
+
+/** An agent's own folder. */
+export function agentFolder(agentName: string): string {
+  return `${AGENTS_DIR}/${agentName}`;
+}
+
+/** `path` is an agent's own folder (`/Agents/<agent>`, nothing deeper). */
+export function isAgentFolder(path: string): boolean {
+  return path.startsWith(`${AGENTS_DIR}/`) && path.split('/').length === 3;
+}
+
+/**
+ * The agents that may have their own folder: primary agents, never My Kortix
+ * (one folder shared by every person who uses it would carry one person's
+ * files to the next).
+ */
+export function agentFolderEligible(agentName: string, primary: ReadonlySet<string>): boolean {
+  return primary.has(agentName) && !isMyKortixAgentName(agentName);
+}
+
+/**
+ * Whose own folder a session mounts at /drives/agent (pure; flag `kortix_bot`
+ * on, checked by the caller), or null:
+ *
+ * - the nearest session on the server-written spawn chain, the session
+ *   first, that runs an eligible agent ({@link agentFolderEligible}): that
+ *   agent's own folder. A Bot chat session runs its Bot, so the chat and the
+ *   helpers it starts write into the Bot's folder; a primary Bot started as a
+ *   child from another chat (My Kortix's, or another Bot's) writes into its
+ *   own folder, never the chat's.
+ * - else the agent of the nearest Bot chat on the chain (`chatAgent`). A
+ *   chat whose agent is no longer eligible (My Kortix, a disabled agent)
+ *   mounts none: a chat's work never falls back to another agent's folder.
+ * - none when that agent's switch (`agent_profiles.drive_enabled`) is off.
+ */
+export function agentFolderOwner(input: {
+  /** The agent of each session on the chain, the session first. */
+  lineAgents: readonly string[];
+  /** The agent of the nearest Bot chat on the chain; null when no session on it belongs to one. */
+  chatAgent: string | null;
+  /** The project's enabled primary agents. */
+  primary: ReadonlySet<string>;
+  /** Agents whose own folder is switched off. */
+  driveOff: ReadonlySet<string>;
+}): string | null {
+  const owner = input.lineAgents.find((name) => agentFolderEligible(name, input.primary)) ?? input.chatAgent ?? null;
+  if (!owner || !agentFolderEligible(owner, input.primary) || input.driveOff.has(owner)) return null;
+  return owner;
+}
+
+/**
+ * A person's computed reach on agents' own folders (pure; flag `kortix_bot`
+ * on, checked by the caller). Never stored, so sharing an agent or changing
+ * its owner takes effect on the next request:
+ *
+ * - `write` on the folder of each agent the person configures: they own it
+ *   as a Personal Bot (`agent_profiles.owner_user_id`), or they may write
+ *   agents (`project.agent.write`);
+ * - `read` on the folder of each agent they may run (IAM object grants on `agent`).
+ *
+ * Only eligible agents ({@link agentFolderEligible}). The folder switch does
+ * not matter here: it decides what sessions mount, and the files stay
+ * readable to the people of the agent. A workspace admin needs none of
+ * this: they manage every folder already.
+ */
+export function agentFolderGrants(input: {
+  userId: string;
+  primary: ReadonlySet<string>;
+  /** The agents the person may run. */
+  usable: ReadonlySet<string>;
+  /** The person holds `project.agent.write`. */
+  mayWriteAgents: boolean;
+  /** `agent_profiles.owner_user_id` per agent that has one. */
+  owners: ReadonlyMap<string, string | null>;
+}): Array<{ path: string; level: 'read' | 'write' }> {
+  const out: Array<{ path: string; level: 'read' | 'write' }> = [];
+  for (const agent of [...input.primary].sort(byText)) {
+    if (!agentFolderEligible(agent, input.primary)) continue;
+    const owns = input.owners.get(agent) === input.userId;
+    if (owns || input.mayWriteAgents) out.push({ path: agentFolder(agent), level: 'write' });
+    else if (input.usable.has(agent)) out.push({ path: agentFolder(agent), level: 'read' });
+  }
+  return out;
+}
 
 export function folderMountName(path: string): string {
   // A space's folder is named by its id; a session mounts it as /drives/space.
@@ -373,10 +470,13 @@ export function planFolderMounts(
       priority: Math.min(seen.priority, c.priority),
       desktop: seen.desktop || c.desktop,
       viaPerson: !!seen.viaPerson && !!c.viaPerson,
+      agentOwn: !!seen.agentOwn || !!c.agentOwn,
     });
   }
   const all = [...byPath.values()];
+  // The agent's own folder always mounts at its fixed path, even under a folder that holds it.
   const covered = (c: FolderMountCandidate) =>
+    !c.agentOwn &&
     all.some(
       (a) =>
         a !== c &&
@@ -396,6 +496,8 @@ export function planFolderMounts(
         byText(a.path, b.path),
     );
   const used = new Set<string>();
+  // The agent's own folder holds /drives/agent: another folder named "agent" mounts beside it.
+  if (ordered.some((c) => c.agentOwn)) used.add(AGENT_MOUNT_PATH);
   const mounts: PlannedFolderMount[] = [];
   const skipped: string[] = [];
   for (const c of ordered) {
@@ -403,8 +505,8 @@ export function planFolderMounts(
       skipped.push(c.path);
       continue;
     }
-    let mountPath = c.desktop ? DESKTOP_MOUNT_PATH : `${DRIVES_ROOT}/${folderMountName(c.path)}`;
-    if (!c.desktop) {
+    let mountPath = c.desktop ? DESKTOP_MOUNT_PATH : c.agentOwn ? AGENT_MOUNT_PATH : `${DRIVES_ROOT}/${folderMountName(c.path)}`;
+    if (!c.desktop && !c.agentOwn) {
       const base = mountPath;
       for (let n = 2; used.has(mountPath); n++) mountPath = `${base}-${n}`;
     }
@@ -475,6 +577,12 @@ export function sessionMountCandidates(
      * read-write at /drives/bot: the Bot reads and writes its own memory there.
      */
     botFolder?: string | null;
+    /**
+     * With `kortix_bot` on, the session's agent's own folder (`/Agents/<agent>`,
+     * {@link agentFolderOwner}), mounted read-write at /drives/agent: every
+     * session of the agent, and the work its chats start, share it.
+     */
+    agentFolder?: string | null;
   },
 ): FolderMountCandidate[] {
   const candidates: FolderMountCandidate[] = [];
@@ -500,6 +608,7 @@ export function sessionMountCandidates(
   // Read-only in a private channel's thread, like every folder but the channel's.
   if (who.projectFolder) candidates.push({ path: who.projectFolder.path, level: level(who.projectFolder.level), priority: who.projectFolder.priority });
   if (who.botFolder) candidates.push({ path: who.botFolder, level: level('write'), priority: 0 });
+  if (who.agentFolder) candidates.push({ path: who.agentFolder, level: level('write'), priority: 0, agentOwn: true });
   return candidates;
 }
 

@@ -111,7 +111,7 @@ export function DriveHeader({
           aria-label={tI18nComplete.raw('texta6df11e706c5')}
           aria-pressed={historyToggle.open}
           variant={historyToggle.open ? 'secondary' : 'ghost'}
-          size="icon-sm"
+          size="icon"
           onClick={historyToggle.onToggle}
           className={cn(
             'active:scale-[0.96]',
@@ -126,7 +126,6 @@ export function DriveHeader({
         type="button"
         aria-pressed={reviewsToggle.open}
         variant={reviewsToggle.open ? 'secondary' : 'ghost'}
-        size="sm"
         onClick={reviewsToggle.onToggle}
         title={
           reviewCount > 0

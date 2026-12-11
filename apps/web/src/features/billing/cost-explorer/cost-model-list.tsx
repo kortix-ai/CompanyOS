@@ -42,7 +42,7 @@ export function CostModelList({ models }: CostModelListProps) {
   const rest = models.slice(VISIBLE_COUNT);
 
   return (
-    <div className="bg-popover divide-border divide-y overflow-hidden rounded-md border">
+    <div className="bg-popover divide-border divide-y overflow-hidden rounded-lg border">
       {visible.map((row) => (
         <ModelRow key={`${row.provider}/${row.model}`} row={row} maxCost={maxCost} />
       ))}
@@ -58,7 +58,6 @@ export function CostModelList({ models }: CostModelListProps) {
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               className="bg-popover-foreground/5 hover:bg-popover-foreground/10 text-muted-foreground hover:text-foreground w-full justify-center gap-1.5 rounded-none text-xs font-medium"
             >
               {modelListToggleLabel(rest.length, showAll)}

@@ -15,7 +15,7 @@ import { useMemoryPageHref } from '../../internal/lib/memory-href';
 
 type UsageLayer = SessionMemoryUsage['layers'][number];
 
-const ROW = 'flex h-7.5 w-full items-center gap-2 rounded-md px-2 text-left text-xs';
+const ROW = 'flex h-7.5 w-full items-center gap-2 rounded-lg px-2 text-left text-xs';
 
 /** A layer's name in the chip: "Company", "#marketing", or the DM's agent. */
 function useLayerName(): (layer: UsageLayer) => string {
@@ -57,7 +57,7 @@ export function UsedMemoryChip({
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="group/used text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:ring-ring -mx-1 flex max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-xs outline-none focus-visible:ring-2"
+            className="group/used text-muted-foreground hover:bg-hover hover:text-foreground focus-visible:ring-ring -mx-1 flex max-w-full items-center gap-1.5 rounded-lg px-1 py-0.5 text-xs outline-none focus-visible:ring-2"
           >
             <SunDimIcon aria-hidden className="size-4 shrink-0" />
             <span className="min-w-0 truncate">{t('label', { places, count })}</span>

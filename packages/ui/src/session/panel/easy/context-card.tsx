@@ -166,7 +166,7 @@ export function ContextCard({
       isEmpty={groups.length === 0 && !usage}
       emptyText={tI18nComplete.raw('textc63adab9bd56')}
       emptyActions={
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={onAddContext}>
+        <Button variant="outline" className="gap-1.5" onClick={onAddContext}>
           <Plus className="size-3.5" />
           {tI18nComplete.raw('text0f01d14cacf0')}
         </Button>
@@ -200,7 +200,7 @@ export function ContextCard({
 }
 
 const ROW = cn(
-  'flex min-h-12 w-full items-center gap-3 rounded-md px-2.5 py-2 text-left',
+  'flex min-h-12 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left',
   'bg-muted/40 transition-colors',
 );
 
@@ -270,11 +270,11 @@ function FileList({
                 'hover:bg-muted cursor-pointer transition-[background-color,transform] active:scale-[0.998]',
               )}
             >
-              {/* `rounded-sm` (6px) inside the row's `rounded-md` (8px): a
+              {/* `rounded-md` (6px) inside the row's `rounded-lg` (8px): a
                   tile is a status tile, and a tile that matched its own row's
                   radius read as a second card rather than a mark inside one.
                   Same tile the Outputs card's `OutputIcon` draws. */}
-              <span className="bg-muted/70 flex size-7 shrink-0 items-center justify-center rounded-sm">
+              <span className="bg-muted/70 flex size-7 shrink-0 items-center justify-center rounded-md">
                 {getFileIcon(basename(it.label), { className: 'size-4', variant: 'monochrome' })}
               </span>
               <span className="text-foreground truncate text-sm">{it.label}</span>
@@ -282,7 +282,7 @@ function FileList({
           </li>
         ) : (
           <li key={it.callID} className={ROW}>
-            <span className="bg-muted/70 flex size-7 shrink-0 items-center justify-center rounded-sm">
+            <span className="bg-muted/70 flex size-7 shrink-0 items-center justify-center rounded-md">
               <FileText className="text-muted-foreground size-3.5" />
             </span>
             <span className="text-foreground truncate text-sm">{it.label}</span>

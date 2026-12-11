@@ -161,7 +161,7 @@ export function AgentKortixView({
         title={tI18nComplete.raw('textff6065190563')}
         description={(access.error as Error | null)?.message || tI18nComplete.raw('texta47c08d35337')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void Promise.all([connectors.refetch(), access.refetch()])}>
+          <Button variant="outline" onClick={() => void Promise.all([connectors.refetch(), access.refetch()])}>
             {tI18nComplete.raw('text942087cc2d41')}
           </Button>
         }
@@ -169,7 +169,7 @@ export function AgentKortixView({
     ) : !kortix || !kortixCell || !roleReady ? (
       <div className="space-y-2">
         {[0, 1, 2].map((row) => (
-          <Skeleton key={row} className="h-12 rounded-md" />
+          <Skeleton key={row} className="h-12 rounded-lg" />
         ))}
       </div>
     ) : (
@@ -210,7 +210,7 @@ export function AgentKortixView({
         <SettingRow label={t('role')} help={t('roleHelp')}>
           <div className="sm:w-64" data-testid="agent-role-select">
             {isLoading || detail.isPending ? (
-              <Skeleton className="h-9 w-full rounded-lg" />
+              <Skeleton className="h-9 w-full rounded-xl" />
             ) : hidden || !accountId ? (
               <span className="text-muted-foreground text-sm">{t('roleHidden')}</span>
             ) : !mine ? (

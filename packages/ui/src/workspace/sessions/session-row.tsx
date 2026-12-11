@@ -110,7 +110,6 @@ function SessionChildrenToggle({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
         aria-expanded={open}
         aria-label={label}
         data-session-children-toggle="true"
@@ -276,7 +275,7 @@ function SessionRowImpl({
     <>
       <span
         className={cn(
-          'flex size-8 shrink-0 items-center justify-center rounded-sm',
+          'flex size-8 shrink-0 items-center justify-center rounded-md',
           statusTile.tile,
         )}
         title={statusTile.label}
@@ -321,7 +320,7 @@ function SessionRowImpl({
       // button (the Checkbox renders one) inside a button is invalid.
       <label
         className={cn(
-          'hover:bg-muted/40 flex h-11 w-full cursor-pointer items-center gap-3 rounded-md px-3 text-left',
+          'hover:bg-muted/40 flex h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-left',
           'transition-none',
           'has-disabled:pointer-events-none has-disabled:opacity-50',
           selected && 'bg-primary/[0.06]',
@@ -365,7 +364,7 @@ function SessionRowImpl({
             value0: open ? 'Hide' : 'Show',
             value1: title,
           })}
-          className="hover:bg-muted/40 group/row flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 transition-none"
+          className="hover:bg-muted/40 group/row flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 transition-none"
         >
           {identity}
 
@@ -403,7 +402,7 @@ function SessionRowImpl({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       aria-label={tI18nComplete('text33da220b1a34', { value0: title })}
                       className={cn(
                         'absolute top-1/2 right-0.5 -translate-y-1/2 transition-opacity duration-normal',

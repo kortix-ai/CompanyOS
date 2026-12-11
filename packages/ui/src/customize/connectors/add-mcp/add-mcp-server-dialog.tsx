@@ -265,8 +265,7 @@ export function AddMcpServerDialog({
             {app && nameEdit === null ? (
               <Button
                 type="button"
-                variant="text"
-                size="sm"
+                variant="link"
                 className="px-0"
                 onClick={() => setNameEdit(identity?.name ?? app.name)}
                 disabled={add.isPending}
@@ -276,7 +275,7 @@ export function AddMcpServerDialog({
             ) : null}
             <Button
               type="button"
-              variant="outline-ghost"
+              variant="outline"
               className={app && nameEdit === null ? 'sm:ml-auto' : undefined}
               onClick={() => close(false)}
               disabled={add.isPending}

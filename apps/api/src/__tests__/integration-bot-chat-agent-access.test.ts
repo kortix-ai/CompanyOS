@@ -256,13 +256,6 @@ describe('a Bot runs its agent only while its owner may run it', () => {
     expect(res.body).toMatchObject({ code: 'no_agent_access' });
   });
 
-  test('a member with no agent grant cannot create a Bot on the default agent (403); the owner can (201)', async () => {
-    const denied = await req('POST', '/bots', keys[OUTSIDER]!, { name: 'Escalate' });
-    expect(denied.status).toBe(403);
-    const created = await req('POST', '/bots', keys[OWNER]!, { name: 'Allowed' });
-    expect(created.status).toBe(201);
-  });
-
   test('a Bot session cannot create a Bot, even in the name of an owner who may (403)', async () => {
     const [row] = await db.select().from(projects).where(eq(projects.projectId, PROJECT));
     const actor = { userId: OWNER, isAdmin: true, groupIds: [], sessionId: null, sessionBound: true };

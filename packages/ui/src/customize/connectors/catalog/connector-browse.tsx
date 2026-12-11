@@ -105,7 +105,7 @@ function CatalogAffordance({
     <InstallButton
       label={channel ? t('waySetUp') : t('install')}
       variant="outline"
-      className="gap-1 rounded-full"
+      className="gap-1"
       // A page holds dozens of these; the name says which app each installs.
       aria-label={channel ? t('setUpNamed', { name: entry.name }) : t('installNamed', { name: entry.name })}
       onInstall={() => install.onInstall(entry)}
@@ -207,7 +207,6 @@ function CatalogFoot({
       {hasMore && !isLoadingMore ? (
         <Button
           variant="outline"
-          size="sm"
           onClick={loadMore}
           className="transition-transform duration-(--duration-normal) ease-out active:scale-[0.96]"
         >

@@ -13,12 +13,21 @@
  * message {@link AGENT_SPLIT_MESSAGE}, based on the head it read. A head that
  * moved meanwhile reads and plans once more, then refuses.
  *
+ * Before it plans, every YAML file of the agent folder at the head must
+ * declare exactly the agent of its name (`agentFileDeclarationIssue`,
+ * iam/path-access.ts): with the flag on, the level of an agent file is keyed
+ * on its name. A file that declares no agent, another agent or several
+ * refuses the switch with 409 `agent_file_invalid`, naming each file (read
+ * from the head the split already reads, no other query). The operator fixes
+ * them with the flag off, then turns it on again.
+ *
  * A refusal throws {@link AgentSplitRefusedError}: nothing is saved, and the
  * flag is not written. The routes answer it with {@link agentSplitHttpAnswer}.
  * A tree already in the layout saves nothing. Turning the flag off moves
  * nothing back: both layouts are valid manifests.
  */
 import { ManifestImportError, ManifestSyntaxError, isTable, parseManifestText, safeAgentFile } from '@kortix/manifest-schema';
+import { agentFileDeclarationIssue, treePath } from '../iam/path-access';
 import { logger } from '../lib/logger';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
 import { AGENT_SPLIT_MESSAGE, planAgentSplit, type AgentSplitCode } from './agent-split-plan';
@@ -76,6 +85,7 @@ export async function splitAgentsForPathAccess(project: ProjectRow): Promise<Age
     }
     const reader = await configReaderAt(project, head, { gitAuth: 'none' });
     const input = await readSplitInput(reader);
+    refuseMisfiledAgents(input);
     const plan = planAgentSplit(input);
     if (plan.status === 'refused') throw new AgentSplitRefusedError(plan.code, plan.httpStatus, plan.error, plan.detail);
     if (plan.status === 'unchanged') return { status: 'unchanged', agents: plan.agents };
@@ -90,6 +100,26 @@ export async function splitAgentsForPathAccess(project: ProjectRow): Promise<Age
       throw new AgentSplitRefusedError('agent_split_head_moved', 409, 'The config changed while its agents were moved into their own files. Nothing was saved. Turn path_access on again.');
     }
   }
+}
+
+/** Throws 409 `agent_file_invalid` when a YAML file of the agent folder does not declare exactly the agent of its name. */
+function refuseMisfiledAgents(input: Parameters<typeof planAgentSplit>[0]): void {
+  const folder = `${agentFilesFolder(input.rootPath)}/`;
+  const issues: Array<{ path: string; issue: string }> = [];
+  for (const [path, text] of input.files) {
+    if (!path.startsWith(folder)) continue;
+    const issue = agentFileDeclarationIssue(treePath(path, input.rootPath), text);
+    if (issue) issues.push({ path, issue });
+  }
+  if (issues.length === 0) return;
+  issues.sort((a, b) => a.path.localeCompare(b.path));
+  const named = issues.slice(0, 5).map(({ path }) => path).join(', ');
+  throw new AgentSplitRefusedError(
+    'agent_file_invalid',
+    409,
+    `${issues.length} agent file(s) do not declare exactly the agent of their name: ${named}. With path_access on, an agent file declares one agent, keyed by its file name. Nothing was changed. Fix them with path_access off, then turn path_access on again.`,
+    { paths: issues.slice(0, 50).map(({ path }) => path), issues: issues.slice(0, 50).map(({ issue }) => issue) },
+  );
 }
 
 /** The root, its imports, the agent folder's YAML files and each named prompt file, at the reader's version. */

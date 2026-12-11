@@ -55,7 +55,7 @@ function getScrapeContent(result: ScrapeResult): string {
  * page's own content.
  *
  * The row deliberately carries NO border of its own. It used to be a
- * `Disclosure variant="outline"` — its own `rounded-md border` per result — so
+ * `Disclosure variant="outline"` — its own `rounded-lg border` per result — so
  * putting the list in the shared result card would have nested a rounded border
  * directly inside a rounded border, the one thing the radius rules forbid. The
  * border moved up to the card instead, which is also how `web-search-tool`
@@ -78,13 +78,13 @@ function ScrapeResultItem({ result }: { result: ScrapeResult }) {
     <Disclosure className="group">
       <DisclosureTrigger>
         {/* Row grammar copied from `WebSourceRow`: favicon → title → domain,
-				    `rounded-sm` because the row sits inside the card's `p-1` and
+				    `rounded-md` because the row sits inside the card's `p-1` and
 				    concentric radius wants inner = outer − padding.
 				    The caret is the one deliberate addition. A source row that looks
 				    exactly like a search result reads as a link to somewhere else, but
 				    this one opens the scraped page IN PLACE — same glyph `InlineFileList`
 				    uses to say "this expands rather than navigates". */}
-        <div className="hover:bg-muted flex w-full cursor-pointer items-center gap-2.5 rounded-sm px-2 py-2 transition-colors duration-150">
+        <div className="hover:bg-muted flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-2 transition-colors duration-150">
           <CaretRightIcon className="text-muted-foreground size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
           <FaviconAvatar value={url} size="xs" className="shrink-0" />
           <span className="text-foreground min-w-0 flex-1 truncate text-sm">

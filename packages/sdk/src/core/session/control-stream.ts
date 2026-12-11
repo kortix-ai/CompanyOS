@@ -43,6 +43,12 @@ export interface SessionControlQueue {
   prompts: SessionPrompt[];
   /** Accepted prompts the session log does not hold yet. An older API omits it. */
   sent?: SessionSentPrompt[];
+  /**
+   * Each send delivered in the last 2 min under a `clientMessageId`: the client's id with the id
+   * the log holds it under (`message_id`) and the id it was sent under, held or not. Ids only:
+   * a host pairs its send by it and never draws a message from it. An older API omits it.
+   */
+  paired?: Array<{ client_message_id: string; message_id: string; wire_message_id: string | null }>;
   held: boolean;
   /** The server clock when the reconciler asked for this list. */
   observed_at?: string;

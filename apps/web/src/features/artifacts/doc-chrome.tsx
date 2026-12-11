@@ -89,10 +89,10 @@ export function DocViewControls({
   const t = useTranslations('artifacts.docPage');
   const mod = useModKey();
   return (
-    <div className="bg-background rounded-md">
+    <div className="bg-background rounded-lg">
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button size="xs" variant="secondary" aria-label={t('zoomLabel')} className="tabular-nums">
+          <Button variant="secondary" aria-label={t('zoomLabel')} className="tabular-nums">
             {percent(zoom === 'fit' ? fitScale : zoom)}
             <CaretDownIcon aria-hidden className="text-muted-foreground" />
           </Button>
@@ -168,7 +168,6 @@ export function DocTabMenu({
       <Hint label={t('tabs')} side="bottom">
         <PopoverTrigger asChild>
           <Button
-            size="xs"
             variant="ghost"
             aria-label={t('tabs')}
             data-many={many || undefined}
@@ -231,7 +230,7 @@ export function DocTabMenu({
                   {editable ? (
                     <Hint label={t('renameTab')} side="right">
                       <Button
-                        size="icon-xs"
+                        size="icon"
                         variant="ghost"
                         aria-label={t('renameTabNamed', { name: tab.name })}
                         className="opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
@@ -244,7 +243,7 @@ export function DocTabMenu({
                   {editable && many ? (
                     <Hint label={t('removeTab')} side="right">
                       <Button
-                        size="icon-xs"
+                        size="icon"
                         variant="ghost"
                         aria-label={t('removeTabNamed', { name: tab.name })}
                         className="opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
@@ -316,7 +315,7 @@ export function DocTabStrip({
           aria-current={i === active ? 'page' : undefined}
           onClick={() => onPick(i)}
           className={cn(
-            'rounded-md px-2 py-1 text-sm transition-colors duration-fast',
+            'rounded-lg px-2 py-1 text-sm transition-colors duration-fast',
             i === active
               ? 'bg-accent text-foreground'
               : 'text-muted-foreground hover:text-foreground hover:bg-accent/60',
@@ -397,7 +396,7 @@ export function DocToolbar({
       <div
         role="toolbar"
         aria-label={t('toolbar')}
-        className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border p-1 shadow-xs"
+        className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border p-1 shadow-xs"
       >
         {toolGroups(onPickMedia).map((group, index) => (
               <Fragment key={index}>
@@ -439,7 +438,7 @@ export function ToolButton({
   return (
     <Hint label={label} side="top">
       <Button
-        size="icon-sm"
+        size="icon"
         variant="ghost"
         aria-label={label}
         aria-pressed={active}
@@ -499,7 +498,7 @@ export function DocFindBar({
       role="search"
       aria-label={t(replace ? 'findReplace' : 'find')}
       onKeyDown={onKey}
-      className="bg-popover pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-lg border shadow-xs motion-safe:animate-in motion-safe:fade-in-0"
+      className="bg-popover pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-xl border shadow-xs motion-safe:animate-in motion-safe:fade-in-0"
     >
       {/* Each row carries its own inset, so the rule between them runs edge to edge. */}
       <div className="flex items-center gap-0.5 p-1">
@@ -524,7 +523,7 @@ export function DocFindBar({
         </span>
         <Hint label={t('matchCase')} side="bottom">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={t('matchCase')}
             aria-pressed={find.matchCase}
@@ -535,17 +534,17 @@ export function DocFindBar({
           </Button>
         </Hint>
         <Hint label={t('previousMatch')} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={t('previousMatch')} disabled={!has} onClick={() => stepFind(editor, -1)}>
+          <Button size="icon" variant="ghost" aria-label={t('previousMatch')} disabled={!has} onClick={() => stepFind(editor, -1)}>
             <ArrowUpIcon aria-hidden />
           </Button>
         </Hint>
         <Hint label={t('nextMatch')} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={t('nextMatch')} disabled={!has} onClick={() => stepFind(editor, 1)}>
+          <Button size="icon" variant="ghost" aria-label={t('nextMatch')} disabled={!has} onClick={() => stepFind(editor, 1)}>
             <ArrowDownIcon aria-hidden />
           </Button>
         </Hint>
         <Hint label={t('closeFind')} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={t('closeFind')} onClick={onClose}>
+          <Button size="icon" variant="ghost" aria-label={t('closeFind')} onClick={onClose}>
             <XIcon aria-hidden />
           </Button>
         </Hint>
@@ -565,10 +564,10 @@ export function DocFindBar({
             }}
             className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
           />
-          <Button size="xs" variant="ghost" disabled={!has} onClick={() => replaceCurrent(editor, replacement)}>
+          <Button variant="ghost" disabled={!has} onClick={() => replaceCurrent(editor, replacement)}>
             {t('replace')}
           </Button>
-          <Button size="xs" variant="ghost" disabled={!has} onClick={() => replaceAll(editor, replacement)}>
+          <Button variant="ghost" disabled={!has} onClick={() => replaceAll(editor, replacement)}>
             {t('replaceAll')}
           </Button>
         </div>

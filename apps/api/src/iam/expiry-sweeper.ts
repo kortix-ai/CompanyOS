@@ -10,8 +10,10 @@
 //   2. A latch on the row (`updated_at` touched past `expires_at`) so the same
 //      expiry is never logged twice.
 //   3. The boxes that hold the project folder (`/Project`) in the grant's scope
-//      come in line (`followAssignment`). A box's mounts are decided when they
-//      are planned, so a lapsed grant reaches a running box here, within a tick.
+//      come in line (`followAssignment`), and with Bots on, the boxes that hold
+//      the own folder of an agent whose grant lapsed (`onAgentGrantChange`). A
+//      box's mounts are decided when they are planned, so a lapsed grant
+//      reaches a running box here, within a tick.
 //
 // It does NOT delete the row. The grant stays visible in the audit trail as an
 // expired assignment until it is removed deliberately.
@@ -84,4 +86,16 @@ export async function runGrantExpirySweepOnce(): Promise<void> {
     if (row.objectType === null) scopes.set(row.scopeType === 'project' && row.scopeId ? row.scopeId : row.accountId, row);
   }
   for (const row of scopes.values()) await followAssignment(row);
+  // A lapsed grant on an agent: with Bots (`kortix_bot`) on, the running boxes
+  // of its project drop that agent's own folder (/drives/agent) now, as a
+  // revoke does (drives/agent-folder.ts `onAgentGrantChange`, never throws).
+  const agents = new Map<string, { projectId: string; agentName: string }>();
+  for (const row of assignments) {
+    if (row.objectType !== 'agent' || row.scopeType !== 'project' || !row.scopeId || !row.objectId) continue;
+    agents.set(JSON.stringify([row.scopeId, row.objectId]), { projectId: row.scopeId, agentName: row.objectId });
+  }
+  if (agents.size === 0) return;
+  // Loaded here: the drive service imports the IAM modules.
+  const { onAgentGrantChange } = await import('../drives/agent-folder');
+  for (const { projectId, agentName } of agents.values()) await onAgentGrantChange(projectId, agentName);
 }

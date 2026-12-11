@@ -364,7 +364,7 @@ function SettingsSearch({
           </InputGroupSearchIcon>
           <InputGroupSearchInput
             type="text"
-            size="xs"
+            size="sm"
             className="pr-9 text-sm"
             value={query}
             onChange={(event) => {
@@ -543,7 +543,7 @@ function ResultRow({
       {branch ? (
         <span
           aria-hidden
-          className="border-border pointer-events-none absolute top-0 left-0 h-4 rounded-bl-md border-b-2 border-l-2"
+          className="border-border pointer-events-none absolute top-0 left-0 h-4 rounded-bl-lg border-b-2 border-l-2"
           style={{ width: BRANCH_RUN }}
         />
       ) : null}
@@ -612,11 +612,11 @@ function RailSkeleton() {
     <div className="space-y-2" aria-hidden>
       {SKELETON_GROUPS.map((group, g) => (
         <div key={g} className="px-2 py-1">
-          <Skeleton className="mx-2 my-2.5 h-3 w-20 rounded-sm py-0" />
+          <Skeleton className="mx-2 my-2.5 h-3 w-20 rounded-md py-0" />
           {group.map((width, i) => (
             <div key={i} className="flex h-8 items-center gap-2 px-2">
-              <Skeleton className="size-4 shrink-0 rounded-sm py-0" />
-              <Skeleton className={cn('h-3.5 rounded-sm py-0', width)} />
+              <Skeleton className="size-4 shrink-0 rounded-md py-0" />
+              <Skeleton className={cn('h-3.5 rounded-md py-0', width)} />
             </div>
           ))}
         </div>

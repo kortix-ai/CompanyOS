@@ -144,7 +144,7 @@ function withContentKeys<T>(
  * Exported so `optimistic-turn.tsx` imports these instead of keeping its own
  * copy. It used to keep one, "matching this file" by comment only — the two
  * drifted on background shade once already (fixed), then drifted again on
- * padding/radius (`px-3 py-2.5 rounded-lg` vs `px-4.5 py-3.5 rounded-xl`),
+ * padding/radius (`px-3 py-2.5 rounded-xl` vs `px-4.5 py-3.5 rounded-2xl`),
  * which is a visible bubble-size jump the instant a sent message's optimistic
  * turn hands over to the real server turn. A shared constant makes that
  * handover a no-op instead of a maintenance promise.
@@ -158,7 +158,7 @@ export const BUBBLE_TEXT = cn(
 // `sidebar`, which most palettes set equal to the canvas (`pure-light` and
 // every generated light theme), so the bubble vanished into the page.
 export const BUBBLE_SURFACE = cn(
-  'bg-muted text-foreground flex max-w-full flex-col px-3.5 py-2.5 select-none rounded-lg',
+  'bg-muted text-foreground flex max-w-full flex-col px-3.5 py-2.5 select-none rounded-xl',
 );
 
 /**
@@ -944,7 +944,7 @@ export function MessageAttachments({
         </p>
       )}
       {failed?.onRetry && (
-        <Button type="button" variant="ghost" size="xs" onClick={failed.onRetry}>
+        <Button type="button" variant="ghost" onClick={failed.onRetry}>
           {tI18nComplete('text942087cc2d41')}
         </Button>
       )}
@@ -1154,7 +1154,7 @@ export function UserMessageBubble({
         BUBBLE_SURFACE,
         'relative overflow-hidden',
         // 4px: `--radius` (10) minus 6, the corner under the sender's avatar.
-        tail && 'rounded-tr-[calc(var(--radius)-6px)]',
+        tail && 'rounded-tr-sm',
         fullWidth ? 'w-full' : 'w-fit',
       )}
     >
@@ -1196,7 +1196,7 @@ export function UserMessageBubble({
           aria-expanded={expanded}
           aria-controls={textId}
           onClick={onToggle}
-          className="text-muted-foreground hover:text-foreground hit-area-x-2  hit-area-r-20 hit-area-y-2 focus-visible:ring-ring mt-1.5 self-start rounded-sm text-xs font-medium transition-colors duration-(--duration-normal) focus-visible:ring-2 focus-visible:outline-none print:hidden"
+          className="text-muted-foreground hover:text-foreground hit-area-x-2  hit-area-r-20 hit-area-y-2 focus-visible:ring-ring mt-1.5 self-start rounded-md text-xs font-medium transition-colors duration-(--duration-normal) focus-visible:ring-2 focus-visible:outline-none print:hidden"
         >
           {expanded ? tI18nComplete.raw('text94ea9b1d33a0') : tI18nComplete.raw('textf5c9bd131486')}
         </button>
@@ -1284,7 +1284,7 @@ export function UserMessageActions({
           <Button
             type="button"
             variant="ghost"
-            size={toolbar ? 'icon-sm' : 'icon-xs'}
+            size="icon"
             // 24px visible, 40px target — grown with a pseudo-element so the
             // dense action row keeps its rhythm.
             className={toolbar ? undefined : 'hit-area-2'}
@@ -1488,12 +1488,11 @@ export function UserMessageEditor({
         )}
       />
       <div className="flex items-center justify-end gap-2">
-        <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={onCancel}>
+        <Button type="button" variant="secondary" disabled={pending} onClick={onCancel}>
           {tI18nComplete.raw('text19766ed6ccb2')}
         </Button>
         <Button
           type="button"
-          size="sm"
           disabled={!canSend}
           onClick={() => canSend && onSend(draft, kept)}
         >

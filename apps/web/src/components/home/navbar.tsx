@@ -77,15 +77,15 @@ const USE_CASES_ENABLED = process.env.NEXT_PUBLIC_USE_CASES_ENABLED !== 'false';
 
 /** Bar text link: ink at rest, muted on hover (Buio). */
 const BAR_LINK =
-  'text-foreground hover:text-muted-foreground outline-ring flex h-full items-center rounded-sm text-sm transition-colors duration-moderate focus-visible:outline-2';
+  'text-foreground hover:text-muted-foreground outline-ring flex h-full items-center rounded-md text-sm transition-colors duration-moderate focus-visible:outline-2';
 
 /** Nav trigger or link: a quiet row that turns into a muted pill while its menu is open. */
 const NAV_ITEM =
-  'text-foreground hover:text-muted-foreground outline-ring flex h-8 items-center rounded-md px-3 text-sm transition-colors duration-moderate focus-visible:outline-2';
+  'text-foreground hover:text-muted-foreground outline-ring flex h-8 items-center rounded-lg px-3 text-sm transition-colors duration-moderate focus-visible:outline-2';
 
 /** Drawer row: one link per line, the full width, 44px tall to tap. */
 const DRAWER_ROW =
-  'text-foreground hover:text-muted-foreground outline-ring flex min-h-11 w-full items-center gap-2 rounded-sm text-left text-base transition-colors duration-moderate focus-visible:outline-2';
+  'text-foreground hover:text-muted-foreground outline-ring flex min-h-11 w-full items-center gap-2 rounded-md text-left text-base transition-colors duration-moderate focus-visible:outline-2';
 
 const firstLink = (panel: HTMLElement | null | undefined) =>
   panel?.querySelector<HTMLElement>('a[href]') ?? null;
@@ -479,7 +479,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                   href="/"
                   aria-label={homeLabel}
                   onPointerEnter={closeOnEnter}
-                  className="text-foreground outline-ring flex h-16 w-fit shrink-0 items-center rounded-sm focus-visible:outline-2"
+                  className="text-foreground outline-ring flex h-16 w-fit shrink-0 items-center rounded-md focus-visible:outline-2"
                 >
                   <KortixLogo size={15} variant="logomark" />
                 </Link>
@@ -605,7 +605,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                   'componentsHomeNavbar.line322JsxAttrAriaLabelOpenMenu',
                 )}
                 aria-expanded={isDrawerOpen}
-                className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-md focus-visible:outline-2 lg:hidden"
+                className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-lg focus-visible:outline-2 lg:hidden"
               >
                 <Menu className="size-5" />
               </button>
@@ -673,7 +673,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
               type="button"
               onClick={() => setIsDrawerOpen(false)}
               aria-label={tHardcodedUi.raw('componentsHomeNavbar.line348JsxAttrAriaLabelCloseMenu')}
-              className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-md focus-visible:outline-2"
+              className="text-foreground outline-ring -mr-3 flex size-12 items-center justify-center rounded-lg focus-visible:outline-2"
             >
               <X className="size-5" />
             </button>

@@ -756,7 +756,7 @@ export const qk = {
     botList: (id: string, archived: boolean) => [...qk.project.botLists(id), archived ? 'archived' : 'active'] as const,
     /** `getBot` — one Bot. A leaf: invalidating it leaves its chat, runs, inbox and channels alone. */
     bot: (id: string, botId: string) => [...qk.project.bots(id), 'bot', botId] as const,
-    /** `openBotChat` — the one chat of a Bot, shared by everyone who uses it. */
+    /** `openBotChat` — the caller's one-to-one chat with a Bot. */
     botChat: (id: string, botId: string) => [...qk.project.bots(id), 'chat', botId] as const,
     /** `listBotRuns` — one Bot's runs. */
     botRuns: (id: string, botId: string) => [...qk.project.bots(id), 'runs', botId] as const,
@@ -771,6 +771,11 @@ export const qk = {
     botMembers: (id: string, botId: string) => [...qk.project.bots(id), 'members', botId] as const,
     /** `listBotImessageHandles` — the caller's phone numbers and emails paired with one Bot and whether iMessage is available. */
     botImessageHandles: (id: string, botId: string) => [...qk.project.bots(id), 'imessage-handles', botId] as const,
+    /** `listAllBotRuns` — the working sessions of all the caller's Bot chats. Not under any one Bot's key. */
+    botAllRuns: (id: string) => [...qk.project.bots(id), 'all-runs'] as const,
+    /** `getNeedsYou` — the workspace feed; with a Bot slug, that Bot's items (under the unfiltered key). */
+    needsYou: (id: string, bot?: string) =>
+      bot ? ([...qk.project.bots(id), 'needs-you', bot] as const) : ([...qk.project.bots(id), 'needs-you'] as const),
     /** `listWorkspaceEvalSuites` — the `evals:` suites of kortix.yaml. Every eval key starts with it. */
     evals: (id: string) => [...qk.project.scope(id), 'evals'] as const,
     /** `listWorkspaceEvalJobs`, filtered by suite (`''`: every suite). */

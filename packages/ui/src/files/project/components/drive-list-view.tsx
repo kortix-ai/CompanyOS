@@ -265,7 +265,7 @@ function ListRow({
                       onClick={(e) => e.stopPropagation()}
                       aria-label={tHardcodedUi.raw('i18nComplete.textf8d46c2570e7')}
                       variant="ghost"
-                      size="icon-xs"
+                      size="icon"
                       className="shrink-0 opacity-0 group-hover:opacity-100"
                     >
                       <MoreVertical className="text-muted-foreground size-3.5" />
@@ -379,7 +379,7 @@ export function DriveListView(props: DriveListViewProps) {
               <Button
                 onClick={() => handleHeaderClick('name')}
                 disabled={sortDisabled}
-                variant="transparent"
+                variant="ghost"
                 className="text-muted-foreground hover:text-foreground m-0 h-fit w-fit p-0 font-normal has-[>svg]:p-0"
               >
                 {tI18nComplete.raw('textdcd1d5223f73')}
@@ -390,7 +390,7 @@ export function DriveListView(props: DriveListViewProps) {
               <Button
                 onClick={() => handleHeaderClick('type')}
                 disabled={sortDisabled}
-                variant="transparent"
+                variant="ghost"
                 className="text-muted-foreground hover:text-foreground m-0 h-fit w-fit p-0 font-normal has-[>svg]:p-0"
               >
                 {tI18nComplete.raw('textbaaddf70fb5d')}

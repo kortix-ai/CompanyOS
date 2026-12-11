@@ -55,7 +55,7 @@ function MessageBox({ projectId, goal, kind, actions }: { projectId: string; goa
       }}
       className="flex flex-col gap-2"
     >
-      <InputGroup className="bg-background items-stretch rounded-xl">
+      <InputGroup className="bg-background items-stretch rounded-2xl">
         <textarea
           rows={kind === 'answer' ? 3 : 2}
           value={draft}
@@ -87,7 +87,7 @@ function MessageBox({ projectId, goal, kind, actions }: { projectId: string; goa
             type="submit"
             size="sm"
             variant="default"
-            className="gap-1.5 rounded-lg"
+            className="gap-1.5 rounded-xl"
             aria-label={sendLabel}
             disabled={!draft.trim() || sending}
             aria-busy={sending}
@@ -160,7 +160,6 @@ function Activity({ projectId, goal, files, actions }: { projectId: string; goal
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             className="text-muted-foreground hover:text-foreground -mr-2 gap-1"
             aria-expanded={logOpen}
             aria-controls={logOpen ? 'goal-log' : undefined}
@@ -175,12 +174,12 @@ function Activity({ projectId, goal, files, actions }: { projectId: string; goal
       {events.isError ? (
         <p className="text-muted-foreground text-sm">
           {t('eventsLoadError')}{' '}
-          <button type="button" className="text-foreground focus-visible:ring-ring rounded-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2" onClick={() => events.refetch()}>
+          <button type="button" className="text-foreground focus-visible:ring-ring rounded-md underline-offset-2 outline-none hover:underline focus-visible:ring-2" onClick={() => events.refetch()}>
             {t('retry')}
           </button>
         </p>
       ) : events.isLoading ? (
-        <Skeleton className="h-16 w-full rounded-md" />
+        <Skeleton className="h-16 w-full rounded-lg" />
       ) : (
         <ol className="relative flex flex-col gap-5 text-sm">
           {/* The thread: one hairline behind the glyphs, from the first entry to the last. */}
@@ -226,7 +225,7 @@ function FeedTime({ at, label }: { at: string; label: string }) {
   const locale = useLocale();
   return (
     <Hint label={exactTime(at, locale)} side="top" align="start" alignOffset={0} sideOffset={6}>
-      <time dateTime={at} tabIndex={0} className="text-muted-foreground focus-visible:ring-ring rounded-sm text-xs whitespace-nowrap tabular-nums outline-none focus-visible:ring-2">
+      <time dateTime={at} tabIndex={0} className="text-muted-foreground focus-visible:ring-ring rounded-md text-xs whitespace-nowrap tabular-nums outline-none focus-visible:ring-2">
         {label}
       </time>
     </Hint>

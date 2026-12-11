@@ -1134,6 +1134,46 @@ export async function startSignupTrial(params: StartSignupTrialParams): Promise<
   );
 }
 
+export interface StartTrialWorkspaceParams {
+  /** The new workspace's name. A first workspace started before keeps its own name. */
+  name: string;
+  /** Checkout return after the card. `{WORKSPACE_ID}` and `{ACCOUNT_ID}` are filled in by the server. */
+  successUrl: string;
+  /** Checkout return when the person leaves it. Same placeholders. */
+  cancelUrl: string;
+  locale?: string;
+}
+
+/**
+ * Result of {@link startTrialWorkspace}: the Checkout and the workspace it
+ * pays for, or `unavailable` (the trial is off, or the person's first
+ * workspace already has a project or pays: create one with `createWorkspace`).
+ */
+export type StartTrialWorkspaceResult =
+  | { status: 'checkout_created'; checkout_url: string; workspaceId: string; accountId: string }
+  | { status: 'unavailable' };
+
+/**
+ * Start a person's first workspace on the signup trial:
+ * `POST /workspaces/trial`. The server creates the workspace without a
+ * repository and opens its trial Checkout. The repository comes once the
+ * trial pays, with `setupWorkspace(workspaceId)`. A second call reuses the
+ * same workspace while it has no repository and no payment.
+ */
+export async function startTrialWorkspace(params: StartTrialWorkspaceParams): Promise<StartTrialWorkspaceResult> {
+  const served = unwrap(
+    await backendApi.post<{ status: 'checkout_created' | 'unavailable'; checkout_url?: string; workspace_id?: string; account_id?: string }>(
+      '/workspaces/trial',
+      { name: params.name, success_url: params.successUrl, cancel_url: params.cancelUrl, locale: params.locale },
+    ),
+    'Failed to start the trial',
+  );
+  if (served.status !== 'checkout_created' || !served.checkout_url || !served.workspace_id || !served.account_id) {
+    return { status: 'unavailable' };
+  }
+  return { status: 'checkout_created', checkout_url: served.checkout_url, workspaceId: served.workspace_id, accountId: served.account_id };
+}
+
 export interface AcceptEnterpriseOfferParams {
   successUrl: string;
   cancelUrl: string;

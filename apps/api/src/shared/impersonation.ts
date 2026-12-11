@@ -255,6 +255,10 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // workspace in its config) and the export settings (a pause stops the
   // customer's export; a run pushes to their repository).
   { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/config$/ },
+  // A Bot's create and update write its agent block (prompt, model, grants) into
+  // `kortix.yaml`, as the agent editor does. Opening a chat and its read mark stay open.
+  { re: /^\/v1\/projects\/[^/]+\/bots$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+$/, methods: ['PATCH'] },
   { re: /^\/v1\/projects\/[^/]+\/default-agent$/ },
   { re: /^\/v1\/projects\/[^/]+\/skills(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/config\/export(\/|$)/ },

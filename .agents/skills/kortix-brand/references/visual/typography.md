@@ -115,7 +115,7 @@ Web redefines the small end. `text-xs` is 13px here, not 12px.
 - Off-ladder weights exist in `invites/[inviteId]/page.tsx`, `blog-cover.tsx`, `use-cases/covers.tsx`, `not-found-state.tsx`.
 - Mobile bundles Light, Bold and Heavy files with no class use. Markdown headings use Bold, which breaks the ladder. `apps/mobile/AGENTS.md` still says h1 is `font-extrabold`. Fix the doc.
 - The design-system page lists `text-xs` as 12px. It is 13px.
-- `badge.tsx` keeps `rounded-[5px] py-[0.1rem] text-[0.8rem]` in the chip base string. `audit.sh` flags three hits. D4e keeps the chip, but its geometry is debt: do not copy it and do not allowlist it. The nearest steps are `rounded-sm`, `py-0.5` and `text-xs`; a design lead confirms the swap (Q40).
+- `badge.tsx` keeps `py-[0.1rem] text-[0.8rem]` in the chip base string (its corner moved to `rounded-md` with the D56 ladder). D4e keeps the chip, but its geometry is debt: do not copy it and do not allowlist it. The nearest steps are `py-0.5` and `text-xs`; a design lead confirms the swap (Q40).
 - `Input` is `text-sm` (14px) at every size except `xl` (`text-base`). iOS Safari zooms the page when a focused input is under 16px, and the viewport now allows pinch zoom. OPEN product debt (Q42): set 16px for inputs on touch widths. Do not set `maximum-scale` to hide it.
 
 ## Rationalization table

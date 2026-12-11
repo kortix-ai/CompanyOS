@@ -140,12 +140,12 @@ const SKELETON_ROW_WIDTHS = ['w-56', 'w-40', 'w-64', 'w-44', 'w-72', 'w-36', 'w-
 
 /**
  * Shape-matched to `SessionRow`: the same `bg-popover` bordered row at the same
- * `px-3 py-2`, a `size-8 rounded-sm` status tile, the title, and the fixed `w-10`
+ * `px-3 py-2`, a `size-8 rounded-md` status tile, the title, and the fixed `w-10`
  * slot that holds relative time. Matching the real geometry is what stops the
  * list jumping when data lands.
  *
  * `py-0` on every `Skeleton` is load-bearing: the primitive's base is
- * `rounded-md py-4`, and with `box-sizing: border-box` that 32px of padding
+ * `rounded-lg py-4`, and with `box-sizing: border-box` that 32px of padding
  * beats any smaller explicit height — so the previous `size-4` tile rendered as
  * a 16×32 bar and each `h-3.5` line as a 32px slab, none of which matched a row.
  */
@@ -153,8 +153,8 @@ function SessionListSkeleton() {
   return (
     <div className="space-y-2 pt-4" aria-hidden data-testid="session-list-skeleton">
       {SKELETON_ROW_WIDTHS.map((width) => (
-        <div key={width} className="bg-popover flex items-center gap-3 rounded-md border px-3 py-2">
-          <Skeleton className="size-8 shrink-0 rounded-sm py-0" />
+        <div key={width} className="bg-popover flex items-center gap-3 rounded-lg border px-3 py-2">
+          <Skeleton className="size-8 shrink-0 rounded-md py-0" />
           <Skeleton className={cn('h-3.5 py-0', width)} />
           <Skeleton className="ml-auto h-3 w-10 shrink-0 py-0" />
         </div>
@@ -247,7 +247,6 @@ function SessionChildrenRows({
       {children.hasNextPage && (
         <Button
           variant="ghost"
-          size="xs"
           className="text-muted-foreground"
           disabled={children.isFetchingNextPage}
           onClick={() => children.fetchNextPage()}
@@ -488,7 +487,6 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     <div className="flex justify-center pb-2">
       <Button
         variant="outline"
-        size="sm"
         disabled={sessionsQuery.isFetchingNextPage}
         onClick={() => sessionsQuery.fetchNextPage()}
       >
@@ -882,7 +880,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
                 sessionsQuery.error instanceof Error ? sessionsQuery.error.message : undefined
               }
               action={
-                <Button variant="outline" size="sm" onClick={() => sessionsQuery.refetch()}>
+                <Button variant="outline" onClick={() => sessionsQuery.refetch()}>
                   {tI18nComplete.raw('text942087cc2d41')}
                 </Button>
               }
@@ -937,7 +935,6 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
               action={
                 <Button
                   variant="outline"
-                  size="sm"
                   onClick={() => {
                     resetFilters(projectId, SURFACE);
                     setSearch('');

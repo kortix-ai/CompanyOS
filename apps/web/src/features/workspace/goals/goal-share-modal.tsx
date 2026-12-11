@@ -59,8 +59,8 @@ export function GoalShareModal({
   } else if (access.isLoading || !access.data) {
     body = (
       <div className="flex flex-col gap-2" aria-busy>
-        <Skeleton className="h-9 w-full rounded-md" />
-        <Skeleton className="h-9 w-full rounded-md" />
+        <Skeleton className="h-9 w-full rounded-lg" />
+        <Skeleton className="h-9 w-full rounded-lg" />
       </div>
     );
   } else if (!access.data.grantable) {
@@ -138,7 +138,7 @@ export function GoalShareModal({
           </ModalBody>
           <ModalFooter className="flex-row justify-between sm:justify-between">
             {/* The link names the goal by its id: it opens for everyone the API lets read the goal. */}
-            <Button type="button" variant="ghost" size="sm" className="gap-1.5" onClick={() => void copyLink()} data-testid="goal-share-copy">
+            <Button type="button" variant="ghost" className="gap-1.5" onClick={() => void copyLink()} data-testid="goal-share-copy">
               <LinkIcon className="size-3.5 shrink-0" aria-hidden />
               {t('copyLink')}
             </Button>
@@ -146,7 +146,6 @@ export function GoalShareModal({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={() => {
                   onOpenChange(false);
                   setManaging(true);
@@ -167,7 +166,7 @@ export function GoalShareModal({
 /** One principal: its avatar, its name (and a note under it), and its access on the right. */
 function ShareRow({ avatar, label, meta, role, muted }: { avatar: ReactNode; label: string; meta?: string; role: string; muted?: boolean }) {
   return (
-    <li className="flex min-h-10 items-center gap-2.5 rounded-md px-2 py-1.5">
+    <li className="flex min-h-10 items-center gap-2.5 rounded-lg px-2 py-1.5">
       {avatar}
       <span className="flex min-w-0 flex-1 flex-col">
         <span className={cn('truncate text-sm', muted ? 'text-muted-foreground' : 'text-foreground')}>{label}</span>

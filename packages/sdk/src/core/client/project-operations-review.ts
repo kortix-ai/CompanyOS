@@ -76,8 +76,15 @@ export function bindProjectOperationsReview(projectId: string) {
     },
 
     /**
-     * Bots (`kortix_bot` flag): the point of contact people chat with. `chat(botId)`
-     * gets or creates the Bot's one shared chat; open its `session_id` as a session.
+     * What waits on the caller across the workspace (`kortix_bot` flag):
+     * `{ items, resolved_today, by_bot }`. `{ bot }` keeps one Bot's items.
+     */
+    needsYou: (options?: P.NeedsYouOptions) => P.getNeedsYou(projectId, options),
+
+    /**
+     * Bots (`kortix_bot` flag). v1: a Bot is a primary agent; `bot_id` is its
+     * slug. `chat(botId)` gets or creates the caller's one-to-one chat; open
+     * its `session_id` as a session.
      */
     bots: {
       /** The Bots the caller can use; `{ archived: true }` adds archived ones the caller can configure. */
@@ -85,24 +92,30 @@ export function bindProjectOperationsReview(projectId: string) {
       create: (input: P.BotCreateInput) => P.createBot(projectId, input),
       get: (botId: string) => P.getBot(projectId, botId),
       update: (botId: string, input: P.BotUpdateInput) => P.updateBot(projectId, botId, input),
+      /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
       archive: (botId: string) => P.archiveBot(projectId, botId),
+      /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
       unarchive: (botId: string) => P.unarchiveBot(projectId, botId),
-      /** The Bot's one chat: `{ session_id, generation, previous_session_ids, member_count }`. */
+      /** The caller's chat with the Bot: `{ session_id, generation, previous_session_ids, member_count }`. */
       chat: (botId: string) => P.openBotChat(projectId, botId),
       runs: (botId: string) => P.listBotRuns(projectId, botId),
-      /** What the Bot asks a person to do. */
+      /** Mark the caller's chat with the Bot read (`unread` turns false). */
+      read: (botId: string) => P.markBotRead(projectId, botId),
+      /** The working sessions of all the caller's Bot chats, newest first. */
+      allRuns: () => P.listAllBotRuns(projectId),
+      /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. Read `needsYou()`. */
       inbox: {
         list: (...a: DropFirst<Parameters<typeof P.listBotInbox>>) => P.listBotInbox(projectId, ...a),
         /** `resolve(botId, itemId, { answer })`: the answer goes to the session that raised it. */
         resolve: (...a: DropFirst<Parameters<typeof P.resolveBotInboxItem>>) => P.resolveBotInboxItem(projectId, ...a),
       },
-      /** The Channels (spaces) the Bot is a member of. */
+      /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
       channels: {
         list: (botId: string) => P.listBotChannels(projectId, botId),
         add: (botId: string, spaceId: string) => P.addBotChannel(projectId, botId, spaceId),
         remove: (botId: string, spaceId: string) => P.removeBotChannel(projectId, botId, spaceId),
       },
-      /** The people and groups a private Bot is shared with (`share` adds and removes). */
+      /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
       members: {
         list: (botId: string) => P.listBotMembers(projectId, botId),
         add: (botId: string, principalType: P.BotMemberPrincipalType, principalId: string) => P.addBotMember(projectId, botId, principalType, principalId),

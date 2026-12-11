@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Personalizar barra lateral",
+    "customizeSidebarDescription": "Arrastra los elementos entre los dos grupos.",
+    "resetSidebar": "Restablecer",
+    "reorderItem": "Reordenar {name}",
+    "reorderHint": "Arrastra para reordenar. O pulsa las flechas arriba y abajo; pasar de «Más» oculta el elemento de la barra lateral.",
+    "reorderAnnouncement": "{name}: {group}, posición {position} de {total}",
+    "more": "Más",
+    "inSidebar": "Barra lateral",
+    "underMore": "Más",
+    "sidebarEmpty": "Arrastra un elemento aquí para mostrarlo en la barra lateral.",
+    "moreEmpty": "Arrastra un elemento aquí para moverlo a Más.",
+    "moreCaption": "Los elementos en Más se abren desde el menú Más, bajo la navegación.",
     "goals": "Objetivos",
     "evals": "Evals",
     "referAndEarn": "Referir y Ganar",
@@ -23907,7 +23919,7 @@
     "viewFolderAccess": "Ver acceso",
     "myDrive": "My drive",
     "allFiles": "All files",
-    "drivesSection": "Unidades",
+    "users": "Usuarios",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",
     "adminSection": "Admin",
@@ -28845,6 +28857,7 @@
     "sortActivity": "Última actividad",
     "sortName": "Nombre",
     "sortCreated": "Fecha de creación",
+    "scopeAll": "Todos",
     "yourSpaces": "Tus espacios",
     "sharedWithYou": "Compartidos contigo",
     "sharedShort": "Compartido",
@@ -29208,14 +29221,14 @@
     "botLoadFailed": "No se pudo cargar este bot",
     "botLoadFailedDescription": "El bot sigue trabajando en segundo plano.",
     "notFoundTitle": "Este bot ya no existe",
-    "notFoundDescription": "Alguien lo archivó, o no puedes usarlo.",
+    "notFoundDescription": "Se eliminó o no puedes usarlo.",
     "backToBots": "Volver a los bots",
     "tryAgain": "Intentar de nuevo",
     "archivedGroup": "Archivados",
     "needsYouCount": "{count, plural, one {# elemento te necesita} other {# elementos te necesitan}}",
     "status": {
       "working": "Trabajando",
-      "waiting": "Esperándote",
+      "waiting": "Te necesita",
       "archived": "Archivado"
     },
     "create": {
@@ -29262,10 +29275,8 @@
       "placeholder": "Mensaje para {name}",
       "openFailed": "No se pudo abrir el chat",
       "openFailedDescription": "El bot conserva su trabajo y su memoria.",
-      "archivedTitle": "Este bot está archivado",
-      "archivedDescription": "Desarchívalo en Ajustes para volver a chatear.",
       "startFailed": "No se pudo iniciar el bot",
-      "viewWork": "Ver el trabajo",
+      "viewWork": "Ver tareas",
       "newMessages": "Mensajes nuevos",
       "earlier": "Mostrar mensajes anteriores",
       "today": "Hoy {time}",
@@ -29293,20 +29304,18 @@
       "replyFailed": "La respuesta falló.",
       "notSent": "No enviado",
       "retry": "Reintentar",
-      "archivedLine": "Este bot está archivado.",
+      "reattachToRetry": "Vuelve a adjuntar el archivo para reintentar",
       "noAccessLine": "Ya no puedes chatear con este bot.",
-      "unarchive": "Desarchivar",
-      "unarchiveFailed": "No se pudo desarchivar el bot",
-      "rememberThis": "Recordar esto",
-      "rememberedShared": "Guardado en la memoria compartida. Todos los que usan {name} lo ven.",
-      "rememberedMine": "Guardado en tu memoria. Solo tú lo ves.",
-      "rememberFailed": "No se pudo guardar en la memoria",
       "sendFailed": "No se pudo enviar el mensaje",
       "reply": "Responder",
       "replyingTo": "Respondiendo a {name}",
       "replyingToYourself": "Respondiéndote a ti",
       "cancelReply": "Cancelar respuesta",
-      "earlierFailed": "No se pudieron cargar los mensajes anteriores."
+      "earlierFailed": "No se pudieron cargar los mensajes anteriores.",
+      "dismissFailed": "No se pudo descartar la pregunta. Inténtalo de nuevo.",
+      "waitsElsewhere": "{count, plural, one {# solicitud espera fuera de este chat} other {# solicitudes esperan fuera de este chat}}",
+      "openAsk": "Abrir",
+      "votedWaiting": "{count, plural, one {Votaste en # pregunta · esperando a los demás} other {Votaste en # preguntas · esperando a los demás}}"
     },
     "panel": {
       "label": "Detalles de {name}",
@@ -29322,7 +29331,7 @@
     },
     "tabs": {
       "needsYou": "Te necesita",
-      "work": "Trabajo",
+      "work": "Tareas",
       "settings": "Ajustes",
       "media": "Multimedia",
       "apps": "Apps"
@@ -29460,7 +29469,8 @@
       "loadFailed": "No se pudieron cargar los bots",
       "archived": "Archivados",
       "allBots": "Todos los bots",
-      "moreOptions": "Más opciones",
+      "showBots": "Mostrar bots",
+      "hideBots": "Ocultar bots",
       "showArchived": "Mostrar archivados"
     },
     "home": {
@@ -29484,10 +29494,10 @@
       "textFromPhone": "Escribe desde tu teléfono"
     },
     "work": {
-      "emptyTitle": "Aún no hay trabajo",
-      "emptyDescription": "Las ejecuciones aparecen aquí cuando {name} empieza a trabajar.",
-      "loadFailed": "El trabajo no se cargó",
-      "untitled": "Ejecución sin título",
+      "emptyTitle": "Aún no hay tareas",
+      "emptyDescription": "Las tareas aparecen aquí cuando {name} inicia una.",
+      "loadFailed": "No se cargaron las tareas",
+      "untitled": "Tarea sin título",
       "group": {
         "running": "En curso",
         "needs": "Te necesita",
@@ -29539,6 +29549,7 @@
       "navApps": "Apps",
       "navMemory": "Memoria",
       "instructions": "Instrucciones",
+      "instructionsUnavailable": "No se pudo leer el archivo de instrucciones. Inténtalo de nuevo más tarde.",
       "editName": "Cambiar nombre",
       "editDescription": "Editar descripción",
       "addDescription": "Añadir una descripción",
@@ -29739,17 +29750,20 @@
   },
   "signupTrial": {
     "startedTitle": "Tu prueba gratis ha empezado",
-    "startedDescription": "Abriendo tu primer chat con Kortix.",
+    "startedDescription": "Tu espacio de trabajo está listo. Escribe tu primer prompt.",
     "pendingTitle": "Tu prueba aún se está configurando",
-    "pendingDescription": "Puede tardar un minuto. Vuelve a intentarlo para abrir tu primer chat.",
+    "pendingDescription": "Puede tardar un minuto. Vuelve a intentarlo.",
     "canceledTitle": "Tu prueba no ha empezado",
     "canceledDescription": "No se ha cobrado nada. Empieza la prueba gratis de 7 días cuando quieras.",
     "startAction": "Empezar prueba gratis",
     "retryAction": "Reintentar",
-    "onboardingFailed": "No se pudo abrir tu primer chat. Empieza uno desde la barra lateral.",
     "offerTitle": "Empieza tu prueba gratis de {days} días",
     "offerDescription": "Obtén {credits} créditos y modelos gestionados. Se requiere tarjeta. Sin cargo hoy; después de {days} días, {price} al mes hasta que canceles.",
-    "offerFailed": "No se pudo abrir el pago de la prueba. Inténtalo de nuevo."
+    "offerFailed": "No se pudo abrir el pago de la prueba. Inténtalo de nuevo.",
+    "setupTitle": "Configurando tu espacio de trabajo",
+    "setupDescription": "Tu prueba de 7 días ha comenzado. Esto tarda unos segundos.",
+    "setupFailedTitle": "Tu espacio de trabajo aún no está listo",
+    "setupFailedDescription": "Tu prueba está activa y no se ha perdido nada. Vuelve a intentarlo para terminar la configuración."
   },
   "connectorRulesDraft": {
     "unsaved": "Sin guardar",
@@ -29966,5 +29980,149 @@
     "phoneNumbers": "Números de teléfono",
     "emailInboxes": "Buzones de correo",
     "chatThreads": "Hilos de chat"
+  },
+  "bots": {
+    "nav": {
+      "title": "Bots",
+      "you": "Tú: {text}",
+      "unread": "Sin leer",
+      "working": "Trabajando",
+      "needsYou": "Te necesita",
+      "resolvedToday": "Resuelto hoy",
+      "sessions": "Tareas",
+      "workingFor": "Trabajando · {duration}",
+      "minutes": "{minutes} min",
+      "hours": "{hours} h {minutes} min",
+      "done": "Hecho",
+      "failed": "Falló",
+      "progress": "{done} de {total}",
+      "showAll": "Mostrar los {count}",
+      "showLess": "Mostrar menos",
+      "untitledTask": "Tarea sin título",
+      "loadFailed": "No se pudo cargar",
+      "partial": "Algunos elementos no se cargaron"
+    },
+    "home": {
+      "title": "Todos los bots",
+      "tabs": "Grupos de bots",
+      "personal": "Personales",
+      "team": "Equipo",
+      "createBot": "Nuevo bot",
+      "needsYou": "Te necesita",
+      "sessions": "Tareas",
+      "emptyPersonalTitle": "Aún no hay bots personales",
+      "emptyPersonalDescription": "Crea un bot que solo tú puedes usar.",
+      "emptyTeamTitle": "Aún no hay bots de equipo",
+      "emptyTeamDescription": "Aquí aparecen los bots compartidos con el workspace.",
+      "activityLoadFailed": "No se pudieron cargar Te necesita y Tareas"
+    },
+    "create": {
+      "nameTaken": "Otro bot o agente ya tiene este nombre. Elige otro.",
+      "personal": "Solo tú",
+      "team": "Todos en el espacio de trabajo"
+    },
+    "page": {
+      "needsYou": {
+        "label": "Te necesita",
+        "loadFailed": "No se cargó «Te necesita»",
+        "empty": "Nada te necesita",
+        "kind": {
+          "question": "Pregunta",
+          "permission": "Permiso",
+          "approval": "Aprobación",
+          "access": "Acceso",
+          "review": "Revisión",
+          "change_request": "Solicitud de cambio",
+          "goal": "Objetivo"
+        }
+      },
+      "files": {
+        "tab": "Carpeta",
+        "label": "Archivos del bot",
+        "off": "La carpeta de {name} está desactivada. Actívala en su configuración.",
+        "loadFailed": "No se cargaron los archivos",
+        "empty": "{name} aún no ha guardado ningún archivo.",
+        "open": "Abrir en Archivos",
+        "openAll": "Abrir los {count} en Archivos"
+      }
+    },
+    "modal": {
+      "saveFailed": "No se pudo guardar el bot",
+      "color": "Color",
+      "colorHint": "Su color en selectores y listas.",
+      "colorNone": "Sin color",
+      "colorCustom": "Color personalizado",
+      "colors": {
+        "blue": "Azul",
+        "green": "Verde",
+        "yellow": "Amarillo",
+        "orange": "Naranja",
+        "red": "Rojo",
+        "purple": "Morado"
+      },
+      "model": "Modelo",
+      "modelDefault": "Predeterminado del espacio",
+      "modelDefaultHint": "Sigue el predeterminado del espacio",
+      "modelPinned": "Fijado para este bot",
+      "modelUseDefault": "Usar predeterminado",
+      "builtinNote": "Kortix gestiona las instrucciones y el modelo de {name}.",
+      "nav": {
+        "access": "Acceso",
+        "capabilities": "Capacidades"
+      },
+      "subtitle": {
+        "access": "Quién puede usar {name}. Cada persona tiene su propio chat.",
+        "apps": "Las apps que {name} puede usar en cada sesión.",
+        "capabilities": "Lo que {name} puede usar además de las apps. Cada una necesita también su ajuste del espacio."
+      },
+      "advanced": {
+        "title": "Configuración completa del agente",
+        "hint": "Habilidades, herramientas, secretos y disparadores de {name}.",
+        "open": "Abrir"
+      },
+      "access": {
+        "personalTitle": "Personal",
+        "personalHint": "{name} no está compartido con el espacio de trabajo. Solo las personas con acceso pueden usarlo, cada una en su propio chat.",
+        "shareWithWorkspace": "Compartir con el espacio",
+        "shareTitle": "¿Compartir {name} con el espacio de trabajo?",
+        "shareDescription": "Todos en el espacio pueden usar {name}, cada uno en su propio chat. Pasa a ser un bot de equipo.",
+        "share": "Compartir",
+        "shared": "{name} ahora es un bot de equipo",
+        "shareFailed": "No se pudo compartir el bot",
+        "teamTitle": "Bot de equipo",
+        "teamHint": "Quien tenga acceso a {name} puede usarlo, cada uno en su propio chat.",
+        "ownedHint": "{name} es tuyo. Quien tenga acceso a {name} puede usarlo, cada uno en su propio chat.",
+        "manage": "Gestionar acceso"
+      },
+      "drive": {
+        "folder": "Carpeta propia",
+        "folderHint": "Sus archivos y notas. Sus sesiones la ven en /drives/agent.",
+        "pathHint": "Dónde está la carpeta en Drive",
+        "open": "Abrir carpeta",
+        "failed": "No se pudo cambiar el ajuste de la carpeta"
+      },
+      "capabilities": {
+        "noneAvailable": "No hay ninguna capacidad activada en este espacio. Actívalas en la configuración del espacio.",
+        "failed": "No se pudieron cambiar las capacidades",
+        "followsWorkspace": "Sigue la configuración del espacio hasta que cambies un interruptor aquí.",
+        "vault": {
+          "title": "Bóveda",
+          "hint": "Guarda y usa sus propias contraseñas y claves."
+        },
+        "payments": {
+          "title": "Pagos",
+          "hint": "Paga con una tarjeta que alguien compartió con él."
+        },
+        "browser": {
+          "title": "Navegador",
+          "hint": "Inicia sesión y trabaja en un navegador en la nube."
+        }
+      },
+      "apps": {
+        "readOnly": "Solo quienes pueden editar agentes cambian las apps de un bot.",
+        "allNote": "Las apps conectadas después también se activan para {name}.",
+        "listNote": "Las apps conectadas después quedan desactivadas para {name} hasta que las actives."
+      }
+    }
   }
 }

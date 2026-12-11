@@ -830,7 +830,7 @@ async function releaseHeldMerge(crId: string, token: string): Promise<void> {
 }
 
 /** A refusal of a held change's merge: a git merge's, or 404 when the merging person's scope hides a held path ({@link hiddenPath}). */
-export type HeldMergeRefusal = Omit<MergeRefusal, 'status'> & { status: MergeRefusal['status'] | 404 };
+export type HeldMergeRefusal = Omit<MergeRefusal, 'status'> & { status: MergeRefusal['status'] | 400 | 404 };
 
 function refuse<S extends HeldMergeRefusal['status']>(status: S, code: string, body: Record<string, unknown>): HeldMergeRefusal & { status: S } {
   return { ok: false, status, code, body: { ...body, code } };
@@ -1192,12 +1192,17 @@ export interface HeldMergeInput {
   mergedBy: string;
   /** The merging person's agent and skill scope, asked as the diff asks it ({@link hiddenInHeldChange}). */
   scope: HeldScope;
-  /** A person's suggestion: the revision the merging person read (`metadata.held_change.revision`); another answers 409 `suggestion_changed`. */
+  /**
+   * A person's suggestion: the revision the merging person read
+   * (`metadata.held_change.revision`); another answers 409
+   * `suggestion_changed`. With `path_access` on it is required (400
+   * `expected_revision_required`).
+   */
   expectedRevision?: number;
 }
 
-/** {@link mergeHeldChange}'s answer: a merge's, or 404 when the merging person's scope hides a held path. */
-export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { status: 404 });
+/** {@link mergeHeldChange}'s answer: a merge's, 404 when the merging person's scope hides a held path, or 400 `expected_revision_required`. */
+export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { status: 400 | 404 });
 
 /**
  * Merge held request `input.cr`: `applyConfigChange` with its files and
@@ -1361,11 +1366,14 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
  * later write joined it since), and what accepting it asks (AD17,
  * `requires`): a path below its need or a section action IAM refuses answers
  * 403, as the save's own check (`config_level_insufficient`, or the action's
- * refusal). A suggestion with no requirements stored is never accepted.
+ * refusal). A suggestion with no requirements stored is never accepted. With
+ * `path_access` on, an accept that names no revision answers 400
+ * `expected_revision_required` after those checks: no client merges a write
+ * its author added after the review without naming what it read.
  */
 async function acceptedSuggestion(
   input: HeldMergeInput,
-  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath' | 'metadata'>,
 ): Promise<{ ok: true; record: HeldChangeRecord } | { ok: false; refusal: HeldMergeRefusal }> {
   const { cr } = input;
   const [row] = await db.select({ headRef: changeRequests.headRef, metadata: changeRequests.metadata }).from(changeRequests).where(eq(changeRequests.crId, cr.crId));
@@ -1382,7 +1390,18 @@ async function acceptedSuggestion(
   }
   const root = project.manifestPath ?? 'kortix.yaml';
   const short = await requirementShortfall(record.requires ?? FAIL_CLOSED_REQUIREMENTS, await loadSuggestionAccepter(input.actor, project.projectId), root);
-  if (!short) return { ok: true, record };
+  if (!short) {
+    if (input.expectedRevision === undefined && personSuggests(project)) {
+      return {
+        ok: false,
+        refusal: refuse(400, 'expected_revision_required', {
+          error: `Change request #${cr.number} is a suggestion at revision ${record.revision ?? 'unknown'}: name the revision you read (expected_revision). Nothing was merged.`,
+          revision: record.revision ?? null,
+        }),
+      };
+    }
+    return { ok: true, record };
+  }
   if ('tree' in short) {
     const error = `Accepting this suggestion needs ${short.need} on ${short.tree}; the merging person has ${short.level} there.`;
     const action = treeWriteAction(short.tree, root);

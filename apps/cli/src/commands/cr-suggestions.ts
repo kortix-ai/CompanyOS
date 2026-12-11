@@ -1,8 +1,9 @@
 /**
  * Suggestions: the held config changes among a workspace's change requests
- * (Drive-style Access Plan A6.4). `kortix cr ls --suggestions` lists them, and
- * `kortix cr merge <n>` accepts one: for a person's suggestion it sends the
- * revision it read, and a refused accept prints one plain sentence.
+ * (Drive-style Access Plan A6.4). `kortix cr ls --suggestions`, `cr show` and
+ * `cr diff` print a person's suggestion's revision, and `kortix cr merge <n>
+ * --revision <r>` accepts it at the revision the reviewer read; a refused
+ * accept prints one plain sentence.
  */
 import {
   type ChangeRequest as SdkChangeRequest,
@@ -90,22 +91,55 @@ export function printSuggestions(
     if (needs.length > 0) {
       process.stdout.write(`${indent}${C.dim}Needs: ${needs.map((p) => `${p.need} on ${terminalName(p.tree)}`).join(', ')}${C.reset}\n`);
     }
+    if (held.from === 'person' && typeof held.revision === 'number') {
+      process.stdout.write(`${indent}${C.dim}Revision ${held.revision}${C.reset}\n`);
+    }
     process.stdout.write('\n');
   }
   const count = `${suggestions.length} suggestion${suggestions.length === 1 ? '' : 's'}`;
-  process.stdout.write(`  ${C.dim}${count}. Accept one with kortix cr merge <n>; reject it with kortix cr close <n>.${C.reset}\n`);
+  process.stdout.write(
+    `  ${C.dim}${count}. Accept one with kortix cr merge <n> (a person's suggestion: add --revision <r>, the revision you read); reject it with kortix cr close <n>.${C.reset}\n`,
+  );
   if (page.next_cursor && query.more) process.stdout.write(`  ${C.dim}More: ${query.more} --cursor ${page.next_cursor}${C.reset}\n`);
   process.stdout.write('\n');
 }
 
 /**
- * The merge body's `expected_revision`: the revision of a person's suggestion
- * the merging person read, so a later write of its author is never accepted
- * unread (409 `suggestion_changed`). Empty for any other change request.
+ * The revision of a person's suggestion, as this read of `cr` found it; none
+ * for any other change request. A later write of its author makes a new one.
  */
-export function expectedRevision(cr: ChangeRequest): { expected_revision?: number } {
+export function suggestionRevision(cr: ChangeRequest): number | undefined {
   const held = heldConfigChangeOf(cr);
-  return held?.from === 'person' && typeof held.revision === 'number' ? { expected_revision: held.revision } : {};
+  return held?.from === 'person' && typeof held.revision === 'number' ? held.revision : undefined;
+}
+
+/**
+ * `cr show` and `cr diff`: the revision the reviewer reads, and the merge that
+ * accepts exactly it. Each reads the change request before its content, so the
+ * revision printed is never newer than what it shows: a merge with it is
+ * accepted, or refused when its author wrote since (`suggestion_changed`).
+ */
+export function printSuggestionRevision(cr: ChangeRequest): void {
+  const revision = suggestionRevision(cr);
+  if (revision === undefined) return;
+  const accept = cr.status === 'open' ? `: accept what you read with kortix cr merge ${cr.number} --revision ${revision}` : '';
+  process.stdout.write(`  ${C.dim}Revision ${C.reset}${revision}${C.dim}${accept}${C.reset}\n`);
+}
+
+/**
+ * A merge of a person's suggestion that names no revision, where the
+ * workspace requires one (`path_access`, or the API's 400
+ * `expected_revision_required`): one sentence, exit 2. The CLI never sends a
+ * revision it read itself just before the merge.
+ */
+export function refuseMergeWithoutRevision(n: number): number {
+  const line = `Merge #${n} with the revision you read: show it with kortix cr show ${n}, then run kortix cr merge ${n} --revision <revision>.`;
+  if (machineErrors()) {
+    writeMachineError({ kind: 'failed', status: 400, code: 'expected_revision_required', message: line });
+  } else {
+    process.stderr.write(`${status.err(line)}\n`);
+  }
+  return 2;
 }
 
 /**
@@ -121,6 +155,7 @@ export function surfaceSuggestionRefusal(err: unknown, cr: ChangeRequest): numbe
   const refusal = configSuggestionRefusal({ status: err.status, code: body.code, message: err.message, details: body });
   if (!refusal || refusal.code === 'MERGE_CONFLICT') return null;
   const n = cr.number;
+  if (refusal.code === 'expected_revision_required') return refuseMergeWithoutRevision(n);
   const server = terminalText(refusal.message).trim();
   let line: string;
   switch (refusal.code) {
@@ -134,7 +169,7 @@ export function surfaceSuggestionRefusal(err: unknown, cr: ChangeRequest): numbe
       line = `Only a person accepts #${n}: a session, a service account or a key never does.`;
       break;
     case 'suggestion_changed':
-      line = `#${n} changed since you read it${typeof refusal.revision === 'number' ? ` (now revision ${refusal.revision})` : ''}: read it again with kortix cr diff ${n}, then merge it.`;
+      line = `#${n} changed since you read it${typeof refusal.revision === 'number' ? ` (now revision ${refusal.revision})` : ''}: read it again with kortix cr show ${n} and kortix cr diff ${n}, then merge it with the revision you read.`;
       break;
     case 'CR_HELD_MERGE_BUSY':
       line = `Another person is accepting #${n} right now, or it is no longer open: see kortix cr show ${n}.`;

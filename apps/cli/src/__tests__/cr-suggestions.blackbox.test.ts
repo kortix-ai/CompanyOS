@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 // Black box: the real `kortix` process against a fake change request API
 // (Drive-style Access Plan A6.4, A3.2). `kortix cr ls --suggestions` lists the
-// held config changes (suggestions): who suggested, why it waits and the level
-// each path needs. `kortix cr merge` accepts one: for a person's suggestion it
-// sends the revision it read (`expected_revision`), and a refused accept
-// prints one plain sentence and exits 1. Synthetic ids and emails only.
+// held config changes (suggestions): who suggested, why it waits, the level
+// each path needs and the revision. `kortix cr merge <n> --revision <r>`
+// accepts a person's suggestion at the revision the reviewer read
+// (`expected_revision`), never one the merge fetched; with `path_access` on a
+// merge without it is refused (exit 2). A refused accept prints one plain
+// sentence. Synthetic ids and emails only.
 
 const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT_ID = '5a1e0c0a-0000-4000-8000-0000000c5001';
@@ -74,6 +76,9 @@ let lists: URLSearchParams[];
 let merges: Array<{ crId: string; body: Record<string, unknown> }>;
 /** The merge route's refusal, when set. */
 let mergeRefusal: { status: number; body: Record<string, unknown> } | null;
+/** The workspace's flag `path_access`, as `GET /workspaces/:id` answers it. */
+let pathAccess: boolean;
+let projectReads: number;
 
 function startApi() {
   return Bun.serve({
@@ -89,16 +94,37 @@ function startApi() {
         const rows = path ? from.filter((row) => row === PERSON && path === '/Agents') : from;
         return Response.json({ change_requests: rows, next_cursor: null });
       }
+      if (req.method === 'GET' && url.pathname === workspacePath) {
+        projectReads += 1;
+        return Response.json({ project_id: PROJECT_ID, account_id: 'a', name: 'Synthetic', repo_url: 'https://git.example.test/w.git', default_branch: 'main', experimental: { config_volume: true, path_access: pathAccess } });
+      }
       const one = url.pathname.match(new RegExp(`^${workspacePath}/change-requests/([0-9a-f-]+)$`));
       if (req.method === 'GET' && one) {
         const row = [PERSON, SESSION, GIT].find((x) => x.cr_id === one[1]);
         return row ? Response.json({ change_request: row }) : Response.json({ error: 'not found' }, { status: 404 });
+      }
+      const diff = url.pathname.match(new RegExp(`^${workspacePath}/change-requests/([0-9a-f-]+)/diff$`));
+      if (req.method === 'GET' && diff) {
+        return Response.json({
+          files: [{ path: 'agents/scout.yaml', status: 'modified', additions: 1, deletions: 1 }],
+          files_changed: 1,
+          additions: 1,
+          deletions: 1,
+          patch: '--- a/agents/scout.yaml\n+++ b/agents/scout.yaml\n@@ -1 +1 @@\n-old\n+new\n',
+        });
       }
       const merge = url.pathname.match(new RegExp(`^${workspacePath}/change-requests/([0-9a-f-]+)/merge$`));
       if (req.method === 'POST' && merge) {
         const body = (await req.json()) as Record<string, unknown>;
         merges.push({ crId: merge[1]!, body });
         if (mergeRefusal) return Response.json(mergeRefusal.body, { status: mergeRefusal.status });
+        // The API's rule for a person's suggestion (at revision 2): another revision, 409; none with path_access on, 400.
+        if (merge[1] === PERSON_CR && body.expected_revision !== undefined && body.expected_revision !== 2) {
+          return Response.json({ error: 'Change request #12 changed since revision 1: it is at revision 2.', code: 'suggestion_changed', revision: 2 }, { status: 409 });
+        }
+        if (merge[1] === PERSON_CR && body.expected_revision === undefined && pathAccess) {
+          return Response.json({ error: 'Change request #12 is a suggestion at revision 2: name the revision you read.', code: 'expected_revision_required', revision: 2 }, { status: 400 });
+        }
         const row = [PERSON, SESSION, GIT].find((x) => x.cr_id === merge[1])!;
         return Response.json({
           change_request: { ...row, status: 'merged' },
@@ -142,6 +168,8 @@ beforeEach(() => {
   lists = [];
   merges = [];
   mergeRefusal = null;
+  pathAccess = false;
+  projectReads = 0;
   server = startApi();
 });
 
@@ -162,12 +190,13 @@ describe('kortix cr ls --suggestions', () => {
       '       From ana@example.test (person)',
       '       Why: You may read /Agents/scout.yaml, not write it: a person with write accepts this change.',
       '       Needs: write on /Agents/scout.yaml, manage on /Agents/worker.yaml',
+      '       Revision 2',
       '',
       '  #11  Add a nightly trigger',
       '       From worker (agent session)',
       '       Why: The agent may not apply config changes on its own.',
       '',
-      '  2 suggestions. Accept one with kortix cr merge <n>; reject it with kortix cr close <n>.',
+      "  2 suggestions. Accept one with kortix cr merge <n> (a person's suggestion: add --revision <r>, the revision you read); reject it with kortix cr close <n>.",
       '',
       '',
     ]);
@@ -199,11 +228,69 @@ describe('kortix cr ls --suggestions', () => {
   });
 });
 
-describe('kortix cr merge of a suggestion', () => {
-  test("a person's suggestion: the merge sends the revision it read (expected_revision 2)", async () => {
-    const run = await runCli(['cr', 'merge', PERSON_CR]);
+describe('kortix cr show and cr diff of a suggestion', () => {
+  test('cr diff prints the revision it read before the diff, and the merge with it', async () => {
+    const run = await runCli(['cr', 'diff', '12', '--no-color']);
     expect(run.code).toBe(0);
+    expect(run.stdout).toContain('Revision 2: accept what you read with kortix cr merge 12 --revision 2');
+    expect(run.stdout).toContain('+new');
+  });
+
+  test("cr show prints the revision of a person's suggestion and the merge with it; a git change request shows none", async () => {
+    const run = await runCli(['cr', 'show', '12']);
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain('Revision 2: accept what you read with kortix cr merge 12 --revision 2');
+    const git = await runCli(['cr', 'show', '10']);
+    expect(git.code).toBe(0);
+    expect(git.stdout).not.toContain('Revision');
+  });
+});
+
+describe('kortix cr merge of a suggestion', () => {
+  test("--revision 2, the revision the reviewer read: sent as expected_revision; merged", async () => {
+    pathAccess = true;
+    const run = await runCli(['cr', 'merge', '12', '--revision', '2']);
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain('Merged CR #12');
     expect(merges).toEqual([{ crId: PERSON_CR, body: { expected_revision: 2 } }]);
+  });
+
+  test('a suggestion appended after review: --revision 1 (the old one) is refused, suggestion_changed, exit 1, nothing merged', async () => {
+    pathAccess = true;
+    const run = await runCli(['cr', 'merge', '12', '--revision', '1']);
+    expect(run.code).toBe(1);
+    expect(errors(run.stderr)).toBe('✗  #12 changed since you read it (now revision 2): read it again with kortix cr show 12 and kortix cr diff 12, then merge it with the revision you read.');
+    expect(merges).toEqual([{ crId: PERSON_CR, body: { expected_revision: 1 } }]);
+    expect(run.stdout).not.toContain('Merged');
+  });
+
+  test("path_access on, a person's suggestion, no --revision: exit 2, one sentence, no merge sent (never a revision the merge fetched)", async () => {
+    pathAccess = true;
+    const run = await runCli(['cr', 'merge', '12']);
+    expect(run.code).toBe(2);
+    expect(errors(run.stderr)).toBe('✗  Merge #12 with the revision you read: show it with kortix cr show 12, then run kortix cr merge 12 --revision <revision>.');
+    expect(merges).toEqual([]);
+  });
+
+  test("path_access off, no --revision: the merge sends no revision, as before", async () => {
+    const run = await runCli(['cr', 'merge', '12']);
+    expect(run.code).toBe(0);
+    expect(merges).toEqual([{ crId: PERSON_CR, body: {} }]);
+  });
+
+  test("the API's 400 expected_revision_required: exit 2, the same sentence", async () => {
+    mergeRefusal = { status: 400, body: { error: 'Change request #12 is a suggestion at revision 2.', code: 'expected_revision_required', revision: 2 } };
+    const run = await runCli(['cr', 'merge', '12']);
+    expect(run.code).toBe(2);
+    expect(errors(run.stderr)).toBe('✗  Merge #12 with the revision you read: show it with kortix cr show 12, then run kortix cr merge 12 --revision <revision>.');
+  });
+
+  test('--revision on a change request with no revision, or a revision that is no number: exit 2, no merge', async () => {
+    const git = await runCli(['cr', 'merge', '10', '--revision', '1']);
+    expect([git.code, errors(git.stderr)]).toEqual([2, '✗  #10 has no revision: merge it without --revision. Run `kortix cr --help`.']);
+    const bad = await runCli(['cr', 'merge', '12', '--revision', 'two']);
+    expect([bad.code, errors(bad.stderr)]).toEqual([2, '✗  --revision takes the revision number kortix cr show prints. Run `kortix cr --help`.']);
+    expect(merges).toEqual([]);
   });
 
   test("an agent session's held change and a git change request send no revision", async () => {
@@ -228,7 +315,7 @@ describe('kortix cr merge of a suggestion', () => {
       { action: 'project.agent.write', error: 'Removing /Agents/scout.yaml needs manage: others are shared it.' },
       'You may not accept #12: it removes what others are shared, which needs manage there. Removing /Agents/scout.yaml needs manage: others are shared it.',
     ],
-    ['suggestion_changed', 409, { revision: 3, error: 'Change request #12 changed since revision 2.' }, '#12 changed since you read it (now revision 3): read it again with kortix cr diff 12, then merge it.'],
+    ['suggestion_changed', 409, { revision: 3, error: 'Change request #12 changed since revision 2.' }, '#12 changed since you read it (now revision 3): read it again with kortix cr show 12 and kortix cr diff 12, then merge it with the revision you read.'],
     ['CR_HELD_NEEDS_PERSON', 403, { error: "Change request #12 holds a person's suggestion. A person accepts it." }, 'Only a person accepts #12: a session, a service account or a key never does.'],
   ];
   for (const [code, httpStatus, body, line] of refusals) {

@@ -9,11 +9,14 @@
  * suggestion (exit 3, its change request). OWNER's `kortix cr ls
  * --suggestions` lists it. The member's `kortix config push` of that file again
  * is refused (exit 1: their suggestion holds it); a push of `kortix.yaml`, a
- * path they read, is held whole into the same suggestion (exit 3). The
- * member's `kortix cr merge` is refused (exit 1); OWNER's accepts it with the
- * revision it read. `kortix ship` in a folder `kortix config pull` wrote saves
- * OWNER's edit as one config version and never pushes git; the member's ship
- * is held as a suggestion (exit 3).
+ * path they read, is held whole into the same suggestion (exit 3: revision
+ * 2). The member's `kortix cr merge --revision 2` is refused (exit 1).
+ * OWNER's merge with revision 1, the one listed before the join, is refused
+ * (`suggestion_changed`, exit 1); without `--revision` it stops (exit 2);
+ * `kortix cr show` prints revision 2 and `--revision 2` accepts it. `kortix
+ * ship --workspace` in a folder `kortix config pull` wrote saves OWNER's edit
+ * as one config version and never pushes git; the member's ship is held as a
+ * suggestion (exit 3).
  * Every fixture is synthetic.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -195,14 +198,32 @@ flow(
         check(mine?.held.revision === 2 && trees.includes(path) && trees.includes('/Config/kortix.yaml'), 'revision 2, both paths', mine);
       });
 
-      await ctx.step("the member's kortix cr merge → exit 1: they read the path, so they may not accept it", async () => {
-        const r = await memberCli.run(['cr', 'merge', String(number), ...at]);
+      await ctx.step("the member's kortix cr merge --revision 2 → exit 1: they read the path, so they may not accept it", async () => {
+        const r = await memberCli.run(['cr', 'merge', String(number), '--revision', '2', ...at]);
         check(r.exitCode === 1 && r.stderr.includes(`You may not accept #${number}`), 'the refusal sentence', r.all);
         check((await head()) === before, 'the head is unchanged', await head());
       });
 
-      await ctx.step("OWNER's kortix cr merge → exit 0 with the revision it read; the head holds the member's put and push", async () => {
+      await ctx.step("OWNER's kortix cr merge --revision 1, the revision listed before the member's push joined it → exit 1, suggestion_changed (now revision 2); the head unchanged", async () => {
+        const r = await ownerCli.run(['cr', 'merge', String(number), '--revision', '1', ...at]);
+        check(r.exitCode === 1 && r.stderr.includes(`#${number} changed since you read it (now revision 2)`), 'the suggestion_changed sentence', r.all);
+        check(!r.stdout.includes('Merged'), 'nothing merged', r.all);
+        check((await head()) === before, 'the head is unchanged', await head());
+      });
+
+      await ctx.step("OWNER's kortix cr merge with no --revision → exit 2: show it, then merge with --revision; nothing sent, the head unchanged", async () => {
         const r = await ownerCli.run(['cr', 'merge', String(number), ...at]);
+        check(r.exitCode === 2 && r.stderr.includes(`Merge #${number} with the revision you read: show it with kortix cr show ${number}`), 'the --revision sentence', r.all);
+        check((await head()) === before, 'the head is unchanged', await head());
+      });
+
+      await ctx.step("OWNER's kortix cr show → exit 0: revision 2 and the merge that accepts it", async () => {
+        const r = await ownerCli.run(['cr', 'show', String(number), ...at]);
+        check(r.exitCode === 0 && r.stdout.includes(`Revision 2: accept what you read with kortix cr merge ${number} --revision 2`), 'the revision line', r.all);
+      });
+
+      await ctx.step("OWNER's kortix cr merge --revision 2 → exit 0; the head holds the member's put and push", async () => {
+        const r = await ownerCli.run(['cr', 'merge', String(number), '--revision', '2', ...at]);
         check(r.exitCode === 0 && r.stdout.includes(`Merged CR #${number}`), 'merged', r.all);
         check((await fileAtHead('agents/scout.yaml')) === scoutWith('Finds sources, suggested by a member.'), "the member's put at the head", await fileAtHead('agents/scout.yaml'));
         check((await fileAtHead('kortix.yaml')) === `${SPLIT['kortix.yaml']}${comment}`, "the member's push at the head", await fileAtHead('kortix.yaml'));

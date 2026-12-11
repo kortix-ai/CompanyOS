@@ -6,6 +6,7 @@ import type {
   ChangeRequestRevertResponse,
   ChangeRequestStatus,
   ChangeRequestsListResponse,
+  ProjectSummary,
 } from '../api/types.ts';
 import { ApiError, type ApiClient } from '../api/client.ts';
 import { type ReportArgError, rejectUnknownArgs, splitHelp } from '../command-argv.ts';
@@ -41,11 +42,13 @@ import {
   resolveCr,
 } from './cr-diff.ts';
 import {
-  expectedRevision,
   listSuggestions,
+  printSuggestionRevision,
   printSuggestions,
+  refuseMergeWithoutRevision,
   SUGGESTION_SOURCES,
   suggestionPath,
+  suggestionRevision,
   surfaceSuggestionRefusal,
 } from './cr-suggestions.ts';
 
@@ -73,8 +76,10 @@ Subcommands:
                                          path or a path below it, for example
                                          /Agents/scout.yaml. --json prints
                                          {suggestions, next_cursor}.
-  show <cr> [--json]                     Show one CR's metadata.
-  diff <cr> [--no-color] [--json]        Show the CR's unified diff.
+  show <cr> [--json]                     Show one CR's metadata; for a person's
+                                         suggestion, its revision.
+  diff <cr> [--no-color] [--json]        Show the CR's unified diff; for a
+                                         person's suggestion, its revision.
   open --head <ver> [--base <ver>]       Open a new CR.
        --title "<text>" [--description "<text>"]
        [--session <id>]                  Prints what happens to it next.
@@ -85,13 +90,16 @@ Subcommands:
                                          prompt, or the CR is refused (403).
   merge <cr> [--message "<text>"]        Merge an open CR into its base. A merge
         [--allow-secrets]                that adds what looks like a key or token
-                                         is refused (409, file:line and rule);
+        [--revision <r>]                 is refused (409, file:line and rule);
                                          --allow-secrets merges anyway after a
                                          person checked it. Agent sessions get 403.
                                          Merging a suggestion accepts it: it needs
-                                         write on every path it changes, and a
-                                         suggestion its author changed since you
-                                         read it is refused (read it again).
+                                         write on every path it changes. For a
+                                         person's suggestion, --revision names the
+                                         revision you read (show, diff and
+                                         ls --suggestions print it): one its author
+                                         changed since is refused. A workspace with
+                                         path access requires it (exit 2).
   revert <cr> [--allow-secrets]          Undo a merged CR: one new commit on its
          [--json]                        base branch takes back what the merge
                                          brought in; later commits stay. Needs
@@ -467,6 +475,7 @@ async function crShow(ref: string | undefined, opts: CtxOpts, json = false): Pro
   process.stdout.write(`  ${C.dim}Base ${C.reset}${base}\n`);
   process.stdout.write(`  ${C.dim}Opened ${C.reset}${relativeTime(cr.created_at)}\n`);
   process.stdout.write(`  ${C.dim}URL ${C.reset}${url}\n`);
+  printSuggestionRevision(cr);
   if (cr.merged_at) {
     const m = cr.merge_commit_sha?.slice(0, 7);
     process.stdout.write(
@@ -612,22 +621,44 @@ export async function crOpen(argv: string[], opts: CtxOpts, json = false): Promi
 async function crMerge(argv: string[], opts: CtxOpts): Promise<number> {
   let message: string | undefined;
   let allowSecrets = false;
+  let revisionFlag: string | undefined;
   try {
     message = takeFlagValue(argv, ['--message', '-m']);
     allowSecrets = takeFlagBool(argv, ['--allow-secrets']);
+    revisionFlag = takeFlagValue(argv, ['--revision']);
   } catch (err) {
     return fail((err as Error).message);
   }
+  // The revision the reviewer read (cr show, cr diff, ls --suggestions), never one this merge fetches.
+  const revision = revisionFlag === undefined ? undefined : /^[1-9][0-9]{0,8}$/.test(revisionFlag) ? Number(revisionFlag) : null;
+  if (revision === null) return argError('--revision takes the revision number kortix cr show prints', HELP);
   const ctx = await resolveProjectContext(opts);
   if (!ctx) return 1;
   const cr = await resolveCr(ctx, argv[0]);
   if (!cr) return 1;
+  if (revision !== undefined && suggestionRevision(cr) === undefined) {
+    return argError(`#${cr.number} has no revision: merge it without --revision`, HELP);
+  }
+  if (revision === undefined && suggestionRevision(cr) !== undefined) {
+    // A workspace with path access answers 400 without it; refuse before sending.
+    let project: ProjectSummary;
+    try {
+      project = await ctx.client.get<ProjectSummary>(`/workspaces/${ctx.projectId}`);
+    } catch (err) {
+      return surfaceApiError(err);
+    }
+    if (project.experimental?.path_access === true) return refuseMergeWithoutRevision(cr.number);
+  }
 
   let result: ChangeRequestMergeResponse;
   try {
     result = await ctx.client.post<ChangeRequestMergeResponse>(
       `/workspaces/${ctx.projectId}/change-requests/${cr.cr_id}/merge`,
-      { ...(message ? { message } : {}), ...(allowSecrets ? { allow_secrets: true } : {}), ...expectedRevision(cr) },
+      {
+        ...(message ? { message } : {}),
+        ...(allowSecrets ? { allow_secrets: true } : {}),
+        ...(revision !== undefined ? { expected_revision: revision } : {}),
+      },
     );
   } catch (err) {
     return surfaceSuggestionRefusal(err, cr) ?? surfaceApiError(err);

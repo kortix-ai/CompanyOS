@@ -281,7 +281,9 @@ export async function mergeChangeRequest(
      * A person's suggestion: the revision the caller read
      * (`heldConfigChangeOf(cr).revision`). A later write of its author makes a
      * new revision; merging another answers 409 `suggestion_changed`, nothing
-     * merged. Ignored for any other request.
+     * merged. With `path_access` on it is required: without it, 400
+     * `expected_revision_required`. Send the revision the person saw, never one
+     * read again just before the merge. Ignored for any other request.
      */
     expected_revision?: number;
   },
@@ -556,6 +558,10 @@ export async function listConfigSuggestions(
  *   service account or a bot key never does.
  * - `suggestion_changed` (409): its author wrote again since the revision the
  *   caller read; `revision` is the one it is at. Read it again.
+ * - `expected_revision_required` (400): with `path_access` on, an accept of a
+ *   person's suggestion names the revision the caller read
+ *   (`expected_revision`); `revision` is the one it is at. Read it, then
+ *   accept with that revision.
  * - `MERGE_CONFLICT` (409): another write changed `conflicts` since it was held. Reject it.
  * - `CR_HELD_MERGE_BUSY` (409): another person is accepting it right now.
  * - `CR_HELD_FILES_GONE` (409): it is closed; its files are gone.
@@ -566,6 +572,7 @@ export const CONFIG_SUGGESTION_REFUSAL_CODES = [
   'removal_needs_manage',
   'CR_HELD_NEEDS_PERSON',
   'suggestion_changed',
+  'expected_revision_required',
   'MERGE_CONFLICT',
   'CR_HELD_MERGE_BUSY',
   'CR_HELD_FILES_GONE',
@@ -580,7 +587,7 @@ export interface ConfigSuggestionRefusal {
   status?: number;
   /** `config_level_insufficient`, `removal_needs_manage`: the workspace action of the path short of its need. */
   action?: string;
-  /** `suggestion_changed`: the revision the suggestion is at now. */
+  /** `suggestion_changed`, `expected_revision_required`: the revision the suggestion is at now. */
   revision?: number;
   /** `MERGE_CONFLICT`: the config paths another write changed. */
   conflicts?: string[];

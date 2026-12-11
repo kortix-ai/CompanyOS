@@ -4,3 +4,4 @@ export * from './outline';
 export * from './look';
 export * from './render';
 export * from './viewer';
+export * from './route';

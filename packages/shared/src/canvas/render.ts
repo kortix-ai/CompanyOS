@@ -3,8 +3,9 @@
  * web editor sets them inside its own positioned boxes. Boards are not here:
  * each host frames them itself (an iframe must stay mounted while people work).
  */
-import { arrowHead, arrowRoute, fillColor, inkColor, inlineMarkdown, noteFontPx, penPath, shapePath } from './look';
+import { arrowHead, fillColor, inkColor, inlineMarkdown, noteFontPx, penPath, shapePath } from './look';
 import { arrowEnds, claimLive, itemBox, noteKind, type CanvasDoc, type CanvasNote } from './model';
+import { labelPoint, routeArrow } from './route';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -87,27 +88,21 @@ export function inkSvg(doc: CanvasDoc, id: string): { svg: string; label?: { x: 
     return { svg: `<path data-id="${esc(id)}" transform="translate(${note.x} ${note.y})" d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>` };
   }
   if (kind !== 'arrow' && kind !== 'line') return null;
-  const ends = arrowEnds(doc, note);
-  if (!ends) return null;
-  const [a, b] = ends;
-  const route = note.from && note.to ? arrowRoute(a, b, note.fromSide ?? sideOf(doc, note.from, a), note.toSide ?? sideOf(doc, note.to, b)) : [a, b];
+  // Joined at both ends: around what lies between. Otherwise one straight leg.
+  let route = note.from && note.to ? routeArrow(doc, note) : null;
+  if (!route) {
+    const ends = arrowEnds(doc, note);
+    if (!ends) return null;
+    route = [ends[0], ends[1]];
+  }
+  const a = route[0]!, b = route[route.length - 1]!;
   const d = route.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join('');
   const head = kind === 'arrow' ? note.head ?? 'end' : 'none';
   const heads = [
     head === 'end' || head === 'both' ? arrowHead(route[route.length - 2]!, b) : '',
     head === 'both' ? arrowHead(route[1]!, a) : '',
   ].filter(Boolean).map((h) => `<path d="${h}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
-  const mid = route[Math.floor((route.length - 1) / 2)]!;
-  const next = route[Math.floor((route.length - 1) / 2) + 1]!;
+  const at = labelPoint(route);
   const svg = `<g data-id="${esc(id)}"><path d="${d}" fill="none" stroke="transparent" stroke-width="14"/><path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${dash}/>${heads}</g>`;
-  return { svg, label: note.text ? { x: (mid.x + next.x) / 2, y: (mid.y + next.y) / 2, text: note.text } : undefined };
-}
-
-function sideOf(doc: CanvasDoc, id: string, p: { x: number; y: number }): string | undefined {
-  const box = itemBox(doc, id);
-  if (!box) return undefined;
-  if (Math.abs(p.x - box.x) < 1) return 'left';
-  if (Math.abs(p.x - (box.x + box.w)) < 1) return 'right';
-  if (Math.abs(p.y - box.y) < 1) return 'top';
-  return 'bottom';
+  return { svg, label: note.text ? { x: at.x, y: at.y, text: note.text } : undefined };
 }

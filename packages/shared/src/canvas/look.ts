@@ -151,18 +151,3 @@ export function arrowHead(a: { x: number; y: number }, b: { x: number; y: number
   const p = (d: number) => `${b.x - size * Math.cos(ang + d)} ${b.y - size * Math.sin(ang + d)}`;
   return `M${p(0.45)}L${b.x} ${b.y}L${p(-0.45)}`;
 }
-
-/** The route of a joined arrow: one elbow when its ends leave on crossing sides, else straight. */
-export function arrowRoute(a: { x: number; y: number }, b: { x: number; y: number }, fromSide?: string, toSide?: string): Array<{ x: number; y: number }> {
-  const horizontal = (s?: string) => s === 'left' || s === 'right';
-  if (!fromSide || !toSide || Math.abs(a.x - b.x) < 2 || Math.abs(a.y - b.y) < 2) return [a, b];
-  if (horizontal(fromSide) && horizontal(toSide)) {
-    const mx = (a.x + b.x) / 2;
-    return [a, { x: mx, y: a.y }, { x: mx, y: b.y }, b];
-  }
-  if (!horizontal(fromSide) && !horizontal(toSide)) {
-    const my = (a.y + b.y) / 2;
-    return [a, { x: a.x, y: my }, { x: b.x, y: my }, b];
-  }
-  return horizontal(fromSide) ? [a, { x: b.x, y: a.y }, b] : [a, { x: a.x, y: b.y }, b];
-}

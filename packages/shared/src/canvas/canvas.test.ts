@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyOps, canvasOutline, emptyCanvas, mergeCanvas, parseCanvas, renderCanvasPage, serializeCanvas, type CanvasDoc } from './index';
+import { applyOps, canvasOutline, emptyCanvas, mergeCanvas, parseCanvas, renderCanvasPage, routeArrow, serializeCanvas, type CanvasDoc } from './index';
 
 const NOW = Date.parse('2026-12-11T12:00:00Z');
 
@@ -150,6 +150,45 @@ describe('tasks', () => {
   test('the outline shows who holds a task and how long', () => {
     const claimed = applyOps(withTask(), [{ op: 'task.claim', id: 't1', by: 'agent:a', lease_s: 600 }], { now: NOW }).doc;
     expect(canvasOutline(claimed, { now: NOW })).toContain('- t1 [doing] claimed by agent:a (lease 10m left) @0,0 "Migrate billing"');
+  });
+});
+
+describe('arrow routes', () => {
+  test('an arrow goes around a box between its ends instead of through it', () => {
+    // Sync (below API) to Postgres (right of API): the L straight up would cross API.
+    const { doc } = applyOps(emptyCanvas(), [
+      { op: 'add', item: { type: 'rect', id: 'api', x: 256, y: 0, w: 134, h: 80 } },
+      { op: 'add', item: { type: 'rect', id: 'pg', x: 512, y: 0, w: 134, h: 80 } },
+      { op: 'add', item: { type: 'rect', id: 'sync', x: 256, y: 176, w: 134, h: 80 } },
+      { op: 'connect', from: 'sync', to: 'pg', id: 'a' },
+    ]);
+    const route = routeArrow(doc, doc.notes.a!)!;
+    const api = { x: 256, y: 0, w: 134, h: 80 };
+    const crosses = route.slice(1).some((q, i) => {
+      const p = route[i]!;
+      return Math.max(p.x, q.x) > api.x && Math.min(p.x, q.x) < api.x + api.w && Math.max(p.y, q.y) > api.y && Math.min(p.y, q.y) < api.y + api.h;
+    });
+    expect(crosses).toBe(false);
+  });
+
+  test('two arrows from one box leave from different points', () => {
+    const { doc } = applyOps(emptyCanvas(), [
+      { op: 'add', item: { type: 'rect', id: 'a', x: 0, y: 0, w: 120, h: 80 } },
+      { op: 'add', item: { type: 'rect', id: 'b', x: 300, y: -150, w: 120, h: 80 } },
+      { op: 'add', item: { type: 'rect', id: 'c', x: 300, y: 150, w: 120, h: 80 } },
+      { op: 'connect', from: 'a', to: 'b', id: 'x1' },
+      { op: 'connect', from: 'a', to: 'c', id: 'x2' },
+    ]);
+    const r1 = routeArrow(doc, doc.notes.x1!)!, r2 = routeArrow(doc, doc.notes.x2!)!;
+    expect(r1[0]).not.toEqual(r2[0]);
+  });
+
+  test('two items side by side join with one straight leg', () => {
+    const { doc } = applyOps(seeded(), [
+      { op: 'add', item: { type: 'board', file: 'Pay.html', near: { of: 'Main.html' } } },
+      { op: 'connect', from: 'Main.html', to: 'Pay.html', id: 'a' },
+    ]);
+    expect(routeArrow(doc, doc.notes.a!)).toEqual([{ x: 1440, y: 450 }, { x: 1520, y: 450 }]);
   });
 });
 

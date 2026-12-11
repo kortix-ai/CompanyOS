@@ -278,7 +278,12 @@ export function CanvasStage({
       else setEditing(null);
     }
     const p = toWorld(e.clientX, e.clientY);
-    root.current!.setPointerCapture(e.pointerId);
+    // A pointer that is already gone (a lifted pen, a synthetic event) cannot be captured: drag without capture.
+    try {
+      root.current!.setPointerCapture(e.pointerId);
+    } catch {
+      /* no capture */
+    }
     const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-handle]');
     if (e.button === 1 || tool === 'hand' || space.current || (!editable && !hitId(e.target))) {
       gesture.current = { kind: 'pan', sx: e.clientX, sy: e.clientY, cam: camRef.current };

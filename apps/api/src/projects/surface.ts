@@ -225,7 +225,13 @@ export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';
 export { sandboxKeepsMessageIds } from './session-lifecycle/inbox-admission';
 
 // Project access, the route app and the secret envelope.
-export { assertProjectCapability, loadProjectForUser, projectCapabilityAllowed } from './lib/access';
+export {
+  agentSessionWorkspaceAllowsRepository,
+  assertAgentSessionWorkspaceAllowsRepository,
+  assertProjectCapability,
+  loadProjectForUser,
+  projectCapabilityAllowed,
+} from './lib/access';
 
 // An App delete takes the triggers that name the App (consumed by ../apps routes and app-manifest).
 export { dropRetiredAppTriggers, runtimeTriggersNamingApp, withoutAppTriggers } from './lib/app-trigger-retire';
@@ -413,9 +419,28 @@ export {
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
 export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
 export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
+// The config write gates with `path_access` on (Drive-style Access Plan PR4): the connector access route's.
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
 export { notifyConfigSourceSwitched } from './lib/config-convergence-triggers';
+// The config in the Files tree while `path_access` is on (Drive-style Access Plan A2.1; consumed by drives/routes.ts).
+export {
+  CONFIG_TREE_PATH_INVALID_CODE,
+  configTreeAccess,
+  configTreeShown,
+  configTreeTopEntries,
+  configTreeWriter,
+  listConfigTreeFolder,
+  loadConfigTree,
+  moveConfigTreePath,
+  readConfigTreeFile,
+  removeConfigTreePath,
+  writeConfigTreeFile,
+  type ConfigTree,
+  type ConfigTreeRequest,
+  type ConfigTreeWrite,
+  type ConfigTreeWriter,
+} from './config-tree';
 
 // The transfer engine and the workspace split's data movement (consumed by workspaces/split).
 export {

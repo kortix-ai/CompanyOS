@@ -529,7 +529,8 @@ adminApp.openapi(
     description:
       '`config_volume` to on imports the default-branch tip into the config volume first, and again when git moved during the switch: ' +
       'a refusal of that import answers as `POST /config-volume/import` does (409, 413, 500, 502, 503 with its `code`), and the flag stays as it was. ' +
-      '`path_access` to on first moves every agent into its own file `agents/<name>.yaml` (prompt inline) in one config volume version authored by Kortix: ' +
+      '`path_access` to on first refuses 409 `files_reserved_name_taken` (`folders`) while Files holds a top-level `Agents`, `Skills` or `Config` folder in any case (those names show the config while it is on), ' +
+      'then moves every agent into its own file `agents/<name>.yaml` (prompt inline) in one config volume version authored by Kortix: ' +
       'a refusal answers 409 (`agent_split_no_volume_head`, `agent_name_not_file_stem`, `agent_split_path_taken`, `agent_split_legacy_manifest`, ' +
       '`agent_split_manifest_invalid`, `agent_split_head_moved`), 413 `agent_split_too_large`, 422 `agent_split_invalid` or 500 `agent_split_changes_agents`, and the flag stays as it was.',
     ...auth,
@@ -576,10 +577,12 @@ adminApp.openapi(
       if (err instanceof FeatureFlagRequiresError) {
         return c.json({ error: err.message, code: err.code, feature: err.feature, requires: err.requires }, 409);
       }
-      // `config_volume` to on imports first, `path_access` to on splits the agents first: a refusal is the
-      // answer, and the flag stays as it was.
+      // `config_volume` to on imports first, `path_access` to on refuses a Drive that holds a reserved top-level name
+      // and splits the agents first: a refusal is the answer, and the flag stays as it was.
       const { loadAgentSplit, loadConfigImport } = await import('../projects/surface');
-      const answer = (await loadAgentSplit()).agentSplitHttpAnswer(err) ?? (await loadConfigImport()).configImportHttpAnswer(err, projectId);
+      const { filesReservedNameHttpAnswer } = await import('../drives/reserved-names');
+      const answer =
+        filesReservedNameHttpAnswer(err) ?? (await loadAgentSplit()).agentSplitHttpAnswer(err) ?? (await loadConfigImport()).configImportHttpAnswer(err, projectId);
       if (!answer) throw err;
       return c.json(answer.body, answer.status);
     }

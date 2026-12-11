@@ -51,6 +51,40 @@
  * with no grant stored, every answer equals today's. Facts without `access`
  * answer by today's rule, unchanged.
  *
+ * The write decision with `path_access` on (Drive-style Access Plan A3.1,
+ * A3.2, A7.1, A2.4: PR4). The level, not today's check 2 and hold rule,
+ * decides between a save and a suggestion ({@link writeLevel},
+ * {@link decideWrite}):
+ * - every changed path takes its level, an agent file
+ *   (`agents/<n>.yaml` beside the root, `/Agents/<n>.yaml`) included; a
+ *   path under `/Agents` asks `project.agent.write` by its tree path
+ *   ({@link ruleWriteAction}), also beside a root in a folder;
+ * - the root manifest and an imported non-agent file take section rights
+ *   ({@link sectionFileLevel}, decision AD29); a change of their bytes
+ *   outside the sections it changes (a comment, a quote, the formatting)
+ *   also takes the path's level on `/Config`;
+ * - an agent file declares exactly its own agent
+ *   ({@link agentFileDeclarationIssue}): its level is keyed on its name;
+ * - an agent's live rule writes only when it may automerge (T3), and a
+ *   borrowed session is capped at read ({@link BORROWED_CONFIG_LEVEL_CAP},
+ *   AD26);
+ * - a change to an agent's permission lines (any key but
+ *   {@link AGENT_CONTENT_KEYS}) needs manage on that agent file (AD13,
+ *   {@link agentPermissionLinesChanged});
+ * - agent X writes agent file B only when X holds at least B: B's grant at
+ *   the base adds nothing X lacks (`findGrantEscalation`), and X holds B's
+ *   level on every config path B has a grant on (AD20, AD28,
+ *   {@link agentHoldsAgent}); else X's level there is read;
+ * - a person's suggestion stores what accepting it asks
+ *   ({@link SuggestionRequirements}: at least {@link SUGGESTION_ACCEPT_LEVEL}
+ *   and the need of each changed path, each section action, the agents and
+ *   skills whose files it writes); its read and its merge test those
+ *   ({@link requirementShortfall}). Only a person accepts one
+ *   ({@link mayAcceptSuggestion}, AD17).
+ * A route's config write gate asks {@link configRouteGateActions} and
+ * {@link routeReadLevel}: with the flag on, read on the target is enough to
+ * suggest; the save decides.
+ *
  * Reads with `path_access` on (A4.1): the read scope
  * (projects/lib/project-resources.ts) asks {@link configAccessLevel} with its
  * `hidden` test (the usable agents and skills) and the config grants. A path
@@ -58,8 +92,9 @@
  * grant opens it; with no grant stored, exactly where it hides it today.
  */
 import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
-import { iamRoles, roleAssignments } from '@kortix/db';
-import { AGENT_FILES_DIR } from '@kortix/manifest-schema';
+import { iamRoles, roleAssignments, type AgentGrant } from '@kortix/db';
+import { AGENT_FILES_DIR, parseManifestText } from '@kortix/manifest-schema';
+import { parse as parseYaml } from 'yaml';
 import {
   adminReaches,
   type FolderGrant,
@@ -77,7 +112,9 @@ import { db } from '../shared/db';
 import type { TokenBinding } from '../types';
 import { PROJECT_ACTIONS } from './actions';
 import { actingTokenBinding, type Actor, type Credential } from './actor';
-import { resolvePrincipal, type Verdict } from './authorize';
+import { AGENT_DEFAULT_CEILING } from './agent-principal';
+import { authorize, resolvePrincipal, type Verdict } from './authorize';
+import { findGrantEscalation } from './grant-escalation';
 import { objectGrantScoped } from './workspace-scope';
 
 export type PathLevel = 'none' | 'read' | 'write' | 'manage';
@@ -281,15 +318,17 @@ export async function loadConfigWriteFacts(
  *   itself (it writes as the account's earliest owner);
  * - `service_account`: a `kortix_sa_` bearer, and a bot key (a workspace key
  *   of a service account, with no governed agent grant);
- * - `agent`: a governed agent session or an agent key: it acts as its agent
- *   (its list ∩ ceiling, `authorize` step 5a);
+ * - `agent`: a governed agent session, an agent key, or an activated agent
+ *   session (its service account has a role, so IAM authorizes it as the
+ *   service account): it acts as its agent (`authorize` step 5a). Its level
+ *   is its service account's config grants and the agent rule (T3: the live
+ *   rule writes only while it may automerge), with no AD26 cap, and the
+ *   session's hold rule decides whether a change below its level is held;
  * - `borrowed`: a session that acts as the person who starts it (My Kortix,
- *   a session-bound PAT, an ungoverned agent session). It takes that
- *   person's rule and no config grant to them or their teams (AD12,
- *   {@link loadConfigPrincipal}). An activated agent session (its service
- *   account has a role) is this kind too, but it acts as a governed agent
- *   does: its service account's grants, at their full level, and the
- *   session's hold rule decides whether its change is saved or held.
+ *   a session-bound PAT, an ungoverned agent session that is not
+ *   activated). It takes that person's rule, capped at
+ *   {@link BORROWED_CONFIG_LEVEL_CAP} for a write (AD26), and no config
+ *   grant to them or their teams (AD12, {@link loadConfigPrincipal}).
  */
 export type ConfigPrincipalKind = 'person' | 'service_account' | 'agent' | 'borrowed';
 
@@ -305,7 +344,9 @@ export function configPrincipalKind(credential: Credential, binding: Pick<TokenB
       return 'service_account';
     case 'agent_session':
       if (credential.agentPrincipal) return 'agent';
-      return credential.serviceAccountKey ? 'service_account' : 'borrowed';
+      if (credential.serviceAccountKey) return 'service_account';
+      // Activated: IAM authorizes the session as its service account, so it acts as its agent.
+      return credential.activated ? 'agent' : 'borrowed';
     case 'pat':
       return binding && (binding.sessionId != null || binding.agentGrant != null) ? 'borrowed' : 'person';
     default:
@@ -389,6 +430,8 @@ export interface ConfigAccessFacts {
   root: string;
   /** The config grants that reach the principal ({@link loadConfigPrincipal}). */
   grants: readonly FolderGrant[];
+  /** Every config grant of the project, to whomever (AD28 reads another agent's). Absent: the caller read none. */
+  projectGrants?: readonly FolderGrant[];
   /**
    * The principal holds `project.file.read`, the read term of the rule at
    * `/Skills` and `/Config` ({@link roleRule}). Absent: the decision point
@@ -505,7 +548,7 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string): Prom
   // A session that acts for its person (`borrowed`) and is no activated agent: the live rule only.
   if (kind === 'borrowed' && agentId === null) return { kind, grants: [] };
   const grants = await listConfigGrants(projectId);
-  if (grants.length === 0) return { kind, grants };
+  if (grants.length === 0) return { kind, grants, projectGrants: grants };
   let subject: FolderSubject;
   if (agentId !== null) {
     subject = { agentId, projectFolderMade: false };
@@ -513,7 +556,7 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string): Prom
     const teams = grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
     subject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };
   }
-  return { kind, grants: grants.filter((g) => grantReaches(g, subject)) };
+  return { kind, grants: grants.filter((g) => grantReaches(g, subject)), projectGrants: grants };
 }
 
 /**
@@ -526,4 +569,555 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string): Prom
 export function projectFolderLevelOf(held: { read: boolean; write: boolean; push: boolean }): 'read' | 'write' | null {
   if (held.write && held.push) return 'write';
   return held.read ? 'read' : null;
+}
+
+// ─── Config in the Files tree (Drive-style Access Plan A2.1, PR6a) ─────────
+
+/**
+ * The top folders of the config tree, as the Files tree lists them while
+ * `path_access` is on (decision AD15): `/Agents`, `/Skills`, `/Config`.
+ */
+export const CONFIG_TREE_FOLDERS: readonly string[] = [CONFIG_TREE.agents, CONFIG_TREE.skills, CONFIG_TREE.config];
+
+/** The top folder of the config tree that holds Files path `path` (exact case), or null: the path is the Drive's. */
+export function configTreeFolderOf(path: string): string | null {
+  return CONFIG_TREE_FOLDERS.find((folder) => pathWithinFolder(path, folder)) ?? null;
+}
+
+/**
+ * The config path of tree path `tree` for a root manifest at `root`: the
+ * inverse of {@link treePath}. A tree folder answers its config folder
+ * (`/Config/workflows` → `workflows`, `/Skills/triage` → `skills/triage`).
+ * Null for a top folder itself and for a tree path no config path maps to:
+ * `/Agents/<x>` that is not one `<name>.yaml` or `.yml`, `/Config/skills/…`
+ * (it is `/Skills/…`), `/Config/agents/<n>.yaml` beside the root (it is
+ * `/Agents/<n>.yaml`), a path that climbs or names no file.
+ */
+export function configPathOf(tree: string, root: string): string | null {
+  const top = CONFIG_TREE_FOLDERS.find((folder) => tree.startsWith(`${folder}/`));
+  if (!top) return null;
+  const rest = tree.slice(top.length + 1);
+  const candidate = top === CONFIG_TREE.agents ? `${agentFolderOf(root)}/${rest}` : top === CONFIG_TREE.skills ? `skills/${rest}` : rest;
+  const path = configRelativePath(candidate);
+  return path && treePath(path, root) === tree ? path : null;
+}
+
+/** The agent folder beside root manifest `root`: `agents`, or `config/agents` for `config/kortix.yaml`. */
+function agentFolderOf(root: string): string {
+  return `${root.slice(0, root.lastIndexOf('/') + 1)}${AGENT_FILES_DIR}`;
+}
+
+/**
+ * The config write actions IAM grants the principal of a Files tree request:
+ * asks (`ask`) each action that writes `/Agents`, `/Skills` or `/Config`
+ * once, at once. The tree's level reads them as `ConfigPathFacts.writes`.
+ */
+export async function loadConfigTreeWrites(ask: (action: ConfigWriteAction) => Promise<boolean>): Promise<ReadonlySet<string>> {
+  const actions = [...new Set(Object.values(CONFIG_FOLDER_WRITE))];
+  const held = await Promise.all(actions.map(ask));
+  return new Set<string>(actions.filter((_, i) => held[i]));
+}
+
+/**
+ * The level at a top folder of the config tree (`/Agents`, `/Skills`,
+ * `/Config`): the principal's rule ({@link roleRule}, {@link agentRule}) at
+ * the config folder it stands on ({@link configTreeSource}), with the
+ * write actions `writes` and the read term `access.fileRead`, and the config
+ * grants on it. The read scope never hides a top folder: it hides an agent's
+ * file or a skill's folder below one. A path below a top folder takes the
+ * read scope's level (projects/lib/project-resources.ts `configTreeLevels`).
+ */
+export function configTreeTopLevel(top: string, writes: ReadonlySet<string>, access: ConfigAccessFacts): PathLevel {
+  if (!CONFIG_TREE_FOLDERS.includes(top)) return 'none';
+  const folder = configTreeSource(top, access.root)!;
+  const may: ConfigMay = (action) => writes.has(action);
+  const fileRead = access.fileRead ?? true;
+  const rule = access.kind === 'agent' ? agentRule(may, folder, top, fileRead, access.root) : roleRule(may, folder, top, fileRead, access.root);
+  const granted = grantLevel(access.grants, top);
+  return RANK[granted] > RANK[rule] ? granted : rule;
+}
+
+/**
+ * The config path tree path `tree` stands on: a top folder's config folder
+ * (`/Agents`: the agent folder beside `root`, `/Skills`: `skills`,
+ * `/Config`: `''`, the whole config), else {@link configPathOf}.
+ */
+export function configTreeSource(tree: string, root: string): string | null {
+  if (tree === CONFIG_TREE.agents) return agentFolderOf(root);
+  if (tree === CONFIG_TREE.skills) return 'skills';
+  if (tree === CONFIG_TREE.config) return '';
+  return configPathOf(tree, root);
+}
+
+// ─── The write decision with path_access on (Drive-style Access Plan PR4) ─────
+
+/**
+ * Decision AD26 (decided 2026-12-11: the recommended answer). A borrowed session
+ * (My Kortix, a session of a workspace with no agents, an ungoverned agent
+ * session that is not activated) acts as the person who starts it, capped
+ * at this level. An activated agent session is no borrowed session: it is
+ * kind `agent` ({@link configPrincipalKind}). At `read` its config saves always
+ * become suggestions. Another answer is this one constant.
+ */
+export const BORROWED_CONFIG_LEVEL_CAP: Exclude<PathLevel, 'none'> = 'read';
+
+/**
+ * Decision AD28 (decided 2026-12-11: the recommended answer). AD20 also compares
+ * path grants: agent X writes agent B's file only when X holds at least B's
+ * level on each config path B has a config grant on. False: only the action
+ * grants compare ({@link agentHoldsAgent}).
+ */
+export const AD20_COMPARES_PATH_GRANTS = true;
+
+/**
+ * Decision AD17 (decided 2026-12-11: the recommended answer). A suggestion (a held change) is
+ * accepted by a person with at least this level on every path it changes
+ * (a path whose agent permission lines change needs manage anyway, AD13).
+ */
+export const SUGGESTION_ACCEPT_LEVEL: 'write' | 'manage' = 'write';
+
+/**
+ * Decision AD17: whether a caller may accept a person's suggestion: a person
+ * (`person`: a session token, or a personal access token) that no session
+ * binds. A session (an agent, My Kortix), a service account and a bot key
+ * never do.
+ */
+export function mayAcceptSuggestion(caller: { person: boolean; session: boolean }): boolean {
+  return caller.person && !caller.session;
+}
+
+/**
+ * Decision AD29 (decided 2026-12-11: the recommended answer). The root manifest
+ * (`kortix.yaml`) and a file it imports at both sides that is no agent file
+ * take section rights (check 3); the `/Config` level gates their write only
+ * when the change edits bytes outside the sections it changes
+ * (`bytesOutsideSectionsChanged`, change-request-policy.ts). This is the level such a file has before its sections are
+ * checked: a person's and a service account's is write (the sections
+ * decide); an agent's live rule writes only when it may automerge (T3:
+ * without it, every agent held today would save a root section directly);
+ * a borrowed session's is its cap (AD26). Another answer: the path's
+ * {@link writeLevel} here.
+ */
+export function sectionFileLevel(kind: ConfigPrincipalKind, automerge: boolean): PathLevel {
+  if (kind === 'borrowed') return BORROWED_CONFIG_LEVEL_CAP;
+  if (kind === 'agent') return automerge ? 'write' : 'read';
+  return 'write';
+}
+
+/**
+ * The keys of an agent's block that are content only (AD13, an allowlist):
+ * a change to any other key, an unknown or a future key included, is a
+ * change of the agent's permission lines and needs manage on its file. Each
+ * key of `AGENT_BLOCK_KEYS_V3` (manifest-schema) is classified:
+ * - content: `title`, `description`, `color`, `primary` (the sidebar only),
+ *   `mode` and `hidden` (deprecated: read as `primary`, or nothing),
+ *   `prompt`, `model`, `variant`, `temperature`, `top_p`, `steps` (model
+ *   tuning), `context` (how a full context searches its own session's
+ *   record);
+ * - permission lines (not listed): `run` and `timeout` (a program agent runs
+ *   a shell command with the project's secrets), `permission` (the tool
+ *   policy), `enabled`, `codemode`, `options` (free-form provider options),
+ *   `prompt_file` (which config file becomes the prompt: one the writer may
+ *   not read), `tools`, `skills`, `subagents`, `commands`, `extensions`,
+ *   `connectors`, `connectors_required`, `policy_sets`, `secrets`, `apps`,
+ *   `kortix_permissions`, `environment` (the sandbox and its network),
+ *   `space` (the instructions and memory it reads), and every retired key
+ *   (`env`, `file`, `disable`, …).
+ */
+export const AGENT_CONTENT_KEYS: ReadonlySet<string> = new Set([
+  'title',
+  'description',
+  'color',
+  'primary',
+  'mode',
+  'hidden',
+  'prompt',
+  'model',
+  'variant',
+  'temperature',
+  'top_p',
+  'steps',
+  'context',
+]);
+
+/** JSON with the keys of every object sorted: equal for equal YAML data. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : v,
+  );
+}
+
+/**
+ * The `agents` map of one file's text: {} for no text, null when it does not
+ * parse or holds no map there. `read`: the manifest parse (deprecated shapes
+ * rewritten, as the runtime reads them), or the YAML as written.
+ */
+function agentBlocksOf(text: string | null, read: (text: string) => unknown = parseManifestText): Record<string, Record<string, unknown>> | null {
+  if (text === null || !text.trim()) return {};
+  try {
+    const agents = (read(text) as Record<string, unknown> | null)?.agents;
+    if (agents === undefined || agents === null) return {};
+    if (typeof agents !== 'object' || Array.isArray(agents)) return null;
+    return agents as Record<string, Record<string, unknown>>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a change of one agent file from `before` to `after` (that file's
+ * own text; null: absent) changes the permission lines of an agent it
+ * declares (AD13, T19): every key but {@link AGENT_CONTENT_KEYS}, compared
+ * per agent this file declares, on parsed values (key order and formatting
+ * do not count), both as the runtime reads them (deprecated shapes
+ * rewritten: `env` is `secrets`) and as written (a deprecated key the
+ * runtime drops, such as `subagents`, still counts). An agent the change adds
+ * changes them (its omitted lines are defaults, such as every secret); an
+ * agent it removes changes none (a removal narrows). A side that does not
+ * parse changes them (fail closed).
+ */
+export function agentPermissionLinesChanged(before: string | null, after: string | null): boolean {
+  return linesChanged(before, after, parseManifestText) || linesChanged(before, after, parseYaml);
+}
+
+/** {@link agentPermissionLinesChanged} for one reading of the text (`agentBlocksOf`). */
+function linesChanged(before: string | null, after: string | null, read: (text: string) => unknown): boolean {
+  const was = agentBlocksOf(before, read);
+  const now = agentBlocksOf(after, read);
+  if (was === null || now === null) return true;
+  for (const [name, block] of Object.entries(now)) {
+    const old = Object.hasOwn(was, name) ? was[name] : undefined;
+    if (!old || typeof old !== 'object' || !block || typeof block !== 'object') return true;
+    for (const key of new Set([...Object.keys(old), ...Object.keys(block)])) {
+      if (!AGENT_CONTENT_KEYS.has(key) && canonical((old as Record<string, unknown>)[key]) !== canonical((block as Record<string, unknown>)[key])) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The action a tree path's rule asks: `project.agent.write` under `/Agents`,
+ * `project.skill.write` under `/Skills`, else the config path's beside root
+ * manifest `root` ({@link configWriteAction}: `config/agents/` and
+ * `config/skills/` for `config/kortix.yaml`, never looser than at the top).
+ */
+export function treeWriteAction(tree: string, root: string): ConfigWriteAction {
+  if (pathWithinFolder(tree, CONFIG_TREE.agents)) return PROJECT_ACTIONS.PROJECT_AGENT_WRITE;
+  if (pathWithinFolder(tree, CONFIG_TREE.skills)) return PROJECT_ACTIONS.PROJECT_SKILL_WRITE;
+  return configWriteAction(tree.slice(CONFIG_TREE.config.length + 1), root);
+}
+
+/** The agent whose file `tree` is (`/Agents/<name>.yaml`), or null. */
+export function agentOfTree(tree: string): string | null {
+  const prefix = `${CONFIG_TREE.agents}/`;
+  if (!tree.startsWith(prefix)) return null;
+  const file = tree.slice(prefix.length);
+  return AGENT_FILE_NAME.test(file) ? file.replace(/\.ya?ml$/i, '') : null;
+}
+
+/**
+ * With `path_access` on, why the text of agent file `tree` (`/Agents/<n>.yaml`)
+ * may not be saved, or null: it declares exactly one agent, keyed `<n>`.
+ * The level of an agent file is keyed on its name ({@link agentOfTree}), so
+ * a file that declares another agent, or several, would let a writer of one
+ * agent edit another. `agentFileIssues` (manifest-schema) warns about the
+ * same shapes when the flag is off. Null text: no file. A text that does not
+ * parse: the validation of the save answers it.
+ */
+export function agentFileDeclarationIssue(tree: string, text: string | null): string | null {
+  const name = agentOfTree(tree);
+  if (name === null || text === null) return null;
+  const blocks = agentBlocksOf(text);
+  if (blocks === null) return null;
+  const declared = Object.keys(blocks);
+  if (declared.length === 1 && declared[0] === name) return null;
+  const what = declared.length === 0 ? 'no agent' : declared.map((agent) => `"${agent}"`).join(', ');
+  return `${tree} is an agent file: it declares exactly one agent, keyed "${name}". It declares ${what}.`;
+}
+
+/** The tree path of agent `name`'s file: `/Agents/<name>.yaml`, wherever the root is. */
+export function agentTreePath(name: string): string {
+  return `${CONFIG_TREE.agents}/${name}.yaml`;
+}
+
+/** The tree path of skill folder `slug`: `/Skills/<slug>`. */
+export function skillTreePath(slug: string): string {
+  return `${CONFIG_TREE.skills}/${slug}`;
+}
+
+const maxLevel = (a: PathLevel, b: PathLevel): PathLevel => (RANK[a] >= RANK[b] ? a : b);
+const minLevel = (a: PathLevel, b: PathLevel): PathLevel => (RANK[a] <= RANK[b] ? a : b);
+
+/** One principal's facts for the write decision (PR4): loaded once per request, then pure. */
+export interface WriteLevelFacts {
+  kind: ConfigPrincipalKind;
+  /** The root manifest's path: its agent folder holds the agent files. */
+  root: string;
+  /** The config grants that reach the principal. */
+  grants: readonly Pick<FolderGrant, 'path' | 'level'>[];
+  /** IAM's answer for each config write action the decision asks. */
+  may: ConfigMay;
+  /** An agent: whether it may automerge (`agentMayAutomerge`); its live rule writes only then (T3). */
+  automerge: boolean;
+  /** An agent: its own name; its own file takes no AD20 check. */
+  agent: string | null;
+  /** An agent: whether it holds at least agent `name` ({@link agentHoldsAgent}, AD20). */
+  holds: (name: string) => boolean;
+  /**
+   * An activated agent session with no agent grant: AD20 and AD28 have no
+   * grant of its to compare, so it holds no other agent (fail closed; `holds`
+   * answers false). Its own agent's file keeps the normal rule.
+   */
+  ungoverned?: boolean;
+}
+
+/**
+ * The level at tree path `tree` from the principal's rule and its grants:
+ * write when IAM grants the path's action ({@link treeWriteAction}; an
+ * agent also needs automerge, T3), manage for `/Agents` with
+ * `project.agent.write`, else read; a grant raises it. No cap and no AD20.
+ */
+export function treeLevel(tree: string, f: Pick<WriteLevelFacts, 'kind' | 'grants' | 'may' | 'automerge' | 'root'>): PathLevel {
+  const action = treeWriteAction(tree, f.root);
+  const writes = f.may(action) && (f.kind !== 'agent' || f.automerge);
+  const rule: PathLevel = !writes ? 'read' : action === PROJECT_ACTIONS.PROJECT_AGENT_WRITE && pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
+  return maxLevel(rule, grantLevel(f.grants, tree));
+}
+
+/**
+ * The level of `f`'s principal at config path `path` with `path_access` on
+ * (PR4): {@link treeLevel}, capped for a borrowed session (AD26), and read
+ * for an agent's write of another agent's file it does not hold (AD20).
+ */
+export function writeLevel(path: string, f: WriteLevelFacts): PathLevel {
+  const tree = treePath(path, f.root);
+  let level = treeLevel(tree, f);
+  if (f.kind === 'borrowed') level = minLevel(level, BORROWED_CONFIG_LEVEL_CAP);
+  const target = agentOfTree(tree);
+  if (f.kind === 'agent' && target !== null && target !== f.agent && pathLevelAtLeast(level, 'write') && !f.holds(target)) return 'read';
+  return level;
+}
+
+/** One path of a change and the level its change needs: write, or manage (AD13: an agent file whose permission lines change). */
+export interface WriteNeed {
+  path: string;
+  need: 'write' | 'manage';
+}
+
+/** The first path below what its change needs, with that level; null: every path may be saved. */
+export interface WriteShortfall {
+  path: string;
+  tree: string;
+  need: 'write' | 'manage';
+  level: PathLevel;
+}
+
+/**
+ * The write decision (A3.1): every changed path at the level its change
+ * needs, in the change's order. Null: the paths may be saved (checks 3 to 5
+ * still run). Else the first path below its need: the change becomes a
+ * suggestion (held whole, AD8), or 403 where nothing can be held or the
+ * level is none. `floor`: a held change's merge needs at least
+ * {@link SUGGESTION_ACCEPT_LEVEL} (AD17).
+ */
+export function decideWrite(
+  needs: readonly WriteNeed[],
+  levelOf: (path: string) => PathLevel,
+  treeOf: (path: string) => string,
+  floor: 'write' | 'manage' = 'write',
+): WriteShortfall | null {
+  for (const { path, need } of needs) {
+    const required = RANK[floor] > RANK[need] ? floor : need;
+    const level = levelOf(path);
+    if (!pathLevelAtLeast(level, required)) return { path, tree: treeOf(path), need: required, level };
+  }
+  return null;
+}
+
+/**
+ * AD20 with AD28: whether agent `writer` holds at least agent `target`, so
+ * its write of `target`'s file counts as write. `target`'s grant at the base
+ * adds nothing the writer lacks (`findGrantEscalation` from no grant to that
+ * one; T17: not `holdsEveryGrant`, which asks for every grant), and, with
+ * {@link AD20_COMPARES_PATH_GRANTS}, the writer's level ({@link treeLevel})
+ * is at least `target`'s on every config path `target` has a config grant on.
+ * A target with no grant at the base (a new agent) adds nothing.
+ */
+export async function agentHoldsAgent(input: {
+  writer: AgentGrant;
+  writerMayPerform: (action: string) => Promise<boolean>;
+  target: { name: string; grant: AgentGrant | undefined; configGrants: readonly Pick<FolderGrant, 'path' | 'level'>[] };
+  writerLevel: (tree: string) => PathLevel;
+}): Promise<boolean> {
+  const { target } = input;
+  if (target.grant) {
+    const escalation = await findGrantEscalation({
+      writer: input.writer,
+      writerMayPerform: input.writerMayPerform,
+      allPermissions: AGENT_DEFAULT_CEILING,
+      before: new Map(),
+      after: new Map([[target.name, target.grant]]),
+    });
+    if (escalation) return false;
+  }
+  if (!AD20_COMPARES_PATH_GRANTS) return true;
+  return target.configGrants.every((g) => pathLevelAtLeast(input.writerLevel(g.path), g.level));
+}
+
+// ─── What accepting a person's suggestion asks (AD17) ────────────────────────
+
+/**
+ * What accepting a person's suggestion asks (AD17), stored on it when it is
+ * held and each time a later write joins it (held-changes.ts): its read and
+ * its merge test these, never the held files.
+ */
+export interface SuggestionRequirements {
+  /** Each changed path that takes its level (a tree path), and the level its change needs: write, or manage (AD13). */
+  paths: Array<{ tree: string; need: 'write' | 'manage' }>;
+  /** The actions its section changes ask (check 3: the root manifest and the files it imports, AD29). */
+  actions: string[];
+  /** The agents and skills whose files it writes: a reader's agent and skill scope must use each. */
+  agents: string[];
+  skills: string[];
+}
+
+/**
+ * The requirements of a suggestion after write `next` joins it: each path
+ * `next` changes takes `next`'s need (the held copy of that path is
+ * `next`'s now); every other path keeps its need; actions, agents and skills
+ * add up. No `prior` (a new suggestion, or one held before requirements were
+ * stored): `next`.
+ */
+export function joinRequirements(prior: SuggestionRequirements | null, next: SuggestionRequirements): SuggestionRequirements {
+  if (!prior) return next;
+  const paths = new Map(prior.paths.map((p) => [p.tree, p.need]));
+  const own = new Map<string, 'write' | 'manage'>();
+  for (const p of next.paths) if (own.get(p.tree) !== 'manage') own.set(p.tree, p.need);
+  for (const [tree, need] of own) paths.set(tree, need);
+  const union = (a: string[], b: string[]) => [...new Set([...a, ...b])].sort();
+  return {
+    paths: [...paths].map(([tree, need]) => ({ tree, need })).sort((a, b) => (a.tree < b.tree ? -1 : a.tree > b.tree ? 1 : 0)),
+    actions: union(prior.actions, next.actions),
+    agents: union(prior.agents, next.agents),
+    skills: union(prior.skills, next.skills),
+  };
+}
+
+/** A stored {@link SuggestionRequirements}, read back from JSON; null for any other shape (fail closed). */
+export function readRequirements(raw: unknown): SuggestionRequirements | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const strings = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : null);
+  const actions = strings(r.actions);
+  const agents = strings(r.agents);
+  const skills = strings(r.skills);
+  if (!Array.isArray(r.paths) || !actions || !agents || !skills) return null;
+  const paths: SuggestionRequirements['paths'] = [];
+  for (const p of r.paths as unknown[]) {
+    const entry = p as { tree?: unknown; need?: unknown } | null;
+    if (!entry || typeof entry.tree !== 'string' || (entry.need !== 'write' && entry.need !== 'manage')) return null;
+    paths.push({ tree: entry.tree, need: entry.need });
+  }
+  return { paths, actions, agents, skills };
+}
+
+/**
+ * A person's facts for the suggestions they may accept (AD17), loaded once
+ * per request ({@link loadSuggestionAccepter}): their config grants, and
+ * IAM's answer for each action asked, asked once.
+ */
+export interface SuggestionAccepter {
+  grants: readonly Pick<FolderGrant, 'path' | 'level'>[];
+  may: (action: string) => Promise<boolean>;
+}
+
+/** {@link SuggestionAccepter} of `actor` (a person) in `projectId`: the project's config grants once; IAM asked each action on first use. */
+export async function loadSuggestionAccepter(actor: Actor, projectId: string): Promise<SuggestionAccepter> {
+  const { grants } = await loadConfigPrincipal(actor, projectId);
+  const asked = new Map<string, Promise<boolean>>();
+  return {
+    grants,
+    may: (action) => {
+      let verdict = asked.get(action);
+      if (!verdict) {
+        verdict = authorize(actor, action, { type: 'project', id: projectId }).then((v) => v.allowed);
+        asked.set(action, verdict);
+      }
+      return verdict;
+    },
+  };
+}
+
+/** What a person lacks to accept a suggestion: a path below the level it needs, or an action IAM refuses. */
+export type RequirementShortfall = { tree: string; need: 'write' | 'manage'; level: PathLevel } | { action: string };
+
+/**
+ * Decision AD17: the first requirement of `req` that the person at `f` does
+ * not hold, or null when they may accept it: at least
+ * {@link SUGGESTION_ACCEPT_LEVEL} and the stored need on each path (their
+ * rule and grants, {@link treeLevel}), and each section action. The agent
+ * and skill scope is the caller's to test (`agents`, `skills`).
+ */
+export async function requirementShortfall(req: SuggestionRequirements, f: SuggestionAccepter, root: string): Promise<RequirementShortfall | null> {
+  for (const { tree, need } of req.paths) {
+    const action = treeWriteAction(tree, root);
+    const allowed = await f.may(action);
+    const level = treeLevel(tree, { kind: 'person', grants: f.grants, may: (a) => a === action && allowed, automerge: false, root });
+    const required = RANK[SUGGESTION_ACCEPT_LEVEL] > RANK[need] ? SUGGESTION_ACCEPT_LEVEL : need;
+    if (!pathLevelAtLeast(level, required)) return { tree, need: required, level };
+  }
+  for (const action of req.actions) if (!(await f.may(action))) return { action };
+  return null;
+}
+
+// ─── Route write gates with path_access on (PR4) ─────────────────────────────
+
+/** A config route's write gate: what it writes. */
+export type ConfigRouteGate =
+  /** `PUT /agents/:name/config|scope`, `POST /secrets/:id/grant`: an agent's file. */
+  | 'agent'
+  /** `POST /skills`: a skill folder. */
+  | 'skill'
+  /** `POST /skills/remove`: a skill folder, and the agents that name it. */
+  | 'skill_remove'
+  /** `PUT /files/content`: one file (a config file where the config volume serves the workspace). */
+  | 'file';
+
+/** The actions each route gate asserts, in its order: the gate with `path_access` off, unchanged. */
+const ROUTE_GATE_ACTIONS: Record<ConfigRouteGate, readonly string[]> = {
+  agent: [PROJECT_ACTIONS.PROJECT_AGENT_WRITE],
+  skill: [PROJECT_ACTIONS.PROJECT_SKILL_WRITE],
+  skill_remove: [PROJECT_ACTIONS.PROJECT_SKILL_WRITE, PROJECT_ACTIONS.PROJECT_AGENT_WRITE],
+  file: [PROJECT_ACTIONS.PROJECT_FILE_WRITE, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH],
+};
+
+/** The actions route gate `gate` asserts today, in order. */
+export function configRouteGateActions(gate: ConfigRouteGate): readonly string[] {
+  return ROUTE_GATE_ACTIONS[gate];
+}
+
+/**
+ * The action whose holder manages every agent file (the role rule's manage
+ * term at `/Agents`): what a write of an agent's permission lines outside its
+ * file asks (the connector access route, AD13). A config grant does not
+ * open that route: it never reads the project, so `path_access` is not known there.
+ */
+export const AGENT_FILE_MANAGE_ACTION = PROJECT_ACTIONS.PROJECT_AGENT_WRITE;
+
+/**
+ * The level a route gate reads at `tree` with `path_access` on (PR4): read
+ * when the principal's rule reads that folder (`/Agents`: every member, by
+ * `project.read`, which the route's project load asked; `/Skills` and
+ * `/Config`: `project.file.read`, `readsFiles`), else the best config grant
+ * that reaches it, else none. Read or more: the caller may suggest; the save
+ * decides between a save and a suggestion.
+ */
+export function routeReadLevel(tree: string, readsFiles: boolean, grants: readonly Pick<FolderGrant, 'path' | 'level'>[]): PathLevel {
+  const rule: PathLevel = pathWithinFolder(tree, CONFIG_TREE.agents) || readsFiles ? 'read' : 'none';
+  return maxLevel(rule, grantLevel(grants, tree));
+}
+
+/** The action a config write refusal is denied as when it names none: the files route's, `project.file.write`. */
+export function refusalActionOf(action: string | undefined): string {
+  return action ?? PROJECT_ACTIONS.PROJECT_FILE_WRITE;
 }

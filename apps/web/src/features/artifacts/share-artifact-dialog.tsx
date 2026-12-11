@@ -1,7 +1,7 @@
 'use client';
 
 import { listProjectAccess, type Artifact, type ArtifactVisibility } from '@kortix/sdk';
-import { contract, qk, useArtifactMutations } from '@kortix/sdk/react';
+import { contract, qk, useArtifactMutations, useFeatureFlag } from '@kortix/sdk/react';
 import { AccessRow } from '@kortix/ui/access';
 import { ShareOption, SubjectPicker } from '@kortix/ui/access/sharing-picker';
 import { Button } from '@kortix/ui/button';
@@ -43,14 +43,20 @@ export function ShareArtifactDialog({
   const modes = MODES.filter((value) => value !== 'public' || canPublic || artifact.visibility === 'public');
   const [mode, setMode] = useState<ArtifactVisibility>(artifact.visibility);
   const [people, setPeople] = useState<string[]>(artifact.shared_with_user_ids);
+  // Can view / Can edit per person is part of `artifact_feature_flag`. The API also refuses a new
+  // editor from anyone without write access to the path in Files: the choice shows only for them
+  // (a detail without `can_edit_files` comes from an older API, which has no share to edit).
+  const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
+  const canGrantEdit = editorsOn && (artifact as Artifact & { can_edit_files?: boolean }).can_edit_files !== false;
   // Of the people added, who may also edit (an older API sends no list: none).
   const savedEditors = artifact.edit_user_ids ?? [];
   const [editors, setEditors] = useState<string[]>(savedEditors);
   const keptEditors = editors.filter((id) => people.includes(id));
+  const sameIds = (a: readonly string[], b: readonly string[]) => [...a].sort().join() === [...b].sort().join();
   const changed =
     mode !== artifact.visibility ||
-    people.join() !== artifact.shared_with_user_ids.join() ||
-    keptEditors.join() !== savedEditors.join();
+    !sameIds(people, artifact.shared_with_user_ids) ||
+    (canGrantEdit && !sameIds(keptEditors, savedEditors));
   // The names of the people added: the same project roster the picker reads.
   const roster = useQuery({
     queryKey: qk.project.access(projectId),
@@ -80,7 +86,8 @@ export function ShareArtifactDialog({
         artifactId: artifact.artifact_id,
         visibility: mode,
         shared_with_user_ids: mode === 'private' ? people : [],
-        edit_user_ids: mode === 'private' ? keptEditors : [],
+        // Without the choice the field is not sent: the API keeps the editors still shared with.
+        ...(canGrantEdit ? { edit_user_ids: mode === 'private' ? keptEditors : [] } : {}),
       });
     } catch {
       // The API client toasts the error; the dialog stays open with the choice.
@@ -136,6 +143,7 @@ export function ShareArtifactDialog({
                         title={name}
                         meta={person?.name && person.email ? person.email : undefined}
                         trailing={
+                          canGrantEdit ? (
                           <Select value={editors.includes(id) ? 'edit' : 'view'} onValueChange={(v) => setAccess(id, v as Access)} disabled={update.isPending}>
                             <SelectTrigger size="md" className="w-36 shrink-0" aria-label={t('accessFor', { name })}>
                               <SelectValue />
@@ -148,6 +156,7 @@ export function ShareArtifactDialog({
                               ))}
                             </SelectContent>
                           </Select>
+                          ) : undefined
                         }
                       />
                     );

@@ -245,17 +245,6 @@ export function groupOutputsByKind(outputs: OutputItem[]): OutputKindGroup[] | n
 }
 
 /**
- * Whether the panel should present the primary deliverable on this render —
- * the payoff screen (W2). It fires once, on the running -> idle transition,
- * with four refusals: a failed or stopped
- * run presents its outcome, not a payoff; an open detail is never replaced;
- * a user who opened any detail during the run has shown they're driving —
- * auto-opening would fight them; and the panel must actually be open — desktop
- * keeps `EasyPanel` mounted behind a closed panel, so without this refusal the
- * payoff would silently open a detail the user can't see. The closed-panel
- * case belongs to the ready chip (W1), not the payoff.
- */
-/**
  * An artifact the agent showed in THIS run, to open beside the chat while the run still works:
  * a deck the agent publishes after each slide opens at its first slide and grows in place
  * (the viewer reads each new version). Once per artifact link, never over a detail that is
@@ -276,6 +265,17 @@ export function shownArtifactToOpenWhileRunning(args: {
   );
 }
 
+/**
+ * Whether the panel should present the primary deliverable on this render —
+ * the payoff screen (W2). It fires once, on the running -> idle transition,
+ * with four refusals: a failed or stopped
+ * run presents its outcome, not a payoff; an open detail is never replaced;
+ * a user who opened any detail during the run has shown they're driving —
+ * auto-opening would fight them; and the panel must actually be open — desktop
+ * keeps `EasyPanel` mounted behind a closed panel, so without this refusal the
+ * payoff would silently open a detail the user can't see. The closed-panel
+ * case belongs to the ready chip (W1), not the payoff.
+ */
 export function shouldAutoOpenPayoff(args: {
   wasRunning: boolean;
   isRunning: boolean;

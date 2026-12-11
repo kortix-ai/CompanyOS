@@ -104,6 +104,22 @@ export function sortOutputs(outputs: OutputItem[]): OutputItem[] {
 }
 
 /**
+ * A file opens by its path. A published artifact (a deck, a doc) opens by its link, only where
+ * the project has `artifact_feature_flag` on (`artifactLinks`): off, the run's payoff stays as before.
+ */
+const isOpenable = (output: OutputItem, artifactLinks: boolean): boolean =>
+  Boolean(output.path) || (artifactLinks && output.kind === 'artifact' && Boolean(output.url));
+
+/** The top-ranked openable file; on a rank tie the published artifact wins (the deck, not its own .pptx). */
+function topOpenable(files: OutputItem[], artifactLinks: boolean): OutputItem | null {
+  const open = sortOutputs(files).filter((f) => isOpenable(f, artifactLinks));
+  const first = open[0];
+  if (!first) return null;
+  const rank = outputRank(first);
+  return open.find((f) => f.kind === 'artifact' && outputRank(f) === rank) ?? first;
+}
+
+/**
  * THE deliverable — the one thing worth presenting unprompted when a run
  * finishes (W2). The run that just finished owns the payoff: a fresh
  * deliverable always beats a higher-ranked stale one, or finishing a quick
@@ -114,15 +130,13 @@ export function sortOutputs(outputs: OutputItem[]): OutputItem[] {
  * context is gone. Null when nothing is actually openable — auto-presenting a
  * dead row would open a detail that can't render anything.
  */
-/** A file opens by its path; a published artifact (a deck, a doc) opens by its link. */
-const isOpenable = (output: OutputItem): boolean => Boolean(output.path) || (output.kind === 'artifact' && Boolean(output.url));
-
 export function selectPrimaryDeliverable(
   apps: OutputItem[],
   files: OutputItem[],
+  { artifactLinks = false }: { artifactLinks?: boolean } = {},
 ): OutputItem | null {
   const pick = (as: OutputItem[], fs: OutputItem[]): OutputItem | null =>
-    as.find((a) => a.url) ?? sortOutputs(fs).find(isOpenable) ?? null;
+    as.find((a) => a.url) ?? topOpenable(fs, artifactLinks);
   return (
     pick(
       apps.filter((a) => a.fresh),

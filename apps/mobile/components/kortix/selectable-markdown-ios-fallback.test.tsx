@@ -164,7 +164,7 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
     expect(input.multiline).toBe(true);
     expect(input.scrollEnabled).toBe(true);
     expect(input.allowFontScaling).not.toBe(false);
-    expect(flatten(input.style)).toMatchObject({ fontSize: 18, lineHeight: 26 });
+    expect(flatten(input.style)).toMatchObject({ fontSize: 16, lineHeight: 24 });
   });
 
   test('a second double tap while the sheet is already open leaves it open (no crash)', () => {

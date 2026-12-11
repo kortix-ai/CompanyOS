@@ -117,7 +117,7 @@ describe('composer control row', () => {
     expect(props.placeholder).toBe('Ask anything');
     expect(props.multiline).toBe(true);
     expect(props.allowFontScaling).not.toBe(false);
-    expect({ fontSize, lineHeight }).toEqual({ fontSize: 18, lineHeight: 26 });
+    expect({ fontSize, lineHeight }).toEqual({ fontSize: 16, lineHeight: 24 });
     expect(minHeight).toBeGreaterThanOrEqual(lineHeight + paddingTop + paddingBottom);
     expect(maxHeight).toBeGreaterThan(minHeight);
   });

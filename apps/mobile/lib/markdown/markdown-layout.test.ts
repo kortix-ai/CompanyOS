@@ -32,10 +32,9 @@ describe('web scale', () => {
 
 describe('mobile conversation type', () => {
   test('puts prose above app body and keeps every heading at least as large as prose', () => {
-    expect(mobileType.body).toEqual({ fontSize: 17, lineHeight: 24 });
-    expect(TYPE.body).toEqual({ fontSize: 18, lineHeight: 26 });
+    expect(mobileType.body).toEqual({ fontSize: 16, lineHeight: 22 });
+    expect(TYPE.body).toEqual({ fontSize: 16, lineHeight: 24 });
     expect(TYPE.body).toEqual(mobileType.conversation);
-    expect(TYPE.body.fontSize).toBeGreaterThan(mobileType.body.fontSize);
     expect(TYPE.xl.fontSize).toBeGreaterThan(TYPE.lg.fontSize);
     expect(TYPE.lg.fontSize).toBeGreaterThan(TYPE.base.fontSize);
     expect(TYPE.base.fontSize).toBe(TYPE.body.fontSize);
@@ -99,13 +98,13 @@ describe('classifyBlock', () => {
 describe('orderedListGutter', () => {
   test('reserves the largest marker when a list crosses into more digits', () => {
     expect(orderedListGutter(9)).toBe(23);
-    expect(orderedListGutter(10)).toBe(34);
-    expect(orderedListGutter(3, 98)).toBe(45);
+    expect(orderedListGutter(10)).toBe(33);
+    expect(orderedListGutter(3, 98)).toBe(43);
   });
 
   test('grows with Dynamic Type without consuming a narrow phone’s full nested column', () => {
-    expect(orderedListGutter(3, 98, 1.5)).toBe(66);
-    expect(orderedListGutter(3, 98, 2)).toBe(86);
+    expect(orderedListGutter(3, 98, 1.5)).toBe(62);
+    expect(orderedListGutter(3, 98, 2)).toBe(81);
     expect(orderedListGutter(9, 1, 2)).toBe(41);
     expect(orderedListGutter(3, 98, 2)).toBeLessThan((320 - 2 * 16 - 2 * web(6)) / 2);
   });
@@ -176,8 +175,8 @@ describe('inlineCodeAnchor', () => {
 
   test('iOS puts the view bottom on the line bottom minus a Helvetica 12 descender', () => {
     // Roobert: unitsPerEm 1000, hhea ascent 1018, descent 246. Helvetica 12 descender 2.76.
-    // body: -(4.428 + (26 - 22.752) / 2 - 2.76) + 4.06 = 0.768
-    expect(inlineCodeAnchor('ios', body).translateY).toBeCloseTo(-3.292 + hang, 2);
+    // body: -(3.936 + (24 - 20.224) / 2 - 2.76) + 4.06 = 0.996
+    expect(inlineCodeAnchor('ios', body).translateY).toBeCloseTo(-3.064 + hang, 2);
     // table: -(3.444 + (20 - 17.696) / 2 - 2.76) + 4.06 = 2.223
     expect(inlineCodeAnchor('ios', table).translateY).toBeCloseTo(-1.836 + hang, 2);
     // No line height: TextKit adds no half-leading.

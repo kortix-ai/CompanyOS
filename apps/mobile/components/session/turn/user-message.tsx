@@ -99,7 +99,7 @@ import { NativeContextMenu, type NativeContextMenuAction } from '@/modules/korti
 // ─── Values (web → rendered px) ──────────────────────────────────────────────
 
 /** Shared by the sent/pending bubble, its full-message sheet and the editor. */
-const BUBBLE_TEXT_STYLE = { fontFamily: 'Roobert-Medium', ...mobileType.conversation } as const;
+const BUBBLE_TEXT_STYLE = { fontFamily: 'Roobert-Regular', ...mobileType.conversation } as const;
 /** The full-message sheet opens full screen. Gorhom needs a stable array. */
 const FULL_SCREEN = ['100%'];
 /** 12pt on every side (Jay, 2026-10-20), not web's `px-3.5 py-2.5`. */

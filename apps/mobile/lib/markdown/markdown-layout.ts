@@ -20,8 +20,8 @@ export const TYPE = {
   xs: { fontSize: 13, lineHeight: 16 },
   sm: { fontSize: 14, lineHeight: 20 },
   base: mobileType.conversation,
-  lg: { fontSize: 20, lineHeight: 28 },
-  xl: { fontSize: 22, lineHeight: 30 },
+  lg: { fontSize: 18, lineHeight: 26 },
+  xl: { fontSize: 20, lineHeight: 28 },
 } as const;
 
 /** Web radii: `rounded-sm` 6, `rounded-md` 8, `rounded-lg` 10. */
@@ -128,7 +128,7 @@ const IOS_ATTACHMENT_DESCENDER = 2.76;
  * - Android: on the line baseline (`TextLayoutManager.kt`:
  *   `getLineBaseline(line) - placeholderHeight`). Shift down by the chip's own
  *   baseline offset (4.06px). The paragraph's fixed line height leaves room
- *   below the baseline (body: 26pt line, about 6pt below the baseline).
+ *   below the baseline (body: 24pt line, about 5.5pt below the baseline).
  * - iOS: `RCTTextLayoutManager.mm` sets the bottom to the line fragment's
  *   bottom plus the fragment font's descender. The glyph rect of an
  *   attachment is the whole line fragment, and the font is Helvetica 12.

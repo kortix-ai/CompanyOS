@@ -434,8 +434,8 @@ const createMarkdownStyles = (isDark: boolean) => {
     body: {
       color: palette.text,
       ...TYPE.body,
-      fontFamily: FONT_FAMILY.medium,
-      fontWeight: '500',
+      fontFamily: FONT_FAMILY.regular,
+      fontWeight: '400',
     },
     text: {},
     textgroup: {},
@@ -471,8 +471,8 @@ const createMarkdownStyles = (isDark: boolean) => {
     heading6: { ...heading(palette, TYPE.base), letterSpacing: 0.4 },
     list_item_marker: {
       ...TYPE.body,
-      fontFamily: FONT_FAMILY.medium,
-      fontWeight: '500',
+      fontFamily: FONT_FAMILY.regular,
+      fontWeight: '400',
       textAlign: 'right',
       paddingRight: 4,
     },

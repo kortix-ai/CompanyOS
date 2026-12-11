@@ -1,4 +1,4 @@
 {
-  "body": { "fontSize": 17, "lineHeight": 24 },
-  "conversation": { "fontSize": 18, "lineHeight": 26 }
+  "body": { "fontSize": 16, "lineHeight": 22 },
+  "conversation": { "fontSize": 16, "lineHeight": 24 }
 }

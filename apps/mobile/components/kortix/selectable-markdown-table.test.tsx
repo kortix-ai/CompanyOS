@@ -409,7 +409,7 @@ test('SelectableMarkdownText hands its surface to the tables inside it, and none
   const mounted = tree;
   const markdown = () => mounted.root.findAll((n) => String(n.type) === 'markdown')[0];
   expect(markdown().props.surface).toBe('hsl(0 0% 7.8%)');
-  expect(markdown().props.style.body).toMatchObject({ fontSize: 18, lineHeight: 26 });
+  expect(markdown().props.style.body).toMatchObject({ fontSize: 16, lineHeight: 24 });
   act(() => mounted.update(
     <SelectableMarkdownText isDark={false}>{'| a |\n|---|\n| b |'}</SelectableMarkdownText>
   ));
@@ -424,5 +424,5 @@ test('a list that reaches three digits gives its marker room at larger system te
   const { props } = tree!.root.findByType('rntext' as never);
   expect(props.children).toBe('98.');
   expect(props.allowFontScaling).not.toBe(false);
-  expect(flatten(props.style)).toMatchObject({ fontSize: 18, lineHeight: 26, width: 86 });
+  expect(flatten(props.style)).toMatchObject({ fontSize: 16, lineHeight: 24, width: 81 });
 });

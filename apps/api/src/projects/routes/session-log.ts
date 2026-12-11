@@ -51,6 +51,7 @@ import {
 } from '@kortix/api-contract/session-log';
 import type { Context } from 'hono';
 import { config } from '../../config';
+import { readManagedPiLogPage } from '../../managed-pi/session';
 import { logger } from '../../lib/logger';
 import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
@@ -423,7 +424,7 @@ export function registerSessionLogRoutes(): void {
       },
       responses: {
         200: json(SessionLogPageSchema, 'One page of the session log'),
-        ...errors(400, 403, 404, 429),
+        ...errors(400, 403, 404, 429, 503),
       },
     }),
     async (c) => {
@@ -450,6 +451,15 @@ export function registerSessionLogRoutes(): void {
       if (gate.denied) return gate.denied as never;
 
       const threadId = query.thread ?? null;
+      // A Managed PI session (flag `managed_pi`) keeps its log in Managed PI, which serves any
+      // page whether or not its sandbox runs: every page is read there.
+      const managed = await readManagedPiLogPage({ sessionId, threadId, beforeSeq, limit: limit.value }).catch((err: unknown) => {
+        logger.warn('[session-log] managed PI log read failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
+        return 'failed' as const;
+      });
+      if (managed === 'failed') return c.json({ error: 'The managed agent did not answer; try again' }, 503);
+      if (managed === 'unknown_thread') return c.json({ error: 'Unknown thread' }, 404);
+      if (managed) return c.body(JSON.stringify({ ...managed, source: 'box' }), 200, { 'Content-Type': 'application/json' }) as never;
       // The box's page answers for the newest messages only: an older page is the stored log's.
       if ((query.live === '1' || query.live === 'true') && beforeSeq === null) {
         const started = Date.now();

@@ -44,6 +44,13 @@ export function managedPiIngressUrl(externalId: string): string {
   return `http://127.0.0.1:${config.PORT}${MANAGED_PI_INGRESS_PREFIX}/${encodeURIComponent(externalId)}`;
 }
 
+/** MANAGED_PI_MODEL as a Platinum model, or null for the Kortix gateway. */
+function ownModel(): { provider: string; id: string } | null {
+  const raw = (config.MANAGED_PI_MODEL ?? '').trim();
+  const slash = raw.indexOf('/');
+  return slash > 0 && slash < raw.length - 1 ? { provider: raw.slice(0, slash), id: raw.slice(slash + 1) } : null;
+}
+
 /** Platinum names: lower case, digits and dashes. */
 const platinumName = (sandboxId: string) => `kortix-${sandboxId.toLowerCase().replace(/[^a-z0-9-]/g, '-')}`.slice(0, 100);
 
@@ -65,25 +72,33 @@ export class ManagedPiProvider implements SandboxProvider {
     const token = env.KORTIX_TOKEN;
     const gateway = env.KORTIX_LLM_BASE_URL;
     if (!token || !gateway) throw new Error('[managed_pi] create() needs KORTIX_TOKEN and KORTIX_LLM_BASE_URL');
-    if (!gateway.startsWith('https://')) {
+    const own = ownModel();
+    if (!own && !gateway.startsWith('https://')) {
       throw new Error(`[managed_pi] the model gateway must be https for a Platinum agent (got ${new URL(gateway).origin})`);
     }
     const name = platinumName(opts.sandboxId ?? opts.name);
-    const secretName = `${name}-gateway`;
-    // The session's gateway credential, spent only on the gateway's host, in
-    // the Authorization header. Replaced when a create is retried.
-    await this.deleteSecretByName(secretName);
-    const secret = await managedPiJson<{ id: string }>('/v1/secrets', {
-      method: 'POST',
-      body: JSON.stringify({ name: secretName, value: `Bearer ${token}`, allow: [new URL(gateway).hostname], headers: ['authorization'] }),
-    });
+    let secret: { id: string } | null = null;
+    if (!own) {
+      // The session's gateway credential, spent only on the gateway's host, in
+      // the Authorization header. Replaced when a create is retried.
+      const secretName = `${name}-gateway`;
+      await this.deleteSecretByName(secretName);
+      secret = await managedPiJson<{ id: string }>('/v1/secrets', {
+        method: 'POST',
+        body: JSON.stringify({ name: secretName, value: `Bearer ${token}`, allow: [new URL(gateway).hostname], headers: ['authorization'] }),
+      });
+    }
     const agent = await managedPiJson<ManagedPiAgent>('/v1/agents', {
       method: 'POST',
       body: JSON.stringify({
         name,
         metadata: { kortix_sandbox_id: opts.sandboxId ?? '', kortix_account_id: opts.accountId },
-        model: { provider: 'kortix', id: platformDefaultModelId(), api: 'openai-completions', base_url: gateway.replace(/\/+$/, '') },
-        model_secret: secretName,
+        ...(own
+          ? { model: own }
+          : {
+              model: { provider: 'kortix', id: platformDefaultModelId(), api: 'openai-completions', base_url: gateway.replace(/\/+$/, '') },
+              model_secret: `${name}-gateway`,
+            }),
         system: STAGE1_SYSTEM,
       }),
     });
@@ -92,14 +107,14 @@ export class ManagedPiProvider implements SandboxProvider {
       body: JSON.stringify({
         agent: { type: 'agent', id: agent.id, version: agent.version },
         title: opts.name,
-        metadata: { kortix_sandbox_id: opts.sandboxId ?? '', kortix_agent_secret: secret.id },
+        metadata: { kortix_sandbox_id: opts.sandboxId ?? '', ...(secret ? { kortix_agent_secret: secret.id } : {}) },
       }),
     });
     logger.info('[managed_pi] session created', { sandboxId: opts.sandboxId, externalId: session.id, agentId: agent.id });
     return {
       externalId: session.id,
       baseUrl: managedPiIngressUrl(session.id),
-      metadata: { managedPi: { agentId: agent.id, agentVersion: agent.version, secretId: secret.id } },
+      metadata: { managedPi: { agentId: agent.id, agentVersion: agent.version, secretId: secret?.id ?? null } },
     };
   }
 

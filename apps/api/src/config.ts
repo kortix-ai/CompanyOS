@@ -972,6 +972,10 @@ const envSchema = z.object({
   KORTIX_MANAGED_PI: optStr,
   MANAGED_PI_API_URL: optStr,
   MANAGED_PI_API_KEY: optStr,
+  // `<provider>/<id>` of a model Platinum serves itself (for example its
+  // scripted `platinum-test/scripted`), instead of the Kortix LLM gateway.
+  // Empty = the gateway's default model through a per-session secret.
+  MANAGED_PI_MODEL: optStr,
   // Local development switch. `local` points the provider at a Platinum
   // control plane on this machine (PLATINUM_API_URL_LOCAL / _KEY_LOCAL);
   // unset or `prod` keeps PLATINUM_API_URL / PLATINUM_API_KEY above.
@@ -1861,6 +1865,7 @@ export const config = {
   KORTIX_MANAGED_PI: env.KORTIX_MANAGED_PI,
   MANAGED_PI_API_URL: env.MANAGED_PI_API_URL,
   MANAGED_PI_API_KEY: env.MANAGED_PI_API_KEY,
+  MANAGED_PI_MODEL: env.MANAGED_PI_MODEL,
   // ─── Sandbox Provisioning (Platform) ──────────────────────────────────────
   KORTIX_URL: env.KORTIX_URL,
   ARTIFACT_CONTENT_URL: env.ARTIFACT_CONTENT_URL.replace(/\/+$/, ''),
@@ -2042,6 +2047,16 @@ export const config = {
    */
   getDefaultProvider(): SandboxProviderName {
     return this.ALLOWED_SANDBOX_PROVIDERS[0] ?? 'platinum';
+  },
+
+  /**
+   * A session on this provider runs here: a provider in ALLOWED_SANDBOX_PROVIDERS
+   * with its key, or `managed_pi` while Managed PI is available (it is never in
+   * the list: the `managed_pi` flag chooses it per project).
+   */
+  runsProvider(name: string): boolean {
+    if (name === 'managed_pi') return this.isManagedPiAvailable();
+    return (this.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(name);
   },
 
   /** Managed PI can run here: a Platinum key to call it with, and the kill switch not off. */

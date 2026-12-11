@@ -26,35 +26,13 @@ import {
 import { logger } from '../lib/logger';
 import { serviceKeyForExternalId } from '../platform/service-key';
 import { ManagedPiHttpError, managedPiFetch, managedPiJson, type ManagedPiSession } from '../platform/providers/managed-pi/client';
-import { parseSse, rootThread, sseFrame, StreamTranslator, toSessionLogMessage, type MpMessage } from './translate';
+import { admittedIds, idsOf, logPage, managedPiMessageId, PAGE_MAX, rememberId, sessionPath, upstreamError } from './session';
+import { parseSse, sseFrame, StreamTranslator, toSessionLogMessage, type MpMessage } from './translate';
 
 /** The v2 stream's epoch: Managed PI keeps its numbering across sandboxes, so one epoch serves every connection. */
 const EPOCH = 'managed-pi-1';
 const HEARTBEAT_MS = 15_000;
 const PAGE_DEFAULT = 50;
-const PAGE_MAX = 200;
-
-// replica-local: Kortix message ids by Managed PI message id, per session, as this
-// replica admitted them. A miss shows the Managed PI id: correct, only not the
-// id the sender's optimistic message carried.
-const kortixIds = new Map<string, Map<string, string>>();
-const KORTIX_IDS_MAX_SESSIONS = 2_000;
-// replica-local: prompt message ids already admitted, per session (a retried delivery answers deduplicated).
-const admitted = new Map<string, Set<string>>();
-
-function rememberId(session: string, managedPiId: string, kortixId: string) {
-  if (kortixIds.size >= KORTIX_IDS_MAX_SESSIONS && !kortixIds.has(session)) kortixIds.delete(kortixIds.keys().next().value!);
-  let m = kortixIds.get(session);
-  if (!m) kortixIds.set(session, (m = new Map()));
-  m.set(managedPiId, kortixId);
-  let a = admitted.get(session);
-  if (!a) admitted.set(session, (a = new Set()));
-  a.add(kortixId);
-  if (admitted.size > KORTIX_IDS_MAX_SESSIONS) admitted.delete(admitted.keys().next().value!);
-}
-
-const idsOf = (session: string): ReadonlyMap<string, string> => kortixIds.get(session) ?? new Map();
-const managedPiMessageId = (seq: number) => `msg_${String(seq).padStart(10, '0')}`;
 
 async function authorized(externalId: string, header: string | undefined): Promise<boolean> {
   const got = header?.replace(/^Bearer\s+/i, '') ?? '';
@@ -64,52 +42,6 @@ async function authorized(externalId: string, header: string | undefined): Promi
   const a = Buffer.from(got);
   const b = Buffer.from(want);
   return a.length === b.length && timingSafeEqual(a, b);
-}
-
-const sessionPath = (id: string) => `/v1/sessions/${encodeURIComponent(id)}`;
-
-function upstreamError(err: unknown) {
-  if (err instanceof ManagedPiHttpError) {
-    return { status: err.status >= 500 ? 502 : err.status, body: { error: err.message, code: err.code ?? 'managed_pi_error' } };
-  }
-  return { status: 502, body: { error: err instanceof Error ? err.message : String(err), code: 'managed_pi_unreachable' } };
-}
-
-/** The session log page (`GET /kortix/runtime/log`): a page of the root thread, as kortixd answers it. */
-async function logPage(
-  externalId: string,
-  q: { beforeSeq: number | null; afterSeq: number | null; limit: number },
-  session: ManagedPiSession,
-) {
-  const query = new URLSearchParams({ limit: String(q.afterSeq !== null ? PAGE_MAX : q.limit) });
-  if (q.beforeSeq !== null) query.set('before', String(q.beforeSeq));
-  const page = await managedPiJson<{ data: MpMessage[]; has_more: boolean }>(`${sessionPath(externalId)}/messages?${query}`);
-  const ids = idsOf(externalId);
-  let messages = page.data.map((m) => toSessionLogMessage(m, externalId, ids));
-  let hasMore = page.has_more;
-  if (q.afterSeq !== null) {
-    const after = messages.filter((m) => m.seq > q.afterSeq!);
-    messages = after.slice(0, q.limit);
-    hasMore = after.length > q.limit;
-  }
-  return {
-    session: {
-      schema: 'kortix.session/2',
-      v: 1,
-      session_id: externalId,
-      title: null,
-      created_at: session.created_at,
-      harness: { current: 'pi', history: [] },
-      selection: { agent: null, model: null },
-      todos: [],
-      pending: { questions: [], permissions: [] },
-    },
-    generation: 0,
-    threads: [rootThread(externalId, session.created_at)],
-    thread_id: externalId,
-    messages,
-    has_more: hasMore,
-  };
 }
 
 const seqParam = (v: string | undefined): number | null => (v && /^\d+$/.test(v) ? Number(v) : null);
@@ -153,6 +85,10 @@ export function registerManagedPiRoutes(): void {
         session: { id, required: true, root_thread_id: ready ? id : null },
       },
       managed_pi: { worker_status: s.worker_status, status: s.status },
+      // The turn probe (`?turn=1`, sandbox-turn-observation.ts): Managed PI's own session status.
+      ...(c.req.query('turn') === '1'
+        ? { turn_in_flight: s.status === 'running', turn_end: s.status === 'running' ? null : 'completed', turn_orphaned_prompt: false }
+        : {}),
     });
   });
 
@@ -177,7 +113,7 @@ export function registerManagedPiRoutes(): void {
     const parts = Array.isArray(body?.parts) ? (body!.parts as Array<Record<string, unknown>>) : null;
     if (!parts?.length) return c.json({ error: 'parts must be a non-empty array' }, 400);
     const messageId = typeof body?.message_id === 'string' && body.message_id ? body.message_id : null;
-    if (messageId && admitted.get(id)?.has(messageId)) return c.json({ deduplicated: true }, 200);
+    if (messageId && admittedIds(id).has(messageId)) return c.json({ deduplicated: true }, 200);
     const text = parts
       .map((p) => (p.type === 'text' && typeof p.text === 'string' ? p.text : p.type === 'file' ? `[attachment: ${String(p.filename ?? p.url ?? 'file')}]` : ''))
       .filter(Boolean)
@@ -203,6 +139,23 @@ export function registerManagedPiRoutes(): void {
       const e = upstreamError(err);
       return c.json(e.body, e.status as 502);
     }
+  });
+
+  const interrupt = async (id: string) => {
+    try {
+      await managedPiJson(`${sessionPath(id)}/events`, { method: 'POST', body: JSON.stringify({ events: [{ type: 'user.interrupt' }] }) });
+      return { status: 200, body: true as unknown };
+    } catch (err) {
+      // A stopped session has nothing to abort.
+      if (err instanceof ManagedPiHttpError && err.status === 409) return { status: 200, body: true as unknown };
+      return upstreamError(err);
+    }
+  };
+
+  // The daemon-wide abort (the pre-stop abort, `abortLiveTurnBeforeStop`).
+  app.post('/:externalId/kortix/abort', async (c) => {
+    const r = await interrupt(c.req.param('externalId'));
+    return c.json(r.body as object, r.status as 200);
   });
 
   app.post('/:externalId/kortix/runtime/sessions/:root/abort', async (c) => {

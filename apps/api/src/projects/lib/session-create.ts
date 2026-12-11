@@ -1322,10 +1322,9 @@ async function resolveSessionSandboxPlacement(params: {
   const euBoundary = await accountDataBoundary(project.accountId);
   // Managed PI (flag `managed_pi`, experimental): the session's runtime is a
   // Platinum Managed PI session. Chosen here once per session, locked (it has
-  // no box to fail over), and never for My Kortix, an explicit provider, or
-  // an account under the EU data boundary (stage 1 keeps it to the default path).
+  // no box to fail over), for every agent of the workspace; never for an
+  // explicit provider or an account under the EU data boundary.
   if (
-    !platformMetaAgent &&
     !euBoundary &&
     !normalizeString(body.provider) &&
     resolveFeatureFlag(project.metadata, 'managed_pi') &&

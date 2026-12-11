@@ -81,7 +81,7 @@ import {
 import { changeRequests, configHeldFiles } from '@kortix/db';
 import { manifestCandidatePaths } from '@kortix/manifest-schema';
 import { changeRequestReviewPath } from '@kortix/shared/change-request-links';
-import { and, asc, desc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, ne, sql, type SQL } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { config } from '../config';
 import { resolveFeatureFlag } from '../feature-flags/registry';
@@ -171,7 +171,10 @@ export const HELD_FOR_AUTOMERGE = 'automerge';
  * A person's suggestion (`path_access` on) also keeps `revision`, 1 when it is
  * held and one more at each write that joins it (a merge may name the
  * revision it read: `expected_revision`), and `requires`, what accepting it
- * asks (AD17): its read and its merge test these.
+ * asks (AD17): its read and its merge test these. A session's held change
+ * keeps `revision` too when it is held with `path_access` on, when the switch
+ * that turns the flag on finds it open ({@link stampHeldRevisions}), and at
+ * every later join once it has one ({@link nextRevision}).
  */
 export interface HeldChangeRecord {
   base: string;
@@ -436,6 +439,39 @@ function suggestionFields(prior: HeldChangeRecord | null, held: ConfigChangeHeld
 }
 
 /**
+ * A session's held change after a hold: the next revision when `path_access`
+ * is on, or when the request has one already (a flag turned off after it was
+ * stamped keeps counting, so a read before the switch never matches a later
+ * write). With the flag off and no revision: none, as before the rule.
+ */
+function nextRevision(prior: HeldChangeRecord | null, pathAccess: boolean): Pick<HeldChangeRecord, 'revision'> {
+  return pathAccess || prior?.revision !== undefined ? { revision: (prior?.revision ?? 0) + 1 } : {};
+}
+
+/**
+ * Stamp revision 1 on every open session held change of `projectId` that has
+ * none: the switch that turns `path_access` on calls it, so every held change
+ * a merge must name has a revision to name. Returns how many it stamped.
+ */
+export async function stampHeldRevisions(projectId: string): Promise<number> {
+  const stamped = await db
+    .update(changeRequests)
+    .set({ metadata: sql`jsonb_set(${changeRequests.metadata}, ${`{${HELD_CHANGE_KEY},revision}`}::text[], '1'::jsonb)` })
+    .where(
+      and(
+        eq(changeRequests.projectId, projectId),
+        eq(changeRequests.status, 'open'),
+        like(changeRequests.headRef, `${HELD_HEAD_REF_PREFIX}%`),
+        isNotNull(changeRequests.originSessionId),
+        sql`jsonb_typeof(${changeRequests.metadata} -> ${HELD_CHANGE_KEY}) = 'object'`,
+        sql`(${changeRequests.metadata} -> ${HELD_CHANGE_KEY} -> 'revision') is null`,
+      ),
+    )
+    .returning({ crId: changeRequests.crId });
+  return stamped.length;
+}
+
+/**
  * Whether a person's change in `project` may become a suggestion (Drive-style
  * Access Plan A3.1, T14): `path_access` on, read from the row's metadata with
  * no query. The config volume decides last: only a volume save holds.
@@ -549,6 +585,8 @@ export async function holdConfigChange(input: {
   heldRead?: HeldRead | null;
   /** Whether the request may still answer this hold (`claimRequestAnswer`); absent: always. */
   claimAnswer?: () => boolean;
+  /** `path_access` on for the project: a session's held change keeps a revision ({@link nextRevision}). */
+  pathAccess?: boolean;
 }): Promise<HoldResult> {
   const { project, held, message } = input;
   const key = keyOf(input.sessionId);
@@ -599,8 +637,8 @@ export async function holdConfigChange(input: {
           // A reason a check gave stays until another check gives one.
           reason: reason ?? prior?.reason ?? HELD_FOR_AUTOMERGE,
           detail: reason ? detail : (prior?.detail ?? null),
-          // A person's suggestion: each join is a new revision, and adds what accepting it asks.
-          ...('person' in key ? suggestionFields(prior, held) : {}),
+          // A person's suggestion: each join is a new revision, and adds what accepting it asks. A session's: a revision.
+          ...('person' in key ? suggestionFields(prior, held) : nextRevision(prior, input.pathAccess === true)),
         };
         const [updated] = await db
           .update(changeRequests)
@@ -615,7 +653,7 @@ export async function holdConfigChange(input: {
           .returning();
         row = updated!;
       } else {
-        record = { base: held.base, author: held.author, reason: reason ?? HELD_FOR_AUTOMERGE, detail, ...('person' in key ? suggestionFields(null, held) : {}) };
+        record = { base: held.base, author: held.author, reason: reason ?? HELD_FOR_AUTOMERGE, detail, ...('person' in key ? suggestionFields(null, held) : nextRevision(null, input.pathAccess === true)) };
         // Inside this transaction: each number allocation is a savepoint.
         const inserted = await insertChangeRequest(
           {
@@ -1243,6 +1281,8 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
     releaseHeldMerge(cr.crId, token).catch((error: unknown) =>
       logger.warn('[held-changes] could not release a merge claim; it expires by itself', { projectId: project.projectId, crId: cr.crId, error: error instanceof Error ? error.name : typeof error }),
     );
+  // A session's held change with `path_access` on: its revision is checked below, after the scope.
+  const sessionRevisioned = !isPersonSuggestion(cr) && personSuggests(project);
   if (isPersonSuggestion(cr)) {
     // The claim stops every join (`holdConfigChange`): the record read now is the one this merge lands.
     const accepted = await acceptedSuggestion(input, project);
@@ -1251,6 +1291,14 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
       return accepted.refusal;
     }
     record = accepted.record;
+  } else if (sessionRevisioned) {
+    // The same for a session's: the record under the claim, so its revision is the one this merge lands.
+    const now = await heldRecordNow(cr.crId);
+    if (!now) {
+      await release();
+      return filesGone(cr);
+    }
+    record = now;
   }
   let outcome: ConfigChangeOutcome;
   let cv: ConfigVolume | null;
@@ -1281,6 +1329,12 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
     if (hidden && files.some((f) => hidden(f.path))) {
       await release();
       return hiddenPath();
+    }
+    // Strix review 3: a session's write that joined after the review is a new revision; the merge names the one it read.
+    const revisionRefusal = sessionRevisioned ? sessionRevisionRefusal(cr, record.revision, input.expectedRevision) : null;
+    if (revisionRefusal) {
+      await release();
+      return revisionRefusal;
     }
     const conflicts = await movedSinceTheirBases(cv, head, files);
     if (conflicts.length) {
@@ -1361,6 +1415,41 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
   };
 }
 
+/** The record of held request `crId` as it is now (a merge reads it under its claim); null when it holds none. */
+async function heldRecordNow(crId: string): Promise<HeldChangeRecord | null> {
+  const [row] = await db.select({ headRef: changeRequests.headRef, metadata: changeRequests.metadata }).from(changeRequests).where(eq(changeRequests.crId, crId));
+  return row ? heldChangeOf(row) : null;
+}
+
+/** 409 `suggestion_changed`: a write joined the held change since the revision the merging person read. */
+function suggestionChanged(cr: Pick<ChangeRequestRow, 'number'>, expected: number, revision: number | undefined): HeldMergeRefusal {
+  return refuse(409, 'suggestion_changed', {
+    error: `Change request #${cr.number} changed since revision ${expected}: it is at revision ${revision ?? 'unknown'}. Nothing was merged. Read it again before you merge it.`,
+    revision: revision ?? null,
+  });
+}
+
+/** 400 `expected_revision_required`: with `path_access` on, an accept names the revision it read. */
+function revisionRequired(cr: Pick<ChangeRequestRow, 'number'>, revision: number | undefined): HeldMergeRefusal & { status: 400 } {
+  return refuse(400, 'expected_revision_required', {
+    error: `Change request #${cr.number} is a suggestion at revision ${revision ?? 'unknown'}: name the revision you read (expected_revision). Nothing was merged.`,
+    revision: revision ?? null,
+  });
+}
+
+/**
+ * A session's held change with `path_access` on (Strix review 3): another
+ * revision than the one named answers 409 `suggestion_changed`; none named
+ * answers 400 `expected_revision_required`. A request with no revision (a
+ * hold that ran while the switch turned the flag on: {@link stampHeldRevisions}
+ * ran before it) merges without one; its next join gives it one.
+ */
+function sessionRevisionRefusal(cr: Pick<ChangeRequestRow, 'number'>, revision: number | undefined, expected: number | undefined): HeldMergeRefusal | null {
+  if (expected !== undefined && revision !== expected) return suggestionChanged(cr, expected, revision);
+  if (expected === undefined && revision !== undefined) return revisionRequired(cr, revision);
+  return null;
+}
+
 /**
  * A person's suggestion under this merge's claim: its record read again,
  * the revision the merging person read (409 `suggestion_changed` when a
@@ -1379,29 +1468,16 @@ async function acceptedSuggestion(
   project: Pick<ProjectRow, 'projectId' | 'manifestPath' | 'metadata'>,
 ): Promise<{ ok: true; record: HeldChangeRecord } | { ok: false; refusal: HeldMergeRefusal }> {
   const { cr } = input;
-  const [row] = await db.select({ headRef: changeRequests.headRef, metadata: changeRequests.metadata }).from(changeRequests).where(eq(changeRequests.crId, cr.crId));
-  const record = row ? heldChangeOf(row) : null;
+  const record = await heldRecordNow(cr.crId);
   if (!record) return { ok: false, refusal: filesGone(cr) };
   if (input.expectedRevision !== undefined && record.revision !== input.expectedRevision) {
-    return {
-      ok: false,
-      refusal: refuse(409, 'suggestion_changed', {
-        error: `Change request #${cr.number} changed since revision ${input.expectedRevision}: it is at revision ${record.revision ?? 'unknown'}. Nothing was merged. Read it again before you merge it.`,
-        revision: record.revision ?? null,
-      }),
-    };
+    return { ok: false, refusal: suggestionChanged(cr, input.expectedRevision, record.revision) };
   }
   const root = project.manifestPath ?? 'kortix.yaml';
   const short = await requirementShortfall(record.requires ?? FAIL_CLOSED_REQUIREMENTS, await loadSuggestionAccepter(input.actor, project.projectId), root);
   if (!short) {
     if (input.expectedRevision === undefined && personSuggests(project)) {
-      return {
-        ok: false,
-        refusal: refuse(400, 'expected_revision_required', {
-          error: `Change request #${cr.number} is a suggestion at revision ${record.revision ?? 'unknown'}: name the revision you read (expected_revision). Nothing was merged.`,
-          revision: record.revision ?? null,
-        }),
-      };
+      return { ok: false, refusal: revisionRequired(cr, record.revision) };
     }
     return { ok: true, record };
   }

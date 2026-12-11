@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { Hono } from 'hono';
 import { config } from '../config';
-import { BUILT_IN_CLI_MIN_VERSION, outdatedCliVersion, rejectOutdatedCli } from './cli-min-version';
+import { BUILT_IN_CLI_MIN_VERSION, effectiveCliMinimum, outdatedCliVersion, rejectOutdatedCli } from './cli-min-version';
 
 const app = new Hono();
 app.use('/v1/*', rejectOutdatedCli);
@@ -56,26 +56,43 @@ describe('rejectOutdatedCli', () => {
 });
 
 describe('the built-in minimum', () => {
-  // A CLI before 0.18.7 sends a credential in a WebSocket URL (`?token=`,
+  // A CLI before 0.18.8 sends a credential in a WebSocket URL (`?token=`,
   // `?ws_ticket=`, the computer link's `?ticket=`), which this API refuses.
-  it('is 0.18.7', () => {
-    expect(BUILT_IN_CLI_MIN_VERSION).toBe('0.18.7');
+  // v0.18.7 was cut before the change; 0.18.8 is the first release with it.
+  it('is 0.18.8', () => {
+    expect(BUILT_IN_CLI_MIN_VERSION).toBe('0.18.8');
   });
 
   it('refuses an older CLI when CLI_MIN_VERSION is unset', async () => {
     Object.assign(config, { CLI_MIN_VERSION: '' });
-    const res = await get('cli/0.18.6');
+    const res = await get('cli/0.18.7');
     expect(res.status).toBe(426);
-    expect(((await res.json()) as { minimum_version: string }).minimum_version).toBe('0.18.7');
-    expect((await get('cli/0.18.7')).status).toBe(200);
-    expect((await get('cli/0.18.7-dev.3604bad5')).status).toBe(200);
+    expect(((await res.json()) as { minimum_version: string }).minimum_version).toBe('0.18.8');
+    expect((await get('cli/0.18.8')).status).toBe(200);
+    expect((await get('cli/0.18.8-dev.3604bad5')).status).toBe(200);
+  });
+
+  // A server never asks for a CLI newer than its own release: the CLI of that
+  // release is the newest one `kortix update` can install. The dev API reports
+  // `0.18.7-dev.<sha>` until the next promote, and so does every dev CLI.
+  it('never exceeds the release this server serves', () => {
+    expect(effectiveCliMinimum('', '0.18.7-dev.cc0bf35a')).toBe('0.18.7');
+    expect(effectiveCliMinimum('', '0.18.7')).toBe('0.18.7');
+    expect(effectiveCliMinimum('', '0.18.8')).toBe('0.18.8');
+    expect(effectiveCliMinimum('', '0.19.0-staging.1a2b3c4d')).toBe('0.18.8');
+    expect(effectiveCliMinimum('', 'dev')).toBe('0.18.8');
+    expect(effectiveCliMinimum('0.13.0', '0.18.7')).toBe('0.18.7');
+  });
+
+  it('an operator CLI_MIN_VERSION is applied as set', () => {
+    expect(effectiveCliMinimum('0.19.2', '0.18.7')).toBe('0.19.2');
   });
 
   it('a lower CLI_MIN_VERSION cannot lower it', async () => {
     Object.assign(config, { CLI_MIN_VERSION: '0.13.0' });
     const res = await get('cli/0.14.8');
     expect(res.status).toBe(426);
-    expect(((await res.json()) as { minimum_version: string }).minimum_version).toBe('0.18.7');
+    expect(((await res.json()) as { minimum_version: string }).minimum_version).toBe('0.18.8');
   });
 
   it('a higher CLI_MIN_VERSION raises it', async () => {

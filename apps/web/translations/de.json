@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Seitenleiste anpassen",
+    "customizeSidebarDescription": "Ziehe Elemente zwischen den beiden Gruppen.",
+    "resetSidebar": "Auf Standard zurücksetzen",
+    "reorderItem": "{name} verschieben",
+    "reorderHint": "Zum Neuordnen ziehen. Oder die Pfeiltasten nach oben und unten drücken; über „Mehr“ hinaus blendet das Element in der Seitenleiste aus.",
+    "reorderAnnouncement": "{name}: {group}, Position {position} von {total}",
+    "more": "Mehr",
+    "inSidebar": "Seitenleiste",
+    "underMore": "Mehr",
+    "sidebarEmpty": "Ziehe ein Element hierher, um es in der Seitenleiste anzuzeigen.",
+    "moreEmpty": "Ziehe ein Element hierher, um es unter Mehr zu verschieben.",
+    "moreCaption": "Elemente unter Mehr öffnen sich über das Menü Mehr unter der Navigation.",
     "goals": "Ziele",
     "evals": "Evals",
     "referAndEarn": "Empfehlen",
@@ -29457,6 +29469,8 @@
       "loadFailed": "Bots konnten nicht geladen werden",
       "archived": "Archiviert",
       "allBots": "Alle Bots",
+      "showBots": "Bots anzeigen",
+      "hideBots": "Bots ausblenden",
       "showArchived": "Archivierte anzeigen"
     },
     "home": {

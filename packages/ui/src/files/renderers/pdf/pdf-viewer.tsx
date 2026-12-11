@@ -629,7 +629,7 @@ function PDFViewerPageNumberControl({
           pattern="[0-9]*"
           size="md"
           value={draftPage}
-          className="mx-1 w-14 min-w-14 rounded-md [&_[data-slot=input]]:text-center"
+          className="mx-1 w-14 min-w-14 rounded-lg [&_[data-slot=input]]:text-center"
           onBlur={() => setIsEditing(false)}
           onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
             const nextValue = event.target.value;
@@ -1018,7 +1018,7 @@ function PDFViewerThumbnails({
               aria-setsize={pageCount}
               data-selected={isSelected ? '' : undefined}
               className={cn(
-                'hover:bg-sidebar-accent flex h-full w-full flex-col items-center justify-between rounded-md px-2 py-0 text-xs transition-shadow outline-none select-none',
+                'hover:bg-sidebar-accent flex h-full w-full flex-col items-center justify-between rounded-lg px-2 py-0 text-xs transition-shadow outline-none select-none',
                 isActive || isSelected
                   ? 'bg-sidebar-accent text-foreground'
                   : 'text-muted-foreground',
@@ -1035,7 +1035,7 @@ function PDFViewerThumbnails({
               }}
             >
               <span
-                className="mt-0 flex items-center justify-center overflow-hidden rounded-md bg-transparent"
+                className="mt-0 flex items-center justify-center overflow-hidden rounded-lg bg-transparent"
                 style={{
                   width: meta.width + imagePadding * 2,
                   height: meta.height + imagePadding * 2,
@@ -1045,7 +1045,7 @@ function PDFViewerThumbnails({
                 <ThumbImg
                   documentId={documentId}
                   meta={meta}
-                  className="block rounded-sm object-contain"
+                  className="block rounded-md object-contain"
                   style={thumbnailImageStyle}
                 />
               </span>

@@ -171,7 +171,7 @@ export function Disclosure({
       >
         <DisclosureRoot
           className={cn(
-            variant === 'outline' && 'group border-border w-full rounded-md border shadow-none',
+            variant === 'outline' && 'group border-border w-full rounded-lg border shadow-none',
             className,
           )}
         >
@@ -284,7 +284,7 @@ export function DisclosureContent({
     <div
       className={cn(
         'overflow-hidden',
-        variant === 'outline' && 'group-data-[state=open]:rounded-b-md',
+        variant === 'outline' && 'group-data-[state=open]:rounded-b-lg',
         className,
       )}
     >

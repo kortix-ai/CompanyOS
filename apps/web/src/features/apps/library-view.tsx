@@ -937,9 +937,9 @@ function LibrarySkeleton({ layout, columns }: { layout: LibraryLayout; columns: 
       <div className="flex flex-col">
         {Array.from({ length: 6 }).map((_, index) => (
           <div key={index} className="flex h-14 items-center gap-3">
-            <Skeleton className="size-8 rounded-md py-0" />
-            <Skeleton className={cn('h-3.5 rounded-sm py-0', ['w-48', 'w-32', 'w-56'][index % 3])} />
-            <Skeleton className="ms-auto h-3 w-24 rounded-sm py-0" />
+            <Skeleton className="size-8 rounded-lg py-0" />
+            <Skeleton className={cn('h-3.5 rounded-md py-0', ['w-48', 'w-32', 'w-56'][index % 3])} />
+            <Skeleton className="ms-auto h-3 w-24 rounded-md py-0" />
           </div>
         ))}
       </div>
@@ -949,10 +949,10 @@ function LibrarySkeleton({ layout, columns }: { layout: LibraryLayout; columns: 
     <div className={cn('grid gap-x-8 gap-y-10', APP_GRID_COLUMN_OPTIONS[columns].grid)}>
       {Array.from({ length: 6 }).map((_, index) => (
         <div key={index} className="flex flex-col gap-3">
-          <Skeleton className="aspect-[16/9] w-full rounded-xl" />
+          <Skeleton className="aspect-[16/9] w-full rounded-2xl" />
           <div className="flex flex-col gap-1.5 px-1">
-            <Skeleton className={cn('h-3.5 rounded-sm', ['w-1/2', 'w-2/5', 'w-3/5'][index % 3])} />
-            <Skeleton className="h-3 w-1/4 rounded-sm" />
+            <Skeleton className={cn('h-3.5 rounded-md', ['w-1/2', 'w-2/5', 'w-3/5'][index % 3])} />
+            <Skeleton className="h-3 w-1/4 rounded-md" />
           </div>
         </div>
       ))}

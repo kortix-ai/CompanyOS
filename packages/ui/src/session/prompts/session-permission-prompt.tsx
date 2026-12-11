@@ -298,7 +298,7 @@ export function SessionPermissionPrompt({
 
   if (autoApprove) {
     return (
-      <div className="bg-background flex w-full items-center gap-2 rounded-lg border px-3 py-2">
+      <div className="bg-background flex w-full items-center gap-2 rounded-xl border px-3 py-2">
         <ShieldCheck className="text-kortix-green size-4" />
         <span className="text-muted-foreground flex-1 text-xs">
           {tI18nComplete.raw('text60d3eb13fad7')}
@@ -349,7 +349,7 @@ export function SessionPermissionPrompt({
   return (
     <>
     {sessionControls ? <NeedsInputStatus ask="permission" /> : null}
-    <div className="bg-background w-full overflow-hidden rounded-lg border">
+    <div className="bg-background w-full overflow-hidden rounded-xl border">
       <ul className="divide-border divide-y">
         {permissions.map((p) => {
           const detail = permissionDetail(p);

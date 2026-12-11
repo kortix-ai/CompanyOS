@@ -153,10 +153,10 @@ export function SessionControlsCard({ accountId, canManage }: SessionControlsCar
     return (
       <>
         <SettingsRow label={tI18nComplete.raw('text3c0cab50c4fa')}>
-          <Skeleton className="h-9 w-24 shrink-0 rounded-md" />
+          <Skeleton className="h-9 w-24 shrink-0 rounded-lg" />
         </SettingsRow>
         <SettingsRow label={tI18nComplete.raw('text89a0623d0982')}>
-          <Skeleton className="h-9 w-24 shrink-0 rounded-md" />
+          <Skeleton className="h-9 w-24 shrink-0 rounded-lg" />
         </SettingsRow>
       </>
     );
@@ -319,7 +319,7 @@ export function AccountSessionsPanel({ accountId, canManage }: SessionControlsCa
       />
       {/* The settings card, hung to the keyline: the first and last cells pad
           `px-4`, so the user column starts on the heading's edge. */}
-      <div className="bg-popover border-border/60 overflow-hidden rounded-lg border sm:-mx-4 [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
+      <div className="bg-popover border-border/60 overflow-hidden rounded-xl border sm:-mx-4 [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">

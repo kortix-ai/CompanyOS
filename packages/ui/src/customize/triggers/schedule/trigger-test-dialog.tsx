@@ -154,7 +154,7 @@ export function TriggerTestDialog({
                 </dl>
                 <div className="flex flex-col gap-1.5">
                   <span className="text-muted-foreground text-xs">{t.raw('text5c39123805ff')}</span>
-                  <pre className="bg-background text-foreground max-h-80 overflow-auto rounded-md border px-3 py-2.5 font-mono text-xs tracking-tight break-words whitespace-pre-wrap">
+                  <pre className="bg-background text-foreground max-h-80 overflow-auto rounded-lg border px-3 py-2.5 font-mono text-xs tracking-tight break-words whitespace-pre-wrap">
                     {preview.rendered_prompt}
                   </pre>
                 </div>

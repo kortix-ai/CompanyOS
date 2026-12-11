@@ -102,7 +102,7 @@ export function ChannelRow({
     );
   }
   return (
-    <li className="bg-popover flex items-center gap-3 rounded-md border px-4 py-2.5">
+    <li className="bg-popover flex items-center gap-3 rounded-lg border px-4 py-2.5">
       <ConnectorLogo source={{ nativeApp: app }} size="lg" />
 
       <div className="min-w-0 flex-1">

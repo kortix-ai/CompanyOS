@@ -42,8 +42,8 @@ export function CaptureSettingsPane({ accountId }: { accountId: string }) {
 
   return record.isLoading ? (
     <div className="space-y-3">
-      <Skeleton className="h-9 w-80 rounded-md" />
-      <Skeleton className="h-32 rounded-md" />
+      <Skeleton className="h-9 w-80 rounded-lg" />
+      <Skeleton className="h-32 rounded-lg" />
     </div>
   ) : record.isError || !record.data ? (
     <ErrorState

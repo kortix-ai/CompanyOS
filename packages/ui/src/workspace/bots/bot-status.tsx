@@ -71,7 +71,7 @@ export function PixelMarkTile({
       style={{ ...agentMarkVars(slug), ...agentColorVars(color), width: tile, height: tile }}
       className={cn(
         'inline-flex shrink-0 items-center justify-center bg-(--mark-tile)',
-        tile >= 40 ? 'rounded-lg' : tile >= 28 ? 'rounded-md' : 'rounded-sm',
+        tile >= 40 ? 'rounded-xl' : tile >= 28 ? 'rounded-lg' : 'rounded-md',
         agentMarkTileClass(slug),
         className,
       )}
@@ -110,7 +110,7 @@ export function BotMarkTile({
         style={{ width: edge, height: edge }}
         className={cn(
           'bg-sidebar-accent text-foreground inline-flex shrink-0 items-center justify-center',
-          edge >= 40 ? 'rounded-lg' : edge >= 28 ? 'rounded-md' : 'rounded-sm',
+          edge >= 40 ? 'rounded-xl' : edge >= 28 ? 'rounded-lg' : 'rounded-md',
           className,
         )}
       >

@@ -307,7 +307,7 @@ export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
 
       {clientsQuery.isLoading ? (
         <div className="space-y-2">
-          <Skeleton className="h-14 rounded-lg sm:-mx-4" />
+          <Skeleton className="h-14 rounded-xl sm:-mx-4" />
         </div>
       ) : clientsQuery.error ? (
         <ErrorState
@@ -765,7 +765,7 @@ function OAuthAppSheetForm({ accountId, scopesSupported, client }: OAuthAppSheet
           <Label>{tI18nComplete.raw('text0d5644ff52ce')}</Label>
           {/* The sidebar's Connect MCP / Connect your computer block: one
               filled row per scope, a 1px seam between them, outer corners
-              rounded-md and inner corners rounded-sm. No border, no padding. */}
+              rounded-lg and inner corners rounded-md. No border, no padding. */}
           <div className="flex flex-col gap-px">
             {scopesSupported.map((scope) => (
               // The Checkbox's own label IS the row: one fill, one padding.
@@ -777,7 +777,7 @@ function OAuthAppSheetForm({ accountId, scopesSupported, client }: OAuthAppSheet
                 checked={form.scopes.includes(scope)}
                 onCheckedChange={(checked) => toggleScope(scope, checked === true)}
                 disabled={mutation.isPending}
-                className="bg-hover hover:bg-hover has-data-[state=checked]:bg-hover has-data-[state=checked]:hover:bg-hover items-start rounded-sm px-2.5 py-2 first:rounded-t-md last:rounded-b-md [&>button]:mt-px"
+                className="bg-hover hover:bg-hover has-data-[state=checked]:bg-hover has-data-[state=checked]:hover:bg-hover items-start rounded-md px-2.5 py-2 first:rounded-t-lg last:rounded-b-lg [&>button]:mt-px"
                 label={
                   <span className="flex min-w-0 flex-col">
                     <span className="font-medium">{scope}</span>
@@ -795,7 +795,7 @@ function OAuthAppSheetForm({ accountId, scopesSupported, client }: OAuthAppSheet
         </div>
 
         {isEdit ? (
-          <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
+          <div className="flex items-center justify-between gap-4 rounded-lg border px-4 py-3">
             <div className="min-w-0 space-y-0.5">
               <Label htmlFor={fieldId('active')}>
                 {tI18nComplete.raw('text92340695899b')}

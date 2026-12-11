@@ -78,7 +78,7 @@ export function Group({
         <Label>{title}</Label>
         {description ? <p className="text-muted-foreground text-xs">{description}</p> : null}
       </div>
-      <div className="bg-popover divide-border divide-y rounded-md border">{children}</div>
+      <div className="bg-popover divide-border divide-y rounded-lg border">{children}</div>
     </section>
   );
 }
@@ -250,7 +250,7 @@ export function IncludedSection({
               }))
             }
           />
-          <div className="bg-popover mt-3 rounded-md border">
+          <div className="bg-popover mt-3 rounded-lg border">
             <SwitchRow
               title={t('included.memberInclusions')}
               description={t('included.memberInclusionsHint')}

@@ -427,7 +427,7 @@ export function ComposerCard({
       className={cn(
         // The global border (`border`: 0.8px `border-border`), like every other
         // surface. No shadow: it sits in the page, flat.
-        'bg-background relative isolate z-10 w-full rounded-xl border',
+        'bg-background relative isolate z-10 w-full rounded-2xl border',
         // `inline` draws its own even inset (below); the full composer keeps its top band,
         // and so does `inline` while tiles sit above the text.
         collapsed || (inline && attachedFiles.length === 0 && pastes.length === 0) ? 'pt-0' : 'pt-3',
@@ -448,7 +448,7 @@ export function ComposerCard({
         '[[data-composer-tab]+&]:rounded-tl-none',
         // Docked ask: the card sits inset on the muted tray
         // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it.
-        questionActive && 'rounded-lg',
+        questionActive && 'rounded-xl',
       )}
     >
       {/* What the dimmed card is asking for. Without it the drag state said
@@ -459,7 +459,7 @@ export function ComposerCard({
           aria-hidden
           className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center"
         >
-          <span className="text-foreground bg-sidebar/80 rounded-md px-3 py-1.5 text-sm font-medium">
+          <span className="text-foreground bg-sidebar/80 rounded-lg px-3 py-1.5 text-sm font-medium">
             {tHardcodedUi.raw('i18nComplete.text1ab1b095c1ed')}
           </span>
         </div>
@@ -469,7 +469,7 @@ export function ComposerCard({
         <DictationGlow
           active={dictation.phase === 'recording'}
           level={dictation.level}
-          radiusClassName={questionActive ? 'rounded-lg' : 'rounded-xl'}
+          radiusClassName={questionActive ? 'rounded-xl' : 'rounded-2xl'}
         />
       )}
 

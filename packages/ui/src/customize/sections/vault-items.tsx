@@ -133,8 +133,8 @@ export function VaultItemsSection({
 
           {itemsQuery.isLoading ? (
             <div className="space-y-2">
-              <Skeleton className="h-14 rounded-md" />
-              <Skeleton className="h-14 rounded-md" />
+              <Skeleton className="h-14 rounded-lg" />
+              <Skeleton className="h-14 rounded-lg" />
             </div>
           ) : itemsQuery.isError ? (
             <ErrorState
@@ -146,10 +146,10 @@ export function VaultItemsSection({
           ) : items.length === 0 ? (
             <EmptyState size="sm" icon={Key} title={t('vaultEmpty', { vault: vault.label })} />
           ) : (
-            <ul className="bg-popover divide-border divide-y rounded-md border">
+            <ul className="bg-popover divide-border divide-y rounded-lg border">
               {items.map((item) => (
                 <li key={item.id} className="flex items-center gap-3 px-4 py-3">
-                  <div className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
+                  <div className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
                     {item.has_password || item.key ? <Key className="size-4" /> : <Note className="size-4" />}
                   </div>
                   <div className="min-w-0 flex-1 space-y-0.5">

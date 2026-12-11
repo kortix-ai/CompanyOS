@@ -416,7 +416,7 @@ const BANNED_PATTERNS = [
   {
     name: 'SectionCard',
     why: 'A second panel system beside Card.',
-    instead: 'Card, or a bg-popover rounded-md border panel',
+    instead: 'Card, or a bg-popover rounded-lg border panel',
   },
   {
     name: 'List / ListRow',
@@ -583,7 +583,7 @@ function LogoCard({ asset, fmt }: { asset: LogoAsset; fmt: LogoFormat }) {
     <div className="group relative">
       <div
         className={cn(
-          'border-border relative flex aspect-[3/2] items-center justify-center overflow-hidden rounded-md border transition-colors',
+          'border-border relative flex aspect-[3/2] items-center justify-center overflow-hidden rounded-lg border transition-colors',
           isWide ? 'px-6 py-8' : 'p-10',
           asset.dark ? LOGO_GROUND_DARK : LOGO_GROUND_LIGHT,
         )}
@@ -605,7 +605,7 @@ function LogoCard({ asset, fmt }: { asset: LogoAsset; fmt: LogoFormat }) {
         <a
           href={downloadHref}
           download={downloadName}
-          className="bg-hover absolute inset-0 flex cursor-pointer items-center justify-center rounded-md opacity-0 transition-opacity group-hover:opacity-100"
+          className="bg-hover absolute inset-0 flex cursor-pointer items-center justify-center rounded-lg opacity-0 transition-opacity group-hover:opacity-100"
         >
           <span className="bg-background ring-border flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium shadow-sm ring-1">
             <Download className="size-3" /> {downloadFmt.toUpperCase()}
@@ -627,7 +627,7 @@ function SocialCard({ asset }: { asset: SocialAsset }) {
 
   return (
     <div className="group relative">
-      <div className={cn('border-border relative aspect-square overflow-hidden rounded-md border')}>
+      <div className={cn('border-border relative aspect-square overflow-hidden rounded-lg border')}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={asset.pngSrc}
@@ -638,7 +638,7 @@ function SocialCard({ asset }: { asset: SocialAsset }) {
         <a
           href={asset.pngSrc}
           download={downloadName}
-          className="bg-hover absolute inset-0 flex cursor-pointer items-center justify-center rounded-md opacity-0 transition-opacity group-hover:opacity-100"
+          className="bg-hover absolute inset-0 flex cursor-pointer items-center justify-center rounded-lg opacity-0 transition-opacity group-hover:opacity-100"
         >
           <span className="bg-background ring-border flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium shadow-sm ring-1">
             <Download className="size-3" /> PNG
@@ -679,7 +679,7 @@ function WallpaperCard({ wallpaper }: { wallpaper: WallpaperDownload }) {
 
   return (
     <div className="group relative">
-      <div className="border-border relative aspect-video overflow-hidden rounded-md border">
+      <div className="border-border relative aspect-video overflow-hidden rounded-lg border">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={wallpaper.preview}
@@ -952,7 +952,7 @@ function AntiPatternBlock({
 }) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   return (
-    <div className="border-border overflow-hidden rounded-md border">
+    <div className="border-border overflow-hidden rounded-lg border">
       <div className="border-border flex items-center gap-1.5 border-b px-5 py-3">
         <h4 className="text-foreground text-sm font-medium">{title}</h4>
         <InfoHint label={aboutLabel(title)}>{description}</InfoHint>
@@ -965,7 +965,7 @@ function AntiPatternBlock({
               {tHardcodedUi.raw('appHomeDesignSystemPage.line566JsxTextDonAposT')}
             </span>
           </div>
-          <pre className="text-muted-foreground bg-muted max-w-full min-w-0 overflow-x-auto rounded-sm p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+          <pre className="text-muted-foreground bg-muted max-w-full min-w-0 overflow-x-auto rounded-md p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
             {bad}
           </pre>
         </div>
@@ -976,7 +976,7 @@ function AntiPatternBlock({
               {tHardcodedUi.raw('i18nComplete.text30094e0bec00')}
             </span>
           </div>
-          <pre className="text-muted-foreground bg-muted max-w-full min-w-0 overflow-x-auto rounded-sm p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+          <pre className="text-muted-foreground bg-muted max-w-full min-w-0 overflow-x-auto rounded-md p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
             {good}
           </pre>
         </div>
@@ -1405,7 +1405,7 @@ export default function BrandPage() {
                   name={tI18nHardcoded.raw('i18nComplete.text809a706ff256')}
                   about={tI18nHardcoded.raw('i18nComplete.text5ed8e8176c1d')}
                 >
-                  <div className="border-border rounded-md border px-4">
+                  <div className="border-border rounded-lg border px-4">
                     {ACCENTS.map((a) => (
                       <AccentRow
                         key={a.token}
@@ -1552,24 +1552,24 @@ export default function BrandPage() {
                     <div className="mb-6 grid gap-6 sm:grid-cols-2">
                       <div className="space-y-3">
                         <h3 className="text-sm font-medium">In the page</h3>
-                        <div className="bg-popover border-border rounded-md border p-6 text-sm">
+                        <div className="bg-popover border-border rounded-lg border p-6 text-sm">
                           Flat panel · no shadow
                         </div>
                       </div>
                       <div className="space-y-3">
                         <h3 className="text-sm font-medium">Above the page</h3>
-                        <div className="bg-popover border-border rounded-md border p-6 text-sm shadow-xs">
+                        <div className="bg-popover border-border rounded-lg border p-6 text-sm shadow-xs">
                           Floating panel · hairline + shadow-xs
                         </div>
                       </div>
                     </div>
-                    <div className="bg-muted rounded-md p-8">
+                    <div className="bg-muted rounded-lg p-8">
                       <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-3">
                         {SHADOW_SCALE.map((s) => (
                           <div key={s.label} className="flex flex-col gap-3">
                             <div
                               className={cn(
-                                'bg-popover border-border flex h-28 items-center justify-center rounded-md border',
+                                'bg-popover border-border flex h-28 items-center justify-center rounded-lg border',
                                 s.twClass,
                               )}
                             >
@@ -1664,7 +1664,7 @@ export default function BrandPage() {
                     <>
                       {tI18nHardcoded.rich('i18nComplete.textf25fe860a82d', {
                         code: (chunks) => (
-                          <code className="bg-muted rounded-sm px-1 font-mono text-xs">
+                          <code className="bg-muted rounded-md px-1 font-mono text-xs">
                             {chunks}
                           </code>
                         ),
@@ -1822,7 +1822,7 @@ export default function BrandPage() {
                   about={
                     <>
                       {tI18nHardcoded.raw('i18nComplete.text07b547d6911c')}{' '}
-                      <code className="bg-muted rounded-sm px-1 font-mono text-xs">
+                      <code className="bg-muted rounded-md px-1 font-mono text-xs">
                         orientation=&quot;vertical&quot;
                       </code>
                       .
@@ -3126,18 +3126,18 @@ export default function BrandPage() {
                           </Button>
                         </CollapsibleTrigger>
                       </div>
-                      <div className="border-border mt-2 rounded-md border px-4 py-2 text-sm">
+                      <div className="border-border mt-2 rounded-lg border px-4 py-2 text-sm">
                         {tHardcodedUi.raw(
                           'appHomeDesignSystemPage.line1751JsxTextKortixDesignSystem',
                         )}
                       </div>
                       <CollapsibleContent className="mt-2 space-y-2">
-                        <div className="border-border rounded-md border px-4 py-2 text-sm">
+                        <div className="border-border rounded-lg border px-4 py-2 text-sm">
                           {tHardcodedUi.raw(
                             'appHomeDesignSystemPage.line1755JsxTextKortixComponents',
                           )}
                         </div>
-                        <div className="border-border rounded-md border px-4 py-2 text-sm">
+                        <div className="border-border rounded-lg border px-4 py-2 text-sm">
                           {tHardcodedUi.raw('appHomeDesignSystemPage.line1758JsxTextKortixTokens')}
                         </div>
                       </CollapsibleContent>
@@ -3204,11 +3204,11 @@ export default function BrandPage() {
                         )}
                       >
                         <div className="space-y-3">
-                          <Skeleton className="h-10 w-full rounded-2xl" />
+                          <Skeleton className="h-10 w-full rounded-3xl" />
                           <div className="flex gap-3">
-                            <Skeleton className="h-8 w-24 rounded-xl" />
-                            <Skeleton className="h-8 w-32 rounded-xl" />
-                            <Skeleton className="h-8 w-20 rounded-xl" />
+                            <Skeleton className="h-8 w-24 rounded-2xl" />
+                            <Skeleton className="h-8 w-32 rounded-2xl" />
+                            <Skeleton className="h-8 w-20 rounded-2xl" />
                           </div>
                         </div>
                       </SpecRow>
@@ -3532,7 +3532,7 @@ export default function BrandPage() {
                       mode="single"
                       selected={selectedDate}
                       onSelect={setSelectedDate}
-                      className="border-border rounded-lg border"
+                      className="border-border rounded-xl border"
                     />
                   </DemoContainer>
                 </Spec>
@@ -3546,7 +3546,7 @@ export default function BrandPage() {
                   )}
                 >
                   <DemoContainer>
-                    <ScrollArea className="border-border h-48 w-full rounded-md border p-4">
+                    <ScrollArea className="border-border h-48 w-full rounded-lg border p-4">
                       <div className="space-y-2">
                         {Array.from({ length: 20 }, (_, i) => (
                           <div

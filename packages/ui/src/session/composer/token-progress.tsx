@@ -202,7 +202,7 @@ export function ContextUsageCard({
             e.stopPropagation();
             onViewDetails();
           }}
-          className="w-full justify-between rounded-sm px-2.5 text-xs active:scale-[0.97]"
+          className="w-full justify-between rounded-md px-2.5 text-xs active:scale-[0.97]"
         >
           {t('viewDetails')}
           <CaretRightIcon className="text-muted-foreground size-3.5" />

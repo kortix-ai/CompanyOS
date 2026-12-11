@@ -239,7 +239,7 @@ function RowTile({ item, className }: { item: ReviewItem; className?: string }) 
       ) : (
         <span
           className={cn(
-            'flex size-8 items-center justify-center rounded-md',
+            'flex size-8 items-center justify-center rounded-lg',
             pending ? tile.tint : ROW_TILE_NEUTRAL,
           )}
         >
@@ -434,7 +434,7 @@ function ItemRow({
   // back to the trigger that is about to unmount.
   const enteringSelect = useRef(false);
 
-  const rowClass = 'relative flex items-start gap-3 rounded-md px-2.5 py-2.5';
+  const rowClass = 'relative flex items-start gap-3 rounded-lg px-2.5 py-2.5';
 
   // Select mode: the whole row is the option (trigger-list.tsx), with no
   // open button and no menu inside it to steal the click.
@@ -483,7 +483,7 @@ function ItemRow({
         type="button"
         data-row-open
         onClick={onOpen}
-        className="focus-visible:ring-ring min-w-0 flex-1 rounded-sm text-left focus-visible:ring-2 focus-visible:outline-none"
+        className="focus-visible:ring-ring min-w-0 flex-1 rounded-md text-left focus-visible:ring-2 focus-visible:outline-none"
       >
         {body}
       </button>
@@ -562,7 +562,7 @@ function ListSkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <div className="space-y-1 p-1.5">
       {Array.from({ length: rows }).map((_, i) => (
-        <Skeleton key={i} className="h-14 w-full rounded-md" />
+        <Skeleton key={i} className="h-14 w-full rounded-lg" />
       ))}
     </div>
   );
@@ -1514,7 +1514,7 @@ export function ReviewCenter({
   const confirmIds = new Set(bulkIds[confirm.verb]);
   // Every item the verb will decide: which app, what it does, to what, how risky.
   const confirmList = (
-    <ul className="border-border divide-border max-h-72 w-full min-w-0 divide-y overflow-y-auto rounded-lg border">
+    <ul className="border-border divide-border max-h-72 w-full min-w-0 divide-y overflow-y-auto rounded-xl border">
       {selectedItems
         .filter((i) => confirmIds.has(i.id))
         .map((i) => {

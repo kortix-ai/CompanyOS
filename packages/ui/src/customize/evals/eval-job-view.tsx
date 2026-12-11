@@ -227,8 +227,8 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
             <div className="flex flex-col gap-3" aria-busy>
               <Skeleton className="h-7 w-72" />
               <Skeleton className="h-4 w-96" />
-              <Skeleton className="h-16 w-full rounded-lg" />
-              <Skeleton className="h-40 w-full rounded-lg" />
+              <Skeleton className="h-16 w-full rounded-xl" />
+              <Skeleton className="h-40 w-full rounded-xl" />
             </div>
           ) : (
             <>
@@ -450,7 +450,7 @@ function Progress({
             <button
               type="button"
               onClick={() => onShow(tone)}
-              className="text-muted-foreground hover:text-foreground hover:bg-hover flex items-center gap-1.5 rounded-sm px-1.5 py-0.5 transition-colors"
+              className="text-muted-foreground hover:text-foreground hover:bg-hover flex items-center gap-1.5 rounded-md px-1.5 py-0.5 transition-colors"
               aria-label={t('showTrials', { count: counts.get(tone) ?? 0, tone: t(`tone.${tone}`) })}
               data-testid={`evals-bucket-${tone}`}
             >
@@ -855,7 +855,7 @@ function Matrix({
             <li key={tone} className="flex items-center gap-1.5">
               <span
                 className={cn(
-                  'flex size-4 items-center justify-center rounded-sm [&_svg]:size-2.5',
+                  'flex size-4 items-center justify-center rounded-md [&_svg]:size-2.5',
                   CELL[tone].tint,
                 )}
               >
@@ -916,7 +916,7 @@ function Matrix({
                         aria-pressed={selected === trial.trial_id}
                         aria-label={`${task} · ${c.agent} · ${t('attempt', { n: c.attempt })}: ${t(`tone.${tone}`)}`}
                         className={cn(
-                          'hover:ring-ring focus-visible:ring-ring flex size-7 items-center justify-center rounded-sm outline-none hover:ring-1 focus-visible:ring-2',
+                          'hover:ring-ring focus-visible:ring-ring flex size-7 items-center justify-center rounded-md outline-none hover:ring-1 focus-visible:ring-2',
                           CELL[tone].tint,
                           selected === trial.trial_id && 'ring-foreground ring-2',
                         )}
@@ -1032,7 +1032,7 @@ function TrialPanel({
                   <p className="text-muted-foreground text-xs">{t('rewardInvalid')}</p>
                 ) : null}
                 {trial.exception ? (
-                  <div className="bg-kortix-orange/15 flex flex-col gap-1 rounded-md p-3 text-xs" data-testid="evals-trial-error">
+                  <div className="bg-kortix-orange/15 flex flex-col gap-1 rounded-lg p-3 text-xs" data-testid="evals-trial-error">
                     <span className="text-foreground font-medium wrap-break-word">{`${trial.exception.exception_type}: ${trial.exception.exception_message}`}</span>
                     <span className="text-muted-foreground">
                       {t('policy', {
@@ -1148,7 +1148,7 @@ function TrialPanel({
                         <CopyButton code={file.data} label={t('copyFile')} size="sm" className="absolute top-1.5 right-1.5" />
                       ) : null}
                       <pre
-                        className="bg-muted text-foreground max-h-[28rem] overflow-auto rounded-md p-3 pr-10 font-mono text-xs wrap-break-word whitespace-pre-wrap"
+                        className="bg-muted text-foreground max-h-[28rem] overflow-auto rounded-lg p-3 pr-10 font-mono text-xs wrap-break-word whitespace-pre-wrap"
                         data-testid="evals-trial-file"
                       >
                         {file.isLoading ? '…' : (file.data ?? '')}

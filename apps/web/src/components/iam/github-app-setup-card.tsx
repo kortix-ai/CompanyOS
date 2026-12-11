@@ -315,7 +315,7 @@ export function GitHubAppSetupCard() {
           <Skeleton className="h-4 w-32" />
           <Skeleton className="h-3 w-72" />
         </div>
-        <Skeleton className="h-44 w-full rounded-md" />
+        <Skeleton className="h-44 w-full rounded-lg" />
       </div>
     );
   }
@@ -329,7 +329,7 @@ export function GitHubAppSetupCard() {
     return (
       <div className="space-y-4">
         <CardHeading />
-        <div className="bg-popover rounded-md border px-4 py-5">
+        <div className="bg-popover rounded-lg border px-4 py-5">
           <ErrorState
             size="sm"
             title={tI18nComplete.raw('text4d37c559e4b7')}
@@ -410,7 +410,7 @@ export function GitHubAppSetupCard() {
             value={method}
             onValueChange={(value) => setMethod(value as SetupMethod)}
             aria-label={tI18nComplete.raw('text0a53eddc090c')}
-            className="bg-popover divide-border gap-0 divide-y overflow-hidden rounded-md border"
+            className="bg-popover divide-border gap-0 divide-y overflow-hidden rounded-lg border"
           >
             {setupMethods.map((entry) => (
               // Controlled with no `onOpenChange` on purpose: the radio owns
@@ -697,12 +697,12 @@ export function GitHubAppSetupCard() {
           </RadioGroup>
         </div>
       ) : (
-        <div className="bg-popover overflow-hidden rounded-md border">
+        <div className="bg-popover overflow-hidden rounded-lg border">
           {/* Identity: who owns the repositories Kortix is about to create. */}
           <div className="flex items-start gap-3 px-4 py-4">
             <span
               aria-hidden
-              className="bg-muted/40 text-foreground flex size-9 shrink-0 items-center justify-center rounded-sm border"
+              className="bg-muted/40 text-foreground flex size-9 shrink-0 items-center justify-center rounded-md border"
             >
               <Github className="size-5" />
             </span>

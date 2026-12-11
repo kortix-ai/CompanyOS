@@ -71,7 +71,7 @@ export function InlineMetaHint({
             if (event.detail === 0) setOpen(true);
           }}
           aria-expanded={open}
-          className="hover:text-foreground focus-visible:ring-ring rounded-sm text-left focus-visible:ring-2 focus-visible:outline-none"
+          className="hover:text-foreground focus-visible:ring-ring rounded-md text-left focus-visible:ring-2 focus-visible:outline-none"
         >
           {label}
         </button>
@@ -110,7 +110,7 @@ export function InlineMetaTime({
   }).format(value);
   return (
     <Hint label={full} side="top" align="start" alignOffset={0}>
-      <time dateTime={value.toISOString()} tabIndex={0} className="rounded-sm focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none">{children}</time>
+      <time dateTime={value.toISOString()} tabIndex={0} className="rounded-md focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none">{children}</time>
     </Hint>
   );
 }

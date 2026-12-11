@@ -542,7 +542,7 @@ function ElsewhereAsks({ projectId, sessionId, botId }: { projectId: string; ses
 function ClosedComposer() {
   const t = useTranslations('botPage');
   return (
-    <div className="bg-background text-muted-foreground flex min-h-11 items-center justify-center gap-3 rounded-xl border px-3.5 text-sm">
+    <div className="bg-background text-muted-foreground flex min-h-11 items-center justify-center gap-3 rounded-2xl border px-3.5 text-sm">
       <span className="text-pretty">{t('chat.noAccessLine')}</span>
     </div>
   );

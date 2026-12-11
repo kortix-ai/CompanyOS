@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Personalizar barra lateral",
+    "customizeSidebarDescription": "Arrastra los elementos entre los dos grupos.",
+    "resetSidebar": "Restablecer",
+    "reorderItem": "Reordenar {name}",
+    "reorderHint": "Arrastra para reordenar. O pulsa las flechas arriba y abajo; pasar de «Más» oculta el elemento de la barra lateral.",
+    "reorderAnnouncement": "{name}: {group}, posición {position} de {total}",
+    "more": "Más",
+    "inSidebar": "Barra lateral",
+    "underMore": "Más",
+    "sidebarEmpty": "Arrastra un elemento aquí para mostrarlo en la barra lateral.",
+    "moreEmpty": "Arrastra un elemento aquí para moverlo a Más.",
+    "moreCaption": "Los elementos en Más se abren desde el menú Más, bajo la navegación.",
     "goals": "Objetivos",
     "evals": "Evals",
     "referAndEarn": "Referir y Ganar",
@@ -29457,6 +29469,8 @@
       "loadFailed": "No se pudieron cargar los bots",
       "archived": "Archivados",
       "allBots": "Todos los bots",
+      "showBots": "Mostrar bots",
+      "hideBots": "Ocultar bots",
       "showArchived": "Mostrar archivados"
     },
     "home": {

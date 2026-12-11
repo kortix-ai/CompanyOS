@@ -146,7 +146,7 @@ function FileNotFoundState({ filePath }: { filePath: string }) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-      <div className="bg-muted/50 flex h-12 w-12 items-center justify-center rounded-sm">
+      <div className="bg-muted/50 flex h-12 w-12 items-center justify-center rounded-md">
         <FileX className="text-muted-foreground h-6 w-6" />
       </div>
       <p className="text-muted-foreground text-sm font-medium">
@@ -324,7 +324,7 @@ export function FileContentRenderer({
         <ErrorBoundary
           fallback={() => (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-              <div className="bg-destructive/10 flex h-12 w-12 items-center justify-center rounded-sm">
+              <div className="bg-destructive/10 flex h-12 w-12 items-center justify-center rounded-md">
                 <FileWarning className="text-destructive/50 h-6 w-6" />
               </div>
               <p className="text-muted-foreground text-sm font-medium">
@@ -383,7 +383,7 @@ export function FileContentRenderer({
               <FileNotFoundState filePath={filePath} />
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-                <div className="bg-destructive/10 flex h-12 w-12 items-center justify-center rounded-sm">
+                <div className="bg-destructive/10 flex h-12 w-12 items-center justify-center rounded-md">
                   <FileWarning className="text-destructive/50 h-6 w-6" />
                 </div>
                 <p className="text-muted-foreground text-sm font-medium">
@@ -521,7 +521,7 @@ export function FileContentRenderer({
           {/* Audio preview */}
           {isContentReady && fileCategory === 'audio' && blobUrl && (
             <div className="flex h-full flex-col items-center justify-center gap-5 p-8">
-              <div className="bg-muted/50 flex h-14 w-14 items-center justify-center rounded-sm">
+              <div className="bg-muted/50 flex h-14 w-14 items-center justify-center rounded-md">
                 <svg
                   className="text-muted-foreground h-6 w-6"
                   viewBox="0 0 24 24"
@@ -596,7 +596,7 @@ export function FileContentRenderer({
             !isHeicImage &&
             !['pdf', 'docx', 'pptx', 'xlsx', 'sqlite', 'video', 'audio'].includes(fileCategory) && (
               <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-                <div className="bg-muted/50 flex h-12 w-12 items-center justify-center rounded-sm">
+                <div className="bg-muted/50 flex h-12 w-12 items-center justify-center rounded-md">
                   <FileWarning className="text-muted-foreground h-6 w-6" />
                 </div>
                 <p className="text-muted-foreground text-sm">

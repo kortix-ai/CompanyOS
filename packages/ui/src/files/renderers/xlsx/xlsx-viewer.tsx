@@ -533,7 +533,7 @@ export function WorkbookTableHeaderMenu({
           type="button"
           variant="ghost"
           size="icon"
-          className={cn('rounded-sm', triggerProps.className)}
+          className={cn('rounded-md', triggerProps.className)}
           aria-label={tI18nComplete.raw('text0fdefeed5773')}
         >
           {triggerIcon ? triggerIcon : <Ellipsis className="size-3.5" />}
@@ -1102,7 +1102,7 @@ const WorkbookSheetTabsInner = React.memo(function WorkbookSheetTabsInner({
                   }}
                   value={String(index)}
                   size="xs"
-                  className="max-w-48 flex-none rounded-md"
+                  className="max-w-48 flex-none rounded-lg"
                   onMouseEnter={() => handleItemEnter(index)}
                 >
                   <span className="truncate">{sheet.name}</span>
@@ -1115,7 +1115,7 @@ const WorkbookSheetTabsInner = React.memo(function WorkbookSheetTabsInner({
       {typeof document !== 'undefined' && previewSheet && visiblePreviewIndex !== null && previewUrl
         ? createPortal(
             <div
-              className="bg-background/95 duration-fast pointer-events-none fixed translate-y-0 overflow-hidden rounded-lg border opacity-100 shadow-md backdrop-blur-md transition-[opacity,transform]"
+              className="bg-background/95 duration-fast pointer-events-none fixed translate-y-0 overflow-hidden rounded-xl border opacity-100 shadow-md backdrop-blur-md transition-[opacity,transform]"
               style={{
                 left: previewPosition.left,
                 top: previewPosition.top,
@@ -1276,7 +1276,7 @@ export function XlsxWorkbookSurface({
               showImages
               fileTooLargeState={
                 <div className="grid h-full w-full min-w-full place-items-center p-6">
-                  <div className="bg-background max-w-sm rounded-lg border p-4 text-sm">
+                  <div className="bg-background max-w-sm rounded-xl border p-4 text-sm">
                     <p className="font-medium">{tI18nComplete.raw('text8a2819cae213')}</p>
                     <p className="text-muted-foreground mt-1">
                       {tI18nComplete.raw('textd3821f7d63f3')}
@@ -1457,7 +1457,7 @@ function XlsxViewerContent({
           toolbarActions={toolbarActions}
         />
         <div className="bg-muted/30 grid min-h-0 flex-1 place-items-center p-4">
-          <div className="bg-background max-w-md rounded-lg border p-4 text-center text-sm shadow-xs">
+          <div className="bg-background max-w-md rounded-xl border p-4 text-center text-sm shadow-xs">
             <p className="font-medium">{tI18nComplete.raw('text2e15b5a6e45a')}</p>
             <p className="text-muted-foreground mt-1">
               {tI18nComplete.raw('text27acc1f81d66')} <code>src</code>{' '}
@@ -1496,7 +1496,7 @@ function XlsxViewerContent({
           toolbarActions={toolbarActions}
         />
         <div className="bg-muted/30 grid min-h-0 flex-1 place-items-center p-4">
-          <div className="bg-background max-w-md rounded-lg border p-4 text-sm">
+          <div className="bg-background max-w-md rounded-xl border p-4 text-sm">
             <p className="font-medium">{tI18nComplete.raw('texte3190ee3d8a8')}</p>
             <p className="text-muted-foreground mt-1">{loadError}</p>
             <Button

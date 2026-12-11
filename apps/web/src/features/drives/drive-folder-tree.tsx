@@ -103,7 +103,7 @@ function PlaceRow({ icon: Icon, label, active, onClick }: { icon: Glyph; label: 
         onClick={onClick}
         aria-current={active ? 'location' : undefined}
         className={cn(
-          'duration-fast flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm transition-colors',
+          'duration-fast flex h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors',
           active ? 'bg-active text-foreground font-medium' : 'text-foreground hover:bg-hover',
         )}
       >
@@ -153,7 +153,7 @@ function TreeChildren({ parent, ...tree }: TreeProps & { parent: string }) {
   if (list.isLoading || (list.isSuccess && !listed && !held.error)) {
     return (
       <li className="py-1 pl-6">
-        <Skeleton className="h-5 w-3/4 rounded-sm" />
+        <Skeleton className="h-5 w-3/4 rounded-md" />
       </li>
     );
   }
@@ -178,7 +178,7 @@ function TreeChildren({ parent, ...tree }: TreeProps & { parent: string }) {
                   if (tree.current === null) tree.onOpen(parent);
                   openFileWithList(e.path, files, files.indexOf(e.path));
                 }}
-                className="text-foreground hover:bg-hover flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-2 pl-6 text-left text-sm"
+                className="text-foreground hover:bg-hover flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg pr-2 pl-6 text-left text-sm"
               >
                 {getFileIcon(e.name, { className: 'text-muted-foreground size-4 shrink-0' })}
                 <span className="truncate">{e.name}</span>
@@ -227,7 +227,7 @@ function TreeRow({
     <li>
       <div
         className={cn(
-          'duration-fast flex h-7 min-w-0 items-center rounded-md transition-colors',
+          'duration-fast flex h-7 min-w-0 items-center rounded-lg transition-colors',
           active ? 'bg-active text-foreground font-medium' : 'text-foreground hover:bg-hover',
         )}
       >

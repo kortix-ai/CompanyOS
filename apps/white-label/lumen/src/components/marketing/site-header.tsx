@@ -353,7 +353,7 @@ function MenuNote({ k }: { k: MenuKey }) {
   };
   const n = notes[k];
   return (
-    <Link href={n.href} className="group self-start rounded-[4px] bg-paper p-6 transition-colors hover:bg-paper-deep">
+    <Link href={n.href} className="group self-start rounded-sm bg-paper p-6 transition-colors hover:bg-paper-deep">
       <p className="text-[13px] text-muted-foreground">{n.cta}</p>
       <p className="display-xs mt-6">{n.title}</p>
       <p className="mt-2 text-[15px] text-muted-foreground">{n.body}</p>

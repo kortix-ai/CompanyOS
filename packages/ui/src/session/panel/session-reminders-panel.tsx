@@ -118,7 +118,7 @@ function ReminderListRow({
   return (
     <li
       className={cn(
-        'rounded-md',
+        'rounded-lg',
         // One variable paints the row and the clock's dot disc, so the cutout
         // always matches: rest = card, hover = muted at 60% over card, open = muted.
         'bg-(--row-surface) [--row-surface:var(--card)] transition-[background-color] duration-(--duration-fast)',
@@ -132,7 +132,7 @@ function ReminderListRow({
         onClick={onToggle}
         aria-expanded={open}
         data-testid="session-reminder-panel-row"
-        className="flex h-14 w-full items-center gap-3 rounded-md px-3 text-left outline-none"
+        className="flex h-14 w-full items-center gap-3 rounded-lg px-3 text-left outline-none"
       >
         <span className="flex size-5 shrink-0 items-center justify-center">
           <ReminderTile reminder={reminder} />
@@ -188,7 +188,7 @@ export function SessionRemindersPanel({
     return (
       <div className="space-y-1">
         {Array.from({ length: 6 }, (_, index) => (
-          <Skeleton key={index} className="h-14 rounded-md" />
+          <Skeleton key={index} className="h-14 rounded-lg" />
         ))}
       </div>
     );
@@ -264,8 +264,8 @@ export function SessionRemindersPanel({
         </Select>
       </div>
       {shown.length > 0 ? (
-        // The Triggers list's resting panel: `bg-card`, border, `rounded-lg`.
-        <ul className="bg-card border-border flex flex-col rounded-lg border p-1">
+        // The Triggers list's resting panel: `bg-card`, border, `rounded-xl`.
+        <ul className="bg-card border-border flex flex-col rounded-xl border p-1">
           {shown.map((reminder) => (
             <ReminderListRow
               key={reminder.id}

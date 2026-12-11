@@ -850,7 +850,7 @@ export function SessionSiteHeader({
                 variant="secondary"
                 aria-label={shareLabel}
                 onClick={() => setShareOpen(true)}
-                className="cursor-pointer rounded-md active:scale-[0.96]"
+                className="cursor-pointer rounded-lg active:scale-[0.96]"
               >
                 <Share />
                 {tI18nHardcoded.raw('i18nComplete.text29887a5ff984')}

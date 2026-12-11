@@ -329,7 +329,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
                   .filter(Boolean)
                   .join('. ')}
                 className={cn(
-                  'group/workspace hover:bg-sidebar-row relative flex cursor-pointer items-center gap-2 rounded-md px-1',
+                  'group/workspace hover:bg-sidebar-row relative flex cursor-pointer items-center gap-2 rounded-lg px-1',
                   'group-data-[collapsible=icon]:!justify-center group-data-[collapsible=icon]:!gap-0 group-data-[collapsible=icon]:!px-0',
                 )}
               >
@@ -377,7 +377,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
                   </>
                 ) : (
                   <>
-                    <Skeleton className="size-6 shrink-0 rounded-sm py-0" />
+                    <Skeleton className="size-6 shrink-0 rounded-md py-0" />
                     <span className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
                       <Skeleton className="h-3 w-24 py-0" />
                     </span>

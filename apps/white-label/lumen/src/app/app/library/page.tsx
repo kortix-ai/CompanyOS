@@ -109,7 +109,7 @@ export default function LibraryPage() {
           ))
         )}
       </aside>
-      <section className="min-w-0 rounded-xl border border-border bg-card">
+      <section className="min-w-0 rounded-2xl border border-border bg-card">
         {!kind ? (
           <div className="grid min-h-80 place-items-center text-sm text-muted-foreground">
             <span className="flex items-center gap-2"><BookOpenTextIcon className="size-4" /> Choose a playbook or template</span>

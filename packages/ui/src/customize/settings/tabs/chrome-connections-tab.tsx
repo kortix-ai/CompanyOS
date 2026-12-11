@@ -80,7 +80,7 @@ export function ChromeConnectionsTab() {
 
       {connections.isPending ? (
         <div className="space-y-2">
-          <Skeleton className="h-24 rounded-md" />
+          <Skeleton className="h-24 rounded-lg" />
         </div>
       ) : connections.isError ? (
         <ErrorState
@@ -141,7 +141,7 @@ function ChromeEmptyTab() {
       ) : null}
       <ChromeMock />
       {unsupported ? null : (
-        <div className="bg-popover flex flex-col gap-5 rounded-md border px-4 py-5">
+        <div className="bg-popover flex flex-col gap-5 rounded-lg border px-4 py-5">
           <ChromeConnectSteps state={state} showActions={false} />
         </div>
       )}
@@ -205,7 +205,7 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
                   type="button"
                   aria-label={t('rename', { name: displayName })}
                   title={displayName}
-                  className="focus-visible:ring-ring/50 -mx-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 text-left outline-none focus-visible:ring-3"
+                  className="focus-visible:ring-ring/50 -mx-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 text-left outline-none focus-visible:ring-3"
                   onClick={() => setDraft(chrome.name)}
                 >
                   <span className="truncate text-sm font-medium">{displayName}</span>

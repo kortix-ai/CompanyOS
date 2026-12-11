@@ -183,7 +183,7 @@ function CodesTable() {
   const { data: codes, isLoading, isFetching, error } = useAdminCreditCodes();
   const setActive = useAdminSetCreditCodeActive();
 
-  if (isLoading) return <Skeleton className="h-40 w-full rounded-md" />;
+  if (isLoading) return <Skeleton className="h-40 w-full rounded-lg" />;
   if (error) return <BannerAlert variant="destructive" ><BannerAlertDescription>{tI18nComplete('text285d1fb4c107', { value0: error.message })}</BannerAlertDescription></BannerAlert>;
   if (!codes?.length) {
     return (

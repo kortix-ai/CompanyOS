@@ -353,7 +353,7 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
         >
           {vote ? (
             // Voted: the question and the tally in place of its actions, until quorum closes it.
-            <div className="bg-background w-full rounded-lg border px-4 py-3">
+            <div className="bg-background w-full rounded-xl border px-4 py-3">
               <p className="text-sm text-pretty">{question.questions.map((q) => q.question).join(' ')}</p>
               <p className="text-muted-foreground mt-1 text-xs">
                 {vote.votes !== undefined && vote.quorum !== undefined ? tVotes('voted', { votes: vote.votes, quorum: vote.quorum }) : tVotes('voteCounted')}
@@ -379,7 +379,7 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
       {/* The approval card stays mounted to report when it has an ask; its status line and frame show only then. */}
       <div className={cn('w-full', !ask.approvalShown && 'hidden')}>
         {ask.approvalShown ? <NeedsInputStatus ask="approval" /> : null}
-        <div className={cn(ask.approvalShown && 'bg-background rounded-lg border')}>
+        <div className={cn(ask.approvalShown && 'bg-background rounded-xl border')}>
           <SessionApprovalPrompt onDockedChange={ask.setApprovalShown} />
         </div>
       </div>

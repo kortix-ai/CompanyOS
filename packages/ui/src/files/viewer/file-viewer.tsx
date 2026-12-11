@@ -377,7 +377,7 @@ function ViewSwitchButton({
       aria-label={label}
       onClick={onSelect}
       className={cn(
-        'flex size-6 items-center justify-center rounded-sm transition-colors',
+        'flex size-6 items-center justify-center rounded-md transition-colors',
         'focus-visible:ring-ring outline-none focus-visible:ring-2',
         active
           ? 'bg-background text-foreground shadow-xs'

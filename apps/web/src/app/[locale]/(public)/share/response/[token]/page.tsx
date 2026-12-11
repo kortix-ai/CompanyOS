@@ -86,7 +86,7 @@ export default async function PublicResponsePage({ params }: PublicResponseRoute
           }
         />
       }
-      sheetClassName="bg-background border-border relative min-h-0 flex-1 overflow-y-auto rounded-t-md border-x border-t"
+      sheetClassName="bg-background border-border relative min-h-0 flex-1 overflow-y-auto rounded-t-lg border-x border-t"
     >
       <article className="mx-auto w-full max-w-3xl px-6 py-10">
         {respondedOn ? <p className="text-muted-foreground mb-6 text-xs">{respondedOn}</p> : null}

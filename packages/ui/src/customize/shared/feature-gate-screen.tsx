@@ -65,7 +65,7 @@ export function FeatureGateScreen({
   });
 
   return (
-    <div className="bg-popover rounded-md border px-4 py-5">
+    <div className="bg-popover rounded-lg border px-4 py-5">
       {channels ? (
         <ChannelsSwitchDialog
           open={confirming}
@@ -80,7 +80,7 @@ export function FeatureGateScreen({
       ) : null}
       <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="bg-muted/50 flex size-9 shrink-0 items-center justify-center rounded-sm">
+          <span className="bg-muted/50 flex size-9 shrink-0 items-center justify-center rounded-md">
             <FlagIcon className="text-muted-foreground size-5" />
           </span>
           <div className="min-w-0 space-y-1">

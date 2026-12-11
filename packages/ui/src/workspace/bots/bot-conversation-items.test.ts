@@ -613,15 +613,15 @@ describe('replies', () => {
 
 describe('bubbleCorners', () => {
   test('a bubble on its own is round all over', () => {
-    expect(bubbleCorners(0, 1)).toBe('rounded-xl');
+    expect(bubbleCorners(0, 1)).toBe('rounded-2xl');
   });
   test('a run keeps its outer corners round and its joins small', () => {
     expect([0, 1, 2].map((i) => bubbleCorners(i, 3))).toEqual([
-      'rounded-t-xl rounded-b-sm',
-      'rounded-sm',
-      'rounded-t-sm rounded-b-xl',
+      'rounded-t-2xl rounded-b-md',
+      'rounded-md',
+      'rounded-t-md rounded-b-2xl',
     ]);
-    expect([0, 1].map((i) => bubbleCorners(i, 2))).toEqual(['rounded-t-xl rounded-b-sm', 'rounded-t-sm rounded-b-xl']);
+    expect([0, 1].map((i) => bubbleCorners(i, 2))).toEqual(['rounded-t-2xl rounded-b-md', 'rounded-t-md rounded-b-2xl']);
   });
 });
 

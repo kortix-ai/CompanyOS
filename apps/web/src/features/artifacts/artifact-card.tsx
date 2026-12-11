@@ -110,9 +110,9 @@ function useDragSource(drag: LibraryDrag | null) {
 export const CARD = 'group relative flex flex-col gap-3';
 /** The card's well: a soft fill that the item's page sits in, top-aligned and cut off at the bottom. */
 export const CARD_PREVIEW =
-  'bg-secondary group-hover:bg-hover group-focus-within:bg-hover relative aspect-[16/9] overflow-hidden rounded-xl transition-colors';
+  'bg-secondary group-hover:bg-hover group-focus-within:bg-hover relative aspect-[16/9] overflow-hidden rounded-2xl transition-colors';
 /** The page inside the well. */
-const CARD_SHEET = 'bg-background absolute inset-x-[11%] top-[9%] bottom-0 overflow-hidden rounded-t-md border border-b-0';
+const CARD_SHEET = 'bg-background absolute inset-x-[11%] top-[9%] bottom-0 overflow-hidden rounded-t-lg border border-b-0';
 export const CARD_FOOTER = 'flex items-start gap-2 px-1';
 /** A card's ⋯: on the well's top corner, revealed by hover or focus where there is a pointer. */
 export const CARD_ACTIONS =
@@ -129,7 +129,7 @@ const COVER =
  * column widths are fixed, so the columns line up down the list.
  */
 export const LIBRARY_ROW =
-  'group/row hover:bg-hover focus-within:bg-hover relative flex h-14 items-center gap-3 rounded-md px-2 transition-colors duration-(--duration-fast)';
+  'group/row hover:bg-hover focus-within:bg-hover relative flex h-14 items-center gap-3 rounded-lg px-2 transition-colors duration-(--duration-fast)';
 export function CreatingCard() {
   const t = useTranslations('artifacts');
   return (
@@ -459,7 +459,7 @@ export const ArtifactCard = memo(function ArtifactCard({
             href={artifactHref(projectId, artifact.artifact_id)}
             // The card drags, not the link's URL.
             draggable={false}
-            className={cn(COVER, 'text-sm after:rounded-xl')}
+            className={cn(COVER, 'text-sm after:rounded-2xl')}
             // Warm the viewer's reads before the click lands.
             onPointerEnter={warm}
             onFocus={warm}
@@ -546,7 +546,7 @@ export const AppArtifactCard = memo(function AppArtifactCard({
           <button
             type="button"
             onClick={() => onOpen(app.app_id)}
-            className={cn(COVER, 'text-sm after:rounded-xl')}
+            className={cn(COVER, 'text-sm after:rounded-2xl')}
           >
             {app.name}
           </button>
@@ -605,7 +605,7 @@ export const ArtifactRow = memo(function ArtifactRow({
   return (
     <li className={cn(LIBRARY_ROW, drag.dragging && 'opacity-40')} data-kind={kind} {...drag.props}>
       <KindSlot kind={kind} />
-      <Link href={artifactHref(projectId, artifact.artifact_id)} draggable={false} className={cn(COVER, 'min-w-0 flex-1 text-sm after:rounded-md')}>
+      <Link href={artifactHref(projectId, artifact.artifact_id)} draggable={false} className={cn(COVER, 'min-w-0 flex-1 text-sm after:rounded-lg')}>
         {artifact.title}
       </Link>
       <RowCells
@@ -639,7 +639,7 @@ export const AppRow = memo(function AppRow({
       <button
         type="button"
         onClick={() => onOpen(app.app_id)}
-        className={cn(COVER, 'min-w-0 flex-1 text-sm after:rounded-md')}
+        className={cn(COVER, 'min-w-0 flex-1 text-sm after:rounded-lg')}
       >
         {app.name}
       </button>

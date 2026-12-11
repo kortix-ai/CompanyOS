@@ -1156,6 +1156,18 @@ const catalog = {
     }
   },
   "sidebar": {
+    "customizeSidebar": "Customize sidebar",
+    "customizeSidebarDescription": "Drag rows between the two groups.",
+    "resetSidebar": "Reset to default",
+    "reorderItem": "Reorder {name}",
+    "reorderHint": "Drag to reorder. Or press the up and down arrow keys; moving past More hides the row from the sidebar.",
+    "reorderAnnouncement": "{name}: {group}, position {position} of {total}",
+    "more": "More",
+    "inSidebar": "Sidebar",
+    "underMore": "More",
+    "sidebarEmpty": "Drag a row here to show it in the sidebar.",
+    "moreEmpty": "Drag a row here to move it under More.",
+    "moreCaption": "Rows under More open from the More menu, below the nav.",
     "goals": "Goals",
     "evals": "Evals",
     "referAndEarn": "Refer & Earn",
@@ -12455,6 +12467,8 @@ const catalog = {
       "loadFailed": "Could not load bots",
       "archived": "Archived",
       "allBots": "All bots",
+      "showBots": "Show bots",
+      "hideBots": "Hide bots",
       "showArchived": "Show archived"
     },
     "home": {

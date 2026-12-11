@@ -151,7 +151,7 @@ function useViewportFitHeight(mounted: boolean) {
  *
  * The card renders into a dock beside the composer card (`mount.ts`'s
  * `mountDockedMenu`), left-aligned with it. `mb-2.5` lives on the frame so an
- * empty dock contributes no gap. `rounded-lg`, the same radius as the `@`
+ * empty dock contributes no gap. `rounded-xl`, the same radius as the `@`
  * menu, so the two palettes read as one system.
  */
 export function SlashMenu({
@@ -174,7 +174,7 @@ export function SlashMenu({
   // from nowhere.
   if (!sections.length) {
     return (
-      <MenuCard className="mb-2.5 w-[min(22rem,100%)] rounded-lg">
+      <MenuCard className="mb-2.5 w-[min(22rem,100%)] rounded-xl">
         <p role="status" className="text-muted-foreground px-3 py-2.5 text-sm">
           {t('noCommandMatch')}
         </p>
@@ -197,7 +197,7 @@ export function SlashMenu({
       <MenuCard
         cardRef={cardRef}
         style={maxHeight === null ? undefined : { maxHeight: `min(calc(var(--spacing) * 96), ${maxHeight}px)` }}
-        className="flex max-h-96 w-full flex-col rounded-lg"
+        className="flex max-h-96 w-full flex-col rounded-xl"
       >
         <div
           role="listbox"

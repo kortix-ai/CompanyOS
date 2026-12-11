@@ -205,6 +205,7 @@ const SESSION_MENU_TRIGGER_TOUCH_CLASS = cn(
 
 /** The Pinned section's id in the collapsed-sections store: open unless closed. */
 const PINNED_SECTION_ID = 'section:pinned';
+const SPACES_SECTION_ID = 'section:spaces';
 /** The whole Sessions list, collapsed from its header (same store as the sections). */
 const SESSIONS_SECTION_ID = 'section:sessions';
 
@@ -788,6 +789,47 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
     );
   }
 
+  // The spaces and a space being named: under the Spaces heading, or bare in the Spaces panel.
+  const spacesBody = (
+    <>
+      {!hideSpaces && groups.length > 0 && (
+        <SessionGroupSections
+          projectId={projectId}
+          groups={groups}
+          labels={labels}
+          collapsedSectionIds={collapsedSectionIds}
+          onToggleSection={(sectionId) => toggleSectionCollapsed(projectId, sectionId)}
+          passesFacets={passesFacets}
+          renderNode={(session) => renderSessionNode(session, false)}
+          actions={groupActions}
+          onRename={setGroupToRename}
+          onNewGroup={() => setGroupCreate({ fileSessionId: null })}
+          onCollapseOthers={(groupId) => {
+            // A space's id in the set means open: keep every other section's state, and only this space open.
+            const spaceIds = new Set(groups.map((group) => sessionGroupSectionId(group.group_id)));
+            collapseAllSections(projectId, [
+              ...Array.from(collapsedSectionIds).filter((id) => !spaceIds.has(id)),
+              sessionGroupSectionId(groupId),
+            ]);
+          }}
+        />
+      )}
+      {groupsEnabled && groupCreate && (
+        // A new group is named in place, at the end of the groups: no dialog.
+        <NewSessionGroupRow
+          projectId={projectId}
+          defaultName={nextSessionGroupName(groups, tGroups('newGroup'))}
+          onDone={(group) => {
+            const fileSessionId = groupCreate.fileSessionId;
+            setGroupCreate(null);
+            // The row whose "New group…" opened it goes in.
+            if (group && fileSessionId) void groupActions.move(fileSessionId, group.group_id);
+          }}
+        />
+      )}
+    </>
+  );
+
   return (
     <div
       className={cn(
@@ -802,43 +844,17 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
       {listsReady && (spacesOnly || pinnedQuery.sessions.length > 0 || pinnedQuery.hasNextPage || groupsEnabled || (!hideSpaces && groups.length > 0) || groupCreate) && (
         <div className={cn('min-h-0 space-y-px overflow-y-auto', spacesOnly ? 'flex-1' : 'max-h-[50%] shrink-0')}>
           {/* Spaces only: the panel's title row carries Spaces, All spaces and New space. */}
-          {groupsEnabled && !spacesOnly && (
-            <SpacesHeading projectId={projectId} onNew={() => setGroupCreate({ fileSessionId: null })} />
-          )}
-          {!hideSpaces && groups.length > 0 && (
-            <SessionGroupSections
+          {groupsEnabled && !spacesOnly ? (
+            <SpacesHeading
               projectId={projectId}
-              groups={groups}
-              labels={labels}
-              collapsedSectionIds={collapsedSectionIds}
-              onToggleSection={(sectionId) => toggleSectionCollapsed(projectId, sectionId)}
-              passesFacets={passesFacets}
-              renderNode={(session) => renderSessionNode(session, false)}
-              actions={groupActions}
-              onRename={setGroupToRename}
-              onNewGroup={() => setGroupCreate({ fileSessionId: null })}
-              onCollapseOthers={(groupId) => {
-                // A space's id in the set means open: keep every other section's state, and only this space open.
-                const spaceIds = new Set(groups.map((group) => sessionGroupSectionId(group.group_id)));
-                collapseAllSections(projectId, [
-                  ...Array.from(collapsedSectionIds).filter((id) => !spaceIds.has(id)),
-                  sessionGroupSectionId(groupId),
-                ]);
-              }}
-            />
-          )}
-          {groupsEnabled && groupCreate && (
-            // A new group is named in place, at the end of the groups: no dialog.
-            <NewSessionGroupRow
-              projectId={projectId}
-              defaultName={nextSessionGroupName(groups, tGroups('newGroup'))}
-              onDone={(group) => {
-                const fileSessionId = groupCreate.fileSessionId;
-                setGroupCreate(null);
-                // The row whose "New group…" opened it goes in.
-                if (group && fileSessionId) void groupActions.move(fileSessionId, group.group_id);
-              }}
-            />
+              open={!collapsedSectionIds.has(SPACES_SECTION_ID)}
+              onToggle={() => toggleSectionCollapsed(projectId, SPACES_SECTION_ID)}
+              onNew={() => setGroupCreate({ fileSessionId: null })}
+            >
+              {spacesBody}
+            </SpacesHeading>
+          ) : (
+            spacesBody
           )}
           {spacesOnly ? null : (
           <StarterSection
@@ -988,7 +1004,7 @@ function SessionListHeader({
   return (
     <div
       className={cn(
-        'group/sessions-header hover:bg-sidebar-row flex w-full shrink-0 flex-row items-center gap-1 rounded-md px-2 transition-colors',
+        'group/sessions-header hover:bg-sidebar-row flex w-full shrink-0 flex-row items-center gap-1 rounded-lg px-2 transition-colors',
         SESSION_ROW_HEIGHT_CLASS,
       )}
     >
@@ -1114,7 +1130,7 @@ function SessionListSection({
       <DisclosureTrigger>
         <div
           className={cn(
-            'group/section-header text-muted-foreground hover:bg-sidebar-row hover:text-sidebar-foreground flex cursor-pointer items-center gap-1 rounded-md px-2 text-sm font-medium transition-colors',
+            'group/section-header text-muted-foreground hover:bg-sidebar-row hover:text-sidebar-foreground flex cursor-pointer items-center gap-1 rounded-lg px-2 text-sm font-medium transition-colors',
             SESSION_ROW_HEIGHT_CLASS,
           )}
         >
@@ -1230,7 +1246,7 @@ function ChildRunsToggle({
         if (event.key === 'Enter' || event.key === ' ') toggle(event);
       }}
       className={cn(
-        'flex shrink-0 items-center gap-0.5 rounded-sm',
+        'flex shrink-0 items-center gap-0.5 rounded-md',
         open ? 'text-sidebar-foreground' : 'text-muted-foreground hover:text-sidebar-foreground',
         'focus-visible:ring-kortix-base focus-visible:ring-[0.6px] focus-visible:outline-none',
         // At rest the count ends on the row's edge, the column every badge,
@@ -1288,7 +1304,7 @@ function StarterSection({
       <DisclosureTrigger>
         <div
           className={cn(
-            'group/section-header text-muted-foreground hover:bg-sidebar-row hover:text-sidebar-foreground flex cursor-pointer items-center gap-1 rounded-md px-2 text-sm font-medium transition-colors',
+            'group/section-header text-muted-foreground hover:bg-sidebar-row hover:text-sidebar-foreground flex cursor-pointer items-center gap-1 rounded-lg px-2 text-sm font-medium transition-colors',
             SESSION_ROW_HEIGHT_CLASS,
           )}
         >
@@ -1583,7 +1599,7 @@ function ProjectSessionRow({
       // in 23 with 1 spawned session. The count toggle names itself.
       aria-label={displayTitle}
       aria-describedby={descriptionId}
-      className="focus-visible:ring-kortix-base flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-md py-1 focus-visible:ring-[0.6px] focus-visible:outline-none"
+      className="focus-visible:ring-kortix-base flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-lg py-1 focus-visible:ring-[0.6px] focus-visible:outline-none"
     >
       <div className="size-4 shrink-0">
         <SessionLeadingMark
@@ -1677,7 +1693,7 @@ function ProjectSessionRow({
           // fill ease for 150ms while the fade snapped, which read as a flicker.
           // Paint with the variable (not bg-card + a different surface token) so
           // the end fade can never disagree with the row fill.
-          'relative flex h-8 cursor-pointer items-center gap-2 rounded-md px-2 transition-none',
+          'relative flex h-8 cursor-pointer items-center gap-2 rounded-lg px-2 transition-none',
           isActive
             ? 'text-sidebar-foreground bg-(--session-row-surface) font-medium [--session-row-surface:var(--sidebar-row)]'
             : 'text-muted-foreground hover:text-sidebar-foreground bg-(--session-row-surface) [--session-row-surface:var(--background)] hover:[--session-row-surface:var(--sidebar-row)]',
@@ -1924,7 +1940,7 @@ function FirstChatRow({ projectId, isActive }: { projectId: string; isActive: bo
       href={firstChatHref(projectId)}
       aria-current={isActive ? 'page' : undefined}
       className={cn(
-        'flex h-8 items-center gap-2 rounded-md px-2 transition-none',
+        'flex h-8 items-center gap-2 rounded-lg px-2 transition-none',
         'focus-visible:ring-kortix-base focus-visible:ring-[0.6px] focus-visible:outline-none',
         isActive
           ? 'bg-sidebar-row text-sidebar-foreground'
@@ -1957,7 +1973,7 @@ function SubAgentConnector() {
   return (
     <span
       aria-hidden
-      className="border-border pointer-events-none absolute top-0 left-0 h-4 rounded-bl-md border-b-2 border-l-2"
+      className="border-border pointer-events-none absolute top-0 left-0 h-4 rounded-bl-lg border-b-2 border-l-2"
       style={{ width: SUB_AGENT_CONNECTOR_RUN }}
     />
   );
@@ -1989,7 +2005,7 @@ function ProjectSubsessionRow({
       <HoverPrefetchLink href={href} className="block">
         <div
           className={cn(
-            'flex h-8 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm',
+            'flex h-8 cursor-pointer items-center gap-2 rounded-xl px-2 text-sm',
             isActive ? 'bg-sidebar-accent text-sidebar-foreground font-medium' : '',
           )}
         >

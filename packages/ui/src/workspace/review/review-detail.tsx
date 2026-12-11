@@ -83,7 +83,7 @@ export interface ReviewActions {
 /** A muted bordered panel — the friendly content surface. */
 function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn('bg-popover rounded-md border px-4 py-3.5', className)}>{children}</div>
+    <div className={cn('bg-popover rounded-lg border px-4 py-3.5', className)}>{children}</div>
   );
 }
 
@@ -244,11 +244,11 @@ function ApprovalActionRow({
   const args = action.argsPreview ?? [];
   const busy = !!pending;
   return (
-    <div className="bg-popover rounded-md border px-4 py-3">
+    <div className="bg-popover rounded-lg border px-4 py-3">
       <div className="flex items-start gap-3">
         <span
           className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-sm',
+            'flex size-9 shrink-0 items-center justify-center rounded-md',
             safe ? 'bg-kortix-green/15' : 'bg-kortix-orange/15',
           )}
         >
@@ -379,7 +379,7 @@ function ApprovalBody({
               ))}
             </div>
             {wholeItem && decides && (
-              <div className="bg-popover flex items-center justify-between gap-3 rounded-md border px-4 py-3">
+              <div className="bg-popover flex items-center justify-between gap-3 rounded-lg border px-4 py-3">
                 <p className="text-muted-foreground min-w-0 text-sm text-pretty">
                   {tI18nComplete.raw('text91273d498d36')} {list.length}{' '}
                   {tI18nComplete.raw('text9a24d7803caa')}
@@ -465,7 +465,7 @@ function OutputFileRow({
         <button
           type="button"
           onClick={() => useFilePreviewStore.getState().openPreview(file.path)}
-          className="hover:bg-hover duration-fast focus-visible:ring-ring flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          className="hover:bg-hover duration-fast focus-visible:ring-ring flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
         >
           {body}
         </button>
@@ -509,7 +509,7 @@ export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output
       {media ? (
         // A video takes a 16:9 box: the inline card's fixed height bars a
         // landscape cut top and bottom, worst on a phone.
-        <div className={cn('overflow-hidden rounded-md border', video && 'aspect-video')}>
+        <div className={cn('overflow-hidden rounded-lg border', video && 'aspect-video')}>
           <ShowContentRenderer type="file" path={media.path} fill={video} />
         </div>
       ) : null}
@@ -576,7 +576,7 @@ function DecisionBody({
                 onClose();
               }}
               className={cn(
-                'focus-visible:ring-kortix-blue w-full rounded-md border px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
+                'focus-visible:ring-kortix-blue w-full rounded-lg border px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
                 opt.recommended ? 'border-primary/40 bg-primary/[0.03]' : 'bg-popover',
                 !locked && 'hover:border-primary/40 hover:bg-primary/[0.05] active:scale-[0.99]',
                 locked && 'opacity-60',
@@ -618,7 +618,7 @@ function BatchBody({ item }: { item: Extract<ReviewItem, { kind: 'batch' }> }) {
           {children.length} {tI18nComplete.raw('texte97caf2c8a6f')} {needsReview}{' '}
           {tI18nComplete.raw('text967458798444')}
         </SectionLabel>
-        <ul className="bg-popover divide-border max-h-72 divide-y overflow-y-auto rounded-md border">
+        <ul className="bg-popover divide-border max-h-72 divide-y overflow-y-auto rounded-lg border">
           {children.map((c) => (
             <li key={c.id} className="flex items-center gap-2.5 px-4 py-2">
               {c.status === 'done' ? (
@@ -656,7 +656,7 @@ function FeedbackComposer({
     ref.current?.focus();
   }, []);
   return (
-    <div className="bg-popover space-y-2 rounded-md border px-4 py-3">
+    <div className="bg-popover space-y-2 rounded-lg border px-4 py-3">
       <textarea
         ref={ref}
         value={text}
@@ -1012,7 +1012,7 @@ export function ReviewDetail({
         <ClosePaneButton onClick={onBack} part="back" />
         <span
           className={cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-sm',
+            'flex size-6 shrink-0 items-center justify-center rounded-md',
             item.status === 'needs_you' ? tile.tint : ROW_TILE_NEUTRAL,
           )}
         >

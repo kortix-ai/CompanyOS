@@ -121,7 +121,7 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
 function ContractFacts({ contract }: { contract: AdminEnterpriseContract }) {
   const t = useI18nTranslations('hardcodedUi.i18nComplete');
   return (
-    <div className="border-border divide-border grid grid-cols-1 divide-y rounded-md border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+    <div className="border-border divide-border grid grid-cols-1 divide-y rounded-lg border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
       <Fact label={t.raw('text73035f159d4d')} value={usd.format(contract.licenseUsd)} />
       <Fact label={t.raw('text7b790708ff1b')} value={collectionLabel(t, contract.collection)} />
       <Fact
@@ -252,7 +252,7 @@ export function EnterpriseContractCard({ account }: { account: AdminAccount }) {
   }
 
   return (
-    <div className="border-border bg-popover space-y-4 rounded-md border p-4">
+    <div className="border-border bg-popover space-y-4 rounded-lg border p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-foreground text-sm font-medium">{t.raw('text3fbe5ed156f1')}</div>
@@ -441,7 +441,7 @@ export function EnterpriseContractCard({ account }: { account: AdminAccount }) {
       {contracts.length > 0 && (
         <div className="border-border space-y-2 border-t pt-4">
           <div className="text-foreground text-sm font-medium">{t.raw('text0e7696009337')}</div>
-          <div className="border-border divide-border divide-y rounded-md border text-xs">
+          <div className="border-border divide-border divide-y rounded-lg border text-xs">
             {contracts.map((c) => (
               <div
                 key={c.id}

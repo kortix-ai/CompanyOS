@@ -220,12 +220,12 @@ function FileRow({ projectId, entry }: { projectId: string; entry: DriveEntry })
   const Glyph = isDir ? FolderSimpleIcon : FileTextIcon;
   const name = <span className="text-foreground min-w-0 flex-1 truncate text-sm">{entry.name}</span>;
   return (
-    <li className="hover:bg-hover duration-fast relative flex h-8 items-center gap-2 rounded-md px-2.5 transition-colors">
+    <li className="hover:bg-hover duration-fast relative flex h-8 items-center gap-2 rounded-lg px-2.5 transition-colors">
       <Glyph aria-hidden className="text-muted-foreground size-4 shrink-0" />
       {href ? (
         <Link
           href={href}
-          className="focus-visible:after:ring-ring flex min-w-0 flex-1 outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2"
+          className="focus-visible:after:ring-ring flex min-w-0 flex-1 outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2"
         >
           {name}
         </Link>

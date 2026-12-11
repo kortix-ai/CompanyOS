@@ -146,7 +146,7 @@ function ViewAll({ href }: { href: string | null }) {
 }
 
 function Rows({ children }: { children: ReactNode }) {
-  return <ul className="border-border divide-border flex flex-col divide-y rounded-md border">{children}</ul>;
+  return <ul className="border-border divide-border flex flex-col divide-y rounded-lg border">{children}</ul>;
 }
 
 function Row({ href, mark, meta, children }: { href: string | null; mark?: ReactNode; meta?: ReactNode; children: ReactNode }) {
@@ -175,7 +175,7 @@ function LoadingRows() {
   return (
     <div className="flex flex-col gap-2">
       {[0, 1, 2].map((i) => (
-        <Skeleton key={i} className="h-10 w-full rounded-md" />
+        <Skeleton key={i} className="h-10 w-full rounded-lg" />
       ))}
     </div>
   );
@@ -391,7 +391,7 @@ export function AppTab({ projectId, slug, missingAction }: { projectId: string; 
   const app = apps.data?.find((candidate) => candidate.slug === slug);
   const live = !!app && !!app.active_deployment_id && appCan(app, 'preview') && app.viewer_can_access !== false;
   const access = useAppAccess(projectId, live && app ? app.app_id : null, { policy: false, session: live });
-  if (apps.isLoading) return <Centered><Skeleton className="h-64 w-full max-w-4xl rounded-md" /></Centered>;
+  if (apps.isLoading) return <Centered><Skeleton className="h-64 w-full max-w-4xl rounded-lg" /></Centered>;
   if (!app) {
     return (
       <Centered>
@@ -415,7 +415,7 @@ export function ArtifactTab({ projectId, artifactId, missingAction }: { projectI
   const t = useTranslations('spaces');
   const artifact = useArtifact(projectId, artifactId);
   const href = uiRoutes().artifacts(projectId);
-  if (artifact.isLoading) return <Centered><Skeleton className="h-64 w-full max-w-4xl rounded-md" /></Centered>;
+  if (artifact.isLoading) return <Centered><Skeleton className="h-64 w-full max-w-4xl rounded-lg" /></Centered>;
   if (!artifact.data) {
     return (
       <Centered>

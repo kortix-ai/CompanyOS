@@ -363,7 +363,7 @@ export function CapabilityLibrary({
     <EditorList>
       {[0, 1, 2, 3].map((i) => (
         <li key={i} className="flex min-h-12 items-center gap-3 px-4 py-2">
-          <Skeleton className="h-4 w-40 rounded-sm" />
+          <Skeleton className="h-4 w-40 rounded-md" />
         </li>
       ))}
     </EditorList>

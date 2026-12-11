@@ -116,7 +116,7 @@ export function WorkspaceMenuSection({
         {directory.loading ? (
           <div className="space-y-1 p-1">
             {Array.from({ length: 3 }, (_, i) => (
-              <Skeleton key={i} className="h-7 rounded-md" />
+              <Skeleton key={i} className="h-7 rounded-lg" />
             ))}
           </div>
         ) : visible.length === 0 && query.trim() ? (

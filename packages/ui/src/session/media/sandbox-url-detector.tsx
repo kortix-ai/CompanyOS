@@ -130,7 +130,7 @@ function InlineIframePreview({ proxyUrl, port }: { proxyUrl: string; port: numbe
   return (
     <div
       className={cn(
-        'border-border mt-2 overflow-hidden rounded-md border transition-colors duration-200',
+        'border-border mt-2 overflow-hidden rounded-lg border transition-colors duration-200',
         expanded ? 'h-[480px]' : 'h-[280px]',
       )}
     >
@@ -357,7 +357,7 @@ export function CodeBlockEndpoints({ content, className }: CodeBlockEndpointsPro
   return (
     <div
       className={cn(
-        'bg-secondary flex flex-col divide-y overflow-hidden rounded-md border border-t',
+        'bg-secondary flex flex-col divide-y overflow-hidden rounded-lg border border-t',
         className,
       )}
     >

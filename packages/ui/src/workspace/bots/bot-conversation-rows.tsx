@@ -220,14 +220,14 @@ function BotItem({
     if (results.length > 0)
       return (
         <div className={cn('flex w-full flex-col gap-1', BUBBLE_WIDTH)}>
-          <div className={cn('w-full rounded-xl *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', entering && ENTER)}>
+          <div className={cn('w-full rounded-2xl *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', entering && ENTER)}>
             <ResultCards calls={viewer} runtimeSessionId={runtimeSessionId} />
           </div>
           <ResultItems items={results} shape={shape} entering={entering} />
         </div>
       );
     return (
-      // The card takes its run's corners like a bubble (joins tight, outer corners round), not its own `rounded-lg`.
+      // The card takes its run's corners like a bubble (joins tight, outer corners round), not its own `rounded-xl`.
       <div className={cn('w-full *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', shape, BUBBLE_WIDTH, entering && ENTER)}>
         <ResultCards calls={item.calls} runtimeSessionId={runtimeSessionId} />
       </div>
@@ -270,6 +270,7 @@ function BotItem({
           workHref={workHref}
           onReply={onReply ? () => onReply(item) : undefined}
           time={<FullTime at={item.at} />}
+          at={item.at}
         />
       )}
     </div>
@@ -367,7 +368,7 @@ function PersonItem({
   const own = align === 'end';
   // The bubble's inner edge: `ml-0` on the right (own), `mr-0` on the left (someone else's).
   const edge = own ? 'ml-0' : 'mr-0';
-  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} />;
+  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} at={item.at} side={own ? 'end' : 'start'} />;
   const bubble = quote || text;
   return (
     <div className={cn('group/message flex w-full items-center gap-1', own && 'justify-end', entering && ENTER)}>
@@ -416,10 +417,10 @@ function PersonBubble({
     <Bubble align={align} className={cn(edge, 'flex flex-col gap-0.5 p-1 pb-1.5', shape, width)}>
       <blockquote
         className={cn(
-          'bg-background min-w-0 rounded-b-sm px-2 py-1',
+          'bg-background min-w-0 rounded-b-md px-2 py-1',
           // Concentric with the bubble: its top radius minus the p-1 inset (xl 14px → lg 10px,
           // a run's 6px join → xs 2px).
-          shape.includes('rounded-t-sm') || shape === 'rounded-sm' ? 'rounded-t-xs' : 'rounded-t-lg',
+          shape.includes('rounded-t-md') || shape === 'rounded-md' ? 'rounded-t-xs' : 'rounded-t-xl',
         )}
       >
         <p className="text-muted-foreground truncate text-xs leading-5">{quote.replace(/\s+/g, ' ')}</p>
@@ -449,7 +450,7 @@ function ResultItems({ items, shape, entering }: { items: BotMediaItem[]; shape:
             className={cn('rounded-none border-0 px-3 py-2.5', open && 'hover:bg-hover cursor-pointer')}
             onClick={open}
           >
-            <ItemMedia variant="icon" className="text-muted-foreground rounded-md">
+            <ItemMedia variant="icon" className="text-muted-foreground rounded-lg">
               {shownResultGlyph(result)}
             </ItemMedia>
             <ItemContent className="min-w-0 gap-0.5">

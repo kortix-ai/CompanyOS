@@ -158,15 +158,15 @@ function ShowLinkCard({ url, title, description }: { url: string; title: string;
       target="_blank"
       rel="noopener noreferrer"
       data-testid="show-link-card"
-      className="group border-border bg-card hover:bg-hover flex w-full max-w-xl items-start gap-3 rounded-lg border p-4 transition-colors"
+      className="group border-border bg-card hover:bg-hover flex w-full max-w-xl items-start gap-3 rounded-xl border p-4 transition-colors"
     >
-      <span className="bg-muted flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md">
+      <span className="bg-muted flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg">
         {favicon && !faviconFailed ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
             src={favicon}
             alt=""
-            className="size-5 rounded-sm"
+            className="size-5 rounded-md"
             onError={() => setFaviconFailed(true)}
           />
         ) : (
@@ -265,7 +265,7 @@ function LoadError({ message }: { message: string }) {
 function FileCard({ title, fileName, path }: { title?: string; fileName: string; path: string }) {
   return (
     <div className="flex items-center gap-4 px-5 py-5">
-      <div className="bg-muted/20 flex size-12 items-center justify-center rounded-xl">
+      <div className="bg-muted/20 flex size-12 items-center justify-center rounded-2xl">
         <FileText className="text-muted-foreground size-6" />
       </div>
       <div className="min-w-0 flex-1">
@@ -537,7 +537,7 @@ export function ShowContentRenderer({
       const name = fp.split('/').pop() || fp;
       return (
         <div className="flex h-full items-center gap-4 px-5 py-5">
-          <div className="bg-muted/20 flex size-12 items-center justify-center rounded-xl">
+          <div className="bg-muted/20 flex size-12 items-center justify-center rounded-2xl">
             <FileText className="text-muted-foreground size-6" />
           </div>
           <div className="min-w-0 flex-1">
@@ -736,7 +736,7 @@ export function ShowContentRenderer({
             fill ? 'h-full' : 'py-10',
           )}
         >
-          <div className="bg-muted/50 flex h-14 w-14 items-center justify-center rounded-2xl">
+          <div className="bg-muted/50 flex h-14 w-14 items-center justify-center rounded-3xl">
             <Music className="text-muted-foreground size-6" />
           </div>
           {(title || fileName) && (
@@ -1408,7 +1408,7 @@ export function ShowCarousel({
                     )}
                     aria-current={i === currentIndex ? 'true' : undefined}
                     className={cn(
-                      'shrink-0 rounded-md px-2 py-1 text-xs font-medium',
+                      'shrink-0 rounded-lg px-2 py-1 text-xs font-medium',
                       'transition-[background-color,color,transform] active:scale-[0.96]',
                       i === currentIndex
                         ? 'bg-foreground/10 text-foreground'

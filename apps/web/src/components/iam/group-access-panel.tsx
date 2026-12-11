@@ -634,7 +634,7 @@ function GroupMembersCard({
       {membersQuery.isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="h-[58px] w-full rounded-md" />
+            <Skeleton key={i} className="h-[58px] w-full rounded-lg" />
           ))}
         </div>
       ) : (
@@ -867,7 +867,7 @@ function GroupProjectAccessCard({
   return (
     <>
       {grantsQuery.isLoading ? (
-        <Skeleton className="h-[58px] w-full rounded-md" />
+        <Skeleton className="h-[58px] w-full rounded-lg" />
       ) : grantsQuery.isError ? (
         <ErrorState
           size="sm"

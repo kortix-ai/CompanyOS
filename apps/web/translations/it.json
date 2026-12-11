@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Personalizza barra laterale",
+    "customizeSidebarDescription": "Trascina gli elementi tra i due gruppi.",
+    "resetSidebar": "Ripristina predefiniti",
+    "reorderItem": "Riordina {name}",
+    "reorderHint": "Trascina per riordinare. Oppure usa i tasti freccia su e giù; superare «Altro» nasconde l'elemento dalla barra laterale.",
+    "reorderAnnouncement": "{name}: {group}, posizione {position} di {total}",
+    "more": "Altro",
+    "inSidebar": "Barra laterale",
+    "underMore": "Altro",
+    "sidebarEmpty": "Trascina qui un elemento per mostrarlo nella barra laterale.",
+    "moreEmpty": "Trascina qui un elemento per spostarlo in Altro.",
+    "moreCaption": "Gli elementi in Altro si aprono dal menu Altro, sotto la navigazione.",
     "goals": "Obiettivi",
     "evals": "Evals",
     "referAndEarn": "Invita e Guadagna",
@@ -29457,6 +29469,8 @@
       "loadFailed": "Impossibile caricare i bot",
       "archived": "Archiviati",
       "allBots": "Tutti i bot",
+      "showBots": "Mostra bot",
+      "hideBots": "Nascondi bot",
       "showArchived": "Mostra archiviati"
     },
     "home": {

@@ -74,7 +74,7 @@ export function ConnectorTable({ projectId, connectors }: { projectId: string; c
   const agentCount = access.agents.length;
 
   return (
-    <div className={`${TRACKS} bg-popover overflow-hidden rounded-md border`} role="table" aria-label={t('label')} data-testid="connector-table">
+    <div className={`${TRACKS} bg-popover overflow-hidden rounded-lg border`} role="table" aria-label={t('label')} data-testid="connector-table">
       <div role="row" className={`${ROW} text-muted-foreground border-b py-2 text-xs`}>
         <span role="columnheader">{t('connector')}</span>
         <span role="columnheader">{t('accounts')}</span>

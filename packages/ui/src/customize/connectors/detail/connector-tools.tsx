@@ -577,7 +577,7 @@ export function ConnectorTools({
         ) : listQuery.isLoading ? (
           <div className="space-y-2">
             {[0, 1, 2].map((row) => (
-              <Skeleton key={row} className="h-12 rounded-md" />
+              <Skeleton key={row} className="h-12 rounded-lg" />
             ))}
           </div>
         ) : null
@@ -616,7 +616,7 @@ export function ConnectorTools({
       {part === 'agents' ? null : listQuery.isPending ? (
         <div className="space-y-2">
           {[0, 1, 2].map((row) => (
-            <Skeleton key={row} className="h-14 rounded-md" />
+            <Skeleton key={row} className="h-14 rounded-lg" />
           ))}
         </div>
       ) : listQuery.isError ? (

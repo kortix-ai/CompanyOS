@@ -527,7 +527,7 @@ const LogRow = forwardRef<
       onMouseMove={onHover}
       data-slot="log-row"
       className={cn(
-        'relative flex h-10 w-full shrink-0 scroll-mt-10 items-center gap-3 rounded-md px-3 text-left text-xs',
+        'relative flex h-10 w-full shrink-0 scroll-mt-10 items-center gap-3 rounded-lg px-3 text-left text-xs',
         'transition-[background-color] duration-(--duration-normal)',
         selected ? 'bg-muted' : focused ? 'bg-muted/60' : 'hover:bg-muted/60',
       )}
@@ -537,7 +537,7 @@ const LogRow = forwardRef<
         onClick={onClick}
         aria-current={selected ? 'true' : undefined}
         aria-label={`${logTitle(row)} · ${fmtTime(row.created_at)}`}
-        className="focus-visible:ring-ring absolute inset-0 rounded-md focus-visible:ring-2 focus-visible:outline-none"
+        className="focus-visible:ring-ring absolute inset-0 rounded-lg focus-visible:ring-2 focus-visible:outline-none"
       />
       <StatusMark ok={row.ok} status={row.status} />
       <span className="pointer-events-none flex min-w-0 flex-1 items-baseline gap-2">
@@ -645,7 +645,7 @@ function PayloadCode({ value }: { value: unknown }) {
   const { text, language } = useMemo(() => formatPayload(value), [value]);
   return (
     <div className="relative">
-      <pre className="bg-muted text-foreground max-h-96 overflow-auto rounded-md px-3.5 py-3 pr-12 font-mono text-xs leading-normal [&_code]:text-xs">
+      <pre className="bg-muted text-foreground max-h-96 overflow-auto rounded-lg px-3.5 py-3 pr-12 font-mono text-xs leading-normal [&_code]:text-xs">
         <HighlightedCode code={text} language={language} unbounded />
       </pre>
       <div className="absolute top-2 right-2">
@@ -679,7 +679,7 @@ function NavButton({
         onClick={onClick}
         disabled={disabled}
         aria-label={label}
-        className="text-muted-foreground hover:bg-muted hover:text-foreground flex size-6 items-center justify-center rounded-md transition-[background-color,color] duration-(--duration-normal) disabled:pointer-events-none disabled:opacity-30"
+        className="text-muted-foreground hover:bg-muted hover:text-foreground flex size-6 items-center justify-center rounded-lg transition-[background-color,color] duration-(--duration-normal) disabled:pointer-events-none disabled:opacity-30"
       >
         <Icon className="size-3.5" />
       </button>
@@ -705,14 +705,14 @@ function LogSessionBlock({
   const href = logSessionHref(projectId, row);
   if (!row.session_id || !href) {
     return (
-      <div className="ring-border text-muted-foreground rounded-md px-3.5 py-3 text-xs ring-1">
+      <div className="ring-border text-muted-foreground rounded-lg px-3.5 py-3 text-xs ring-1">
         {row.key_id ? t('fromGatewayKey') : t('noSession')}
       </div>
     );
   }
   const title = row.session_title?.trim() || t('untitledSession');
   return (
-    <div className="ring-border flex flex-col gap-2.5 rounded-md px-3.5 py-3 ring-1" data-slot="log-session">
+    <div className="ring-border flex flex-col gap-2.5 rounded-lg px-3.5 py-3 ring-1" data-slot="log-session">
       <div className="flex min-w-0 items-center justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-muted-foreground text-xs">{t('sessionColumn')}</span>
@@ -838,13 +838,13 @@ function GatewayLogDetail({
       <SplitSheetBody className="flex flex-col gap-6 px-6 pt-5 pb-6">
         {isLoading || !data ? (
           <div className="space-y-3">
-            <Skeleton className="h-16 rounded-md" />
-            <Skeleton className="h-40 rounded-md" />
+            <Skeleton className="h-16 rounded-lg" />
+            <Skeleton className="h-40 rounded-lg" />
           </div>
         ) : (
           <>
             {data.error_message && (
-              <div className="bg-destructive/10 flex flex-col gap-1 rounded-md px-3.5 py-3">
+              <div className="bg-destructive/10 flex flex-col gap-1 rounded-lg px-3.5 py-3">
                 {data.error_code ? (
                   <div className="text-destructive font-mono text-xs">{data.error_code}</div>
                 ) : null}
@@ -859,7 +859,7 @@ function GatewayLogDetail({
             {/* Money cells show only what the CALLER paid. A BYOK request that
                 also carries a Kortix platform fee is the only case with two
                 payees, and only that case gets the fourth cell. */}
-            <div className="ring-border divide-border flex divide-x rounded-md ring-1">
+            <div className="ring-border divide-border flex divide-x rounded-lg ring-1">
               <StatCell label={tI18nComplete.raw('texte0e7d293043c')} value={fmtLatency(data.latency_ms)} />
               <StatCell
                 label={tI18nComplete.raw('texta039dfb9628b')}
@@ -1022,7 +1022,7 @@ export function LogHistogram({
     <section
       aria-label={t('histogram')}
       data-slot="log-histogram"
-      className="bg-surface ring-border flex flex-col gap-2 rounded-lg px-4 pt-3.5 pb-2.5 ring-1"
+      className="bg-surface ring-border flex flex-col gap-2 rounded-xl px-4 pt-3.5 pb-2.5 ring-1"
     >
       <div className="flex items-baseline gap-5 tabular-nums">
         <span className="flex items-baseline gap-1.5">
@@ -1507,7 +1507,7 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
             {isLoading && logs.length === 0 ? (
               <div className="flex flex-col gap-1">
                 {Array.from({ length: 8 }).map((_, i) => (
-                  <Skeleton key={i} className="h-10 rounded-md" />
+                  <Skeleton key={i} className="h-10 rounded-lg" />
                 ))}
               </div>
             ) : logs.length === 0 && (query.trim() || range) && isFetching ? (

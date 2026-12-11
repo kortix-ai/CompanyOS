@@ -339,7 +339,7 @@ export function GatewayBudgetSection({
       )}
 
       <div
-        className="border-border bg-surface flex flex-col gap-2.5 rounded-md border p-4"
+        className="border-border bg-surface flex flex-col gap-2.5 rounded-lg border p-4"
         data-gateway-budget=""
       >
         <div className="flex items-baseline justify-between gap-3 text-xs">
@@ -379,7 +379,7 @@ export function GatewayBudgetSection({
             <span className="tabular-nums">{t('membersWithSpend', { count: members.length })}</span>
           </div>
           <div
-            className="border-border bg-surface flex flex-col rounded-md border px-4 pb-1"
+            className="border-border bg-surface flex flex-col rounded-lg border px-4 pb-1"
             data-gateway-member-caps=""
           >
             {rows.map((m) => {
@@ -535,7 +535,7 @@ function SubjectCaps({
         <span>{hint}</span>
       </div>
       <div
-        className="border-border bg-surface flex flex-col rounded-md border px-4 pb-1"
+        className="border-border bg-surface flex flex-col rounded-lg border px-4 pb-1"
         data-gateway-subject-caps={panel}
       >
         {rows.map((row) => {
@@ -643,7 +643,7 @@ function TextAction({ onClick, children }: { onClick: () => void; children: Reac
     <button
       type="button"
       onClick={onClick}
-      className="text-foreground hover:text-muted-foreground focus-visible:ring-ring/50 rounded-sm text-xs font-medium outline-none focus-visible:ring-2"
+      className="text-foreground hover:text-muted-foreground focus-visible:ring-ring/50 rounded-md text-xs font-medium outline-none focus-visible:ring-2"
     >
       {children}
     </button>

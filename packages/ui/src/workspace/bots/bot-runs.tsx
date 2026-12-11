@@ -141,14 +141,14 @@ function RunRow({ projectId, run, needsYou, now }: { projectId: string; run: Bot
   // Hover or focus starts the run session's open read, as a sidebar session row does.
   const intent = useSessionOpenIntent(projectId, run.session_id);
   return (
-    <li className="hover:bg-hover duration-fast relative flex h-8 items-center gap-2 rounded-md px-2.5 transition-colors">
+    <li className="hover:bg-hover duration-fast relative flex h-8 items-center gap-2 rounded-lg px-2.5 transition-colors">
       <span role="img" aria-label={label} className="flex size-4 shrink-0 items-center justify-center">
         <SessionStatusMark status={runMarkStatus(run, needsYou)} waitingOn="answer" />
       </span>
       <Link
         {...intent}
         href={uiRoutes().session(projectId, run.session_id)}
-        className="focus-visible:after:ring-ring flex min-w-0 flex-1 items-baseline gap-1.5 outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2"
+        className="focus-visible:after:ring-ring flex min-w-0 flex-1 items-baseline gap-1.5 outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2"
       >
         <span className={cn('min-w-0 truncate text-sm', attention ? 'text-foreground' : 'text-muted-foreground')}>
           {run.title || t('untitled')}

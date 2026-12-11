@@ -87,7 +87,7 @@ export function SessionPeek({
     >
       {view.status === 'loading' ? (
         <div className={cn(SESSION_TRANSCRIPT_CLASS, 'space-y-4')} aria-busy="true">
-          <Skeleton className="ml-auto h-9 w-2/5 rounded-xl" />
+          <Skeleton className="ml-auto h-9 w-2/5 rounded-2xl" />
           <Skeleton className="h-4 w-4/5" />
           <Skeleton className="h-4 w-3/5" />
           <Skeleton className="h-4 w-2/3" />

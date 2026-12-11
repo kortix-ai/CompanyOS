@@ -1372,7 +1372,7 @@ function PrincipalAccessDialog({
                         {tCommon('retry')}
                       </Button>}</BannerAlertActions></BannerAlert>
                 ) : resourceGrantsQuery.isLoading ? (
-                  <Skeleton className="h-6 w-full rounded-md" />
+                  <Skeleton className="h-6 w-full rounded-lg" />
                 ) : null}
                 <Tabs
                   value={agents.mode}
@@ -1398,13 +1398,13 @@ function PrincipalAccessDialog({
                 ) : null}
                 {agents.mode === 'subset' ? (
                   resourceGrantsQuery.isLoading ? (
-                    <Skeleton className="h-24 w-full rounded-md" />
+                    <Skeleton className="h-24 w-full rounded-lg" />
                   ) : projectAgents.length === 0 ? (
                     <p className="text-muted-foreground text-xs">
                       {tI18nComplete.raw('text7bf9d07dcb99')}
                     </p>
                   ) : (
-                    <div className="border-border max-h-40 overflow-y-auto rounded-md border p-1">
+                    <div className="border-border max-h-40 overflow-y-auto rounded-lg border p-1">
                       {projectAgents.map((agent) => (
                         <Checkbox
                           key={agent.id}
@@ -1553,7 +1553,7 @@ function FixedPrincipals({ principals }: { principals: AccessDialogPrincipal[] }
       {principals.map((principal) => (
         <li
           key={principal.id}
-          className="bg-popover flex items-center gap-2.5 rounded-md border px-3 py-2"
+          className="bg-popover flex items-center gap-2.5 rounded-lg border px-3 py-2"
         >
           {principal.avatar ??
             (principal.type === 'group' ? (
@@ -1622,7 +1622,7 @@ export function BlastRadiusPreview({
   const connectors = declares.connectors === 'all' ? [] : declares.connectors;
   const nothingExtra = secrets.length === 0 && connectors.length === 0;
   return (
-    <div className="border-border bg-muted/30 space-y-2 rounded-md border p-3">
+    <div className="border-border bg-muted/30 space-y-2 rounded-lg border p-3">
       <div className="flex items-center gap-1.5">
         <ArrowElbowDownRightIcon className="text-muted-foreground size-3.5 shrink-0" />
         <span className="text-foreground text-xs font-medium">
@@ -1702,7 +1702,7 @@ function ProjectAccessRows({
           {tI18nComplete.raw('text59be71333c96')}
         </span>
       </div>
-      <div className="border-border divide-border divide-y overflow-hidden rounded-md border">
+      <div className="border-border divide-border divide-y overflow-hidden rounded-lg border">
         {rows.map((row, index) => (
           <div key={index} className="bg-popover flex items-center gap-2 p-2">
             <ProjectSelect

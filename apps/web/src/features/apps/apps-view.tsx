@@ -373,8 +373,8 @@ function AppGridSkeleton({ columns }: { columns: AppGridColumns }) {
     <ul className={cn('grid gap-6', APP_GRID_COLUMN_OPTIONS[columns].grid)}>
       {Array.from({ length: 9 }).map((_, index) => (
         <li key={index}>
-          <Skeleton className={cn(PREVIEW_TILE_ASPECT, 'w-full rounded-lg')} />
-          <Skeleton className="mt-3 h-3.5 w-1/2 rounded-sm" />
+          <Skeleton className={cn(PREVIEW_TILE_ASPECT, 'w-full rounded-xl')} />
+          <Skeleton className="mt-3 h-3.5 w-1/2 rounded-md" />
         </li>
       ))}
     </ul>
@@ -460,7 +460,7 @@ export function AppCard({
             caption under a picture, and the picture is the object. */}
         <div
           className={cn(
-            'duration-normal relative overflow-hidden rounded-lg border transition-transform ease-out group-hover:-translate-y-1',
+            'duration-normal relative overflow-hidden rounded-xl border transition-transform ease-out group-hover:-translate-y-1',
           )}
         >
           {shown ? (
@@ -501,7 +501,7 @@ export function AppCard({
           <button
             type="button"
             onClick={onOpen}
-            className="focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left focus-visible:ring-2 focus-visible:outline-none"
+            className="focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-2 rounded-md text-left focus-visible:ring-2 focus-visible:outline-none"
           >
             {captionText}
           </button>

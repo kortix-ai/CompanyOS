@@ -95,7 +95,7 @@ export function CustomizeToolsDialog({
           ) : (
             <div className="space-y-2">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-12 rounded-md" />
+                <Skeleton key={i} className="h-12 rounded-lg" />
               ))}
             </div>
           )}

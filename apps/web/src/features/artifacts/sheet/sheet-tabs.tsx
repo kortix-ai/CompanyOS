@@ -352,7 +352,7 @@ export function SheetTabsBar({
             <div
               key={tab.id}
               className={cn(
-                'duration-fast flex shrink-0 items-center rounded-md transition-colors',
+                'duration-fast flex shrink-0 items-center rounded-lg transition-colors',
                 active
                   ? 'bg-accent text-foreground'
                   : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',

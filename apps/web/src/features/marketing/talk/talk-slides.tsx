@@ -146,7 +146,7 @@ function Glyph({ app, className }: { app: string; className?: string }) {
 const LOGO = new Set(['arcgis', 'attio', 'claude', 'github', 'gmail', 'googledrive', 'googlesheets', 'heyreach', 'hubspot', 'intercom', 'linear', 'linkedin', 'notion', 'openai', 'plain', 'postgresql', 'posthog', 'sageintacct', 'salesforce', 'sentry', 'slack', 'snowflake', 'stripe', 'supabase', 'teams', 'x', 'youtube', 'zendesk']);
 
 function AppMark({ app, className }: { app: string; className?: string }) {
-  if (LOGO.has(app)) return <img src={`${A}/logos/${app}.png`} alt="" className={cn('shrink-0 rounded-sm object-contain', className)} />;
+  if (LOGO.has(app)) return <img src={`${A}/logos/${app}.png`} alt="" className={cn('shrink-0 rounded-md object-contain', className)} />;
   return GLYPH.has(app) ? <Glyph app={app} className={className} /> : null;
 }
 
@@ -201,7 +201,7 @@ function LogoWall({ apps }: { apps: readonly string[] }) {
     <div className="mt-2">
       <div className="grid grid-cols-5 gap-2.5">
         {apps.map((a) => (
-          <span key={a} className="bg-background flex aspect-square items-center justify-center rounded-sm" title={a}>
+          <span key={a} className="bg-background flex aspect-square items-center justify-center rounded-md" title={a}>
             <AppMark app={a} className="size-9" />
           </span>
         ))}
@@ -227,7 +227,7 @@ function Graph({ nodes, loop }: { nodes: readonly Node[]; loop?: string }) {
             {/* A step is a filled cell; the step a person owns is outlined in blue instead (a fill or a line, never both). */}
             <div
               className={cn(
-                'flex min-w-0 flex-col gap-4 rounded-sm p-8',
+                'flex min-w-0 flex-col gap-4 rounded-md p-8',
                 person ? 'border-kortix-base border-2' : 'bg-card',
                 logos ? 'flex-[1.6]' : sources ? 'flex-[1.35]' : 'flex-1',
               )}
@@ -249,7 +249,7 @@ function Graph({ nodes, loop }: { nodes: readonly Node[]; loop?: string }) {
       </div>
       {loop ? (
         <div className="relative mt-4 h-20" style={loopInset(nodes)}>
-          <div className="border-kortix-base absolute inset-0 rounded-b-3xl border-x-2 border-b-2" />
+          <div className="border-kortix-base absolute inset-0 rounded-b-5xl border-x-2 border-b-2" />
           <ArrowUpIcon weight="bold" className="text-kortix-base absolute -top-4 left-0 size-9 -translate-x-1/2" />
           <p className="bg-background text-foreground absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 px-8 text-3xl font-medium whitespace-nowrap">{loop}</p>
         </div>
@@ -276,7 +276,7 @@ function NumberSlide({ chapter, ink, muted, share, left, right }: {
   return (
     <Frame chapter={chapter}>
       <Title ink={ink} muted={muted} />
-      <div className="mt-20 flex h-36 overflow-hidden rounded-sm">
+      <div className="mt-20 flex h-36 overflow-hidden rounded-md">
         <div className="bg-kortix-base h-full" style={{ width: `${share}%` }} />
         <div className="bg-muted h-full flex-1" />
       </div>
@@ -340,7 +340,7 @@ function ProductSlide({ chapter, mode, children }: { chapter: ReactNode; mode: 0
     <Frame chapter={chapter} className="pb-20">
       <div className="grid grid-cols-[1fr_1000px] items-center gap-16">
         <div>{children}</div>
-        <div className="bg-card relative flex items-center justify-center overflow-hidden rounded-sm px-10 py-12">
+        <div className="bg-card relative flex items-center justify-center overflow-hidden rounded-md px-10 py-12">
           <div aria-hidden className="pointer-events-none absolute inset-x-0 top-1/3 bottom-0 opacity-60 [mask-image:linear-gradient(to_bottom,transparent,#000_70%)]">
             <DitherField className="text-kortix-base" />
           </div>
@@ -374,8 +374,8 @@ function Checks({ items, className }: { items: readonly (readonly [string, strin
 /** A product screenshot in a quiet frame. */
 function Screen({ src, alt }: { src: string; alt: string }) {
   return (
-    <div className="bg-card rounded-sm p-3">
-      <img src={src} alt={alt} className="border-border block w-full rounded-sm border" />
+    <div className="bg-card rounded-md p-3">
+      <img src={src} alt={alt} className="border-border block w-full rounded-md border" />
     </div>
   );
 }
@@ -392,7 +392,7 @@ function Stars({ className }: { className?: string }) {
 
 function RepoCard() {
   return (
-    <div className="bg-card inline-flex items-center gap-10 rounded-sm px-12 py-9">
+    <div className="bg-card inline-flex items-center gap-10 rounded-md px-12 py-9">
       <GithubLogoIcon className="text-foreground size-16" />
       <div>
         <p className="text-foreground text-4xl font-medium tracking-tight">kortix-ai / CompanyOS</p>
@@ -406,8 +406,8 @@ function RepoCard() {
 /** A scannable code: dark modules on a light tile in either theme (the tile is the foreground ink). */
 function QrCard({ qr, title, sub }: { qr: { size: number; d: string }; title: ReactNode; sub: ReactNode }) {
   return (
-    <div className="bg-card flex flex-1 items-center gap-10 rounded-sm p-6 pr-12">
-      <div className="bg-foreground shrink-0 rounded-sm p-3">
+    <div className="bg-card flex flex-1 items-center gap-10 rounded-md p-6 pr-12">
+      <div className="bg-foreground shrink-0 rounded-md p-3">
         <svg viewBox={`-2 -2 ${qr.size + 4} ${qr.size + 4}`} shapeRendering="crispEdges" className="text-background block size-[240px]" aria-hidden>
           <path d={qr.d} fill="currentColor" />
         </svg>
@@ -451,7 +451,7 @@ const EXCERPT = [
 /** A file card: the manifest excerpt, keys in ink, values and comments muted. */
 function Manifest() {
   return (
-    <div className="bg-card rounded-sm px-10 py-8">
+    <div className="bg-card rounded-md px-10 py-8">
       <p className="text-muted-foreground font-mono text-xl">kortix.yaml</p>
       <div className="mt-4 font-mono text-xl leading-normal whitespace-pre">
         {EXCERPT.map((line, i) => {
@@ -492,11 +492,11 @@ function Policy({ app, action, verdict }: { app: string; action: string; verdict
         <Glyph app={app} className="size-7" />
         {app}.{action}
       </span>
-      <span className="bg-background flex shrink-0 rounded-md p-1">
+      <span className="bg-background flex shrink-0 rounded-lg p-1">
         {VERDICTS.map(([v, label, tone]) => (
           <span
             key={v}
-            className={cn('flex items-center gap-2 rounded-sm px-4 py-1.5 text-xl', v === verdict ? cn('text-foreground', TINT[tone]) : 'text-muted-foreground')}
+            className={cn('flex items-center gap-2 rounded-md px-4 py-1.5 text-xl', v === verdict ? cn('text-foreground', TINT[tone]) : 'text-muted-foreground')}
           >
             {v === verdict ? <span className={cn('size-2.5 rounded-full', DOT[tone])} /> : null}
             {label}
@@ -517,7 +517,7 @@ function LifecycleSlide({ chapter, ink, muted, stages }: { chapter: ReactNode; i
       <Title ink={ink} muted={muted} />
       <div className="mt-14 grid min-h-0 flex-1 auto-rows-fr gap-4" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {stages.map((s, i) => (
-          <div key={s.name} className="bg-card flex min-w-0 flex-col rounded-sm p-6">
+          <div key={s.name} className="bg-card flex min-w-0 flex-col rounded-md p-6">
             <span className="text-muted-foreground flex items-center justify-between gap-3 text-2xl tabular-nums">
               {String(i + 1).padStart(2, '0')}
               {s.team ? <span className="font-mono text-lg tracking-wider uppercase">{s.team}</span> : null}
@@ -587,7 +587,7 @@ export const SLIDES: readonly TalkSlide[] = [
     node: (
       <Frame chapter={CH.intro}>
         <div className="grid grid-cols-[560px_1fr] items-center gap-24">
-          <img src={`${A}/marko.jpg`} alt="Marko O. Kraemer" className="size-[560px] rounded-sm object-cover" />
+          <img src={`${A}/marko.jpg`} alt="Marko O. Kraemer" className="size-[560px] rounded-md object-cover" />
           <div>
             <Title ink="Marko O. Kraemer" muted="Founder and CEO, Kortix." />
             <div className="mt-14">
@@ -624,7 +624,7 @@ export const SLIDES: readonly TalkSlide[] = [
               [GithubLogoIcon, null, 'Stars on GitHub'],
             ] as const
           ).map(([I, figure, label]) => (
-            <div key={label} className="bg-card flex flex-col rounded-sm p-10">
+            <div key={label} className="bg-card flex flex-col rounded-md p-10">
               <I className="text-kortix-base size-12" />
               <p className="text-foreground mt-12 text-7xl font-medium tracking-tight tabular-nums">{figure ?? <Stars />}</p>
               <p className="text-muted-foreground mt-4 text-3xl">{label}</p>
@@ -815,7 +815,7 @@ export const SLIDES: readonly TalkSlide[] = [
               ]}
             />
           </div>
-          <div className="bg-card rounded-sm p-10">
+          <div className="bg-card rounded-md p-10">
             <div className="flex items-center gap-4">
               <RobotIcon className="text-kortix-base size-10" />
               <span className="text-foreground font-mono text-3xl">sales-inbound</span>
@@ -893,7 +893,7 @@ export const SLIDES: readonly TalkSlide[] = [
               [ShieldCheckIcon, 'Sovereign', 'Open source. Any model, any key. Your infrastructure.'],
             ] as const
           ).map(([I, n, d]) => (
-            <div key={n} className="bg-card flex flex-col rounded-sm p-12">
+            <div key={n} className="bg-card flex flex-col rounded-md p-12">
               <I className="text-kortix-base size-14" />
               <p className="text-foreground mt-10 text-6xl font-medium tracking-tight">{n}</p>
               <p className="text-muted-foreground mt-5 text-3xl leading-snug">{d}</p>
@@ -981,7 +981,7 @@ export const SLIDES: readonly TalkSlide[] = [
           </div>
           <div className="grid grid-cols-2 gap-4">
             {['post1', 'post2', 'post4', 'post5'].map((p) => (
-              <div key={p} className="bg-card aspect-[16/10] overflow-hidden rounded-sm">
+              <div key={p} className="bg-card aspect-[16/10] overflow-hidden rounded-md">
                 <img src={`${A}/${p}.png`} alt="A Kortix social post made by an agent" className="block size-full object-cover" />
               </div>
             ))}
@@ -1004,7 +1004,7 @@ export const SLIDES: readonly TalkSlide[] = [
               [HandshakeIcon, 'A recruiting firm', 'A client call', 'Source and screen', 'Makes the calls'],
             ] as const
           ).map(([I, n, e, a, p]) => (
-            <div key={n} className="bg-card flex flex-col rounded-sm p-10">
+            <div key={n} className="bg-card flex flex-col rounded-md p-10">
               <I className="text-kortix-base size-12" />
               <p className="text-foreground mt-6 text-4xl font-medium tracking-tight">{n}</p>
               <div className="mt-8 flex flex-col">

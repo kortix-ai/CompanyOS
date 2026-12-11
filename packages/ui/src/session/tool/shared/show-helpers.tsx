@@ -539,7 +539,7 @@ export function ShowCarouselTabs({
               title={showHoverDetails(item) ? undefined : item.title || label}
               onClick={() => onSelect(i)}
               className={cn(
-                'flex h-7 shrink-0 items-center gap-1.5 rounded-sm px-2 text-xs font-medium',
+                'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium',
                 'transition-[background-color,color,transform] active:scale-[0.96]',
                 '[&>svg]:size-3.5',
                 active

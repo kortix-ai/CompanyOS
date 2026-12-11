@@ -221,7 +221,7 @@ function ServiceFavicon({ domain, className }: { domain: string; className?: str
       aria-hidden
       width={14}
       height={14}
-      className={cn('h-3.5 w-3.5 shrink-0 rounded-sm', className)}
+      className={cn('h-3.5 w-3.5 shrink-0 rounded-md', className)}
     />
   );
 }
@@ -554,7 +554,7 @@ export default function AdminAccountsPage() {
       {isLoading ? (
         <div className="space-y-2">
           {[...Array(8)].map((_, i) => (
-            <Skeleton key={i} className="h-12 w-full rounded-md" />
+            <Skeleton key={i} className="h-12 w-full rounded-lg" />
           ))}
         </div>
       ) : accounts.length === 0 ? (
@@ -719,7 +719,7 @@ function FilterBar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <label className="border-input bg-popover flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm">
+        <label className="border-input bg-popover flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm">
           <Switch
             checked={filters.paidOnly}
             onCheckedChange={(v) => onFiltersChange({ ...filters, paidOnly: v })}
@@ -876,7 +876,7 @@ function FiltersPanel({
         <div className="space-y-1">
           {tierOptions.map((t) => (
             <div key={t.value}>
-              <label className="hover:bg-hover flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-sm">
+              <label className="hover:bg-hover flex cursor-pointer items-center gap-2 rounded-xl px-1.5 py-1 text-sm">
                 <Checkbox
                   checked={filters.tier.includes(t.value)}
                   onCheckedChange={() => toggleTier(t.value)}
@@ -907,7 +907,7 @@ function FiltersPanel({
           {paymentStatusOptions.map((p) => (
             <label
               key={p.value}
-              className="hover:bg-hover flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-sm"
+              className="hover:bg-hover flex cursor-pointer items-center gap-2 rounded-xl px-1.5 py-1 text-sm"
             >
               <Checkbox
                 checked={filters.paymentStatus.includes(p.value)}
@@ -1231,7 +1231,7 @@ function CopyField({
         type="button"
         onClick={copy}
         aria-label={`Copy ${label}`}
-        className="group text-muted-foreground hover:text-foreground focus-visible:ring-ring -mx-1 flex max-w-full cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 text-xs transition-colors outline-none focus-visible:ring-2 active:scale-[0.98]"
+        className="group text-muted-foreground hover:text-foreground focus-visible:ring-ring -mx-1 flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-1 py-0.5 text-xs transition-colors outline-none focus-visible:ring-2 active:scale-[0.98]"
       >
         <Icon className="size-3.5 shrink-0" />
         <span className={cn('truncate', mono && 'font-mono')}>{value}</span>
@@ -1482,7 +1482,7 @@ function CreditsTab({ account }: { account: AdminAccount }) {
 
   return (
     <>
-      <div className="border-border bg-popover space-y-4 rounded-md border p-4">
+      <div className="border-border bg-popover space-y-4 rounded-lg border p-4">
         <div className="flex flex-wrap gap-1.5">
           {REIMBURSEMENT_PRESETS.map((n) => (
             <Button
@@ -1725,7 +1725,7 @@ function OverridesCard({ account }: { account: AdminAccount }) {
   }
 
   return (
-    <div className="border-border bg-popover space-y-4 rounded-md border p-4">
+    <div className="border-border bg-popover space-y-4 rounded-lg border p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-foreground text-sm font-medium">
@@ -1742,7 +1742,7 @@ function OverridesCard({ account }: { account: AdminAccount }) {
         )}
       </div>
 
-      <div className="border-border divide-border divide-y rounded-md border">
+      <div className="border-border divide-border divide-y rounded-lg border">
         {entitlementRows.map(({ key, title, description }) => (
           <div key={key} className="px-4 py-3">
             <EntitlementRow
@@ -1808,7 +1808,7 @@ function EntitlementsTab({ account }: { account: AdminAccount }) {
       <OverridesCard account={account} />
 
       {/* Read-only context: the billing plan, which Enterprise never changes. */}
-      <div className="border-border bg-popover divide-border grid grid-cols-2 divide-x rounded-md border text-sm">
+      <div className="border-border bg-popover divide-border grid grid-cols-2 divide-x rounded-lg border text-sm">
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <span className="text-muted-foreground text-xs">{tPlan('plan')}</span>
           <span className="text-right font-medium">{planLabel(account, tierOptions)}</span>
@@ -1853,7 +1853,7 @@ function UsersTab({
 
   if (usersQuery.isLoading) {
     return (
-      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-md border px-4 py-6 text-sm">
+      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-lg border px-4 py-6 text-sm">
         <Loading className="size-4 shrink-0" />
         {tI18nComplete.raw('texta53ec7ac2a7b')}
       </div>
@@ -1863,7 +1863,7 @@ function UsersTab({
   const users = usersQuery.data?.users ?? [];
   if (users.length === 0) {
     return (
-      <div className="border-border bg-popover rounded-md border">
+      <div className="border-border bg-popover rounded-lg border">
         <EmptyState
           icon={IconInbox}
           title={tI18nComplete.raw('text404bfcea3d30')}
@@ -1875,7 +1875,7 @@ function UsersTab({
   }
 
   return (
-    <div className="border-border bg-popover divide-border divide-y rounded-md border">
+    <div className="border-border bg-popover divide-border divide-y rounded-lg border">
       {users.map((user) => {
         const banned = user.banned_until && new Date(user.banned_until) > new Date();
         const confirmed = !!user.email_confirmed_at;
@@ -1957,7 +1957,7 @@ function ProjectsTab({
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   if (projectsQuery.isLoading) {
     return (
-      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-md border px-4 py-6 text-sm">
+      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-lg border px-4 py-6 text-sm">
         <Loading className="size-4 shrink-0" />
         {tI18nComplete.raw('text6970a1ced73d')}
       </div>
@@ -1967,7 +1967,7 @@ function ProjectsTab({
   const projects = projectsQuery.data?.projects ?? [];
   if (projects.length === 0) {
     return (
-      <div className="border-border bg-popover rounded-md border">
+      <div className="border-border bg-popover rounded-lg border">
         <EmptyState
           icon={FolderKanban}
           title={tI18nComplete.raw('text4b3a077cc3f0')}
@@ -1979,7 +1979,7 @@ function ProjectsTab({
   }
 
   return (
-    <div className="border-border bg-popover divide-border divide-y rounded-md border">
+    <div className="border-border bg-popover divide-border divide-y rounded-lg border">
       {projects.map((project) => (
         <a
           key={project.projectId}
@@ -2044,7 +2044,7 @@ function LedgerTab({ ledgerQuery }: { ledgerQuery: ReturnType<typeof useAdminAcc
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   if (ledgerQuery.isLoading) {
     return (
-      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-md border px-4 py-6 text-sm">
+      <div className="border-border bg-popover text-muted-foreground flex items-center gap-2 rounded-lg border px-4 py-6 text-sm">
         <Loading className="size-4 shrink-0" />
         {tI18nComplete.raw('text2893925796c8')}
       </div>
@@ -2054,7 +2054,7 @@ function LedgerTab({ ledgerQuery }: { ledgerQuery: ReturnType<typeof useAdminAcc
   const entries = ledgerQuery.data?.entries ?? [];
   if (entries.length === 0) {
     return (
-      <div className="border-border bg-popover rounded-md border">
+      <div className="border-border bg-popover rounded-lg border">
         <EmptyState
           icon={IconInbox}
           title={tI18nComplete.raw('text1171c854cfa8')}
@@ -2140,7 +2140,7 @@ function BillingTab({ account }: { account: AdminAccount }) {
         </div>
       )}
 
-      <div className="border-border bg-popover rounded-md border text-sm">
+      <div className="border-border bg-popover rounded-lg border text-sm">
         <div className="divide-border grid grid-cols-1 divide-y sm:grid-cols-2 sm:divide-x sm:divide-y-0">
           {summary.map(([label, value]) => (
             <div key={label} className="flex items-center justify-between gap-3 px-4 py-3">
@@ -2151,7 +2151,7 @@ function BillingTab({ account }: { account: AdminAccount }) {
         </div>
       </div>
 
-      <div className="border-border bg-popover divide-border divide-y rounded-md border text-sm">
+      <div className="border-border bg-popover divide-border divide-y rounded-lg border text-sm">
         {idRows.map(({ label, value, href }) => (
           <div
             key={label}

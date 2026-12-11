@@ -242,7 +242,7 @@ export function DrivePathBar({
         }}
         onBlur={() => setIsEditing(false)}
         className={cn(
-          'bg-card focus:ring-primary/50 h-8 min-w-0 rounded-md border px-3 font-mono text-sm outline-none focus:ring-2',
+          'bg-card focus:ring-primary/50 h-8 min-w-0 rounded-lg border px-3 font-mono text-sm outline-none focus:ring-2',
           // In `row` mode the parent is a COLUMN, so `flex-1` would stretch the
           // input vertically instead of filling the row.
           isRow ? 'mx-2 my-0.5 w-auto shrink-0' : 'flex-1',

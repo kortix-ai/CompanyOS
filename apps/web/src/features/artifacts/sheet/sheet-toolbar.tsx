@@ -239,7 +239,7 @@ export function SheetToolbar({
       <div
         role="toolbar"
         aria-label={t('toolbar')}
-        className="bg-popover pointer-events-auto flex items-center gap-0.5 rounded-lg border p-1 shadow-xs"
+        className="bg-popover pointer-events-auto flex items-center gap-0.5 rounded-xl border p-1 shadow-xs"
       >
         {ask}
       </div>
@@ -306,7 +306,7 @@ export function SheetToolbar({
     <div
       role="toolbar"
       aria-label={t('toolbar')}
-      className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 rounded-lg border p-1 shadow-xs"
+      className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 rounded-xl border p-1 shadow-xs"
     >
       {/* On a narrow screen the format tools scroll; Ask stays in view at the end. */}
       <div className="scrollbar-hide flex min-w-0 items-center gap-0.5 overflow-x-auto">
@@ -535,7 +535,7 @@ export function SheetAskBar({
     <form
       onSubmit={submit}
       aria-label={t('ask')}
-      className="bg-popover motion-safe:animate-in motion-safe:fade-in-0 focus-within:border-ring/50 pointer-events-auto flex w-full min-w-72 items-center gap-2 rounded-xl border py-2.5 ps-4 pe-3 shadow-xs transition-colors"
+      className="bg-popover motion-safe:animate-in motion-safe:fade-in-0 focus-within:border-ring/50 pointer-events-auto flex w-full min-w-72 items-center gap-2 rounded-2xl border py-2.5 ps-4 pe-3 shadow-xs transition-colors"
     >
       <input
         autoFocus

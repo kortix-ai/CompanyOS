@@ -45,7 +45,7 @@ export function InteractionSection() {
                 <li key={label}>
                   <button
                     type="button"
-                    className="hover:bg-hover text-foreground flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-none"
+                    className="hover:bg-hover text-foreground flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-none"
                   >
                     <Icon className="text-muted-foreground size-4 shrink-0" />
                     {label}

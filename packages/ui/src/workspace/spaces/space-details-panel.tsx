@@ -206,7 +206,7 @@ function Row({
   return (
     <li>
       {href ? (
-        <Link href={href} className="hover:bg-hover focus-visible:ring-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 outline-none focus-visible:ring-2">
+        <Link href={href} className="hover:bg-hover focus-visible:ring-ring flex min-h-9 items-center gap-2.5 rounded-lg px-2 outline-none focus-visible:ring-2">
           {body}
         </Link>
       ) : (

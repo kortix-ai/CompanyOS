@@ -2,7 +2,8 @@
 
 import { ApiError, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
 import { qk, useBot, useBotChat, useNeedsYou, useSession } from '@kortix/sdk/react';
-import { CaretLeftIcon, GearSixIcon, SidebarSimpleIcon } from '@phosphor-icons/react';
+import { CaretLeftIcon, GearSixIcon } from '@phosphor-icons/react';
+import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 
@@ -517,7 +518,7 @@ function BotHeader({
             onClick={onToggleDetails}
           >
             {/* Mirrored: the panel it opens is on the right. */}
-            <SidebarSimpleIcon className="-scale-x-100" />
+            <SidebarGlyph mirrored />
           </Button>
         </Hint>
       </div>

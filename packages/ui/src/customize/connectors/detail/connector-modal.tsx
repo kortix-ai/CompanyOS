@@ -107,12 +107,12 @@ function ConnectorModalSkeleton() {
         <ModalTitle>{tI18nComplete.raw('text0c21b0363778')}</ModalTitle>
       </VisuallyHidden>
       <div className="flex items-center gap-3">
-        <Skeleton className="size-9 rounded-md" />
-        <Skeleton className="h-6 w-48 rounded-sm" />
+        <Skeleton className="size-9 rounded-lg" />
+        <Skeleton className="h-6 w-48 rounded-md" />
       </div>
-      <Skeleton className="h-16 w-full rounded-md" />
-      <Skeleton className="h-9 w-64 rounded-md" />
-      <Skeleton className="h-20 w-full rounded-md" />
+      <Skeleton className="h-16 w-full rounded-lg" />
+      <Skeleton className="h-9 w-64 rounded-lg" />
+      <Skeleton className="h-20 w-full rounded-lg" />
     </div>
   );
 }

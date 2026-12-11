@@ -362,7 +362,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             {diffQuery.isLoading ? (
               <div className="space-y-2">
                 <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-64 w-full rounded-md" />
+                <Skeleton className="h-64 w-full rounded-lg" />
               </div>
             ) : entries.length > 0 ? (
               <section className="space-y-2">

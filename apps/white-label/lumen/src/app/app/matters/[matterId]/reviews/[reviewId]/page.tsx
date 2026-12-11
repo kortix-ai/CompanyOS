@@ -72,7 +72,7 @@ function Grid({ view, selected, onSelect, onRerun, onEdit, onDelete, busy }: {
 }) {
   const at = new Map(view.cells.map((c) => [`${c.documentId}:${c.columnKey}`, c]));
   return (
-    <div className="overflow-auto rounded-xl border border-border bg-card" data-testid="review-grid">
+    <div className="overflow-auto rounded-2xl border border-border bg-card" data-testid="review-grid">
       <table className="w-max min-w-full border-separate border-spacing-0 text-[13px]">
         <thead>
           <tr>
@@ -83,7 +83,7 @@ function Grid({ view, selected, onSelect, onRerun, onEdit, onDelete, busy }: {
               <th key={c.key} className="sticky top-0 z-10 w-44 border-b sm:w-52 border-border bg-card px-1 py-1 text-left text-xs font-medium text-muted-foreground">
                 <DropdownMenu>
                   <DropdownMenuTrigger
-                    className="flex w-full items-center gap-1 rounded-md px-2 py-1 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex w-full items-center gap-1 rounded-lg px-2 py-1 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
                     title={c.prompt}
                     data-testid="column-header"
                   >
@@ -202,7 +202,7 @@ function CellPanel({ view, k, onClose, onMove }: { view: View; k: string; onClos
   });
 
   return (
-    <aside className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4" data-testid="cell-panel">
+    <aside className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4" data-testid="cell-panel">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-xs text-muted-foreground">{doc?.filename}</p>
@@ -234,7 +234,7 @@ function CellPanel({ view, k, onClose, onMove }: { view: View; k: string; onClos
       )}
       {cell?.edited && <p className="text-xs text-muted-foreground">Edited by a lawyer. Runs never overwrite it.</p>}
       {cell?.aiValue !== undefined && cell.aiValue !== null && (
-        <div className="rounded-lg border border-brand/30 bg-brand/5 p-2.5 text-xs">
+        <div className="rounded-xl border border-brand/30 bg-brand/5 p-2.5 text-xs">
           <p className="font-medium">A newer AI answer differs</p>
           <p className="mt-1 text-muted-foreground">{valueText(cell.aiValue, col.format as CellFormat)}</p>
           <Button variant="outline" className="mt-2 h-7" onClick={() => act('accept_ai')}>Use the newer answer</Button>
@@ -468,7 +468,7 @@ export default function ReviewPage() {
       </div>
 
       {live && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-4 py-2.5" data-testid="run-progress">
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card px-4 py-2.5" data-testid="run-progress">
           <Loading className="size-4 text-brand" />
           <span className="text-sm">{live.columnKeys ? `Filling ${live.columnKeys.length} column${live.columnKeys.length === 1 ? '' : 's'}` : 'Reading the documents'}</span>
           <div className="h-1.5 min-w-32 flex-1 overflow-hidden rounded-full bg-muted">
@@ -483,7 +483,7 @@ export default function ReviewPage() {
         </div>
       )}
       {!live && latest && latest.status !== 'succeeded' && (
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-2.5 text-sm">
+        <div className="flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-2.5 text-sm">
           <RunStatusBadge status={latest.status as never} />
           <span className="min-w-0 flex-1 truncate text-muted-foreground">{latest.title}</span>
           <Link href={`${base}/runs/${latest._id}`} className="text-xs underline-offset-2 hover:underline">Run details</Link>

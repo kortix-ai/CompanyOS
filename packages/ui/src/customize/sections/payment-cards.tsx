@@ -135,7 +135,7 @@ export function PaymentCardsSection({
           ) : null}
 
           {cardsQuery.isLoading ? (
-            <Skeleton className="h-14 rounded-md" />
+            <Skeleton className="h-14 rounded-lg" />
           ) : cardsQuery.isError ? (
             <ErrorState
               size="sm"
@@ -146,10 +146,10 @@ export function PaymentCardsSection({
           ) : cards.length === 0 ? (
             <EmptyState size="sm" icon={CreditCard} title={t('paymentsEmpty', { wallet: wallet.label })} />
           ) : (
-            <ul className="bg-popover divide-border divide-y rounded-md border">
+            <ul className="bg-popover divide-border divide-y rounded-lg border">
               {cards.map((card) => (
                 <li key={card.id} className="flex items-start gap-3 px-4 py-3" data-testid="payment-card-row">
-                  <div className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
+                  <div className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
                     <CreditCard className="size-4" />
                   </div>
                   <div className="min-w-0 flex-1 space-y-0.5">

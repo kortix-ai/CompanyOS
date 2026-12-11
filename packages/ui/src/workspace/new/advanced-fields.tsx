@@ -265,7 +265,7 @@ export function AdvancedFields({
             <div
               aria-busy="true"
               aria-label={t('repository.loadingOptions')}
-              className="bg-muted h-10 w-full rounded-md motion-safe:animate-pulse"
+              className="bg-muted h-10 w-full rounded-lg motion-safe:animate-pulse"
             />
           ) : managedOnly ? (
             <div className="space-y-1">

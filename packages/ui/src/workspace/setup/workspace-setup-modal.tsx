@@ -139,7 +139,7 @@ export function WorkspaceSetupModal({ projectId, onClose }: { projectId: string;
             <ul className="grid gap-2 sm:grid-cols-2" aria-busy="true">
               {[0, 1, 2, 3].map((index) => (
                 <li key={index}>
-                  <Skeleton className="h-14 rounded-lg" />
+                  <Skeleton className="h-14 rounded-xl" />
                 </li>
               ))}
             </ul>
@@ -230,7 +230,7 @@ interface StepView {
 function OpenStepTile({ view, step, onSkip }: { view: StepView; step: SetupStep; onSkip?: () => void }) {
   const t = useTranslations('workspaceSetup');
   return (
-    <li className="flex min-w-0 items-center gap-3 rounded-lg border py-2.5 pr-2.5 pl-3">
+    <li className="flex min-w-0 items-center gap-3 rounded-xl border py-2.5 pr-2.5 pl-3">
       <StepLogo step={step} size="md" />
       <p className={cn('text-foreground min-w-0 flex-1 truncate text-sm font-medium', step.kind === 'secret' && 'font-mono text-xs')}>
         {step.name}
@@ -254,7 +254,7 @@ export function StepLogo({
     return <ConnectorLogo source={installedConnectorLogoSource(step.connector)} size={size} className={className} />;
   }
   if (step.kind === 'slack') return <ConnectorLogo source={{ nativeApp: 'slack' }} size={size} className={className} />;
-  const tile = { xs: 'size-5 rounded-sm', sm: 'size-6 rounded-sm', md: 'size-8 rounded-md', lg: 'size-9 rounded-md', xl: 'size-14 rounded-xl' }[size];
+  const tile = { xs: 'size-5 rounded-md', sm: 'size-6 rounded-md', md: 'size-8 rounded-lg', lg: 'size-9 rounded-lg', xl: 'size-14 rounded-2xl' }[size];
   const glyph = { xs: 'size-3', sm: 'size-3.5', md: 'size-4', lg: 'size-4', xl: 'size-6' }[size];
   return (
     <span className={cn('bg-muted flex shrink-0 items-center justify-center', tile, className)}>
@@ -283,7 +283,7 @@ export function StepLogoStack({
   const shown = steps.slice(0, max);
   const more = steps.length - shown.length;
   // 7px corners on the 28px tile, 4px on the 18px mark inside it: between the
-  // `rounded-sm` (6px) and `rounded-md` (8px) rungs by design (Jay, 2026-11-21),
+  // `rounded-md` (6px) and `rounded-lg` (8px) rungs by design (Jay, 2026-11-21),
   // the same curve at both sizes.
   const tile = cn('relative flex size-7 shrink-0 items-center justify-center rounded-[7px] ring-2', ringClassName); // audit:allow 7px logo tile, between rungs by request
   return (
@@ -292,7 +292,7 @@ export function StepLogoStack({
         <span key={step.id} className={cn(tile, 'bg-background isolate overflow-hidden')}>
           <LogoWash src={stepLogoImage(step)} />
           {/* The bare mark: the tile is its frame, so the logo's own border and fill go. */}
-          <StepLogo step={step} size="xs" className="rounded-[4px] border-0 bg-transparent [&_img]:rounded-[4px]" /> {/* audit:allow 4px mark in the 7px tile; the img carries its own 6px */}
+          <StepLogo step={step} size="xs" className="rounded-sm border-0 bg-transparent [&_img]:rounded-sm" /> {/* audit:allow 4px mark in the 7px tile; the img carries its own 6px */}
         </span>
       ))}
       {more > 0 ? (

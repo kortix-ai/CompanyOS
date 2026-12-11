@@ -60,7 +60,7 @@ const UNDO_DURATION = 5000;
 const DEFAULT_POSITION = "bottom-right";
 
 /** The card every toast sits on: one shape, the smooth `ring-sm` shadow, no border. */
-const CARD = "bg-background text-foreground smooth-shadow-ring-sm rounded-lg";
+const CARD = "bg-background text-foreground smooth-shadow-ring-sm rounded-xl";
 
 /**
  * Build the data object for `toast.custom`.
@@ -176,7 +176,7 @@ export function ToastClose({
       onClick={onDismiss}
       aria-label="Close notification"
       className={cn(
-        "text-muted-foreground hover:text-foreground flex size-5 shrink-0 items-center justify-center rounded-sm transition-colors",
+        "text-muted-foreground hover:text-foreground flex size-5 shrink-0 items-center justify-center rounded-md transition-colors",
         className,
       )}
     >
@@ -205,7 +205,7 @@ function ToastActions({
           key={action.label}
           type="button"
           variant="ghost"
-          className="hover:bg-kortix-blue/15 h-5.5 rounded-sm px-2 text-xs font-medium"
+          className="hover:bg-kortix-blue/15 h-5.5 rounded-md px-2 text-xs font-medium"
           onClick={() => {
             onDismiss();
             action.onClick();

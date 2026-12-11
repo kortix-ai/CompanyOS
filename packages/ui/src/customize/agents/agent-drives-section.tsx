@@ -68,7 +68,7 @@ export function AgentDrivesSection({
       <EditorList>
         {[0, 1].map((i) => (
           <li key={i} className="flex min-h-12 items-center gap-3 px-4 py-2">
-            <Skeleton className="h-4 w-48 rounded-sm" />
+            <Skeleton className="h-4 w-48 rounded-md" />
           </li>
         ))}
       </EditorList>
@@ -263,7 +263,7 @@ function FolderPicker({
         </ModalHeader>
         <ModalBody className="space-y-3">
           <nav aria-label={t('pickerPath')} className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
-            <button type="button" className="text-muted-foreground hover:text-foreground rounded-sm" onClick={() => setPath('/')}>
+            <button type="button" className="text-muted-foreground hover:text-foreground rounded-md" onClick={() => setPath('/')}>
               {t('pickerRoot')}
             </button>
             {crumbs.map((name, i) => (
@@ -282,7 +282,7 @@ function FolderPicker({
           <EditorList className="max-h-72 overflow-y-auto">
             {folder.isLoading ? (
               <li className="flex min-h-10 items-center px-4 py-2">
-                <Skeleton className="h-4 w-40 rounded-sm" />
+                <Skeleton className="h-4 w-40 rounded-md" />
               </li>
             ) : dirs.length === 0 ? (
               <li className="text-muted-foreground px-4 py-3 text-sm">{t('pickerEmpty')}</li>

@@ -118,6 +118,7 @@ export function BoardDesigner({
   const [info, setInfo] = useState<Info | null>(null);
   const [status, setStatus] = useState<'saved' | 'saving' | 'unsaved' | 'error'>('saved');
   const [codeOpen, setCodeOpen] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const past = useRef<string[]>([]);
   const future = useRef<string[]>([]);
   const lastPush = useRef<{ key: string; at: number } | null>(null);
@@ -293,6 +294,12 @@ export function BoardDesigner({
         case 'move':
           edit('drag', (s) => moveTo(s, m.tid, m.parent, m.before), { redraw: true });
           return;
+        case 'dragging':
+          setDragging(m.on);
+          return;
+        case 'place':
+          edit('drag', (s) => setStyles(s, m.tid, { left: `${m.left}px`, top: `${m.top}px` }), { redraw: true });
+          return;
         default:
       }
     };
@@ -396,7 +403,7 @@ export function BoardDesigner({
       ) : null}
 
       {/* The selection's toolbar, as in Claude's canvas. */}
-      {el && place ? (
+      {el && place && !dragging ? (
         <div
           className={`cv-ui absolute z-30 flex items-center gap-0.5 rounded-xl p-1 shadow-xl ${dark}`}
           style={{ left: place.left, top: place.top, transform: `translate(-50%, ${place.above ? '-100%' : '0'})` }}

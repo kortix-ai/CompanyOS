@@ -35,7 +35,11 @@ export type BridgeIn =
   | { type: 'info'; tid: number; tag: string; rect: { x: number; y: number; w: number; h: number }; computed: Record<string, string>; editing: boolean }
   | { type: 'key'; key: string; mod: boolean; shift: boolean }
   /** A dragged element dropped: into `parent`, before `before` (null: last). */
-  | { type: 'move'; tid: number; parent: number; before: number | null };
+  | { type: 'move'; tid: number; parent: number; before: number | null }
+  /** A dragged element placed with `position: absolute`: its new `left` and `top`, in px. */
+  | { type: 'place'; tid: number; left: number; top: number }
+  /** A drag started or ended: the editor's toolbar steps aside meanwhile, so it never takes the pointer. */
+  | { type: 'dragging'; on: boolean };
 
 export type BridgeOut =
   | { type: 'select'; tid: number | null }
@@ -50,11 +54,18 @@ export function bridgeScript(channel: string, accent = '#2f6fdf'): string {
 var CH=${JSON.stringify(channel)},ACC=${JSON.stringify(accent)},PROPS=${props};
 var sel=null,hov=null,editing=null,ui=null,lastInfo='',drag=null,justDragged=false;
 function send(m){m.kx=CH;parent.postMessage(m,'*');}
-function tidOf(el){while(el&&el.nodeType===1){if(el.hasAttribute&&el.hasAttribute('data-kx-tid')){var t=el.tagName.toLowerCase();if(t!=='html'&&t!=='body'&&t!=='head')return el;return null;}el=el.parentNode;}return null;}
+function svgRoot(el){if(el&&el.ownerSVGElement){var s=el.ownerSVGElement;while(s.ownerSVGElement)s=s.ownerSVGElement;return s;}return el;}
+// Words inside a block (a card's label, a bold word) belong to the block: a click selects it and a drag moves it whole.
+var INLINE=/^(span|b|strong|i|em|u|s|small|br|sub|sup|mark|abbr|time|code)$/;
+function blockOf(el){while(el&&el.nodeType===1&&INLINE.test(el.tagName.toLowerCase())&&el.parentElement&&!/^(body|html)$/i.test(el.parentElement.tagName))el=el.parentElement;return el;}
+function tidOf(el){el=blockOf(svgRoot(el));while(el&&el.nodeType===1){if(el.hasAttribute&&el.hasAttribute('data-kx-tid')){var t=el.tagName.toLowerCase();if(t!=='html'&&t!=='body'&&t!=='head')return el;return null;}el=el.parentNode;}return null;}
 function byTid(t){return t==null?null:document.querySelector('[data-kx-tid="'+t+'"]');}
 function box(color,width,chip){var d=document.createElement('div');d.setAttribute('data-kx-ui','');d.style.cssText='position:fixed;pointer-events:none;z-index:2147483647;box-sizing:border-box;display:none;border:'+width+'px solid '+color+';';if(chip){var c=document.createElement('div');c.style.cssText='position:absolute;left:-'+width+'px;bottom:100%;margin-bottom:2px;background:'+color+';color:#fff;font:600 10px/16px ui-sans-serif,system-ui,sans-serif;padding:0 5px;border-radius:3px;white-space:nowrap;';d.appendChild(c);}return d;}
-function mount(){if(ui||!document.body)return;ui={hov:box(ACC,1,false),sel:box(ACC,2,true),line:box(ACC,0,false)};ui.line.style.background=ACC;ui.line.style.borderRadius='2px';document.documentElement.appendChild(ui.hov);document.documentElement.appendChild(ui.sel);document.documentElement.appendChild(ui.line);}
-function anyTid(el){while(el&&el.nodeType===1){if(el.hasAttribute('data-kx-tid')&&!el.hasAttribute('data-kx-ui'))return el;el=el.parentNode;}return null;}
+function mount(){if(ui||!document.body)return;
+// A drawn arrow is a thin line in a small svg: its whole box takes the pointer here, so it is easy to pick.
+var st=document.createElement('style');st.setAttribute('data-kx-ui','');st.textContent='svg{pointer-events:bounding-box}';(document.head||document.body).appendChild(st);
+ui={hov:box(ACC,1,false),sel:box(ACC,2,true),line:box(ACC,0,false)};ui.line.style.background=ACC;ui.line.style.borderRadius='2px';document.documentElement.appendChild(ui.hov);document.documentElement.appendChild(ui.sel);document.documentElement.appendChild(ui.line);}
+function anyTid(el){el=svgRoot(el);while(el&&el.nodeType===1){if(el.hasAttribute('data-kx-tid')&&!el.hasAttribute('data-kx-ui'))return el;el=el.parentNode;}return null;}
 var BOXES=/^(div|section|main|header|footer|nav|article|aside|figure|ul|ol|form|li|td)$/;
 function dropAt(x,y){var hit=document.elementFromPoint(x,y);var t=anyTid(hit);var d=drag.el;if(!t||t===d||d.contains(t)||t.tagName==='HTML')return null;
 if(t.tagName==='BODY'){var last=null;for(var i=t.children.length-1;i>=0;i--){var c=t.children[i];if(c.hasAttribute('data-kx-tid')&&c.tagName!=='SCRIPT'&&c!==d){last=c;break;}}var lr=(last||t).getBoundingClientRect();return {parent:t,before:null,line:{x:lr.left,y:(last?lr.bottom:lr.top)+2,w:lr.width,h:3}};}
@@ -79,10 +90,14 @@ document.addEventListener('mouseleave',function(){hov=null;draw();send({type:'ho
 // Cancelling the press keeps focus where it was (the app around the frame): take it, so keys reach this page.
 if(n==='pointerdown'||n==='mousedown'){try{window.focus();if(document.activeElement&&document.activeElement!==document.body&&document.activeElement.blur)document.activeElement.blur();}catch(x){}}}},true);});
 document.addEventListener('pointerdown',function(e){if(e.button!==0||(editing&&editing.contains(e.target)))return;var el=tidOf(e.target);drag=el?{el:el,x:e.clientX,y:e.clientY,on:false,drop:null}:null;},true);
-document.addEventListener('pointermove',function(e){if(!drag)return;if(!(e.buttons&1)){drag=null;showLine(null);return;}
-if(!drag.on){if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)<6)return;drag.on=true;if(editing)stopEdit();select(drag.el.getAttribute('data-kx-tid'),true);document.documentElement.style.cursor='grabbing';}
+document.addEventListener('pointermove',function(e){if(!drag)return;if(!(e.buttons&1)){if(drag.on){send({type:'dragging',on:false});document.documentElement.style.cursor='';}drag=null;showLine(null);return;}
+if(!drag.on){if(Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)<6)return;drag.on=true;if(editing)stopEdit();select(drag.el.getAttribute('data-kx-tid'),true);document.documentElement.style.cursor='grabbing';send({type:'dragging',on:true});
+// A placed element (a diagram's card or arrow) moves freely: it follows the pointer and keeps its place in the file.
+var cs=getComputedStyle(drag.el);if(cs.position==='absolute'){drag.free={left:parseFloat(cs.left)||0,top:parseFloat(cs.top)||0};}}
+if(drag.free){var nl=Math.round(drag.free.left+e.clientX-drag.x),nt=Math.round(drag.free.top+e.clientY-drag.y);drag.el.style.left=nl+'px';drag.el.style.top=nt+'px';drag.to={left:nl,top:nt};draw();return;}
 drag.drop=dropAt(e.clientX,e.clientY);showLine(drag.drop&&drag.drop.line);},true);
-document.addEventListener('pointerup',function(){if(!drag)return;var d=drag;drag=null;showLine(null);document.documentElement.style.cursor='';if(!d.on)return;justDragged=true;setTimeout(function(){justDragged=false;},0);
+document.addEventListener('pointerup',function(){if(!drag)return;var d=drag;drag=null;showLine(null);document.documentElement.style.cursor='';if(!d.on)return;send({type:'dragging',on:false});justDragged=true;setTimeout(function(){justDragged=false;},0);
+if(d.free){if(d.to)send({type:'place',tid:+d.el.getAttribute('data-kx-tid'),left:d.to.left,top:d.to.top});return;}
 if(d.drop)send({type:'move',tid:+d.el.getAttribute('data-kx-tid'),parent:+d.drop.parent.getAttribute('data-kx-tid'),before:d.drop.before?+d.drop.before.getAttribute('data-kx-tid'):null});},true);
 document.addEventListener('click',function(e){if(justDragged){e.preventDefault();e.stopPropagation();return;}if(swallow(e))return;var el=tidOf(e.target);if(editing&&el!==editing)stopEdit();select(el?el.getAttribute('data-kx-tid'):null,true);},true);
 document.addEventListener('dblclick',function(e){if(swallow(e))return;var el=tidOf(e.target);if(!el)return;select(el.getAttribute('data-kx-tid'),true);if(isText(el))startEdit(el);},true);

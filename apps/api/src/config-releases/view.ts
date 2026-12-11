@@ -23,6 +23,9 @@
  *     no write action), less the files of every agent and skill IAM closes
  *     to them ({@link viewReaderAt}). A session reaches no config grant to
  *     its person (AD12, PR5 `loadConfigPrincipal`).
+ *   A root in a folder (`config/kortix.yaml`) widens neither: a file there
+ *   is read only when the same file beside a root at the top is read too
+ *   ({@link reads}: no `config/skills/**` without read on `/Skills`).
  * My Kortix keeps `mykortix`: no file.
  *
  * {@link loadConfigView} reads the facts once per (project, principal) for
@@ -46,7 +49,7 @@ import { objectRuleFor, type ObjectRule } from '../iam';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { actorForUser } from '../iam/actor';
 import { authorize, loadObjectGrants } from '../iam/authorize';
-import { configAccessLevel, grantLevel, listConfigGrants, NO_CONFIG_WRITES, pathLevelAtLeast, treePath, type PathLevel } from '../iam/path-access';
+import { configAccessLevel, configTreeFolderOf, grantLevel, listConfigGrants, NO_CONFIG_WRITES, pathLevelAtLeast, treePath, type PathLevel } from '../iam/path-access';
 import { logger } from '../lib/logger';
 import {
   buildResourceDenier,
@@ -58,6 +61,7 @@ import {
   type DeclaredResources,
   type GitBackedProject,
 } from '../projects/surface';
+import { configRelativePath } from '../shared/config-folders';
 import { db } from '../shared/db';
 import { errorMessage } from '../shared/error-message';
 import { ttlMemo } from '../shared/ttl-memo';
@@ -68,20 +72,22 @@ import { viewModeOn } from './view-mode';
 export { VIEW_OF_OWNER };
 export { pathAccessSeeded, viewModeOn } from './view-mode';
 
-// ─── Open user decisions (A5 design §8): one named switch each ─────────────
+// ─── User decisions (A5 design §8, decided 2026-12-11): one named switch each
 
 /**
- * OQ1 / AD31: an agent's own skills, tools and root `AGENTS.md` (the use set
- * U) ship in its view even where its read level is none. Today's `agent:`
- * release ships them, and changing an agent's skill or tool lines already
- * needs manage (AD13). False: the view is R alone (trap T29: a seeded agent
- * without `project.file.read` then loses its own skills).
+ * Decision OQ1 / AD31 (decided 2026-12-11: the recommended answer). An
+ * agent's own skills, tools and root `AGENTS.md` (the use set U) ship in its
+ * view even where its read level is none. Today's `agent:` release ships
+ * them, and changing an agent's skill or tool lines already needs manage
+ * (AD13). False: the view is R alone (trap T29: a seeded agent without
+ * `project.file.read` then loses its own skills).
  */
 export const VIEW_SHIPS_USE_SET = true;
 
 /**
- * OQ2 / AD32: the agent of a view-mode session never changes. A request that
- * changes it is refused `409 agent_switch_needs_new_session`
+ * Decision OQ2 / AD32 (decided 2026-12-11: the recommended answer). The
+ * agent of a view-mode session never changes. A request that changes it is
+ * refused `409 agent_switch_needs_new_session`
  * ({@link viewAgentSwitchRefusal}): the box holds this agent's view, and the
  * other agent's would need a convergence before the turn (per-agent release
  * work, D1). The sites: `PUT …/sessions/:id/agent` (any change of the stored
@@ -98,12 +104,13 @@ export const AGENT_SWITCH_NEEDS_NEW_SESSION = true;
 export const AGENT_SWITCH_NEEDS_NEW_SESSION_CODE = 'agent_switch_needs_new_session';
 
 /**
- * OQ3 / AD33: a view-mode session gets repository access (its git clone,
- * the Git proxy, the repository routes) only when its view reads the whole
- * config tree: `/Agents`, `/Skills` and `/Config` at read or above, and no
- * agent or skill closed ({@link viewReadsWholeConfig}). Otherwise it runs
- * without a clone. False: repository access is decided as with the flag off
- * (trap T28: the clone bypasses the view).
+ * Decision OQ3 / AD33 (decided 2026-12-11: the recommended answer). A
+ * view-mode session gets repository access (its git clone, the Git proxy,
+ * the repository routes) only when its view reads the whole config tree:
+ * `/Agents`, `/Skills` and `/Config` at read or above, and no agent or
+ * skill closed ({@link viewReadsWholeConfig}). Otherwise it runs without a
+ * clone. False: repository access is decided as with the flag off (trap
+ * T28: the clone bypasses the view).
  */
 export const CLONE_NEEDS_WHOLE_CONFIG_READ = true;
 
@@ -195,14 +202,49 @@ export function viewKey(facts: ConfigViewFacts): string {
 }
 
 /**
- * The principal's level at config path `path`, before the closed agents and
- * skills: an agent's grants alone (seeded, T10); a person's role rule with
- * IAM's answers (`configAccessLevel`, the `borrowed` kind of a session that
- * acts for its person).
+ * The principal's level at config path `path` beside root manifest `root`,
+ * before the closed agents and skills: an agent's grants alone (seeded,
+ * T10); a person's role rule with IAM's answers (`configAccessLevel`, the
+ * `borrowed` kind of a session that acts for its person).
  */
-function levelOf(facts: ConfigViewFacts, path: string): PathLevel {
-  if (!facts.person) return grantLevel(facts.grants, treePath(path, facts.root));
-  return configAccessLevel(path, { writes: NO_CONFIG_WRITES, hidden: null }, { kind: 'borrowed', root: facts.root, grants: facts.grants, fileRead: facts.person.fileRead });
+function levelOf(facts: ConfigViewFacts, path: string, root: string): PathLevel {
+  if (!facts.person) return grantLevel(facts.grants, treePath(path, root));
+  return configAccessLevel(path, { writes: NO_CONFIG_WRITES, hidden: null }, { kind: 'borrowed', root, grants: facts.grants, fileRead: facts.person.fileRead });
+}
+
+/** The root manifest at the top of the repository. */
+const TOP_ROOT = 'kortix.yaml';
+
+/**
+ * The same file beside a root at the top, when a root in a folder moves it
+ * to another top folder of the config tree, else null. `treePath` puts a
+ * skill beside `config/kortix.yaml` (`config/skills/a/SKILL.md`) under
+ * `/Config/config/skills/a`, where a `/Config` grant covers it; beside
+ * `kortix.yaml` the same skill (`skills/a/SKILL.md`) is under `/Skills/a`.
+ * Null for a root at the top, a path outside the root's folder, and a path
+ * both roots put in one top folder (an agent file is `/Agents/<n>.yaml`
+ * either way).
+ */
+function topRootTwin(path: string, root: string): string | null {
+  const dir = root.slice(0, root.lastIndexOf('/') + 1);
+  if (!dir) return null;
+  const relative = configRelativePath(path) ?? path;
+  if (!relative.startsWith(dir)) return null;
+  const twin = relative.slice(dir.length);
+  return configTreeFolderOf(treePath(twin, TOP_ROOT)) === configTreeFolderOf(treePath(relative, root)) ? null : twin;
+}
+
+/**
+ * Whether the principal reads config path `path`: at read or above at its
+ * tree path, and, beside a root in a folder, also at the tree path the same
+ * file has beside a root at the top ({@link topRootTwin}). So a root in a
+ * folder (#14151) opens no file the same agent does not read with the root
+ * at the top: without read on `/Skills`, no `config/skills/**` file.
+ */
+function reads(facts: ConfigViewFacts, path: string): boolean {
+  if (!pathLevelAtLeast(levelOf(facts, path, facts.root), 'read')) return false;
+  const twin = topRootTwin(path, facts.root);
+  return twin === null || pathLevelAtLeast(levelOf(facts, twin, TOP_ROOT), 'read');
 }
 
 /** The view of `facts`. Pure. */
@@ -211,7 +253,7 @@ export function viewOf(facts: ConfigViewFacts): ConfigView {
   return {
     key: viewKey(facts),
     principal: principalId(facts.principal),
-    readable: (path) => pathLevelAtLeast(levelOf(facts, path), 'read'),
+    readable: (path) => reads(facts, path),
     closed: person && !(person.agent.everyUsable && person.skill.everyUsable) ? { agent: person.agent, skill: person.skill } : null,
   };
 }

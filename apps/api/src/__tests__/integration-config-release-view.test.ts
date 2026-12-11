@@ -21,8 +21,10 @@
  * loses the clone at the next Git request; the manifest issues of a view
  * name no other agent; a session with no view keeps the workspace's runtime
  * parts and no agent's; the owner of a workspace with no agents reads by
- * `project.file.read`; and with the flag off, or on but unseeded, the
- * release ids are the ones of today. Every id, name and file is synthetic.
+ * `project.file.read`; a root in a folder (`config/kortix.yaml`) opens no
+ * `config/skills/**` file to an agent without read on `/Skills`; and with
+ * the flag off, or on but unseeded, the release ids are the ones of today.
+ * Every id, name and file is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
@@ -154,6 +156,29 @@ agents:
   'AGENTS.md': '# Rules\n',
 };
 const NEUTRAL = "compiled governance failed: this session's view of the config did not compile; the server log names the cause";
+/** A root manifest in a folder (#14151): its skills are beside it, in `config/skills/`. */
+const NESTED_ROOT = 'config/kortix.yaml';
+const NESTED_VERSION = {
+  'config/kortix.yaml': `default_agent: alpha
+skills:
+  research: config/skills/research
+  vault: config/skills/vault
+agents:
+  alpha:
+    primary: true
+    description: Alpha agent.
+    prompt: You are alpha.
+    skills: [research]
+  beta:
+    description: Beta agent.
+    prompt: You are beta.
+    skills: [vault]
+`,
+  'AGENTS.md': '# Rules\n',
+  'config/skills/research/SKILL.md': '---\nname: research\ndescription: Research.\n---\nRESEARCH-MARKER\n',
+  'config/skills/vault/SKILL.md': '---\nname: vault\ndescription: Vault.\n---\nVault.\n',
+  'config/prompts/plan.md': 'The plan.\n',
+};
 /** A workspace that declares no agents: its sessions get their owner's view (`view:*`). */
 const NO_AGENTS_VERSION = {
   'kortix.yaml': 'skills:\n  research: skills/research\n  vault: skills/vault\nenv:\n  required: [SHARED_TOKEN]\n',
@@ -581,6 +606,50 @@ describe('view mode: the runtime parts of a session with no view; the manifest i
     const view = (await viewDesired(w, 'alpha')).descriptor.compiled_governance!;
     expect(view).not.toContain('beta');
     expect(view).not.toContain('manifest_issues');
+  });
+});
+
+describe('view mode, a root in a folder (`config/kortix.yaml`, #14151): the folder widens no view', () => {
+  let w: W;
+  beforeAll(async () => {
+    const set = await setUp('crv-nested', ON, 'member', NESTED_VERSION);
+    await db.update(projects).set({ manifestPath: NESTED_ROOT }).where(eq(projects.projectId, set.projectId));
+    w = { ...set, project: { ...set.project, manifestPath: NESTED_ROOT } };
+    // Read on /Config, none on /Skills: in the tree, `config/skills/**` is under /Config/config/skills.
+    await grant(w, w.sa.beta, '/Config', 'read');
+  });
+
+  test('an agent without read on /Skills gets no `config/skills/**` file but its own skill: not in the archive, `files` or compiled config', async () => {
+    __clearConfigViewsForTests();
+    const beta = await viewDesired(w, 'beta');
+    expect(beta.variant).toBe('view:beta');
+    expect(paths(beta.descriptor.files)).toEqual(['AGENTS.md', 'config/kortix.yaml', 'config/prompts/plan.md', 'config/skills/vault/SKILL.md']);
+    const members = await archiveMembers(archiveOf(w.projectId, beta.descriptor.config_tree_id!)!);
+    expect([...members.keys()].sort()).toEqual(paths(beta.descriptor.files));
+    expect(JSON.parse(beta.descriptor.compiled_governance!).skills).toEqual({ vault: 'config/skills/vault' });
+    expect(JSON.stringify(beta.descriptor)).not.toContain('RESEARCH-MARKER');
+    expect(JSON.stringify(beta.descriptor)).not.toContain('config/skills/research');
+  });
+
+  test('read on /Skills too opens the other skill: a new tree id at the same version', async () => {
+    const before = await viewDesired(w, 'beta');
+    await grant(w, w.sa.beta, '/Skills', 'read');
+    __clearConfigViewsForTests();
+    try {
+      const after = await viewDesired(w, 'beta');
+      expect(paths(after.descriptor.files)).toEqual([
+        'AGENTS.md',
+        'config/kortix.yaml',
+        'config/prompts/plan.md',
+        'config/skills/research/SKILL.md',
+        'config/skills/vault/SKILL.md',
+      ]);
+      expect(after.descriptor.config_tree_id).not.toBe(before.descriptor.config_tree_id);
+    } finally {
+      await dropGrants(w, w.sa.beta);
+      await grant(w, w.sa.beta, '/Config', 'read');
+      __clearConfigViewsForTests();
+    }
   });
 });
 

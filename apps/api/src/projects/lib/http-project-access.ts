@@ -248,10 +248,29 @@ export type ConfigVolumeRequest = () => Promise<boolean>;
 /** {@link ConfigVolumeRequest} of a route that serves only the config volume head (it answers 409 `config_volume_off` without one). */
 export const CONFIG_VOLUME_ROUTE: ConfigVolumeRequest = async () => true;
 
+/**
+ * The requests whose agent session the repository gate let through for the config alone ({@link ConfigVolumeRequest}:
+ * view mode refused it). Workspace content on the config volume (`memory/`, `apps/<name>/`) is the repository's, so
+ * such a request is served none of it at any level ({@link sessionReadsConfigOnly}).
+ */
+// replica-local: one entry per request, keyed by its context; released with it.
+const configOnlyRequests = new WeakSet<Context>();
+
+/**
+ * Whether this request's agent session reads and writes the config alone: view mode refused it the repository, and
+ * the gate let it through for the config volume (M1). A config version route then leaves out every workspace content
+ * path (`isWorkspaceContent`): its name, hash and patch, and a write that would touch one. False for any other caller.
+ */
+export function sessionReadsConfigOnly(c: Context): boolean {
+  return configOnlyRequests.has(c);
+}
+
 /** Whether `verdict` lets the request through: repository access, or in view mode a {@link ConfigVolumeRequest}. */
-async function sessionGatePasses(verdict: SessionRepositoryVerdict, configVolume?: ConfigVolumeRequest): Promise<boolean> {
+async function sessionGatePasses(c: Context, verdict: SessionRepositoryVerdict, configVolume?: ConfigVolumeRequest): Promise<boolean> {
   if (verdict.access) return true;
-  return verdict.viewMode && !!configVolume && (await configVolume());
+  if (!verdict.viewMode || !configVolume || !(await configVolume())) return false;
+  configOnlyRequests.add(c);
+  return true;
 }
 
 /** `project`: the project row the route read ({@link requestProjectRow}); without one the gate reads it for a stored grant. */
@@ -264,7 +283,7 @@ export async function agentSessionWorkspaceAllowsRepository(
 ): Promise<boolean> {
   const sessionId = agentSessionIdFromRequest(c);
   if (!sessionId) return true;
-  return sessionGatePasses(await sessionWorkspaceRepositoryVerdict({ sessionId, accountId, projectId, project: requestProjectRow(c, projectId, project) }), configVolume);
+  return sessionGatePasses(c, await sessionWorkspaceRepositoryVerdict({ sessionId, accountId, projectId, project: requestProjectRow(c, projectId, project) }), configVolume);
 }
 
 export const SESSION_REPOSITORY_ACCESS_DENIED = 'session_repository_access_denied';
@@ -283,7 +302,7 @@ export async function assertAgentSessionWorkspaceAllowsRepository(
   const sessionId = agentSessionIdFromRequest(c);
   if (!sessionId) return;
   const verdict = await sessionWorkspaceRepositoryVerdict({ sessionId, accountId, projectId, project: requestProjectRow(c, projectId, project) });
-  if (await sessionGatePasses(verdict, configVolume)) return;
+  if (await sessionGatePasses(c, verdict, configVolume)) return;
   // Typed: the CLI keys its remedy on the code. The check above already asked
   // the current kortix.yaml again, so `hint` names the grant that is missing;
   // in view mode it says git is admin-only (M1), which no grant changes.

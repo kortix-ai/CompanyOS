@@ -368,6 +368,31 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
     expect(await daily()).toBe(200);
   });
 
+  test('view mode: workspace content on the config volume is never in the tree of an agent session that reads /Config', async () => {
+    const w = await fx.workspace('on', { main: CONFIG, volume: { ...CONFIG, 'memory/notes.md': '# Synthetic notes\n', 'apps/a/index.html': '<p>synthetic app</p>\n' } });
+    await db
+      .update(projects)
+      .set({ metadata: { experimental: { config_volume: true, path_access: true }, path_access_seed: { version: 'synthetic', at: new Date(0).toISOString() } } })
+      .where(eq(projects.projectId, w.projectId));
+    const { driveId } = await driveOf(w, {});
+    const session = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE_WRITE], 'worker', VIEW_SESSION);
+    const serviceAccount = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+    await db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
+      select ${w.accountId}, 'service_account', ${serviceAccount}, r.role_id, 'project', ${w.projectId}, 'config', '/Config', 'manual'
+        from kortix.roles r where r.account_id is null and r.key = 'folder-reader'`);
+    const listed = entriesOf(await files(session.bearer.token, 'GET', `${driveId}/files?path=/Config`)).map((e) => e.path);
+    expect(listed).toContain('/Config/workflows');
+    expect(listed.filter((path) => path.includes('memory') || path.startsWith('/Config/apps'))).toEqual([]);
+    const status = async (path: string) => (await files(session.bearer.token, 'GET', path)).status;
+    expect({
+      notes: await status(`${driveId}/files/content?path=${q('/Config/memory/notes.md')}`),
+      app: await status(`${driveId}/files/content?path=${q('/Config/apps/a/index.html')}`),
+      memory: await status(`${driveId}/files?path=${q('/Config/memory')}`),
+      apps: await status(`${driveId}/files?path=${q('/Config/apps/a')}`),
+    }).toEqual({ notes: 404, app: 404, memory: 404, apps: 404 });
+  });
+
   test('a seeded workspace (Q5): the raw file routes read an agent session by its config grants only, as the tree does', async () => {
     const w = await treeWorkspace(true);
     // Its list holds project.file.read: the live rule reads /Skills and /Config.

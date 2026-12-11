@@ -540,6 +540,14 @@ function holdsOnlyContent(path: string): boolean {
   return isContentPath(path) || isContentPath(`${path}/child`);
 }
 
+/**
+ * Whether `path` (any form: a leading `/` or `./`, a trailing `/`) is workspace content, or a folder that holds only
+ * content ({@link holdsOnlyContent}): the repository's, never a config path, at any level.
+ */
+export function isWorkspaceContent(path: string): boolean {
+  return holdsOnlyContent(trimPath(path));
+}
+
 /** What a scope hides of a config ({@link scopeFactsOf}), before any grant. */
 interface ScopeFacts {
   /** The files of the closed agents (and, with `path_access` on, the agent files of closed names the config declares). */

@@ -14,8 +14,11 @@
  * today.
  *
  * The sessions' agent `worker` holds, by config grants: write on
- * `/Agents/b.yaml`, read on `/Skills`, nothing on `/Config`. Every fixture
- * is synthetic.
+ * `/Agents/b.yaml`, read on `/Skills`, nothing on `/Config`. Workspace
+ * content on the config volume (`memory/`, `apps/<name>/`) is the
+ * repository's: a session in view mode never gets its names, hashes or
+ * patches from a config version, a `/Config` grant included, and a revert
+ * that would touch it is refused. Every fixture is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
@@ -25,7 +28,7 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
 const { allowConfigGrants, storeGrant } = await import('./helpers/path-access-fixtures');
 const { eq } = await import('drizzle-orm');
-const { projects } = await import('@kortix/db');
+const { configVolumes, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
@@ -76,7 +79,7 @@ const CONFIG: Record<string, string> = {
 const CONTENT = { 'memory/notes.md': '# Synthetic notes\n' };
 
 /** A workspace served from its config volume, automerge on; `view`: `path_access` on and seeded (view mode). */
-async function workspace(view: boolean): Promise<Workspace> {
+async function workspace(view: boolean, opts: { readsEveryTop?: boolean } = {}): Promise<Workspace> {
   const w = await fx.workspace('on', { main: CONFIG, volume: { ...CONFIG, ...CONTENT } });
   const experimental = { config_volume: true, change_request_automerge: true, ...(view ? { path_access: true } : {}) };
   const seed = view ? { path_access_seed: { version: 'synthetic', at: new Date().toISOString() } } : {};
@@ -84,8 +87,20 @@ async function workspace(view: boolean): Promise<Workspace> {
   const worker = { type: 'service_account' as const, id: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' }) };
   await storeGrant(w, 'config', '/Agents/b.yaml', worker, 'write');
   await storeGrant(w, 'config', '/Skills', worker, 'read');
+  // Read on every top folder: no config path is below read, so no agent scope applies; content stays hidden.
+  if (opts.readsEveryTop) for (const top of ['/Agents', '/Config']) await storeGrant(w, 'config', top, worker, 'read');
   return w;
 }
+
+/** Land `files` as another writer (a sandbox, the import) saves them: a new version, and the workspace's head moved to it. */
+async function landed(w: Workspace, files: Record<string, string>): Promise<string> {
+  const id = fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, files);
+  await db.update(configVolumes).set({ headVersionId: id }).where(eq(configVolumes.projectId, w.projectId));
+  return id;
+}
+/** A version another writer lands (a sandbox, the import): workspace content and an agent file in one version. */
+const MIXED = { 'memory/x.md': '# Synthetic memory\n', 'apps/a/index.html': '<p>synthetic app</p>\n', 'agents/b.yaml': agentFile('b').replace('Synthetic.', 'Mixed edit.') };
+const isContent = (path: string) => path.startsWith('memory') || path.startsWith('apps/');
 
 const push = (w: Workspace, token: string, path: string, content: string) =>
   call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message: 'synthetic: a change', files: [{ path, content }], removes: [] });
@@ -158,6 +173,53 @@ describe('view mode: a session keeps the config API at its level; git and worksp
     expect([detail.status, body.files.map((f) => f.path), body.diff.map((d) => d.path)]).toEqual([200, ['agents/b.yaml', 'skills/triage/SKILL.md'], []]);
   });
 
+  test('a version that touches workspace content and /Agents/b.yaml: the session (read on every top folder) sees b.yaml alone in the list and the detail; the owner sees all three', async () => {
+    const w = await workspace(true, { readsEveryTop: true });
+    const parent = fx.headOf(w);
+    const mixed = await landed(w, MIXED);
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const pathsOf = async (token: string) => {
+      const list = await get(w, token, 'config/versions?limit=5');
+      return [list.status, (list.body as { versions: Array<{ id: string; paths: string[] }> }).versions.find((v) => v.id === mixed)?.paths];
+    };
+    expect(await pathsOf(s.bearer.token)).toEqual([200, ['agents/b.yaml']]);
+    expect(await pathsOf(w.token)).toEqual([200, ['agents/b.yaml', 'apps/a/index.html', 'memory/x.md']]);
+
+    const detail = await get(w, s.bearer.token, `config/versions/${mixed}`);
+    const body = detail.body as { version: { paths: string[] }; files: Array<{ path: string }>; diff: Array<{ path: string }> };
+    expect([detail.status, body.version.paths, body.diff.map((d) => d.path)]).toEqual([200, ['agents/b.yaml'], ['agents/b.yaml']]);
+    // No content file of the version is named or hashed: the new ones, or `memory/notes.md` it already held.
+    expect(body.files.map((f) => f.path).filter(isContent)).toEqual([]);
+    expect(body.files.map((f) => f.path)).toContain('workflows/daily.md');
+    const text = JSON.stringify(detail.body);
+    expect([text.includes('memory/'), text.includes('apps/a'), text.includes('synthetic app'), text.includes('Synthetic memory')]).toEqual([false, false, false, false]);
+    // The owner's detail is unchanged: the content files are listed and diffed.
+    const owner = (await get(w, w.token, `config/versions/${mixed}`)).body as { diff: Array<{ path: string }> };
+    expect(owner.diff.map((d) => d.path).sort()).toEqual(['agents/b.yaml', 'apps/a/index.html', 'memory/x.md']);
+    expect(parent).not.toBe(mixed);
+  });
+
+  test('a revert that would touch workspace content is refused with no name (404 config_file_not_found, as a hidden path); a restore leaves content out and writes b.yaml alone', async () => {
+    const w = await workspace(true, { readsEveryTop: true });
+    const parent = fx.headOf(w);
+    const mixed = await landed(w, MIXED);
+    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    const revert = await call({ ...w, token: s.bearer.token }, 'POST', `/v1/projects/${w.projectId}/config/versions/${mixed}/revert`, {});
+    expect([revert.status, revert.body.code]).toEqual([404, 'config_file_not_found']);
+    expect(JSON.stringify(revert.body).includes('memory/') || JSON.stringify(revert.body).includes('apps/a')).toBe(false);
+    expect(fx.headOf(w)).toBe(mixed);
+
+    const restore = await call({ ...w, token: s.bearer.token }, 'POST', `/v1/projects/${w.projectId}/config/restore`, { version: parent, message: 'synthetic: restore' });
+    expect([restore.status, restore.body.status]).toEqual([200, 'applied']);
+    expect(JSON.stringify(restore.body).includes('memory/') || JSON.stringify(restore.body).includes('apps/a')).toBe(false);
+    // b.yaml is back; the content the version added stays: a restore never writes workspace content.
+    expect([fx.fileAtHead(w, 'agents/b.yaml'), fx.fileAtHead(w, 'memory/x.md'), fx.fileAtHead(w, 'apps/a/index.html')]).toEqual([
+      agentFile('b'),
+      MIXED['memory/x.md'],
+      MIXED['apps/a/index.html'],
+    ]);
+  });
+
   test('git, workspace content, the whole tree and older versions: 403 session_repository_access_denied, reason git_needs_manage', async () => {
     const w = await workspace(true);
     const initial = fx.headOf(w);
@@ -165,7 +227,11 @@ describe('view mode: a session keeps the config API at its level; git and worksp
     const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
     const reads = [
       'files/content?path=memory%2Fnotes.md',
+      'files/raw?path=memory%2Fnotes.md',
+      'files/content?path=apps%2Fa%2Findex.html',
       'files?path=memory',
+      'files?path=apps%2Fa',
+      'files/archive?path=memory',
       'files?path=',
       'files/archive?path=',
       'files/search?q=daily',

@@ -337,6 +337,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   // rendered page and a sheet in the Files viewer, both read-only.
   const editorsFlag = useFeatureFlag(projectId, 'artifact_feature_flag');
   const editorsOn = editorsFlag.enabled === true;
+  // A canvas opens in its editor only where the `canvas` flag is on.
+  const canvasFlag = useFeatureFlag(projectId, 'canvas');
   const isDoc = editorsOn && artifact?.type === 'doc';
   // In the session that made it, that session's chat sits beside the panel: a Chat or Ask agent
   // here would open a second chat for the same work. Anywhere else it opens that session (AskAgentSheet).
@@ -381,8 +383,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
     editorsOn && artifact?.type === 'html' && (artifact.kind === 'slides' || deckProbe[artifact.artifact_id] === true);
   // The deck editor's header controls render into this slot.
   const [deckSlot, setDeckSlot] = useState<HTMLDivElement | null>(null);
-  // A canvas opens in the canvas editor; with editors off, as its read-only page (served by the API).
-  const isCanvas = editorsOn && artifact?.type === 'canvas';
+  // A canvas opens in the canvas editor; with the `canvas` flag off, as its read-only page (served by the API).
+  const isCanvas = canvasFlag.enabled === true && artifact?.type === 'canvas';
   /** A doc, a sheet, a deck or a canvas: its own page, with the title header, Share and the chat beside it. */
   const isPage = isDoc || isSheet || isDeckEditor || isCanvas;
   const fileViewUrl = artifact ? artifact.version.view_url : listed?.view_url;
@@ -1128,7 +1130,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
           ) : null}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* Until the flag is read, neither the editor nor the read-only view flashes. */}
-            {(!artifact && !preview && !isFile) || editorsFlag.isLoading || probing ? (
+            {(!artifact && !preview && !isFile) || editorsFlag.isLoading || canvasFlag.isLoading || probing ? (
               <div className="grid flex-1 place-items-center">
                 <Loading className="size-4" />
               </div>

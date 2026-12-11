@@ -239,6 +239,8 @@ export interface Viewer {
   artifactWrite?: boolean;
   /** `artifact_feature_flag` resolves on: a share to edit (`edit_user_ids`) counts and may be granted. Absent: off. */
   editShares?: boolean;
+  /** The `canvas` flag resolves on: canvas artifacts may be published, shared and saved. Absent: off. */
+  canvas?: boolean;
   /**
    * The private channel folders the caller may see (`privateChannelFoldersFor`,
    * with the caller's session binding): a token reaches only its own thread's channel.
@@ -448,6 +450,11 @@ function titleOf(type: ArtifactType, text: string): string | null {
   return type === 'doc' ? docTitle(text) : htmlTitle(text);
 }
 
+/** 403 feature_disabled: canvas artifacts exist only where the `canvas` flag is on. */
+function refuseCanvasOff(on: boolean | undefined): void {
+  if (!on) throw new ArtifactError(403, 'Canvas is off for this workspace. Turn on the `canvas` flag in Settings → Feature flags.', 'feature_disabled');
+}
+
 /** 400 invalid_canvas when a canvas.json cannot be drawn: the message says what to fix. */
 function refuseBadCanvas(text: string): void {
   try {
@@ -484,6 +491,8 @@ export async function publishNew(
   author: Author,
   input: { title?: string; description?: string | null; visibility?: ArtifactVisibility; kind?: ArtifactKind; entry?: string; files: Record<string, FileInput> } & Binding,
   channelFolder: string | null = null,
+  /** Feature gates of the caller's project. Internal callers that are not a person's request leave the default. */
+  gates: { canvas: boolean } = { canvas: true },
 ): Promise<ArtifactRow> {
   if (input.folder_id) await requireArtifactFolder(scope.projectId, input.folder_id);
   if (channelFolder) refuseWiderThanChannel(channelFolder, input.visibility);
@@ -494,6 +503,7 @@ export async function publishNew(
   const type = typeOfEntry(entry)!;
   refuseKindMismatch(input.kind, type, entry);
   const entryText = type === 'file' ? '' : new TextDecoder().decode(files.find((f) => f.rel === entry)!.bytes);
+  if (type === 'canvas') refuseCanvasOff(gates.canvas);
   if (type === 'canvas') refuseBadCanvas(entryText);
   const title = input.title?.trim() || (type === 'file' ? fileTitle(entry) : titleOf(type, entryText)) || 'Untitled';
   const drive = await ensureProjectDrive(scope.accountId, scope.projectId);
@@ -577,6 +587,7 @@ export async function share(
     refuseWiderThanChannel(await privateFolderOfRoot(scope.projectId, target.root), input.visibility);
   }
   const type = typeOfEntry(target.entry)!;
+  if (type === 'canvas') refuseCanvasOff(viewer.canvas);
   refuseKindMismatch(input.kind, type, target.entry);
   // A document's bytes say nothing of its title: its name does.
   const text = type === 'file' ? '' : await (await readVolumeFile(driveVolume(drive), join(target.root, target.entry))).text();
@@ -698,7 +709,10 @@ export async function entryVersion(row: ArtifactRow, at?: string): Promise<strin
 export async function publishChanges(
   row: ArtifactRow,
   input: { title?: string; description?: string | null; kind?: ArtifactKind; files: Record<string, FileInput>; base_version?: string },
+  /** Feature gates of the caller's project. Internal callers that are not a person's request leave the default. */
+  gates: { canvas: boolean } = { canvas: true },
 ): Promise<ArtifactRow> {
+  if (row.type === 'canvas') refuseCanvasOff(gates.canvas);
   refuseKindMismatch(input.kind, row.type, row.entry);
   const drive = await driveOf(row);
   const encoded = encodeFiles(input.files);

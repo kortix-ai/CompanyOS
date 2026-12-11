@@ -156,6 +156,8 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
   // Fails closed while the project row loads: no request before the answer.
   const availability = useFeatureFlag(projectId, 'artifacts');
   const available = availability.enabled;
+  // Canvases exist only where the `canvas` flag is on: no Canvases filter otherwise.
+  const canvasOn = useFeatureFlag(projectId, 'canvas').enabled === true;
   const folders = useArtifactFolders(available ? projectId : null);
   const allFolders = folders.data ?? [];
   const [folderId, setFolderId] = React.useState<string | null>(null);
@@ -320,7 +322,7 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
 
   // A project with no Drive has Apps only: All and Apps.
   const kindOptions: NativeSelectOption<LibraryKind>[] = LIBRARY_KINDS.filter(
-    (value) => available || value === 'all' || value === 'app',
+    (value) => (available || value === 'all' || value === 'app') && (value !== 'canvas' || canvasOn),
   ).map((value) => ({ value, label: t(`library.kind.${value}`), systemImage: KIND_SYMBOLS[value] }));
   const chooseKind = (value: LibraryKind) => {
     haptics.selection();

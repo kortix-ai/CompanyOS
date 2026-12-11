@@ -189,6 +189,8 @@ export function LibraryView({
   const libraryFlag = useFeatureFlag(projectId, 'library');
   const editorsFlag = useFeatureFlag(projectId, 'artifact_feature_flag');
   const editorsOn = editorsFlag.enabled === true;
+  // Canvases exist only where the `canvas` flag is on: no tab, no Create entry otherwise.
+  const canvasOn = useFeatureFlag(projectId, 'canvas').enabled === true;
   const mode: LibrarySection = libraryFlag.enabled === true ? 'library' : section;
   const showsApps = mode !== 'artifacts';
   const showsArtifacts = mode !== 'apps';
@@ -231,8 +233,9 @@ export function LibraryView({
     name: tSort('name'),
     created: tSort('created'),
   };
-  const tabs =
-    mode === 'artifacts' ? ARTIFACT_TABS : mode === 'apps' ? APP_TABS : artifactsOn || flag.isLoading ? LIBRARY_TABS : APP_TABS;
+  const tabs = (
+    mode === 'artifacts' ? ARTIFACT_TABS : mode === 'apps' ? APP_TABS : artifactsOn || flag.isLoading ? LIBRARY_TABS : APP_TABS
+  ).filter((t) => t !== 'canvas' || canvasOn);
   // A project without artifacts has no kind tab to stay on.
   const tab: LibraryTab = tabs.includes(pickedTab) ? pickedTab : 'all';
   // Nor a scope: the scope menu is gone, so a scope picked earlier must not hide every App.
@@ -420,7 +423,7 @@ export function LibraryView({
   // A blank doc or sheet opens in its editor: Create makes them only while the editors are on.
   const onDoc = canFile && editorsOn ? newDoc : undefined;
   const onSheet = canFile && editorsOn ? newSheet : undefined;
-  const onCanvas = canFile && editorsOn ? newCanvas : undefined;
+  const onCanvas = canFile && canvasOn ? newCanvas : undefined;
   const onDeck = canFile && editorsOn ? () => void newDeck() : undefined;
   // The sidebar's Create → Slides lands here as `?create=deck`: make the deck once, in its place.
   // Where it cannot run (no write, no artifacts, the editors off), the parameter just goes away.

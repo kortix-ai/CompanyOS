@@ -25,6 +25,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { auth, errors, json } from '../../openapi';
+import { requireFeatureFlag } from '../../feature-flags/http-gate';
 import { config } from '../../config';
 import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
@@ -305,7 +306,9 @@ export function registerArtifactRoutes(): void {
   }), async (c) => {
     const access = await authorize(c, c.req.valid('param').workspaceId, 'read');
     if (!access.ok) return access.response;
-    return c.json({ types: ARTIFACT_TYPES.map(({ type, name, description, format, starter }) => ({ type, name, description, format, starter })) }, 200);
+    // A canvas is a type only where the `canvas` flag is on.
+    const types = ARTIFACT_TYPES.filter((t) => t.type !== 'canvas' || access.viewer.canvas === true);
+    return c.json({ types: types.map(({ type, name, description, format, starter }) => ({ type, name, description, format, starter })) }, 200);
   });
 
   projectsApp.openapi(createRoute({
@@ -371,6 +374,7 @@ export function registerArtifactRoutes(): void {
         author(c, access.viewer.userId),
         c.req.valid('json'),
         access.viewer.channelFolder,
+        { canvas: access.viewer.canvas === true },
       );
       captureArtifactPublished(c, row, access.viewer.userId, 'new_files');
       return c.json(await detail(row, access.viewer), 201);
@@ -446,7 +450,7 @@ export function registerArtifactRoutes(): void {
     const loaded = await loadArtifact(c, projectId, artifactId, 'write');
     if (!loaded.ok) return loaded.response;
     try {
-      const row = await publishChanges(loaded.row, c.req.valid('json'));
+      const row = await publishChanges(loaded.row, c.req.valid('json'), { canvas: loaded.viewer.canvas === true });
       return c.json(await detail(row, loaded.viewer), 200);
     } catch (err) {
       return failure(c, err);
@@ -560,6 +564,7 @@ export function registerArtifactRoutes(): void {
     const loaded = await loadArtifact(c, projectId, artifactId, 'write');
     if (!loaded.ok) return loaded.response;
     try {
+      if (loaded.row.type === 'canvas' && loaded.viewer.canvas !== true) return c.json({ error: 'Canvas is off for this workspace. Turn on the `canvas` flag in Settings → Feature flags.', code: 'feature_disabled', feature: 'canvas' }, 403);
       const row = await restoreVersion(loaded.row, c.req.valid('json').version);
       return c.json(await detail(row, loaded.viewer), 200);
     } catch (err) {
@@ -662,6 +667,8 @@ function registerCanvasRoutes(): void {
     const q = c.req.valid('query');
     const loaded = await loadArtifact(c, projectId, artifactId, 'read');
     if (!loaded.ok) return loaded.response;
+    const off = requireFeatureFlag(c, loaded.loaded.row.metadata, 'canvas');
+    if (off) return off;
     try {
       const read = await readCanvas(loaded.row, q.version);
       const format = q.format ?? 'outline';
@@ -692,6 +699,8 @@ function registerCanvasRoutes(): void {
     const body = c.req.valid('json');
     const loaded = await loadArtifact(c, projectId, artifactId, 'write');
     if (!loaded.ok) return loaded.response;
+    const off = requireFeatureFlag(c, loaded.loaded.row.metadata, 'canvas');
+    if (off) return off;
     try {
       const by = body.by ?? (await canvasActor(c, loaded.viewer.userId));
       const applied = await applyCanvasOps(loaded.row, { ops: body.ops as never, by, base_version: body.base_version });

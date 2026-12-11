@@ -1,3 +1,10 @@
+---
+name: kortix-canvas
+description: "Make, read and change a canvas artifact: several screens or mockups side by side, a user flow, a whiteboard or brainstorm, a decision board, a diagram, a plan by owner, or a task board people and agents claim work from. Live HTML artboards with stickies, text, shapes, sections, arrows, images and tasks, built and changed with `kortix canvas`."
+metadata:
+  kortix-feature-flag: canvas
+---
+
 # Canvas artifacts
 
 A canvas is an infinite plane people pan, zoom, draw and edit on in Kortix.
@@ -181,8 +188,8 @@ doctype, `<meta charset>`, the viewport meta and the `<title>`.
 - **Pictures:** upload with `kortix canvas image` (then reference the same
   relative path, e.g. `media/hero.png`, from the board's HTML) or use an
   https URL.
-- The design method (type, colour tokens, charts, copy) is
-  `references/design.md`.
+- The design method (type, colour tokens, charts, copy) is the
+  kortix-artifacts skill's `references/design.md`.
 
 ## Tasks: people and agents split the work
 

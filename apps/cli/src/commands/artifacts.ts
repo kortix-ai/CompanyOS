@@ -27,15 +27,13 @@ import { artifactsTypes } from './artifacts-types.ts';
 import { KINDS, TYPES, kindOf, short, type ArtifactsFlags, type ArtifactsRun } from './artifacts-run.ts';
 const HELP = help`Usage: kortix artifacts <subcommand> [options]
 
-An artifact is a path in the workspace's Files shared as one of four types:
+An artifact is a path in the workspace's Files shared as one of three types:
   doc    a Markdown file people read and edit in place (export as PDF)
   html   an HTML page, or a folder with index.html and its assets: a
          dashboard, a mockup, a tool
   file   a real document people open in Kortix and download as it is: a deck
          (.pptx, with its .pdf copy beside it), a spreadsheet (.xlsx, .csv),
          a PDF or a Word file (.docx)
-  canvas a folder with canvas.json and HTML artboards beside it: an infinite
-         canvas of live pages, stickies, arrows and tasks (\`kortix canvas\`)
 Its kind says what it is in the Library: slides (a deck), sheet (a
 spreadsheet), page (a dashboard, a tool, any other page), pdf, or doc.
 Default: doc for a doc, page for html; a file's kind is its extension's.

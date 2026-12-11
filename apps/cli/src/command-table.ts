@@ -299,7 +299,8 @@ export const TIERS: readonly CommandTier[] = [
           {
             name: 'canvas',
             args: '<subcommand>',
-            blurb: 'Read and change a canvas with ops, and claim its tasks: get, ops, board, sticky, connect, move, rm, task',
+            blurb: 'Read and change a canvas with ops, and claim its tasks: get, new, ops, board, sticky, image, connect, move, rm, task',
+            featureFlag: 'canvas',
           },
           {
             name: 'spaces',

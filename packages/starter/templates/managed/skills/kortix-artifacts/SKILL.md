@@ -1,6 +1,6 @@
 ---
 name: kortix-artifacts
-description: "Default for briefs, call prep, reports, research, plans, comparisons, decks, spreadsheets and dashboards; publish, revise or share a doc, an HTML page, a canvas (several screens or mockups side by side, a user flow, a whiteboard or brainstorm, a decision board, a diagram, a plan by owner, a task board agents claim work from) or a real file (.pptx, .xlsx, .csv, .pdf, .docx) in the Library."
+description: "Default for briefs, call prep, reports, research, plans, comparisons, decks, spreadsheets and dashboards; publish, revise or share a doc, an HTML page or a real file (.pptx, .xlsx, .csv, .pdf, .docx) in the Library."
 ---
 
 <skill name="kortix-artifacts">
@@ -75,7 +75,6 @@ structure. Write for a reader who must decide without another question.
 | `doc` | specs, reports, memos, plans | a **Markdown** file (`report.md`). Kortix renders and styles it; people edit it in place and export it as PDF. |
 | `html` | dashboards, mockups, tools | an **HTML** file, or a folder with `index.html` and its assets. Served exactly as written. |
 | `file` | decks, spreadsheets, PDFs, Word files | a real **.pptx**, **.xlsx**, **.csv**, **.pdf** or **.docx**, alone or in a folder with its other formats (`Deck.pptx` + `Deck.pdf`). Kortix opens it in its file viewer; people download each format as it is. |
-| `canvas` | screens and flows side by side, a whiteboard, a plan by owner, a task board agents work from | a folder with **canvas.json** and one **.html** file per artboard. An infinite canvas people pan, draw and edit on; agents change it with `kortix canvas`. |
 
 `kortix artifacts types <type>` prints the format rules and a starter.
 
@@ -89,7 +88,6 @@ Every artifact also has a **kind**: the tab it shows under in the Library. A
 | `pdf` | a PDF on its own | file |
 | `doc` | a Markdown doc, or a Word `.docx` | doc, file |
 | `page` | a dashboard, a tool, a mockup, any other page (the default for html) | html |
-| `canvas` | a canvas | canvas |
 
 Never build a deck or a spreadsheet as an HTML page: the Library cannot
 download it as PowerPoint or Excel. A kind that does not fit (`--kind slides`
@@ -118,14 +116,6 @@ the same folder and load by relative path. Load libraries from a CDN at a
 pinned version (Chart.js for charts, Reveal.js for decks). It must work from
 400 px to a large screen and in light and dark. The full contract is in
 `references/design.md`.
-
-**canvas**: several screens or pages to compare, a flow, a board of
-decisions and open questions, or work split into tasks people and agents
-claim. Start one with `kortix canvas new "<title>"`, then change it with
-`kortix canvas` (board, sticky, image, connect, task, or `ops` for many
-changes at once). Never rewrite canvas.json of a canvas that exists: people move and edit
-things on it while you work, and ops apply on top of what they did. Read
-`references/canvas.md` before the first canvas.
 </types>
 
 <publish>

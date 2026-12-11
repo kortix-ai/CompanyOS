@@ -40,7 +40,7 @@ flow(
     domain: 'artifacts',
     requires: ['database'],
     timeoutMs: 300_000,
-    routes: ['GET /v1/workspaces/:projectId', 'POST /v1/workspaces/:projectId/cli-token', `GET ${LIST}`, `POST ${LIST}`, `GET ${ONE}`, `PUT ${ONE}`, `GET ${CANVAS}`, `POST ${CANVAS}`, 'GET /v1/artifacts/s/:token/*'],
+    routes: ['GET /v1/workspaces/:projectId', 'PATCH /v1/workspaces/:projectId/features', 'GET /v1/workspaces/:projectId/artifacts/types', 'POST /v1/workspaces/:projectId/cli-token', `GET ${LIST}`, `POST ${LIST}`, `GET ${ONE}`, `PUT ${ONE}`, `GET ${CANVAS}`, `POST ${CANVAS}`, 'GET /v1/artifacts/s/:token/*'],
   },
   async (ctx) => {
     const team = await ctx.fixtures.team();
@@ -53,6 +53,21 @@ flow(
     const p = { projectId: project.id };
     let canvas = '';
     const one = () => ({ params: { projectId: project.id, artifactId: canvas } });
+
+    let flagged = false;
+    await ctx.step('the canvas flag is off by default: no canvas type, a canvas publish → 403 feature_disabled, the canvas route → 403; then the owner turns it on', async () => {
+      const types = (await owner.get('/v1/workspaces/:projectId/artifacts/types', { params: p })).status(200).json<{ types: { type: string }[] }>().types;
+      if (types.some((t) => t.type === 'canvas')) throw new Error('canvas listed with the flag off');
+      (await owner.post(LIST, { files: { 'canvas.json': { content: CANVAS_V1 }, 'Main.html': { content: MAIN } } }, { params: p })).status(403).body().has('$.code', 'feature_disabled');
+      const on = await owner.patch('/v1/workspaces/:projectId/features', { feature: 'canvas', enabled: true }, { params: p });
+      // A platform without Files storage offers no canvas: the flag cannot be turned on there.
+      flagged = on.statusCode === 200;
+      if (flagged) {
+        const after = (await owner.get('/v1/workspaces/:projectId/artifacts/types', { params: p })).status(200).json<{ types: { type: string }[] }>().types;
+        if (!after.some((t) => t.type === 'canvas')) throw new Error('no canvas type with the flag on');
+      }
+    });
+    if (!flagged) return;
 
     await ctx.step('a canvas.json that cannot be drawn → 400 invalid_canvas naming the problem (checked before anything is stored)', async () => {
       const bad = await owner.post(LIST, { files: { 'canvas.json': { content: '{"title":"bad","boards":{"../x.html":{"x":0,"y":0,"w":10,"h":10}}}' } } }, { params: p });
@@ -148,7 +163,8 @@ flow(
       .json<{ token_id: string; secret_key: string }>();
     await bindDatabaseSessionCredential(ctx.env, { tokenId: minted.token_id, commandId: crypto.randomUUID(), sessionId, accountId: team.id, projectId: project.id });
     const sandbox = new CliSandbox('canvas');
-    const env = { KORTIX_TOKEN: minted.secret_key, KORTIX_API_URL: ctx.env.apiUrl, KORTIX_PROJECT_ID: project.id, KORTIX_SESSION_ID: sessionId, KORTIX_AGENT_NAME: 'designer' };
+    // The box lists the project's enabled flags; `kortix canvas` runs only where `canvas` is among them.
+    const env = { KORTIX_TOKEN: minted.secret_key, KORTIX_API_URL: ctx.env.apiUrl, KORTIX_PROJECT_ID: project.id, KORTIX_SESSION_ID: sessionId, KORTIX_AGENT_NAME: 'designer', KORTIX_FEATURE_FLAGS: 'canvas' };
     const run = (args: string[], extra: Record<string, string> = {}) => sandbox.run(args, { env: { ...env, ...extra } });
     try {
       await ctx.step('`kortix canvas new` makes a canvas with one artboard; `get` prints its outline', async () => {

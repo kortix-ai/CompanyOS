@@ -1,6 +1,6 @@
 /**
  * Integration test (real Postgres, the real app, Platinum faked at `fetch`,
- * git from local bare repositories): the Drive-style config resolver at
+ * git from local bare repositories, archives in memory): the config resolver at
  * parity (Drive-style Access Plan A2.2, PR3).
  *
  * Two workspaces hold the same config, already split (each agent in
@@ -43,6 +43,8 @@ const { and, eq, sql } = await import('drizzle-orm');
 const { accountGroupMembers, accountGroups, accountMembers, changeRequests, iamPolicies, iamRoleActions, iamRoles, projectMembers, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
+const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
+const archiveStore = await import('../config-releases/store');
 const { resolveFeatureFlag } = await import('../feature-flags/registry');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createAccountToken } = await import('../repositories/account-tokens');
@@ -55,6 +57,8 @@ const fx = heldChangeFixtures(fake, { prefix: 'kortix-path-parity-' });
 const saved = { localDev: process.env.KORTIX_LOCAL_DEV, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
 // The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
 const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
+// Keep background release publication off AWS while the real route saves config.
+const store = spyOn(archiveStore, 'getConfigArchiveStore').mockReturnValue(new MemoryConfigArchiveStore());
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-path-access-parity');
@@ -70,6 +74,7 @@ afterAll(() => {
   config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
   config.KORTIX_PATH_ACCESS = saved.pathAccess;
   sleep.mockRestore();
+  store.mockRestore();
   fake.uninstall();
   cache.remove();
   fx.remove();
@@ -243,21 +248,30 @@ async function send(w: Workspace, bearer: Bearer, principal: string, change: str
 }
 
 describe('path_access on: check 2 answers through the Drive-style resolver, exactly as today', () => {
-  test('every principal × every change: the same status, outcome, held reason and refusal, flag off and on', async () => {
-    const off = await parityWorkspace(false);
-    const on = await parityWorkspace(true);
-    const answers = { off: [] as Answer[], on: [] as Answer[] };
-    for (const principal of PRINCIPALS) {
-      for (const change of Object.keys(CHANGES)) {
-        answers.off.push(await send(off.w, off.principals[principal]!, principal, change));
-        answers.on.push(await send(on.w, on.principals[principal]!, principal, change));
-      }
-    }
-    expect(answers.on).toEqual(answers.off);
+  let off: Awaited<ReturnType<typeof parityWorkspace>>;
+  let on: Awaited<ReturnType<typeof parityWorkspace>>;
+  const withFlag: Answer[] = [];
+  beforeAll(async () => {
+    off = await parityWorkspace(false);
+    on = await parityWorkspace(true);
+  });
 
+  // Keep the original write order on each head, with a separate deadline per principal.
+  for (const principal of PRINCIPALS) {
+    test(`${principal}: every change has the same answer with the flag off and on`, async () => {
+      for (const change of Object.keys(CHANGES)) {
+        const without = await send(off.w, off.principals[principal]!, principal, change);
+        const withAccess = await send(on.w, on.principals[principal]!, principal, change);
+        expect(withAccess).toEqual(without);
+        withFlag.push(withAccess);
+      }
+    });
+  }
+
+  test('applied, held, and refused outcomes are not vacuous', () => {
     // The table is not vacuous: check 2 decided for people, service accounts and agents, with the flag on too.
     const at = (principal: string, change: string) => {
-      const a = answers.on.find((x) => x.principal === principal && x.change === change)!;
+      const a = withFlag.find((x) => x.principal === principal && x.change === change)!;
       return { status: a.status, outcome: a.outcome, code: a.code, action: a.action, held: a.held };
     };
     // Saved: the owner and the manager everywhere; My Kortix as its owner, automerge on.

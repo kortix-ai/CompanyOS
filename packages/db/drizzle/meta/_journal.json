@@ -2171,6 +2171,13 @@
       "when": 1796674358694,
       "tag": "20261207201238_agent_connector_access",
       "breakpoints": true
+    },
+    {
+      "idx": 310,
+      "version": "7",
+      "when": 1796895810801,
+      "tag": "20261210094330_agent_bots",
+      "breakpoints": true
     }
   ]
 }

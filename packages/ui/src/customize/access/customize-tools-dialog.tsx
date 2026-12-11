@@ -95,13 +95,13 @@ export function CustomizeToolsDialog({
           ) : (
             <div className="space-y-2">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-12 rounded-md" />
+                <Skeleton key={i} className="h-12 rounded-lg" />
               ))}
             </div>
           )}
         </ModalBody>
         <ModalFooter>
-          <Button variant="outline-ghost" onClick={() => onOpenChange(false)} disabled={saving}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             {t('cancel')}
           </Button>
           <Button

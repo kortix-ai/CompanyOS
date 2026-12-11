@@ -30,7 +30,7 @@ type CheckboxProps = Omit<
 
 // One size everywhere: an 18px box, 6px corners, a round-capped check.
 const checkboxControlClassName = cn(
-  'peer flex size-[18px] shrink-0 items-center justify-center rounded-sm border border-muted-foreground/60 bg-transparent text-background',
+  'peer flex size-[18px] shrink-0 items-center justify-center rounded-md border border-muted-foreground/60 bg-transparent text-background',
   'transition-[border-color,background-color]',
   'outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
   'disabled:cursor-default disabled:opacity-50', // cursor-default: disabled keeps the default cursor (AGENTS.md → States)
@@ -106,7 +106,7 @@ function Checkbox({
   const onClick = useLabelReentryGuard(props.onClick);
 
   const labelClassName = cn(
-    'flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-1.5 transition-colors',
+    'flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-1.5 transition-colors',
     'hover:bg-foreground/3',
     'has-data-[state=checked]:bg-foreground/6 has-data-[state=checked]:hover:bg-foreground/6',
     'has-focus-visible:ring-ring has-focus-visible:ring-offset-background has-focus-visible:ring-2 has-focus-visible:ring-offset-2',

@@ -36,7 +36,7 @@ import { profileInitials, type ProfileIdentity } from './tabs/profile-query';
  * sidebar. The rows stay `Tabs` triggers here: the panes are tabs, not routes.
  */
 const ROW_CLASS =
-  'flex h-8 w-full items-center justify-start gap-2 rounded-md px-2 text-sm font-medium text-sidebar-foreground outline-none hover:bg-hover active:bg-active focus-visible:ring-[0.6px] focus-visible:ring-kortix-base [&_svg]:size-4 [&_svg]:shrink-0';
+  'flex h-8 w-full items-center justify-start gap-2 rounded-lg px-2 text-sm font-medium text-sidebar-foreground outline-none hover:bg-hover active:bg-active focus-visible:ring-[0.6px] focus-visible:ring-kortix-base [&_svg]:size-4 [&_svg]:shrink-0';
 
 const GROUP_LABEL_CLASS = 'text-sidebar-foreground/70 flex h-8 items-center px-2 text-xs font-medium';
 
@@ -119,7 +119,7 @@ function RailNav({
           </InputGroupSearchIcon>
           <InputGroupSearchInput
             type="text"
-            size="xs"
+            size="sm"
             className="pr-9 text-sm"
             value={query}
             onChange={(event) => setQuery(event.target.value)}

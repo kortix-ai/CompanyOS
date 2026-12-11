@@ -254,11 +254,11 @@ function DensityCard({
       aria-checked={isActive}
       data-density={option.id}
       onClick={onSelect}
-      className="group relative cursor-pointer rounded-md text-left"
+      className="group relative cursor-pointer rounded-lg text-left"
     >
       <div
         className={cn(
-          'bg-popover duration-moderate relative h-24 w-full overflow-hidden rounded-md border p-3 transition-colors',
+          'bg-popover duration-moderate relative h-24 w-full overflow-hidden rounded-lg border p-3 transition-colors',
           isActive ? 'border-primary/40' : 'border-border',
         )}
       >
@@ -382,7 +382,7 @@ function ThemePicker({
             <ThemeSwatch value={theme} choice={themeChoice} />
             <span className="truncate">{nameFor(optionFor(theme), copy)}</span>
           </span>
-          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.sm)} />
+          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.md)} />
         </button>
       </CommandPopoverTrigger>
       <CommandPopoverContent
@@ -541,7 +541,7 @@ export function AppearanceTabView({
                     <Button
                       type="button"
                       variant="secondary"
-                      size="icon-xs"
+                      size="icon"
                       aria-label={`${copy.custom.editColors}: ${copy.wallpapers[wp.id]}`}
                       className={cn(
                         'duration-moderate absolute top-1.5 right-1.5 transition-opacity focus-visible:opacity-100 group-hover/card:opacity-100 data-[state=open]:opacity-100',
@@ -563,7 +563,7 @@ export function AppearanceTabView({
                 <Button
                   type="button"
                   variant="secondary"
-                  size="icon-xs"
+                  size="icon"
                   aria-label={copy.custom.shuffle}
                   className="absolute top-1.5 left-1.5"
                   onClick={() => {
@@ -594,7 +594,7 @@ export function AppearanceTabView({
                   <Button
                     type="button"
                     variant="secondary"
-                    size="icon-xs"
+                    size="icon"
                     aria-label={copy.custom.editColors}
                     className="absolute top-1.5 right-1.5"
                     onClick={() => onWallpaperSelect('custom')}

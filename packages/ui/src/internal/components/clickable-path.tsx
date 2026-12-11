@@ -91,7 +91,7 @@ export function ClickablePath({
       onClick={handleClick}
       title={title}
       className={cn(
-        'group/path inline-flex cursor-pointer items-center gap-0.5 rounded-sm text-left',
+        'group/path inline-flex cursor-pointer items-center gap-0.5 rounded-md text-left',
         'focus-visible:ring-ring transition-colors focus-visible:ring-2 focus-visible:outline-none',
         variant === 'terminal'
           ? 'text-kortix-blue decoration-kortix-blue/40 hover:decoration-kortix-blue underline decoration-dotted decoration-1 underline-offset-2'

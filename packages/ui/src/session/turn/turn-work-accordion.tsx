@@ -39,7 +39,7 @@ export function TurnWorkFold({
       onClick={onToggle}
       className={cn(
         'group/work text-muted-foreground hover:text-foreground flex min-w-0 cursor-pointer items-center gap-2 self-start',
-        'focus-visible:ring-ring/50 rounded-sm text-left text-sm transition-colors select-none focus-visible:ring-2 focus-visible:outline-none',
+        'focus-visible:ring-ring/50 rounded-md text-left text-sm transition-colors select-none focus-visible:ring-2 focus-visible:outline-none',
       )}
     >
       <span className="min-w-0 truncate tabular-nums">{duration ? t('workedFor', { duration }) : t('worked')}</span>

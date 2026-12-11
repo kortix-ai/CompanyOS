@@ -322,7 +322,7 @@ export function makeMenuCheckboxItem(slotName?: string) {
                 tabIndex={-1}
                 aria-hidden
                 // Fills the 15px indicator slot: the form checkbox is 18px.
-                className="pointer-events-none size-4 rounded-[calc(var(--radius)-6px)] [&_svg]:size-3"
+                className="pointer-events-none size-4 rounded-sm [&_svg]:size-3"
               />
             ) : (
               <MenuPrimitive.CheckboxItemIndicator>

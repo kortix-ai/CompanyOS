@@ -23,11 +23,11 @@ import { accountMembers, driveConflicts, driveMountRevocations, drives, iamRoles
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_MEMORY_DIR, SESSION_GROUPS_DIR, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
 import { groupFolderAccess, ownerSeesGroup, spaceFolderMountable } from '../shared/session-group-access';
 import { privateChannelAccess } from '../shared/space-access';
-import { type SQL, and, asc, count, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { type SQL, and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
 import { resolveProjectSandboxRegion } from '../platform/services/sandbox-region';
-import { SYSTEM_ACTOR, assignRole, revokeAssignment } from '../iam/assignments';
+import { SYSTEM_ACTOR, assignRole, revokeAssignment, type Writer } from '../iam/assignments';
 import { resolvePrincipal } from '../iam/authorize';
 import { config } from '../config';
 import { runAfterCommit } from '../shared/after-commit';
@@ -43,12 +43,17 @@ import {
   type FolderPrincipalType,
   type FolderSubject,
   type PlannedFolderMount,
+  AGENT_MOUNT_PATH,
+  grantReachesSessions,
   MEMORY_DIR_NAME,
+  PEOPLE_GRANTS_FROM,
   type PrivateChannelFolders,
   USERS_DIR,
   folderAccess,
+  isAgentFolder,
   pathWithinFolder,
   personalFolderName,
+  personalFolderOf,
   planFolderMounts,
   privateChannelFolderOf,
   sessionMountCandidates,
@@ -78,6 +83,7 @@ import {
   type VolumeInfo,
 } from './volumes';
 import { DRIVE_GUEST_STALE_KEY, guestStaleMark } from './guest-stale';
+import { agentFolderGrantsFor, ensureAgentFolderMade, sessionAgentFolder } from './agent-folder';
 import { isDriveSyncBox } from './sync';
 import { type ReachScope, OUTSIDE_SENDER_SOURCES, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
 
@@ -98,6 +104,7 @@ import {
 } from './project-folder';
 import { projectsView } from '../workspaces/rows';
 import { objectGrantScoped } from '../iam/workspace-scope';
+import { pathLevel } from '../iam/path-access';
 
 export type DriveRow = typeof drives.$inferSelect;
 
@@ -319,38 +326,54 @@ function storePrincipalType(type: FolderPrincipalType): 'user' | 'group' | 'serv
   return type === 'agent' ? 'service_account' : type;
 }
 
+/** The columns of a folder grant row (`listFolderGrants`). */
+const FOLDER_GRANT_COLUMNS = {
+  assignmentId: roleAssignments.assignmentId,
+  principalType: roleAssignments.principalType,
+  principalId: roleAssignments.principalId,
+  objectId: roleAssignments.objectId,
+  source: roleAssignments.source,
+  roleKey: iamRoles.key,
+};
+
+/** The live folder grant rows of `projectId` in `accountId`: every principal, every source. */
+function folderGrantRowsWhere(accountId: string, projectId: string): SQL | undefined {
+  return and(
+    eq(roleAssignments.accountId, accountId),
+    objectGrantScoped(),
+    eq(roleAssignments.scopeId, projectId),
+    eq(roleAssignments.objectType, 'folder'),
+    isNull(iamRoles.accountId),
+    or(isNull(roleAssignments.expiresAt), sql`${roleAssignments.expiresAt} > now()`),
+  );
+}
+
 /**
  * Every live folder grant of a project's drive that counts: grants to agents,
  * and the ones Kortix made for people (their own folder, a private channel's
- * members). A grant to the whole project, or one a person made for another
- * person or team (before 2026-11-03), reaches nobody: Drive is agent-first,
- * so a person reaches a folder only through an agent they may use. Those rows
- * stay in `role_assignments`, inert, until a cleanup removes them.
+ * members). A grant to the whole project reaches nobody. A grant a person
+ * made for another person or team counts only with `opts.people`
+ * (`path_access` on, Drive-style Access Plan A2.6) and only when made on or
+ * after {@link PEOPLE_GRANTS_FROM} (decision AD16). Without it, Drive is
+ * agent-first: a person reaches a folder only through an agent they may use,
+ * and those rows stay in `role_assignments`, inert. A share with a person
+ * never reaches their sessions (`grantReachesSessions`, decision AD12). With
+ * `opts.people`, an owner's takeover of a departed member's folder
+ * ({@link takeoverGrantIds}) counts whatever its date: Kortix made it.
  */
-export async function listFolderGrants(drive: DriveRow): Promise<FolderGrant[]> {
+export async function listFolderGrants(drive: DriveRow, opts: { people?: boolean } = {}): Promise<FolderGrant[]> {
   if (!drive.projectId) return [];
-  const rows = await db
-    .select({
-      assignmentId: roleAssignments.assignmentId,
-      principalType: roleAssignments.principalType,
-      principalId: roleAssignments.principalId,
-      objectId: roleAssignments.objectId,
-      source: roleAssignments.source,
-      roleKey: iamRoles.key,
-    })
-    .from(roleAssignments)
-    .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
-    .where(
-      and(
-        eq(roleAssignments.accountId, drive.accountId),
-        objectGrantScoped(),
-        eq(roleAssignments.scopeId, drive.projectId),
-        eq(roleAssignments.objectType, 'folder'),
-        isNull(iamRoles.accountId),
-        or(isNull(roleAssignments.expiresAt), sql`${roleAssignments.expiresAt} > now()`),
-      ),
-    )
-    .orderBy(asc(roleAssignments.createdAt));
+  const where = folderGrantRowsWhere(drive.accountId, drive.projectId);
+  // Flag off: the statement it always ran. With people grants, each row's age and granter too.
+  const rows: FolderGrantRow[] = opts.people
+    ? await db
+        .select({ ...FOLDER_GRANT_COLUMNS, createdAt: roleAssignments.createdAt, grantedBy: roleAssignments.grantedBy })
+        .from(roleAssignments)
+        .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
+        .where(where)
+        .orderBy(asc(roleAssignments.createdAt))
+    : await db.select(FOLDER_GRANT_COLUMNS).from(roleAssignments).innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId)).where(where).orderBy(asc(roleAssignments.createdAt));
+  const takeovers = opts.people ? takeoverGrantIds(rows) : null;
   return rows.flatMap((r) => {
     const level = LEVEL_BY_ROLE[r.roleKey];
     if (!level || !r.objectId) return [];
@@ -361,14 +384,151 @@ export async function listFolderGrants(drive: DriveRow): Promise<FolderGrant[]> 
           ? r.principalType
           : null;
     if (!principalType) return [];
-    if (principalType !== 'agent' && r.source !== 'system') return [];
+    if (principalType !== 'agent' && r.source !== 'system' && !(r.source === 'manual' && r.createdAt && r.createdAt >= PEOPLE_GRANTS_FROM) && !takeovers?.has(r.assignmentId)) return [];
     return [{ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source }];
   });
 }
 
+/** A folder grant row as {@link listFolderGrants} reads it; `createdAt` and `grantedBy` only with people grants. */
+type FolderGrantRow = { assignmentId: string; principalType: string; principalId: string; objectId: string | null; source: string; roleKey: string; createdAt?: Date; grantedBy?: string | null };
+
+/**
+ * The takeover grants among `rows` (one drive's folder grants): the grant
+ * {@link releaseMemberDrives} writes when a member leaves, `manage` on their
+ * own folder (`/Users/<name>`) to an owner, `manual`, with no granter, while
+ * the folder's own `system` grant still names the member. Kortix made it, so
+ * it counts whatever its date and the cleanup of old shares never deletes it
+ * ({@link oldPeopleGrants}); it is no share, and like one it never reaches a
+ * session (decision AD12).
+ */
+function takeoverGrantIds(rows: readonly FolderGrantRow[]): Set<string> {
+  const ownerOf = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (r.source === 'system' && r.principalType === 'user' && r.roleKey === ROLE_BY_LEVEL.manage && r.objectId && personalFolderOf(r.objectId) === r.objectId) {
+      ownerOf.set(r.objectId, (ownerOf.get(r.objectId) ?? new Set()).add(r.principalId));
+    }
+  }
+  const ids = new Set<string>();
+  for (const r of rows) {
+    if (r.source !== 'manual' || r.principalType !== 'user' || r.grantedBy !== null || r.roleKey !== ROLE_BY_LEVEL.manage || !r.objectId) continue;
+    if ([...(ownerOf.get(r.objectId) ?? [])].some((owner) => owner !== r.principalId)) ids.add(r.assignmentId);
+  }
+  return ids;
+}
+
+/** SQL: the `role_assignments` row is a takeover grant ({@link takeoverGrantIds}). */
+function isTakeoverGrantSql(): SQL {
+  return sql`(${qualifiedColumn(roleAssignments.principalType)} = 'user'
+    and ${qualifiedColumn(roleAssignments.grantedBy)} is null
+    and ${qualifiedColumn(roleAssignments.objectId)} ~ '^/Users/[^/]+$'
+    and ${qualifiedColumn(roleAssignments.roleId)} in (select tr.role_id from kortix.roles tr where tr.account_id is null and tr.key = ${ROLE_BY_LEVEL.manage})
+    and exists (
+      select 1 from kortix.role_assignments own
+        join kortix.roles orole on orole.role_id = own.role_id
+       where own.scope_id = ${qualifiedColumn(roleAssignments.scopeId)}
+         and own.object_type = 'folder'
+         and own.object_id = ${qualifiedColumn(roleAssignments.objectId)}
+         and own.source = 'system'
+         and own.principal_type = 'user'
+         and own.principal_id <> ${qualifiedColumn(roleAssignments.principalId)}
+         and orole.account_id is null
+         and orole.key = ${ROLE_BY_LEVEL.manage}))`;
+}
+
+/** A share with a person or a team made before {@link PEOPLE_GRANTS_FROM} (decision AD16): it never counts. */
+export interface OldPeopleGrant {
+  assignmentId: string;
+  accountId: string;
+  projectId: string;
+  principalType: 'user' | 'group';
+}
+
+/**
+ * The shares with a person or a team made before {@link PEOPLE_GRANTS_FROM}
+ * (Drive-style Access Plan A2.8, decision AD16): `manual` folder rows to a
+ * `user` or a `group`, live or expired, of `projectId` (or of every project).
+ * Never a row Kortix made (`source = 'system'`: people's own folders, private
+ * channels'; an owner's takeover of a departed member's folder, `manual` but
+ * Kortix's: {@link takeoverGrantIds}) and never a grant to an agent.
+ */
+export async function oldPeopleGrants(projectId: string | null): Promise<OldPeopleGrant[]> {
+  const rows = await db
+    .select({
+      assignmentId: roleAssignments.assignmentId,
+      accountId: roleAssignments.accountId,
+      projectId: roleAssignments.scopeId,
+      principalType: roleAssignments.principalType,
+    })
+    .from(roleAssignments)
+    .where(
+      and(
+        objectGrantScoped(),
+        eq(roleAssignments.objectType, 'folder'),
+        inArray(roleAssignments.principalType, ['user', 'group']),
+        eq(roleAssignments.source, 'manual'),
+        lt(roleAssignments.createdAt, PEOPLE_GRANTS_FROM),
+        projectId ? eq(roleAssignments.scopeId, projectId) : undefined,
+        sql`not ${isTakeoverGrantSql()}`,
+      ),
+    )
+    .orderBy(asc(roleAssignments.createdAt));
+  return rows.flatMap((r) => (r.projectId && (r.principalType === 'user' || r.principalType === 'group') ? [{ ...r, projectId: r.projectId, principalType: r.principalType }] : []));
+}
+
+/**
+ * Deletes {@link oldPeopleGrants} of `projectId` (or of every project), one
+ * audited revoke each (`iam.assignment.revoked`, by Kortix). The
+ * `path_access` switch runs it for its workspace before it writes the flag
+ * (feature-flags/write.ts), so those shares never count; the operator script
+ * `apps/api/scripts/delete-old-people-folder-grants.ts` runs it for every
+ * workspace. Idempotent. Returns the number deleted.
+ */
+export async function deleteOldPeopleGrants(projectId: string | null): Promise<number> {
+  const rows = await oldPeopleGrants(projectId);
+  for (const row of rows) await revokeAssignment(SYSTEM_ACTOR, row.accountId, row.assignmentId, { skipWriterAuthz: true });
+  return rows.length;
+}
+
+/**
+ * Revokes the manual Drive shares with person `userId` in `projectId`
+ * (`manual` folder rows to the user, of any date, live or expired), one
+ * audited revoke each (`iam.assignment.revoked`, by `writer`), as
+ * {@link deleteOldPeopleGrants} revokes. Never a row Kortix made (their own
+ * folder), never a share with a team. Removing a person from a project runs
+ * it while `path_access` is on (projects/routes/project-access.ts): a share
+ * with a person counts then, and must not count again when they are added
+ * back. Removing them from the account revokes every grant they hold already
+ * (accounts/core/offboard-member.ts). Returns the number revoked.
+ */
+export async function revokePersonShares(writer: Writer, accountId: string, projectId: string, userId: string): Promise<number> {
+  const rows = await db
+    .select({ assignmentId: roleAssignments.assignmentId })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.accountId, accountId),
+        objectGrantScoped(),
+        eq(roleAssignments.scopeId, projectId),
+        eq(roleAssignments.objectType, 'folder'),
+        eq(roleAssignments.principalType, 'user'),
+        eq(roleAssignments.principalId, userId),
+        eq(roleAssignments.source, 'manual'),
+      ),
+    );
+  for (const row of rows) await revokeAssignment(writer, accountId, row.assignmentId, { skipWriterAuthz: true });
+  return rows.length;
+}
+
 /**
  * Give one principal one level on one folder, replacing what it had there.
- * The caller checked who may.
+ * The caller checked who may. The grant store's upsert keeps a row's
+ * `created_at`, so a grant made again keeps its first date. No route makes a
+ * `manual` grant to a person or a team: `PUT /drives/:id/access` names an
+ * agent, and the IAM assignment routes take no `folder` object. The two
+ * writers are Kortix's: the fold of the earlier drives (scripts/fold-drives.ts),
+ * whose shares were made before 2026-11-03 and keep that date (they never
+ * count, decision AD16), and an owner's takeover ({@link releaseMemberDrives}),
+ * which counts whatever its date ({@link takeoverGrantIds}).
  */
 export async function setFolderGrant(input: {
   drive: DriveRow;
@@ -491,6 +651,12 @@ export async function driveSubjectFor(
    * A session-bound credential reaches it at its session's mount level instead.
    */
   projectRights?: (action: ProjectFolderRight) => Promise<boolean>,
+  /**
+   * The person holds `project.agent.write` (the request's own credential);
+   * absent: no. With `kortix_bot` on it gives write on every primary agent's
+   * own folder (`agentFolderGrantsFor`).
+   */
+  mayWriteAgents: () => Promise<boolean> = async () => false,
 ): Promise<DriveCaller> {
   const state = await projectDriveState(drive.projectId!);
   const shared = state.sharedDrives;
@@ -499,9 +665,12 @@ export async function driveSubjectFor(
     groupIdsOf(userId, drive.accountId),
     !shared ? [] : bound ? sessionFacts(bound).then((s) => (s?.agentName ? [s.agentName] : [])) : usableAgents(),
   ]);
-  let grants = await listFolderGrants(drive);
+  // `path_access` on: a share with the person or a team of theirs counts (A2.6), never for a session-bound credential (AD12).
+  const people = { people: state.pathAccess };
+  let grants = await listFolderGrants(drive, people);
   const personalFolder = await ensurePersonalFolder(drive, userId, grants);
-  if (!grants.some((g) => g.path === personalFolder)) grants = await listFolderGrants(drive);
+  if (!grants.some((g) => g.path === personalFolder)) grants = await listFolderGrants(drive, people);
+  if (bound) grants = grants.filter(grantReachesSessions);
   const agentIds = await agentServiceAccountIds(drive.accountId, drive.projectId!, agents);
   // Membership is the key to a private channel's folder; its grant
   // (`syncPrivateChannelGrants`) only mirrors it. A grant whose channel the
@@ -529,6 +698,19 @@ export async function driveSubjectFor(
     const { botFolderGrantsFor } = await import('../projects/surface');
     for (const bot of await botFolderGrantsFor(drive.projectId, drive.accountId, userId, admin)) {
       grants = [...grants, { path: bot.path, level: bot.level, principalType: 'user', principalId: userId, source: 'system' }];
+    }
+  }
+  // With `kortix_bot` on, a primary agent's own folder (`/Agents/<agent>`) the same way, whatever
+  // `shared_drives` says: read for an agent the person may run, write for one they configure. A
+  // session's own credential reaches its session's agent folder, as the session mounts it.
+  if (state.kortixBot && drive.kind === 'project' && drive.projectId) {
+    const own = (path: string, level: 'read' | 'write'): FolderGrant => ({ path, level, principalType: 'user', principalId: userId, source: 'system' });
+    if (bound !== null) {
+      const folder = await sessionAgentFolder(drive.projectId, bound);
+      if (folder) grants = [...grants, own(folder, 'write')];
+    } else if (!admin) {
+      const usable = shared ? async () => agents : usableAgents;
+      for (const g of await agentFolderGrantsFor({ projectId: drive.projectId, userId, usable, mayWriteAgents })) grants = [...grants, own(g.path, g.level)];
     }
   }
   const privateChannelFolders = folders.all;
@@ -856,9 +1038,9 @@ export async function groupIdsOf(userId: string, accountId: string): Promise<Set
   return new Set(record?.groupIds ?? []);
 }
 
-/** What `subject` may do at `path`, for the routes. */
+/** What `subject` may do at `path`, for the routes: the Files level of `pathLevel` (iam/path-access.ts). */
 export function accessAt(path: string, grants: readonly FolderGrant[], subject: FolderSubject): FolderAccess {
-  return folderAccess(path, grants, subject);
+  return pathLevel({ files: { grants, subject } }, 'files', path);
 }
 
 // ─── Session mounts ────────────────────────────────────────────────────────
@@ -1135,6 +1317,9 @@ export async function planSessionDrives(input: {
   ]);
   // A channel's folder wins over a space's: a session in both mounts the channel's.
   const spaceFolder = channelSpaceFolder ?? groupFolder;
+  // With `kortix_bot` on, the agent's own folder (`/Agents/<agent>`): its Bot chat's agent, else the
+  // nearest primary agent on its spawn chain, unless its switch is off (drives/agent-folder.ts).
+  const agentFolder = state.kortixBot ? await sessionAgentFolder(projectId, sessionId) : null;
   const own = owner ? personalFolderFor(grants, owner) : null;
   // The project folder: by path, at the level the session's repository access gives it (drives/project-folder.ts).
   const projectLevel = session && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, session }) : null;
@@ -1148,7 +1333,7 @@ export async function planSessionDrives(input: {
   // in its chat and the children it starts. Once the import made `/Project`,
   // no grant anyone made in it is a candidate: it mounts only as `projectFolder`.
   const { projectFolderMade } = state;
-  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, spaceFolder, projectFolder, botFolder });
+  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, spaceFolder, projectFolder, botFolder, agentFolder });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);
   return { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade };
 }
@@ -1226,6 +1411,9 @@ export async function sessionVolumeMounts(input: {
   for (const p of plan.mounts) {
     planned.volumes[p.mountPath] = { volume: volume.name, ...(p.readOnly ? { read_only: true } : {}), subdir: p.path, share: 'node' };
   }
+  // An agent's own folder may not exist yet: make it, so Files lists it from the first boot.
+  const agentMount = plan.mounts.find((p) => p.mountPath === AGENT_MOUNT_PATH && isAgentFolder(p.path));
+  if (agentMount && !agentMount.readOnly) await ensureAgentFolderMade(volume, agentMount.path);
   // The open just read the volume's type: the mounts recorded before it say it now.
   if (knownVolumeType(volume.name) === 'sharedfs') planned.mounts = planned.mounts.map((m) => ({ ...m, live: true as const }));
   return planned;
@@ -2505,6 +2693,11 @@ export async function moveDriveFolder(drive: DriveRow, from: string, to: string,
 /** Where a session's agent reads which folders it has and what needs attention. */
 export const DRIVE_NOTES_PATH = '/drives/README.md';
 
+/** The agent's own folder (`/Agents/<agent>` at /drives/agent, Bots `kortix_bot`). */
+function isAgentOwnMount(m: Pick<RecordedDriveMount, 'mountPath' | 'subdir'>): boolean {
+  return m.mountPath === AGENT_MOUNT_PATH && isAgentFolder(m.subdir);
+}
+
 export function renderDriveNotes(
   mounts: SessionDriveView[],
   conflicts: Array<{ mountPath: string; path: string }>,
@@ -2535,7 +2728,9 @@ export function renderDriveNotes(
             ? ' (the user’s own folder, their desktop)'
             : m.subdir === PROJECT_FOLDER_DIR
               ? ' (the workspace’s project folder: everyone who may read the workspace’s files sees it)'
-              : ' (a shared Drive: everyone who may use this agent sees it)'
+              : isAgentOwnMount(m)
+                ? ' (this agent’s own folder, shared by all its sessions: everyone who may use this agent reads it)'
+                : ' (a shared Drive: everyone who may use this agent sees it)'
         } | ${m.readOnly ? 'read-only' : 'read-write'} |`,
     ),
     '',
@@ -2549,6 +2744,13 @@ export function renderDriveNotes(
   } else if (opts.projectFolderUnmounted) {
     lines.push(PROJECT_FOLDER_UNMOUNTED_NOTE, '');
   }
+  const agent = mounts.find(isAgentOwnMount);
+  if (agent) {
+    lines.push(
+      `${agent.mountPath} is this agent’s own folder (${agent.subdir}): every session of this agent, and the work its chats start, read${agent.readOnly ? '' : ' and write'} the same files. Keep the agent’s lasting files and memory there.`,
+      '',
+    );
+  }
   const me = mounts.find((m) => m.role === 'me');
   if (me && opts.privateChannel) {
     lines.push(
@@ -2556,7 +2758,7 @@ export function renderDriveNotes(
       '',
     );
   } else if (me) {
-    const shared = mounts.find((m) => m.role !== 'me' && m.subdir !== PROJECT_FOLDER_DIR);
+    const shared = mounts.find((m) => m.role !== 'me' && m.subdir !== PROJECT_FOLDER_DIR && !isAgentOwnMount(m));
     lines.push(
       `${me.mountPath} is the user’s own folder (also at ~/Desktop): only the user sees it. Save files you make for the user there.`,
       `Keep what you learn about the user in ${me.mountPath}/${MEMORY_DIR_NAME}/ (load the kortix-user-memory skill).`,
@@ -2564,6 +2766,9 @@ export function renderDriveNotes(
         ? [
             'A shared Drive is seen by everyone who may use this agent. Put work there only when it is meant for them; never copy the user’s own files there unless the user asks.',
           ]
+        : []),
+      ...(agent
+        ? [`${agent.mountPath} is read by everyone who may use this agent: never copy the user’s own files there unless the user asks.`]
         : []),
       '',
     );
@@ -3308,6 +3513,9 @@ export async function releaseMemberDrives(accountId: string, userId: string): Pr
       const grants = await listFolderGrants(drive);
       const own = personalFolderFor(grants, userId);
       if (own && owner) {
+        // `manual`, not `system`: a `system` grant to a person on a `/Users/<name>` folder is their own folder
+        // (`personalFolderFor`), and it reaches their sessions. The takeover counts with `path_access` on
+        // whatever its date (`takeoverGrantIds`), and the cleanup of old shares never deletes it.
         await setFolderGrant({ drive, path: own, principal: { type: 'user', id: owner.userId }, level: 'manage', grantedBy: null, source: 'manual' });
       } else if (own) {
         logger.warn(`[drives] no owner in account ${accountId} to take over ${own} of a removed member`);

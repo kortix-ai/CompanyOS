@@ -8,6 +8,7 @@ import {
   folderVisible,
   grantableFolder,
   grantCounts,
+  grantReachesSessions,
   grantsCovering,
   NO_PRIVATE_CHANNEL_FOLDERS,
   planFolderMounts,
@@ -119,13 +120,15 @@ describe('a person-made /Channels folder is an ordinary folder', () => {
       expect(grantsCovering(`${NOTES}/a.md`, grants, channels).map((g) => g.path)).toEqual([NOTES]);
     });
 
-    test(`${label}: a session mounts it`, () => {
-      const plan = planFolderMounts(
-        sessionMountCandidates(grants, { agentId: 'sa', owner: 'bob', groupIds: new Set(), own: null, channelFolder: null, privateChannelFolders: channels, projectFolderMade: false }),
-        16,
-        channels,
-      ).mounts.map((m) => `${m.path}${m.readOnly ? ':ro' : ''}`);
-      expect(plan).toEqual(['/Company', '/Channels/team:ro', NOTES]);
+    test(`${label}: a session of an agent it is shared with mounts it; a share with the person never reaches their session (AD12)`, () => {
+      const plan = (folderGrants: FolderGrant[]) =>
+        planFolderMounts(
+          sessionMountCandidates(folderGrants, { agentId: 'sa', owner: 'bob', groupIds: new Set(), own: null, channelFolder: null, privateChannelFolders: channels, projectFolderMade: false }),
+          16,
+          channels,
+        ).mounts.map((m) => `${m.path}${m.readOnly ? ':ro' : ''}`);
+      expect(plan([...grants, { path: NOTES, level: 'write', principalType: 'agent', principalId: 'sa' }])).toEqual(['/Company', NOTES, '/Channels/team:ro']);
+      expect(plan(grants)).toEqual(['/Company', '/Channels/team:ro']);
     });
   }
 
@@ -301,7 +304,7 @@ describe('shared Drives', () => {
 describe('a space folder (session_groups)', () => {
   test('a session in a space mounts the space folder read-write at /drives/space, beside its person folder', () => {
     const SPACE = '/Spaces/3f2a0c1e-0000-4000-8000-000000000001';
-    const grants: FolderGrant[] = [{ path: '/Users/ana', level: 'manage', principalType: 'user', principalId: 'ana' }];
+    const grants: FolderGrant[] = [{ path: '/Users/ana', level: 'manage', principalType: 'user', principalId: 'ana', source: 'system' }];
     const mounts = planFolderMounts(
       sessionMountCandidates(grants, {
         agentId: null,
@@ -348,7 +351,7 @@ describe('a Space folder is reserved like a private channel folder', () => {
 
 describe('a Bot folder (kortix_bot)', () => {
   const BOT = '/Bots/3f2a0c1e-0000-4000-8000-000000000002';
-  const grants: FolderGrant[] = [{ path: '/Users/ana', level: 'manage', principalType: 'user', principalId: 'ana' }];
+  const grants: FolderGrant[] = [{ path: '/Users/ana', level: 'manage', principalType: 'user', principalId: 'ana', source: 'system' }];
   const plan = (botFolder: string | null, extra: FolderGrant[] = []) =>
     planFolderMounts(
       sessionMountCandidates([...grants, ...extra], {
@@ -444,7 +447,7 @@ describe('a grant anyone made in the project folder the import made counts for n
     expect(folderAccess('/Docs/a.md', people, ana(true))).toBe('write');
     expect(folderAccess('/Project/docs/a.md', people, ana(false))).toBe('write');
     expect(folderVisible('/Project', [stored('/Project/docs', 'group', 'team')], ana(true))).toBe(false);
-    // Ana's own session: her grants and her team's reach it as its person's.
+    // Ana's own session: a share with her or her team never reaches it (AD12); only the computed project folder mounts.
     const mounts = (projectFolderMade: boolean) =>
       planFolderMounts(
         sessionMountCandidates(people, {
@@ -459,7 +462,33 @@ describe('a grant anyone made in the project folder the import made counts for n
         }),
         16,
       ).mounts.map((m) => `${m.path}${m.readOnly ? ':ro' : ''}`);
-    expect(mounts(true)).toEqual(['/Project:ro', '/Docs']);
-    expect(mounts(false)).toEqual(['/Docs', '/Project']);
+    expect(mounts(true)).toEqual(['/Project:ro']);
+    expect(mounts(false)).toEqual([]);
+  });
+});
+
+describe('a share with a person reaches the person, never their session (AD12)', () => {
+  const grant = (principalType: FolderPrincipalType, source?: string): FolderGrant => ({ path: '/Research', level: 'write', principalType, principalId: principalType === 'agent' ? 'sa' : principalType === 'group' ? 'team' : 'ana', ...(source ? { source } : {}) });
+
+  test('a grant to an agent, or one Kortix made, may reach a session; a manual share with a person or a team never', () => {
+    expect(grantReachesSessions(grant('agent'))).toBe(true);
+    expect(grantReachesSessions(grant('agent', 'manual'))).toBe(true);
+    expect(grantReachesSessions(grant('user', 'system'))).toBe(true);
+    expect(grantReachesSessions(grant('group', 'system'))).toBe(true);
+    for (const source of ['manual', 'scim', 'sso', 'invite', undefined]) {
+      expect(grantReachesSessions(grant('user', source))).toBe(false);
+      expect(grantReachesSessions(grant('group', source))).toBe(false);
+    }
+  });
+
+  test('the share counts for Ana in Files; her own session does not mount it, for her or her team', () => {
+    for (const shared of [grant('user', 'manual'), grant('group', 'manual')]) {
+      expect(folderAccess('/Research/a.md', [shared], { userId: 'ana', groupIds: new Set(['team']), projectFolderMade: false })).toBe('write');
+      const mounts = planFolderMounts(
+        sessionMountCandidates([shared], { agentId: 'sa', owner: 'ana', groupIds: new Set(['team']), own: null, channelFolder: null, privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS, projectFolderMade: false }),
+        16,
+      ).mounts;
+      expect(mounts).toEqual([]);
+    }
   });
 });

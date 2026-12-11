@@ -13372,6 +13372,18 @@
     ]
   },
   {
+    "method": "POST",
+    "path": "/v1/workspaces/trial",
+    "typed": true,
+    "operation_id": "workspaces.trial.start",
+    "action": "project.create",
+    "exposure": "human",
+    "summary": "Start the first workspace on the signup trial",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
     "method": "PUT",
     "path": "/scim/v2/workspaces/:workspaceId/Groups/:groupId",
     "typed": true,

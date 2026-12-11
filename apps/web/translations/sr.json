@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Prilagodi bočnu traku",
+    "customizeSidebarDescription": "Prevuci stavke između dve grupe.",
+    "resetSidebar": "Vrati podrazumevano",
+    "reorderItem": "Promeni redosled: {name}",
+    "reorderHint": "Prevuci za promenu redosleda. Ili pritisni strelice gore i dole; prelazak preko „Više“ sakriva stavku iz bočne trake.",
+    "reorderAnnouncement": "{name}: {group}, pozicija {position} od {total}",
+    "more": "Više",
+    "inSidebar": "Bočna traka",
+    "underMore": "Više",
+    "sidebarEmpty": "Prevuci stavku ovde da bi se prikazala u bočnoj traci.",
+    "moreEmpty": "Prevuci stavku ovde da bi je premestio u Više.",
+    "moreCaption": "Stavke u Više otvaraju se iz menija Više, ispod navigacije.",
     "goals": "Ciljevi",
     "evals": "Evals",
     "referAndEarn": "Препоручи и заради",
@@ -23907,7 +23919,7 @@
     "viewFolderAccess": "Прикажи приступ",
     "myDrive": "My drive",
     "allFiles": "All files",
-    "drivesSection": "Дискови",
+    "users": "Корисници",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",
     "adminSection": "Admin",
@@ -28845,6 +28857,7 @@
     "sortActivity": "Poslednja aktivnost",
     "sortName": "Ime",
     "sortCreated": "Datum kreiranja",
+    "scopeAll": "Svi",
     "yourSpaces": "Tvoji prostori",
     "sharedWithYou": "Podeljeno sa tobom",
     "sharedShort": "Podeljeno",
@@ -29208,14 +29221,14 @@
     "botLoadFailed": "Није могуће учитати овог бота",
     "botLoadFailedDescription": "Бот наставља да ради у позадини.",
     "notFoundTitle": "Овај бот више не постоји",
-    "notFoundDescription": "Неко га је архивирао, или не можете да га користите.",
+    "notFoundDescription": "Уклоњен је, или не можете да га користите.",
     "backToBots": "Назад на ботове",
     "tryAgain": "Покушајте поново",
     "archivedGroup": "Архивирани",
     "needsYouCount": "{count, plural, one {# ставка вас чека} few {# ставке вас чекају} other {# ставки вас чека}}",
     "status": {
       "working": "Ради",
-      "waiting": "Чека вас",
+      "waiting": "Чека те",
       "archived": "Архивиран"
     },
     "create": {
@@ -29262,10 +29275,8 @@
       "placeholder": "Порука за {name}",
       "openFailed": "Није могуће отворити чет",
       "openFailedDescription": "Бот задржава свој рад и меморију.",
-      "archivedTitle": "Овај бот је архивиран",
-      "archivedDescription": "Вратите га из архиве у Подешавањима да бисте поново ћаскали.",
       "startFailed": "Bot nije mogao da se pokrene",
-      "viewWork": "Pogledaj rad",
+      "viewWork": "Прикажи задатке",
       "newMessages": "Nove poruke",
       "earlier": "Prikaži ranije poruke",
       "today": "Danas {time}",
@@ -29293,20 +29304,18 @@
       "replyFailed": "Odgovor nije uspeo.",
       "notSent": "Nije poslato",
       "retry": "Pokušaj ponovo",
-      "archivedLine": "Ovaj bot je arhiviran.",
+      "reattachToRetry": "Ponovo priloži fajl da pokušaš ponovo",
       "noAccessLine": "Više ne možeš da ćaskaš sa ovim botom.",
-      "unarchive": "Vrati iz arhive",
-      "unarchiveFailed": "Bot nije mogao da se vrati iz arhive",
-      "rememberThis": "Запамти ово",
-      "rememberedShared": "Сачувано у заједничкој меморији. Сви који користе {name} то виде.",
-      "rememberedMine": "Сачувано у вашој меморији. Само ви то видите.",
-      "rememberFailed": "Није могуће сачувати у меморији",
       "sendFailed": "Poruka nije poslata",
       "reply": "Одговори",
       "replyingTo": "Одговор за {name}",
       "replyingToYourself": "Одговор себи",
       "cancelReply": "Откажи одговор",
-      "earlierFailed": "Nije moguće učitati ranije poruke."
+      "earlierFailed": "Nije moguće učitati ranije poruke.",
+      "dismissFailed": "Pitanje nije moglo da se odbaci. Pokušaj ponovo.",
+      "waitsElsewhere": "{count, plural, one {# zahtev čeka van ovog četa} few {# zahteva čekaju van ovog četa} other {# zahteva čeka van ovog četa}}",
+      "openAsk": "Otvori",
+      "votedWaiting": "{count, plural, one {Glasali ste o # pitanju · čeka se na ostale} few {Glasali ste o # pitanja · čeka se na ostale} other {Glasali ste o # pitanja · čeka se na ostale}}"
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -29322,7 +29331,7 @@
     },
     "tabs": {
       "needsYou": "Чека вас",
-      "work": "Рад",
+      "work": "Задаци",
       "settings": "Подешавања",
       "media": "Медији",
       "apps": "Апликације"
@@ -29460,7 +29469,8 @@
       "loadFailed": "Није могуће учитати ботове",
       "archived": "Arhivirani",
       "allBots": "Svi botovi",
-      "moreOptions": "Još opcija",
+      "showBots": "Prikaži botove",
+      "hideBots": "Sakrij botove",
       "showArchived": "Prikaži arhivirane"
     },
     "home": {
@@ -29484,10 +29494,10 @@
       "textFromPhone": "Piši sa telefona"
     },
     "work": {
-      "emptyTitle": "Još nema posla",
-      "emptyDescription": "Pokretanja se pojavljuju ovde kada {name} počne da radi.",
-      "loadFailed": "Posao nije učitan",
-      "untitled": "Pokretanje bez naslova",
+      "emptyTitle": "Још нема задатака",
+      "emptyDescription": "Задаци се приказују овде када {name} покрене један.",
+      "loadFailed": "Задаци се нису учитали",
+      "untitled": "Задатак без наслова",
       "group": {
         "running": "U toku",
         "needs": "Čeka tebe",
@@ -29539,6 +29549,7 @@
       "navApps": "Aplikacije",
       "navMemory": "Memorija",
       "instructions": "Uputstva",
+      "instructionsUnavailable": "Datoteka sa uputstvima nije mogla da se pročita. Pokušajte ponovo kasnije.",
       "editName": "Preimenuj",
       "editDescription": "Izmeni opis",
       "addDescription": "Dodaj opis",
@@ -29739,17 +29750,20 @@
   },
   "signupTrial": {
     "startedTitle": "Бесплатни пробни период је почео",
-    "startedDescription": "Отварамо твој први разговор са Kortix-ом.",
+    "startedDescription": "Tvoj radni prostor je spreman. Upiši svoj prvi prompt.",
     "pendingTitle": "Пробни период се још подешава",
-    "pendingDescription": "То може потрајати минут. Покушај поново да отвориш свој први разговор.",
+    "pendingDescription": "Može potrajati minut. Pokušaj ponovo.",
     "canceledTitle": "Пробни период није почео",
     "canceledDescription": "Ништа није наплаћено. Покрени бесплатни 7-дневни пробни период кад будеш спреман.",
     "startAction": "Покрени бесплатни пробни период",
     "retryAction": "Покушај поново",
-    "onboardingFailed": "Нисмо могли да отворимо твој први разговор. Покрени га из бочне траке.",
     "offerTitle": "Покрени бесплатни {days}-дневни пробни период",
     "offerDescription": "Добијаш {credits} кредита и управљане моделе. Потребна је картица. Данас без наплате; после {days} дана, {price} месечно док не откажеш.",
-    "offerFailed": "Плаћање за пробни период није могло да се отвори. Покушај поново."
+    "offerFailed": "Плаћање за пробни период није могло да се отвори. Покушај поново.",
+    "setupTitle": "Podešavamo tvoj radni prostor",
+    "setupDescription": "Tvoja probna verzija od 7 dana je počela. Ovo traje nekoliko sekundi.",
+    "setupFailedTitle": "Tvoj radni prostor još nije spreman",
+    "setupFailedDescription": "Tvoja probna verzija je aktivna i ništa nije izgubljeno. Pokušaj ponovo da završiš podešavanje."
   },
   "connectorRulesDraft": {
     "unsaved": "Није сачувано",
@@ -29966,5 +29980,149 @@
     "phoneNumbers": "Brojevi telefona",
     "emailInboxes": "Imejl sandučići",
     "chatThreads": "Niti četa"
+  },
+  "bots": {
+    "nav": {
+      "title": "Ботови",
+      "you": "Ти: {text}",
+      "unread": "Непрочитано",
+      "working": "Ради",
+      "needsYou": "Чека те",
+      "resolvedToday": "Решено данас",
+      "sessions": "Задаци",
+      "workingFor": "Ради · {duration}",
+      "minutes": "{minutes} мин",
+      "hours": "{hours} ч {minutes} мин",
+      "done": "Готово",
+      "failed": "Није успело",
+      "progress": "{done} од {total}",
+      "showAll": "Прикажи све ({count})",
+      "showLess": "Прикажи мање",
+      "untitledTask": "Задатак без наслова",
+      "loadFailed": "Учитавање није успело",
+      "partial": "Неке ставке нису учитане"
+    },
+    "home": {
+      "title": "Сви ботови",
+      "tabs": "Групе ботова",
+      "personal": "Лични",
+      "team": "Тим",
+      "createBot": "Нови бот",
+      "needsYou": "Чека те",
+      "sessions": "Задаци",
+      "emptyPersonalTitle": "Још нема личних ботова",
+      "emptyPersonalDescription": "Направи бот који само ти можеш да користиш.",
+      "emptyTeamTitle": "Још нема тимских ботова",
+      "emptyTeamDescription": "Ботови подељени са радним простором појављују се овде.",
+      "activityLoadFailed": "Није могуће учитати „Чека те“ и задатке"
+    },
+    "create": {
+      "nameTaken": "Drugi bot ili agent već ima ovo ime. Izaberi drugo.",
+      "personal": "Samo ti",
+      "team": "Svi u radnom prostoru"
+    },
+    "page": {
+      "needsYou": {
+        "label": "Čeka na tebe",
+        "loadFailed": "„Čeka na tebe“ nije učitano",
+        "empty": "Ništa ne čeka na tebe",
+        "kind": {
+          "question": "Pitanje",
+          "permission": "Dozvola",
+          "approval": "Odobrenje",
+          "access": "Pristup",
+          "review": "Pregled",
+          "change_request": "Zahtev za izmenu",
+          "goal": "Cilj"
+        }
+      },
+      "files": {
+        "tab": "Фасцикла",
+        "label": "Fajlovi bota",
+        "off": "Фасцикла бота {name} је искључена. Укључи је у његовим подешавањима.",
+        "loadFailed": "Fajlovi nisu učitani",
+        "empty": "{name} još nije sačuvao nijedan fajl.",
+        "open": "Otvori u Fajlovima",
+        "openAll": "Otvori svih {count} u Fajlovima"
+      }
+    },
+    "modal": {
+      "saveFailed": "Bot nije sačuvan",
+      "color": "Boja",
+      "colorHint": "Njegova boja u biračima i listama.",
+      "colorNone": "Bez boje",
+      "colorCustom": "Prilagođena boja",
+      "colors": {
+        "blue": "Plava",
+        "green": "Zelena",
+        "yellow": "Žuta",
+        "orange": "Narandžasta",
+        "red": "Crvena",
+        "purple": "Ljubičasta"
+      },
+      "model": "Model",
+      "modelDefault": "Podrazumevani za radni prostor",
+      "modelDefaultHint": "Prati podrazumevani model radnog prostora",
+      "modelPinned": "Fiksiran za ovog bota",
+      "modelUseDefault": "Koristi podrazumevani",
+      "builtinNote": "Kortix upravlja uputstvima i modelom za {name}.",
+      "nav": {
+        "access": "Pristup",
+        "capabilities": "Mogućnosti"
+      },
+      "subtitle": {
+        "access": "Ko može da koristi {name}. Svaka osoba ima svoje ćaskanje.",
+        "apps": "Aplikacije koje {name} sme da koristi u svakoj sesiji.",
+        "capabilities": "Šta {name} sme da koristi pored aplikacija. Svaka traži i svoje podešavanje radnog prostora."
+      },
+      "advanced": {
+        "title": "Sva podešavanja agenta",
+        "hint": "Veštine, alati, tajne i okidači za {name}.",
+        "open": "Otvori"
+      },
+      "access": {
+        "personalTitle": "Lični",
+        "personalHint": "{name} nije podeljen sa radnim prostorom. Mogu ga koristiti samo osobe kojima je dodeljen, svaka u svom četu.",
+        "shareWithWorkspace": "Podeli sa radnim prostorom",
+        "shareTitle": "Podeliti {name} sa radnim prostorom?",
+        "shareDescription": "Svi u radnom prostoru mogu da koriste {name}, svako u svom ćaskanju. Postaje timski bot.",
+        "share": "Podeli",
+        "shared": "{name} je sada timski bot",
+        "shareFailed": "Bot nije podeljen",
+        "teamTitle": "Timski bot",
+        "teamHint": "Svi kojima je {name} dodeljen mogu da ga koriste, svako u svom ćaskanju.",
+        "ownedHint": "{name} je tvoj. Svi kojima je {name} dodeljen mogu da ga koriste, svako u svom ćaskanju.",
+        "manage": "Upravljaj pristupom"
+      },
+      "drive": {
+        "folder": "Sopstveni folder",
+        "folderHint": "Njegovi fajlovi i beleške. Njegove sesije ga vide u /drives/agent.",
+        "pathHint": "Gde je folder u Drive-u",
+        "open": "Otvori folder",
+        "failed": "Podešavanje foldera nije promenjeno"
+      },
+      "capabilities": {
+        "noneAvailable": "Nijedna mogućnost nije uključena u ovom radnom prostoru. Uključi ih u podešavanjima radnog prostora.",
+        "failed": "Mogućnosti nisu promenjene",
+        "followsWorkspace": "Prati podešavanja radnog prostora dok ovde ne promeniš prekidač.",
+        "vault": {
+          "title": "Trezor",
+          "hint": "Čuva i koristi svoje lozinke i ključeve."
+        },
+        "payments": {
+          "title": "Plaćanja",
+          "hint": "Plaća karticom koju je neko podelio sa njim."
+        },
+        "browser": {
+          "title": "Pregledač",
+          "hint": "Prijavljuje se i radi u pregledaču u oblaku."
+        }
+      },
+      "apps": {
+        "readOnly": "Samo osobe koje mogu da menjaju agente menjaju aplikacije bota.",
+        "allNote": "Aplikacije povezane kasnije su uključene i za {name}.",
+        "listNote": "Aplikacije povezane kasnije ostaju isključene za {name} dok ih ne uključiš."
+      }
+    }
   }
 }

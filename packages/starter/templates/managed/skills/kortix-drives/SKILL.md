@@ -25,10 +25,12 @@ Their `/workspace` files are not visible in Drive or other sessions.
 | `/drives/project` | the workspace's project folder: workspace memory in `Memory/`, app sources in `Apps/<name>/`, the other workspace files | read-write or read-only, as `/drives/README.md` says |
 | the private channel's folder | in a private channel's thread only: its files and `Memory/`, at the path `/drives/README.md` names | read-write |
 | the space's folder | in a thread of a channel or DM (with Spaces on): its files, `Memory/`, `context.md` and `threads/` | read-write |
+| `/drives/agent` | this agent's own folder, `Agents/<agent>` in Drive (a Bot: a primary agent with Bots on): shared by all its sessions and the work its chats start; everyone who may use the agent reads it | read-write (read-only in a private channel's thread) |
 | `/drives/<name>` | any other folder a workspace admin granted to this agent | as granted |
 
 - Look in `/drives/me` for the user's context before you ask them for it.
 - Never copy personal files into another mount or shared folder unless the user asks.
+- `/drives/agent` is read by everyone who may use this agent: never put one person's private facts or files there.
 </layout>
 
 <deliverables>
@@ -57,6 +59,7 @@ where a durable fact goes:
 | --- | --- |
 | this user: preferences, corrections, their work | `/drives/me/Memory/` (the `kortix-user-memory` skill) |
 | what you learn in a DM with this user | `/drives/me/Memory/<your agent name>/` (the `kortix-channel-memory` skill) |
+| this agent's own work that every person who uses it should see: its standing notes, playbooks, outputs it keeps | `/drives/agent/Memory/` and `/drives/agent/Files/`, when `/drives/README.md` lists `/drives/agent` |
 | this channel's work: decisions, people, workstreams, playbooks | the channel's `Memory/` folder, at the path `/drives/README.md` names |
 | what the workspace is and how it is built, when `/drives/README.md` lists the project folder | `/drives/project/Memory/` (the `kortix-memory` skill; a save is live, no change request) |
 | what the workspace is and how it is built, when `/drives/README.md` or a turn's `## Memory` list says the project folder is not mounted here | nowhere in this session: tell the user, never the repo `memory/` |

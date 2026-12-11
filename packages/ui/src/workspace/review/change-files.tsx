@@ -38,13 +38,13 @@ export function ChangeFiles({ crId }: { crId: string }) {
   if (isLoading) {
     body = (
       <>
-        <Skeleton className="h-10 rounded-md" />
-        <Skeleton className="h-24 rounded-md" />
+        <Skeleton className="h-10 rounded-lg" />
+        <Skeleton className="h-24 rounded-lg" />
       </>
     );
   } else if (isError || files.length === 0) {
     body = (
-      <div className="bg-popover text-muted-foreground rounded-md border px-4 py-8 text-center text-sm">
+      <div className="bg-popover text-muted-foreground rounded-lg border px-4 py-8 text-center text-sm">
         {tI18nComplete.raw('text9de1afb68dd7')}
       </div>
     );
@@ -54,7 +54,7 @@ export function ChangeFiles({ crId }: { crId: string }) {
       const patch = patchByPath.get(f.path);
       const open = !closed.has(f.path);
       return (
-        <section key={f.path} className="bg-popover overflow-hidden rounded-md border">
+        <section key={f.path} className="bg-popover overflow-hidden rounded-lg border">
           <button
             type="button"
             onClick={() =>
@@ -111,7 +111,6 @@ export function ChangeFiles({ crId }: { crId: string }) {
         {files.length > 1 && (
           <Button
             variant="ghost"
-            size="sm"
             onClick={() => setClosed(allClosed ? new Set() : new Set(files.map((f) => f.path)))}
           >
             {allClosed

@@ -256,7 +256,7 @@ export function PreferencesTabView({
           {shortcuts.map((s) => (
             <div key={s.label} className="flex items-center justify-between gap-4 px-4 py-3">
               <span className="text-foreground text-sm">{s.label}</span>
-              <kbd className="bg-muted text-muted-foreground inline-flex h-6 items-center rounded-sm border px-2 font-mono text-xs whitespace-nowrap">
+              <kbd className="bg-muted text-muted-foreground inline-flex h-6 items-center rounded-md border px-2 font-mono text-xs whitespace-nowrap">
                 {s.keys}
               </kbd>
             </div>

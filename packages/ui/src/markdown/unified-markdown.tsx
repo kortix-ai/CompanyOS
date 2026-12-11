@@ -424,7 +424,6 @@ export function MarkdownImage({
       <Button
         type="button"
         variant="outline"
-        size="xs"
         title={alt || undefined}
         onClick={() => setLoadRequested(true)}
         className="text-muted-foreground max-w-full"
@@ -442,7 +441,7 @@ export function MarkdownImage({
         alt={alt || ''}
         loading="lazy"
         onError={onError}
-        className="h-auto max-w-full rounded-lg outline outline-1 -outline-offset-1 outline-border"
+        className="h-auto max-w-full rounded-xl outline outline-1 -outline-offset-1 outline-border"
       />
     </span>
   );
@@ -538,7 +537,7 @@ const MARKDOWN_COMPONENTS = {
   hr: () => <hr className="border-border my-6 h-px border-0 border-t" />,
 
   table: ({ children }: { children?: React.ReactNode }) => (
-    <div className="kx-md-table border-border my-5 overflow-x-auto rounded-md border">
+    <div className="kx-md-table border-border my-5 overflow-x-auto rounded-lg border">
       <table className="!m-0 w-full text-sm">{children}</table>
     </div>
   ),
@@ -604,7 +603,7 @@ const MARKDOWN_COMPONENTS = {
       checked={!!checked}
       tabIndex={-1}
       aria-readonly
-      className="pointer-events-none relative -top-px mr-1.5 inline-flex size-[14px] rounded-[4px] align-middle [&_svg]:size-[10px]"
+      className="pointer-events-none relative -top-px mr-1.5 inline-flex size-[14px] rounded-sm align-middle [&_svg]:size-[10px]"
     />
   ),
 

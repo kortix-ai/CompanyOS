@@ -165,7 +165,7 @@ export function BotEarlierSessions({
           ) : failed ? (
             <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
               {t('chat.earlierFailed')}
-              <Button variant="link" size="sm" className="text-foreground h-auto px-0 text-xs" onClick={retry}>
+              <Button variant="link" className="text-foreground h-auto px-0 text-xs" onClick={retry}>
                 {t('chat.retry')}
               </Button>
             </p>

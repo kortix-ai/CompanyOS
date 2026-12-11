@@ -830,7 +830,6 @@ function PDFViewerSearchControl({
       total={state.total}
       activeIndex={state.activeResultIndex}
       busy={isSearching}
-      idleLabel={isSearching ? 'Searching' : 'No results'}
       onStep={navigate}
       disabled={controlsDisabled}
     />

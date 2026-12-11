@@ -47,9 +47,13 @@ export function FileSearch() {
   const openFile = useFilesStore((s) => s.openFile);
   const navigateToPath = useFilesStore((s) => s.navigateToPath);
 
-  // Debounce the query
+  // Debounce the query. A new search starts on its first row: here, never on
+  // a new `results` array, which a source may hand back on every render.
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query), 200);
+    const timer = setTimeout(() => {
+      setDebouncedQuery(query);
+      setSelectedRow(0);
+    }, 200);
     return () => clearTimeout(timer);
   }, [query]);
 
@@ -176,12 +180,7 @@ export function FileSearch() {
             aria-activedescendant={results?.[selectedIndex] ? optionId(selectedIndex) : undefined}
             aria-autocomplete="list"
             value={query}
-            // A new search starts on its first row. Never on a new `results`
-            // array: a source may hand back a fresh one every render.
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setSelectedRow(0);
-            }}
+            onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleInputKeyDown}
             aria-label={prompt}
             placeholder={prompt}

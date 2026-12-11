@@ -128,7 +128,7 @@ const SLOT = 'flex w-5 shrink-0 items-center justify-center self-stretch';
 const GUIDE = 'relative before:absolute before:inset-y-0 before:start-(--guide) before:w-px before:bg-border';
 const indent = (depth: number) => ({ paddingInlineStart: `calc(var(--spacing) * ${1 + 4 * depth})` });
 /** The slot's centre of a row at `depth`: where its children's guide runs. */
-const guideAt = (depth: number) => ({ '--guide': `calc(var(--spacing) * ${3.5 + 4 * depth} - 0.5px)` }) as CSSProperties;
+const guideAt = (depth: number): CSSProperties & { '--guide': string } => ({ '--guide': `calc(var(--spacing) * ${3.5 + 4 * depth} - 0.5px)` });
 
 /** A place people go first: one click, no caret; its glyph sits in the caret slot. */
 function PlaceRow({ icon: Icon, label, active, onClick }: { icon: Glyph; label: string; active: boolean; onClick: () => void }) {

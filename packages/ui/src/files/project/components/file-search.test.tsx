@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create } from 'react-test-renderer';
 
+import { createFilesStore, FilesStoreProvider } from '../../../internal/stores/files-store';
 import { FileExplorerSourceProvider, type FileExplorerSource } from '../explorer-source';
 import { FileSearch } from './file-search';
 import { isPartialListing, LoadMoreRow } from './load-more-row';
@@ -92,12 +93,15 @@ test('arrow keys move the selection when a source answers with a new array on ev
     ...source(false),
     useFileSearch: (q) => ({ data: q ? ['/a/one.txt', '/a/two.txt', '/a/three.txt'] : undefined, isLoading: false, error: null }),
   };
+  const store = createFilesStore();
   let tree = create(<></>);
   await act(async () => { tree = create(
     <IntlTestProvider locale="en" messages={messages} onError={() => {}}>
-      <FileExplorerSourceProvider value={unstable}>
-        <FileSearch />
-      </FileExplorerSourceProvider>
+      <FilesStoreProvider store={store}>
+        <FileExplorerSourceProvider value={unstable}>
+          <FileSearch />
+        </FileExplorerSourceProvider>
+      </FilesStoreProvider>
     </IntlTestProvider>,
   ); });
   const input = () => tree.root.findByType('input');
@@ -115,11 +119,21 @@ test('arrow keys move the selection when a source answers with a new array on ev
   await act(async () => input().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} }));
   expect(selected()).toEqual([options()[2]]);
   expect(input().props['aria-activedescendant']).toBe(options()[2]);
+  // Enter opens the selected file, not the first one.
+  await act(async () => input().props.onKeyDown({ key: 'Enter', preventDefault() {} }));
+  expect(store.getState().selectedFilePath).toBe('/a/three.txt');
+  expect(store.getState().view).toBe('viewer');
   await act(async () => input().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} }));
   expect(selected()).toEqual([options()[0]]);
   // A new query starts on its first row again.
   await act(async () => input().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} }));
   await act(async () => input().props.onChange({ target: { value: 'tw' } }));
+  await act(async () => { jest.advanceTimersByTime(200); });
+  expect(selected()).toEqual([options()[0]]);
+  // An arrow pressed while the next query waits out its debounce moves the old rows;
+  // the new results still start on their first row.
+  await act(async () => input().props.onChange({ target: { value: 'two' } }));
+  await act(async () => input().props.onKeyDown({ key: 'ArrowDown', preventDefault() {} }));
   await act(async () => { jest.advanceTimersByTime(200); });
   expect(selected()).toEqual([options()[0]]);
   globalThis.requestAnimationFrame = raf;

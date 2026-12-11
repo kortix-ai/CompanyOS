@@ -473,7 +473,7 @@ function DriveJump({ drive, repo, path, store, onOpen }: {
           {/* Opening a place, a folder or a file closes the sheet; a caret or a retry keeps it open. */}
           <div
             className="relative min-h-0 flex-1"
-            onClick={(e) => { if ((e.target as Element).closest('[data-tree-pick]')) setOpen(false); }}
+            onClick={(e) => { if (e.target instanceof Element && e.target.closest('[data-tree-pick]')) setOpen(false); }}
           >
             <FilesStoreProvider store={store}>
               <DriveFolderTree drive={drive} path={path} onOpen={onOpen} repo={repo} />

@@ -33,7 +33,6 @@ export function ViewerFind({
   total,
   activeIndex,
   busy,
-  idleLabel,
   detail,
   onStep,
   disabled,
@@ -48,8 +47,6 @@ export function ViewerFind({
   total: number;
   activeIndex: number;
   busy: boolean;
-  /** Shown in place of the count while there is a query and no match: searching, no results. */
-  idleLabel: string;
   /** Where the current match is, e.g. a sheet and cell. */
   detail?: React.ReactNode;
   onStep: (direction: 1 | -1) => void;
@@ -95,8 +92,10 @@ export function ViewerFind({
               <>
                 <span className="text-foreground">{activeIndex + 1}</span>/{total}
               </>
-            ) : query || busy ? (
-              idleLabel
+            ) : busy ? (
+              'Searching'
+            ) : query ? (
+              'No results'
             ) : null}
           </span>
           <Button

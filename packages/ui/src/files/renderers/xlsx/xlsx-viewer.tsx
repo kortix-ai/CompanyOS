@@ -639,7 +639,6 @@ function WorkbookSearchPopover({
       total={searchResults.length}
       activeIndex={activeResultIndex}
       busy={isSearching}
-      idleLabel={isSearching ? 'Searching' : 'No results'}
       detail={activeResult ? `${activeResult.sheetName}!${cellAddressToA1(activeResult.cell)}` : null}
       onStep={goToRelativeResult}
       disabled={controlsDisabled}

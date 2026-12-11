@@ -314,7 +314,6 @@ function CsvSearchPopover({
       total={searchResults.length}
       activeIndex={activeResultIndex}
       busy={isSearching}
-      idleLabel={isSearching ? 'Searching' : 'No results'}
       detail={activeResult ? `${activeResult.columnTitle}!${cellAddressToA1(activeResult.col, activeResult.row)}` : null}
       onStep={goToRelativeResult}
       disabled={controlsDisabled}

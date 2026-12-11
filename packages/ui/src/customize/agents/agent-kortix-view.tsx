@@ -80,8 +80,10 @@ export function AgentKortixView({
    * `all`: both under one rules editor, so one draft holds them (the one
    * agent editor's In Kortix row). With the Kortix API off it still shows
    * what the agent may do to other agents.
+   * `access`: the Kortix API switch and the role, no rules (the editor's In
+   * Kortix row). `rules`: the rules alone, as `all` holds them (its Rules row).
    */
-  part?: 'agents' | 'operations' | 'all';
+  part?: 'agents' | 'operations' | 'all' | 'access' | 'rules';
 }) {
   const t = useI18nTranslations('agentRole');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -199,6 +201,26 @@ export function AgentKortixView({
   // The boundary holds whether or not the agent calls the Kortix API itself.
   if (part === 'agents') return <div data-testid="agent-agents">{rulesEditor('agents')}</div>;
 
+  const rulesBody = !kortixOn ? (
+    <>
+      <p className="text-muted-foreground text-sm text-pretty" data-testid="agent-kortix-off">
+        {t('kortixOff', { agent: agentLabel })}
+      </p>
+      {part === 'operations' ? null : rulesEditor('agents')}
+    </>
+  ) : (
+    rulesEditor(part === 'operations' ? 'operations' : undefined)
+  );
+  if (part === 'rules') {
+    return (
+      <div data-testid="agent-kortix-rules">
+        <EditorSection title={t('rulesTitle')} description={t('rulesDescription', { agent: agentLabel })}>
+          {rulesBody}
+        </EditorSection>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8" data-testid="agent-kortix">
       <EditorSection title={t('sectionTitle')} description={t('description', { agent: agentLabel })}>
@@ -258,18 +280,11 @@ export function AgentKortixView({
         </EditorSection>
       ) : null}
 
-      <EditorSection title={t('rulesTitle')} description={t('rulesDescription', { agent: agentLabel })}>
-        {!kortixOn ? (
-          <>
-            <p className="text-muted-foreground text-sm text-pretty" data-testid="agent-kortix-off">
-              {t('kortixOff', { agent: agentLabel })}
-            </p>
-            {part === 'all' ? rulesEditor('agents') : null}
-          </>
-        ) : (
-          rulesEditor(part === 'all' ? undefined : 'operations')
-        )}
-      </EditorSection>
+      {part === 'access' ? null : (
+        <EditorSection title={t('rulesTitle')} description={t('rulesDescription', { agent: agentLabel })}>
+          {rulesBody}
+        </EditorSection>
+      )}
     </div>
   );
 }

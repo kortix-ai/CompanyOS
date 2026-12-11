@@ -154,7 +154,7 @@ const row = (params: Partial<Record<'tab' | 'view' | 'section', string>>, rows: 
 describe('the one editor nav', () => {
   test('four groups and Advanced hold all thirteen rows once, in nav order', () => {
     expect(AGENT_EDITOR_GROUPS.flatMap((group) => group.rows)).toEqual([...AGENT_EDITOR_ROWS]);
-    expect(AGENT_EDITOR_ROWS).toHaveLength(13);
+    expect(AGENT_EDITOR_ROWS).toHaveLength(14);
     expect(AGENT_EDITOR_GROUPS.map((group) => group.key)).toEqual(['agent', 'reach', 'work', 'boundary', 'advanced']);
   });
 
@@ -185,7 +185,7 @@ describe('the one editor nav', () => {
       people: { row: 'people' },
       triggers: { row: 'triggers' },
       basics: { row: 'general', focus: 'basics' },
-      agents: { row: 'kortix', focus: 'agents' },
+      agents: { row: 'rules', focus: 'agents' },
       channels: { row: 'channels' },
       tools: { row: 'advanced', focus: 'tools' },
       skills: { row: 'advanced', focus: 'skills' },
@@ -194,8 +194,8 @@ describe('the one editor nav', () => {
       connectors: { row: 'connections' },
       secrets: { row: 'secrets' },
       apps: { row: 'apps' },
-      actions: { row: 'kortix', focus: 'actions' },
-      permissions: { row: 'kortix', focus: 'actions' },
+      actions: { row: 'rules', focus: 'actions' },
+      permissions: { row: 'rules', focus: 'actions' },
       drives: { row: 'files', focus: 'drives' },
       model: { row: 'model' },
       workspace: { row: 'advanced', focus: 'workspace' },
@@ -222,7 +222,7 @@ describe('the one editor nav', () => {
     };
     // agentGrantHref: the OAuth return lands on Connections, which reads `?grant=`.
     expect(at(`${agentLocationHref('/a', 'access', 'connectors')}&grant=github`)).toEqual({ row: 'connections' });
-    expect(at(agentLocationHref('/a', 'access', 'actions'))).toEqual({ row: 'kortix', focus: 'actions' });
+    expect(at(agentLocationHref('/a', 'access', 'actions'))).toEqual({ row: 'rules', focus: 'actions' });
     expect(at(sectionLocationHref('/a', 'model'))).toEqual({ row: 'model' });
     expect(at(sectionLocationHref('/a', 'basics'))).toEqual({ row: 'general', focus: 'basics' });
     expect(at(sectionLocationHref('/a', 'skills'))).toEqual({ row: 'advanced', focus: 'skills' });

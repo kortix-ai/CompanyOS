@@ -13646,7 +13646,7 @@
       "text4f8632819544": "Connect for the workspace",
       "text4f9baa5ecfd7": "Watch out",
       "text4f9f0dabcd26": "Safe",
-      "text4fb37eec9d1d": "Assigning this also grants",
+      "text4fb37eec9d1d": "Also gets:",
       "text4fb78818bd18": "Open in GitHub",
       "text4fb7aff6ff92": "Use arbitrary pixel text sizes",
       "text4fb8319405f3": "Readable inside the sandbox",
@@ -16045,7 +16045,7 @@
       "text96f660c6ea36": "renewal: 2026-09-01",
       "text96f78a1908b4": "Choose additional members and groups. Workspace Managers always have access.",
       "text96fa8ecff679": "Connected directly from its API description rather than through a middleman: Kortix reads the specification, works out the authentication, and turns every operation into a tool with its own answer.",
-      "text96feb5be077d": "Members and groups granted this agent. They inherit its connectors and secrets as their own.",
+      "text96feb5be077d": "People and teams who can chat with this agent.",
       "text9715b82f0966": "(Azure AD).",
       "text971b61f8cb4d": "No agents yet",
       "text971ed7129524": "Wake this App up",
@@ -16915,7 +16915,7 @@
       "textb06f1662da4a": "Request access",
       "textb073f6c68ef8": "Scope",
       "textb078c98966e2": "What is not a channel",
-      "textb080141d6840": "Only these…",
+      "textb080141d6840": "Only these",
       "textb091005190d7": "What this workspace has left to spend, and what it spent this period.",
       "textb093a8be33b1": "reports/win-rate-weekly.md",
       "textb0b9fe24ffa9": "Manual",
@@ -17685,7 +17685,7 @@
       "textc5a4b3f3a022": "{value0} {value1} set by a workspace-wide rule",
       "textc5a93b3848b7": "Models and tools Kortix works with",
       "textc5a9e0731890": "These are the redacted values the connector will receive.",
-      "textc5bb9fda9711": "Every agent in this workspace today ({value0}). Agents added later need a new grant — agents are closed until someone is granted them.",
+      "textc5bb9fda9711": "All agents ({value0})",
       "textc5c7cdb85034": "reviewed change at a time",
       "textc5cd6589dcd7": "its own branch",
       "textc5d595a751bb": "The last path segment of the App's installation URL:",
@@ -25935,6 +25935,7 @@
         "secrets": "Secrets",
         "identity": "Identity",
         "kortix": "In Kortix",
+        "rules": "Rules",
         "advanced": "Advanced"
       }
     },
@@ -25994,7 +25995,7 @@
     },
     "identity": {
       "failed": "Could not change the setting",
-      "followsWorkspace": "Vault, Payment card and Browser accounts follow the workspace settings until you change one here.",
+      "followsWorkspace": "Follows the workspace settings until you change one here.",
       "vault": {
         "title": "Vault",
         "hint": "Keeps and uses its own passwords and keys."
@@ -26016,7 +26017,7 @@
       "title": "Own folder",
       "hint": "Its files and notes. Its sessions see it at /drives/agent.",
       "pathHint": "Where the folder lives in Drive",
-      "open": "Open folder",
+      "open": "Open",
       "failed": "Could not change the folder setting"
     },
     "linkOut": {
@@ -28145,8 +28146,8 @@
     "scopeAll": "All"
   },
   "agentMounts": {
-    "lead": "Folders from Files this agent's sessions mount. A change applies at once and reaches every new session.",
-    "mount": "Mount folder",
+    "lead": "Folders from Files its sessions can open.",
+    "mount": "Add folder",
     "viaAgent": "shared with this agent",
     "viaProject": "shared with everyone in this workspace",
     "from": "{path} · {who}",
@@ -28159,7 +28160,7 @@
     "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
     "skipped": "Not mounted, past the {slots} mount slots: {list}",
     "emptyTitle": "No folders mounted",
-    "emptyDescription": "Mount a folder from Files to give this agent's sessions its files.",
+    "emptyDescription": "No shared folders yet.",
     "projectEmptyDescription": "Mount a folder from Files to give every new session its files.",
     "pickerTitle": "Mount a folder",
     "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
@@ -30455,9 +30456,9 @@
   },
   "agentRole": {
     "title": "Kortix",
-    "description": "What {agent} may do in Kortix. Its role is the most it can reach; its rules decide what runs, what asks you first, and what is blocked.",
+    "description": "Whether {agent} can use Kortix, and how far it reaches.",
     "role": "Role",
-    "roleHelp": "The most it can reach, as for a person. Default for agents: every action an agent may hold. Actions outside its role are locked in the rules below.",
+    "roleHelp": "The most it can reach, as for a person.",
     "roleHidden": "Visible to admins",
     "noIdentity": "Kortix creates this agent's identity on its first session.",
     "defaultRole": "Default for agents",
@@ -30467,7 +30468,7 @@
     "legacyDescription": "{count, plural, one {kortix.yaml lets this agent use # Kortix action.} other {kortix.yaml lets this agent use # Kortix actions.}} Listed actions run. Every other one is blocked.",
     "legacyListLabel": "Listed actions",
     "legacyListHelp": "Kortix enforces this list on every call and every git push: an action off the list is refused, whatever the role and the rules allow. Change it in kortix.yaml.",
-    "kortixOff": "Kortix is off for {agent}. Turn it on above to set what it may do.",
+    "kortixOff": "Kortix is off for {agent}.",
     "limitedNote": "Limited by kortix.yaml",
     "dialogTitle": "Role of {agent}",
     "dialogDescription": "The most this agent can reach. Its rules on each connector decide what runs, what asks first, and what is blocked.",
@@ -30484,7 +30485,7 @@
     "kortixApi": "Kortix API",
     "kortixApiHelp": "Off: {agent} cannot use Kortix at all, through the CLI, MCP or the API.",
     "rulesTitle": "Rules",
-    "rulesDescription": "Per topic or per action: Allow, Ask, or Block. A tool marked Default follows the workspace's Kortix rules: reads run, and writes that administer the workspace ask. People-only actions, such as creating keys, always ask.",
+    "rulesDescription": "What runs, what asks you first, and what is blocked.",
     "configureSelf": "Configure itself",
     "configureOthers": "Configure other agents",
     "configureAgent": "Configure {agent}",
@@ -30610,7 +30611,7 @@
   },
   "agentChannels": {
     "title": "Channels",
-    "description": "Where people reach {agent}: its phone numbers, email inboxes and chat threads. Only a person, or an agent allowed to configure {agent}, changes them.",
+    "description": "Numbers, inboxes and threads that answer as {agent}.",
     "manage": "Manage channels",
     "empty": "No channel answers as {agent} yet.",
     "phoneNumbers": "Phone numbers",

@@ -13600,7 +13600,7 @@
       "text4f8632819544": "为工作区连接",
       "text4f9baa5ecfd7": "注意",
       "text4f9f0dabcd26": "安全",
-      "text4fb37eec9d1d": "分配此项还会授予",
+      "text4fb37eec9d1d": "同时获得：",
       "text4fb78818bd18": "在 GitHub 中打开",
       "text4fb7aff6ff92": "使用任意像素值的文字大小",
       "text4fb8319405f3": "可在沙盒内读取",
@@ -15999,7 +15999,7 @@
       "text96f660c6ea36": "renewal: 2026-09-01",
       "text96f78a1908b4": "选择其他成员和群组。工作区管理者始终拥有访问权限。",
       "text96fa8ecff679": "它直接依据 API 描述连接，而不是通过中间人：Kortix 读取规范、确定认证方式，并将每个操作变成带有独立响应的工具。",
-      "text96feb5be077d": "授予此代理权的成员和团体。他们将其连接器和秘密继承为自己的。",
+      "text96feb5be077d": "可以与此智能体聊天的成员和团队。",
       "text9715b82f0966": "（Azure AD）。",
       "text971b61f8cb4d": "还没有代理",
       "text971ed7129524": "唤醒此应用",
@@ -16869,7 +16869,7 @@
       "textb06f1662da4a": "申请访问权限",
       "textb073f6c68ef8": "范围",
       "textb078c98966e2": "什么不是频道",
-      "textb080141d6840": "仅这些……",
+      "textb080141d6840": "仅这些",
       "textb091005190d7": "该工作区还剩多少钱，以及这段时间的花费。",
       "textb093a8be33b1": "reports/win-rate-weekly.md",
       "textb0b9fe24ffa9": "手动",
@@ -17639,7 +17639,7 @@
       "textc5a4b3f3a022": "{value0} {value1} 由工作区范围的规则设置",
       "textc5a93b3848b7": "Kortix 支持的模型和工具",
       "textc5a9e0731890": "这些是连接器将接收的已隐藏值。",
-      "textc5bb9fda9711": "今天该工作区中的每个代理 ({value0})。后来添加的代理需要新的资助——在有人获得资助之前，代理将被关闭。",
+      "textc5bb9fda9711": "所有智能体（{value0}）",
       "textc5c7cdb85034": "一次审查一个变更",
       "textc5cd6589dcd7": "自己的分支",
       "textc5d595a751bb": "App 安装 URL 的最后一段路径：",
@@ -25935,6 +25935,7 @@
         "secrets": "密钥",
         "identity": "身份",
         "kortix": "Kortix 内",
+        "rules": "规则",
         "advanced": "高级"
       }
     },
@@ -25994,7 +25995,7 @@
     },
     "identity": {
       "failed": "无法更改设置",
-      "followsWorkspace": "在你于此处更改之前，保险库、支付卡和浏览器账号都遵循工作区设置。",
+      "followsWorkspace": "在此更改之前沿用工作区设置。",
       "vault": {
         "title": "保险库",
         "hint": "保存并使用自己的密码和密钥。"
@@ -26016,7 +26017,7 @@
       "title": "专属文件夹",
       "hint": "它的文件和笔记。它的会话在 /drives/agent 中看到它。",
       "pathHint": "文件夹在 Drive 中的位置",
-      "open": "打开文件夹",
+      "open": "打开",
       "failed": "无法更改文件夹设置"
     },
     "linkOut": {
@@ -28145,8 +28146,8 @@
     "micUnsupported": "此浏览器无法使用麦克风。"
   },
   "agentMounts": {
-    "lead": "此智能体的会话从“文件”中挂载的文件夹。更改立即生效，并适用于所有新会话。",
-    "mount": "Mount folder",
+    "lead": "其会话可以打开的文件夹。",
+    "mount": "添加文件夹",
     "viaAgent": "与此智能体共享",
     "viaProject": "与此工作区中的所有人共享",
     "from": "{path} · {who}",
@@ -28159,7 +28160,7 @@
     "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
     "skipped": "Not mounted, past the {slots} mount slots: {list}",
     "emptyTitle": "No folders mounted",
-    "emptyDescription": "从“文件”挂载文件夹，将其文件提供给此智能体的会话。",
+    "emptyDescription": "还没有共享文件夹。",
     "projectEmptyDescription": "从“文件”挂载文件夹，将其文件提供给每个新会话。",
     "pickerTitle": "Mount a folder",
     "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
@@ -30455,9 +30456,9 @@
   },
   "agentRole": {
     "title": "Kortix",
-    "description": "{agent} 在 Kortix 中可以做什么。角色是它能达到的上限；规则决定哪些直接运行、哪些先问你、哪些被阻止。",
+    "description": "{agent} 是否可以使用 Kortix，以及可达范围。",
     "role": "角色",
-    "roleHelp": "与人一样的上限。智能体默认：智能体可拥有的所有操作。角色之外的操作在下方规则中被锁定。",
+    "roleHelp": "与成员相同，它可达到的上限。",
     "roleHidden": "管理员可见",
     "noIdentity": "Kortix 会在此智能体的首次会话中创建其身份。",
     "defaultRole": "智能体默认",
@@ -30467,7 +30468,7 @@
     "legacyDescription": "{count, plural, other {kortix.yaml 允许此智能体使用 # 个 Kortix 操作。}} 列出的操作会运行，其余全部被阻止。",
     "legacyListLabel": "列出的操作",
     "legacyListHelp": "Kortix 会在每次调用和每次 git push 时执行此列表：不在列表中的操作会被拒绝，无论角色和规则允许什么。请在 kortix.yaml 中修改。",
-    "kortixOff": "{agent} 的 Kortix 已关闭。在上方开启后即可设置它能做什么。",
+    "kortixOff": "{agent} 的 Kortix 已关闭。",
     "limitedNote": "受 kortix.yaml 限制",
     "dialogTitle": "{agent} 的角色",
     "dialogDescription": "此智能体能达到的上限。它在每个连接器上的规则决定哪些运行、哪些先询问、哪些被阻止。",
@@ -30484,7 +30485,7 @@
     "kortixApi": "Kortix API",
     "kortixApiHelp": "关闭：{agent} 完全无法通过 CLI、MCP 或 API 使用 Kortix。",
     "rulesTitle": "规则",
-    "rulesDescription": "按主题或按操作：允许、询问或阻止。标为默认的工具遵循工作区的 Kortix 规则：读取直接运行，管理工作区的写入会先询问。仅限人员的操作（例如创建密钥）始终询问。",
+    "rulesDescription": "哪些直接运行、哪些先询问、哪些被阻止。",
     "configureSelf": "配置自身",
     "configureOthers": "配置其他智能体",
     "configureAgent": "配置 {agent}",
@@ -30610,7 +30611,7 @@
   },
   "agentChannels": {
     "title": "渠道",
-    "description": "人们联系 {agent} 的方式：电话号码、电子邮箱和聊天线程。只有人员或获准配置 {agent} 的智能体可以更改它们。",
+    "description": "以 {agent} 身份回复的号码、收件箱和会话。",
     "manage": "管理渠道",
     "empty": "尚无以 {agent} 身份回复的渠道。",
     "phoneNumbers": "电话号码",

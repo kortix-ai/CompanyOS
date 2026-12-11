@@ -13600,7 +13600,7 @@
       "text4f8632819544": "Connetti per il workspace",
       "text4f9baa5ecfd7": "Attenzione",
       "text4f9f0dabcd26": "Sicuro",
-      "text4fb37eec9d1d": "Assegnando questo ruolo concedi anche",
+      "text4fb37eec9d1d": "Riceve anche:",
       "text4fb78818bd18": "Apri in GitHub",
       "text4fb7aff6ff92": "Usare dimensioni del testo in pixel arbitrarie",
       "text4fb8319405f3": "Leggibile nella sandbox",
@@ -15999,7 +15999,7 @@
       "text96f660c6ea36": "renewal: 2026-09-01",
       "text96f78a1908b4": "Scegli altri membri e gruppi. I Manager del workspace hanno sempre accesso.",
       "text96fa8ecff679": "Collegato direttamente dalla descrizione della sua API, senza intermediari: Kortix legge la specifica, determina l’autenticazione e trasforma ogni operazione in uno strumento con una propria risposta.",
-      "text96feb5be077d": "Membri e gruppi a cui è stato concesso questo agente. Ne ereditano i connettori e i segreti.",
+      "text96feb5be077d": "Persone e team che possono chattare con questo agente.",
       "text9715b82f0966": "(Azure AD).",
       "text971b61f8cb4d": "Nessun agente",
       "text971ed7129524": "Riattiva questa App",
@@ -16869,7 +16869,7 @@
       "textb06f1662da4a": "Richiedi accesso",
       "textb073f6c68ef8": "Ambito",
       "textb078c98966e2": "Cosa non è un canale",
-      "textb080141d6840": "Solo questi…",
+      "textb080141d6840": "Solo questi",
       "textb091005190d7": "Quanto resta da spendere per questo workspace e quanto ha speso in questo periodo.",
       "textb093a8be33b1": "reports/win-rate-weekly.md",
       "textb0b9fe24ffa9": "Manuale",
@@ -17639,7 +17639,7 @@
       "textc5a4b3f3a022": "{value0} {value1} impostato da una regola a livello di workspace",
       "textc5a93b3848b7": "Modelli e strumenti con cui funziona Kortix",
       "textc5a9e0731890": "Questi sono i valori oscurati che riceverà il connettore.",
-      "textc5bb9fda9711": "Ogni agente in questo workspace oggi ({value0}). Gli agenti aggiunti in seguito necessitano di una nuova concessione: gli agenti vengono chiusi finché a qualcuno non viene concessa.",
+      "textc5bb9fda9711": "Tutti gli agenti ({value0})",
       "textc5c7cdb85034": "una modifica revisionata alla volta",
       "textc5cd6589dcd7": "il proprio branch",
       "textc5d595a751bb": "L'ultimo segmento del percorso dell'URL di installazione dell'App:",
@@ -25935,6 +25935,7 @@
         "secrets": "Segreti",
         "identity": "Identità",
         "kortix": "In Kortix",
+        "rules": "Regole",
         "advanced": "Avanzate"
       }
     },
@@ -25994,7 +25995,7 @@
     },
     "identity": {
       "failed": "Impossibile modificare l'impostazione",
-      "followsWorkspace": "Cassaforte, Carta di pagamento e Account del browser seguono le impostazioni del workspace finché non ne cambi uno qui.",
+      "followsWorkspace": "Segue le impostazioni del workspace finché non ne cambi una qui.",
       "vault": {
         "title": "Cassaforte",
         "hint": "Conserva e usa le proprie password e chiavi."
@@ -26016,7 +26017,7 @@
       "title": "Cartella propria",
       "hint": "I suoi file e appunti. Le sue sessioni la vedono in /drives/agent.",
       "pathHint": "Dove si trova la cartella in Drive",
-      "open": "Apri cartella",
+      "open": "Apri",
       "failed": "Impossibile modificare l’impostazione della cartella"
     },
     "linkOut": {
@@ -28145,8 +28146,8 @@
     "micUnsupported": "Impossibile usare il microfono in questo browser."
   },
   "agentMounts": {
-    "lead": "Cartelle di File montate dalle sessioni di questo agente. Le modifiche si applicano subito a ogni nuova sessione.",
-    "mount": "Mount folder",
+    "lead": "Cartelle di File che le sue sessioni possono aprire.",
+    "mount": "Aggiungi cartella",
     "viaAgent": "condiviso con questo agente",
     "viaProject": "condiviso con tutti nel workspace",
     "from": "{path} · {who}",
@@ -28159,7 +28160,7 @@
     "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
     "skipped": "Not mounted, past the {slots} mount slots: {list}",
     "emptyTitle": "No folders mounted",
-    "emptyDescription": "Monta una cartella da File per fornire i suoi file alle sessioni di questo agente.",
+    "emptyDescription": "Ancora nessuna cartella condivisa.",
     "projectEmptyDescription": "Monta una cartella da File per fornire i suoi file a ogni nuova sessione.",
     "pickerTitle": "Mount a folder",
     "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
@@ -30455,9 +30456,9 @@
   },
   "agentRole": {
     "title": "Kortix",
-    "description": "Cosa può fare {agent} in Kortix. Il suo ruolo è il massimo che raggiunge; le sue regole decidono cosa gira, cosa ti chiede prima e cosa è bloccato.",
+    "description": "Se {agent} può usare Kortix e fin dove arriva.",
     "role": "Ruolo",
-    "roleHelp": "Il massimo che raggiunge, come per una persona. Predefinito per agenti: ogni azione che un agente può avere. Le azioni fuori dal ruolo sono bloccate sotto.",
+    "roleHelp": "Il massimo che può raggiungere, come una persona.",
     "roleHidden": "Visibile agli amministratori",
     "noIdentity": "Kortix crea l'identità di questo agente alla sua prima sessione.",
     "defaultRole": "Predefinito per gli agenti",
@@ -30467,7 +30468,7 @@
     "legacyDescription": "{count, plural, one {kortix.yaml consente a questo agente # azione Kortix.} other {kortix.yaml consente a questo agente # azioni Kortix.}} Le azioni elencate vengono eseguite. Tutte le altre sono bloccate.",
     "legacyListLabel": "Azioni elencate",
     "legacyListHelp": "Kortix applica questo elenco a ogni chiamata e a ogni git push: un'azione fuori elenco viene rifiutata, qualunque cosa consentano il ruolo e le regole. Modificalo in kortix.yaml.",
-    "kortixOff": "Kortix è disattivato per {agent}. Attivalo sopra per decidere cosa può fare.",
+    "kortixOff": "Kortix è disattivato per {agent}.",
     "limitedNote": "Limitato da kortix.yaml",
     "dialogTitle": "Ruolo di {agent}",
     "dialogDescription": "Il massimo che questo agente può raggiungere. Le sue regole su ogni connettore decidono cosa viene eseguito, cosa chiede prima e cosa viene bloccato.",
@@ -30484,7 +30485,7 @@
     "kortixApi": "API Kortix",
     "kortixApiHelp": "Disattivato: {agent} non può usare Kortix in alcun modo, né via CLI, MCP o API.",
     "rulesTitle": "Regole",
-    "rulesDescription": "Per argomento o per azione: Consenti, Chiedi o Blocca. Uno strumento contrassegnato come Predefinito segue le regole Kortix del workspace: le letture vengono eseguite, le scritture che amministrano il workspace chiedono. Le azioni riservate alle persone, come creare chiavi, chiedono sempre.",
+    "rulesDescription": "Cosa viene eseguito, cosa chiede prima e cosa è bloccato.",
     "configureSelf": "Configurare sé stesso",
     "configureOthers": "Configurare altri agenti",
     "configureAgent": "Configurare {agent}",
@@ -30610,7 +30611,7 @@
   },
   "agentChannels": {
     "title": "Canali",
-    "description": "Dove le persone raggiungono {agent}: numeri di telefono, caselle email e thread di chat. Solo una persona, o un agente autorizzato a configurare {agent}, li modifica.",
+    "description": "Numeri, caselle e thread che rispondono come {agent}.",
     "manage": "Gestisci canali",
     "empty": "Nessun canale risponde ancora come {agent}.",
     "phoneNumbers": "Numeri di telefono",

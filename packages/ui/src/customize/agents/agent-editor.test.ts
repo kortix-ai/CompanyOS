@@ -36,7 +36,7 @@ describe('agentEditorMode: never takes editing from someone who has it', () => {
 });
 
 describe('agentEditorRows', () => {
-  test('a writer on a Bot with drives and a capability on gets all thirteen rows, in nav order', () => {
+  test('a writer on a Bot with drives and a capability on gets all fourteen rows, in nav order', () => {
     expect(agentEditorRows({ mode: 'config', isBot: true, drivesOn: true, capabilities: true })).toEqual([
       'general',
       'instructions',
@@ -50,6 +50,7 @@ describe('agentEditorRows', () => {
       'secrets',
       'identity',
       'kortix',
+      'rules',
       'advanced',
     ]);
   });
@@ -59,8 +60,10 @@ describe('agentEditorRows', () => {
     expect(rows).not.toContain('files');
     expect(rows).toContain('advanced');
   });
-  test('a Bot keeps Identity with no capability on: its Drive folder is a built-in', () => {
-    expect(agentEditorRows({ mode: 'bot', isBot: true, drivesOn: false, capabilities: false })).toContain('identity');
+  test('a Bot has no Identity with no capability on: its folder is in Files', () => {
+    const rows = agentEditorRows({ mode: 'bot', isBot: true, drivesOn: false, capabilities: false });
+    expect(rows).not.toContain('identity');
+    expect(rows).toContain('files');
   });
   test('a host with no Kortix Apps screen has no Apps row', () => {
     expect(agentEditorRows({ mode: 'config', isBot: true, drivesOn: true, capabilities: true, appsScreen: false })).not.toContain('apps');
@@ -76,6 +79,7 @@ describe('agentEditorRows', () => {
       'files',
       'identity',
       'kortix',
+      'rules',
     ]);
   });
   test('My Kortix: General, and Identity while a capability is on', () => {

@@ -10,14 +10,11 @@
 
 import { BOT_CAPABILITIES, type Bot, type BotCapability, type FeatureFlagKey } from '@kortix/sdk';
 import { useFeatureFlag, useUpdateBot } from '@kortix/sdk/react';
-import { BrowserIcon, CreditCardIcon, FolderSimpleIcon, VaultIcon } from '@phosphor-icons/react';
 import { useIsMutating } from '@tanstack/react-query';
-import { type ComponentType, useId } from 'react';
 
 import { useTranslations } from '../../i18n';
-import { cn } from '../../internal/lib/utils';
 import { Button } from '../../primitives/button';
-import Loading from '../../primitives/loading';
+import { Skeleton } from '../../primitives/skeleton';
 import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
 import { Switch } from '../../primitives/switch';
 import { errorToast } from '../../primitives/toast';
@@ -66,13 +63,11 @@ export function useAvailableCapabilities(projectId: string): { available: BotCap
 export type IdentityKind = BotCapability | 'drive';
 
 /**
- * The built-ins one agent gets, in grid order: each capability whose
- * workspace flag is on, then its own Drive folder. My Kortix has no folder of
- * its own. Built-ins with no per-agent switch today (an email address, a
- * phone number, a Slack user) are not shown. Pure.
+ * The switches Identity shows, in order: each capability whose workspace flag
+ * is on. The agent's own folder is in Files, not here. Pure.
  */
-export function identityKinds(bot: Pick<Bot, 'builtin'>, available: readonly BotCapability[]): IdentityKind[] {
-  return bot.builtin ? [...available] : [...available, 'drive'];
+export function identityKinds(_bot: Pick<Bot, 'builtin'>, available: readonly BotCapability[]): IdentityKind[] {
+  return [...available];
 }
 
 /** Whether one built-in is on for the agent. Pure. */
@@ -80,119 +75,61 @@ export function identityOn(bot: Pick<Bot, 'capabilities' | 'drive_enabled'>, kin
   return kind === 'drive' ? bot.drive_enabled !== false : (bot.capabilities ?? []).includes(kind);
 }
 
-const IDENTITY_ICON: Record<IdentityKind, ComponentType<{ className?: string }>> = {
-  vault: VaultIcon,
-  payments: CreditCardIcon,
-  browser: BrowserIcon,
-  drive: FolderSimpleIcon,
-};
-
 /**
- * Identity: the agent's one-click built-ins as a grid of tiles. A tile is
- * one switch, saved at once through the Bot API: a capability writes the
- * agent's full list (`capabilities`), the folder writes `drive_enabled`.
- * Every capability tile is disabled while a capability write is in flight:
- * each write is a full replacement list, so a second one built before the
- * first settles could erase it. `compact` (General) drops the hints.
+ * Identity: one switch per capability, saved at once through the Bot API (the
+ * agent's full `capabilities` list). Every switch is disabled while a write is
+ * in flight: each write is a full replacement list, so a second one built
+ * before the first settles could erase it.
  */
-export function AgentIdentity({
-  projectId,
-  bot,
-  readOnly = false,
-  compact = false,
-}: {
-  projectId: string;
-  bot: Bot;
-  readOnly?: boolean;
-  compact?: boolean;
-}) {
+export function AgentIdentity({ projectId, bot, readOnly = false }: { projectId: string; bot: Bot; readOnly?: boolean }) {
   const t = useTranslations('agentSettings.identity');
   const update = useUpdateBot(projectId);
   const { available, loading } = useAvailableCapabilities(projectId);
   const current = bot.capabilities ?? [];
-  // Read from the mutation cache, not this mount's observer: a write started from the other grid still locks these tiles.
-  const writing = (key: 'capabilities' | 'drive_enabled') =>
-    (mutation: { state: { variables?: unknown } }) => {
-      const vars = mutation.state.variables as { botId?: string; input?: Record<string, unknown> } | undefined;
-      return vars?.botId === bot.bot_id && vars.input?.[key] !== undefined;
-    };
-  const savingCapabilities = useIsMutating({ predicate: writing('capabilities') }) > 0;
-  const savingDrive = useIsMutating({ predicate: writing('drive_enabled') }) > 0;
+  // Read from the mutation cache, not this mount's observer: a write from another mount still locks these switches.
+  const saving =
+    useIsMutating({
+      predicate: (mutation) => {
+        const vars = mutation.state.variables as { botId?: string; input?: Record<string, unknown> } | undefined;
+        return vars?.botId === bot.bot_id && vars.input?.capabilities !== undefined;
+      },
+    }) > 0;
 
   if (loading) {
     return (
-      <div aria-busy className="flex justify-center py-6">
-        <Loading className="size-5" />
-      </div>
+      <SettingsRowGroup>
+        {[0, 1].map((i) => (
+          <div key={i} className="flex min-h-14 items-center px-4">
+            <Skeleton className="h-4 w-40 rounded-sm" />
+          </div>
+        ))}
+      </SettingsRowGroup>
     );
   }
   const kinds = identityKinds(bot, available);
   if (kinds.length === 0) return null;
-  const toggle = (kind: IdentityKind, on: boolean) =>
-    update.mutate(
-      {
-        botId: bot.bot_id,
-        input: kind === 'drive' ? { drive_enabled: on } : { capabilities: toggleCapability(current, kind, on) },
-      },
-      { onError: () => errorToast(t('failed')) },
-    );
   return (
     <div className="space-y-3">
-      <div className={compact ? 'flex flex-wrap gap-2' : 'grid grid-cols-1 gap-2 sm:grid-cols-2'}>
+      <SettingsRowGroup>
         {kinds.map((kind) => (
-          <IdentityTile
-            key={kind}
-            kind={kind}
-            title={t(`${kind}.title`)}
-            hint={compact ? null : t(`${kind}.hint`)}
-            on={identityOn(bot, kind)}
-            disabled={readOnly || (kind === 'drive' ? savingDrive : savingCapabilities)}
-            onChange={(on) => toggle(kind, on)}
-          />
+          <SettingsRow key={kind} label={t(`${kind}.title`)} description={t(`${kind}.hint`)}>
+            <Switch
+              data-testid={`agent-identity-${kind}`}
+              aria-label={t(`${kind}.title`)}
+              checked={identityOn(bot, kind)}
+              disabled={readOnly || saving}
+              onCheckedChange={(on) =>
+                update.mutate(
+                  { botId: bot.bot_id, input: { capabilities: toggleCapability(current, kind as BotCapability, on) } },
+                  { onError: () => errorToast(t('failed')) },
+                )
+              }
+            />
+          </SettingsRow>
         ))}
-      </div>
-      {compact || bot.capabilities_limited || available.length === 0 ? null : (
-        <p className="text-muted-foreground text-xs text-pretty">{t('followsWorkspace')}</p>
-      )}
+      </SettingsRowGroup>
+      {bot.capabilities_limited ? null : <p className="text-muted-foreground text-xs text-pretty">{t('followsWorkspace')}</p>}
     </div>
-  );
-}
-
-/** One tile: the whole tile is the switch's label, so one click anywhere flips it. */
-function IdentityTile({
-  kind,
-  title,
-  hint,
-  on,
-  disabled,
-  onChange,
-}: {
-  kind: IdentityKind;
-  title: string;
-  hint: string | null;
-  on: boolean;
-  disabled: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  const id = useId();
-  const Icon = IDENTITY_ICON[kind];
-  return (
-    <label
-      htmlFor={id}
-      data-testid={`agent-identity-${kind}`}
-      className={cn(
-        'bg-popover border-border/60 flex min-w-0 gap-3 rounded-lg border px-3 py-2.5 transition-colors duration-fast',
-        hint ? 'items-start' : 'items-center',
-        disabled ? 'cursor-default' : 'hover:bg-hover cursor-pointer',
-      )}
-    >
-      <Icon className={cn('size-4 shrink-0', hint && 'mt-0.5', on ? 'text-foreground' : 'text-muted-foreground')} />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-foreground truncate text-sm">{title}</span>
-        {hint ? <span className="text-muted-foreground text-xs text-pretty">{hint}</span> : null}
-      </span>
-      <Switch id={id} aria-label={title} checked={on} disabled={disabled} onCheckedChange={onChange} className="shrink-0" />
-    </label>
   );
 }
 
@@ -205,16 +142,22 @@ function IdentityTile({
  */
 export function AgentFolderRows({ projectId, bot, readOnly = false }: { projectId: string; bot: Bot; readOnly?: boolean }) {
   const t = useTranslations('agentSettings.folder');
-  const switchId = useId();
   const update = useUpdateBot(projectId);
   const enabled = bot.drive_enabled !== false;
   const path = bot.drive_path ?? null;
   const href = path ? botDriveHref(projectId, path) : null;
   return (
     <SettingsRowGroup>
-      <SettingsRow label={t('title')} description={t('hint')}>
+      <SettingsRow
+        label={t('title')}
+        description={path ? <span className="font-mono">{path}</span> : t('hint')}
+      >
+        {href ? (
+          <Button asChild variant="ghost">
+            <Link href={href}>{t('open')}</Link>
+          </Button>
+        ) : null}
         <Switch
-          id={switchId}
           aria-label={t('title')}
           checked={enabled}
           disabled={readOnly || update.isPending}
@@ -223,15 +166,6 @@ export function AgentFolderRows({ projectId, bot, readOnly = false }: { projectI
           }
         />
       </SettingsRow>
-      {path ? (
-        <SettingsRow label={<span className="font-mono text-xs">{path}</span>} description={t('pathHint')}>
-          {href ? (
-            <Button asChild variant="secondary">
-              <Link href={href}>{t('open')}</Link>
-            </Button>
-          ) : null}
-        </SettingsRow>
-      ) : null}
     </SettingsRowGroup>
   );
 }

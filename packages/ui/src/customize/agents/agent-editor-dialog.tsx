@@ -101,7 +101,7 @@ export function AgentEditorDialog({
           className={cn(
             'flex flex-col space-y-0 overflow-hidden p-0',
             'max-md:inset-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:border-0',
-            'md:max-lg:h-[92dvh] lg:h-[min(700px,90vh)] lg:max-w-[980px]',
+            'md:max-lg:h-[92dvh] lg:h-[min(860px,92vh)] lg:max-w-[1180px]',
           )}
         >
           <ModalTitle className="sr-only">{t('title', { name: bot.name })}</ModalTitle>

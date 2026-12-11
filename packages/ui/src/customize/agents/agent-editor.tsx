@@ -55,6 +55,7 @@ import {
   KeyIcon,
   LockSimpleIcon,
   PlugsConnectedIcon,
+  ListChecksIcon,
   ShieldIcon,
   SlidersHorizontalIcon,
   SquaresFourIcon,
@@ -88,7 +89,7 @@ import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
 import { errorToast, successToast } from '../../primitives/toast';
-import { UiLink as Link, useUiPathname, useUiRouter, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
+import { UiLink as Link, useUiComponents, useUiPathname, useUiRouter, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { BotMarkTile } from '../../workspace/bots/bot-status';
 import { AgentConnections } from '../access/agent-connections';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
@@ -113,7 +114,7 @@ import { AgentApprovalRules } from './agent-approval-rules';
 import { AgentChannels, useAgentChannelRows } from './agent-channels';
 import { AgentModel } from './agent-detail-aside';
 import { AgentDrivesSection } from './agent-drives-section';
-import { AgentGeneral, draftTitle, type UsesTile } from './agent-editor-general';
+import { AgentGeneral, draftTitle } from './agent-editor-general';
 import {
   Embedded,
   grantsAppRead,
@@ -159,6 +160,7 @@ const ROW_ICON: Record<AgentEditorRow, ComponentType<{ className?: string }>> = 
   secrets: KeyIcon,
   identity: IdentificationCardIcon,
   kortix: ShieldIcon,
+  rules: ListChecksIcon,
   advanced: SlidersHorizontalIcon,
 };
 
@@ -218,7 +220,7 @@ export function agentEditorRows({
       case 'files':
         return isBot || (drivesOn && mode === 'config');
       case 'identity':
-        return isBot;
+        return isBot && capabilities;
       default:
         return true;
     }
@@ -274,7 +276,7 @@ export function blockWithBotFallback(
  * Bot read: they show the read's error while it failed. Pure.
  */
 export function configBackedRow(row: AgentEditorRow, bot: Pick<Bot, 'model'> | null): boolean {
-  return row === 'kortix' || (row === 'model' && bot?.model === undefined);
+  return row === 'kortix' || row === 'rules' || (row === 'model' && bot?.model === undefined);
 }
 
 /**
@@ -419,6 +421,10 @@ export function AgentEditor({
   // ── Grants and the Kortix rules draft (config only) ────────────────────
   const secretsGrant = useAgentGrant(draft.secrets, (v) => set('secrets', v));
   const appsGrant = useAgentGrant(draft.apps, (v) => set('apps', v));
+  // Apps in place: the page's renderer, else the host's slot (the chat's settings dialog).
+  const { AgentAppsView } = useUiComponents();
+  const appsView: RenderAgentApps | undefined =
+    renderApps ?? (AgentAppsView ? (args) => <AgentAppsView projectId={projectId} {...args} /> : undefined);
   const registryOptions = useMemo(
     () => registryGrantOptions({ manifest_raw: config.manifest_raw, agents: toArray(config.agents) }, agent.name),
     [config.manifest_raw, config.agents, agent.name],
@@ -490,7 +496,7 @@ export function AgentEditor({
 
   const dirtyRows = useMemo(() => {
     const changed = changedEditorRows(editor.draft, editor.baseline);
-    return rulesDraft && !changed.includes('kortix') ? [...changed, 'kortix' as const] : changed;
+    return rulesDraft && !changed.includes('rules') ? [...changed, 'rules' as const] : changed;
   }, [editor.draft, editor.baseline, rulesDraft]);
   const rowLabel = (row: AgentEditorRow) => t(`nav.rows.${row}`);
   const changed = new Intl.ListFormat(locale, { type: 'conjunction' }).format(dirtyRows.map(rowLabel));
@@ -514,19 +520,6 @@ export function AgentEditor({
     secrets: grantWord(draft.secrets, tMeta),
     identity: identityActive.length > 0 ? identityActive.map((kind) => tIdentity(`${kind}.title`)).join(', ') : tMeta('none'),
   };
-  const kortixOn = (() => {
-    const grant = draft.kortix_permissions ?? draft.kortix_cli;
-    return !(grant === undefined || grant === 'none' || (Array.isArray(grant) && grant.length === 0));
-  })();
-  const tileValues: Partial<Record<AgentEditorRow, string>> = {
-    connections: meta.connections,
-    files: bot?.drive_enabled === false ? tMeta('off') : (bot?.drive_path ?? (drivesOn ? tMeta('drives') : undefined)),
-    identity: meta.identity,
-    kortix: kortixOn ? tMeta('on') : tMeta('off'),
-  };
-  const tiles: UsesTile[] = (['connections', 'files', 'identity', 'kortix'] as const)
-    .filter((row) => rows.includes(row) && tileValues[row] !== undefined)
-    .map((row) => ({ row, label: rowLabel(row), value: tileValues[row]! }));
 
   const metaLine = [
     bot ? (bot.personal && bot.visibility !== 'workspace' ? t('general.personal') : t('general.team')) : null,
@@ -572,7 +565,6 @@ export function AgentEditor({
       </SettingsRowGroup>
     );
   };
-  const fullPageHref = agentEditorHref(pageHref, location.row, location.focus);
 
   const pane = (): ReactNode => {
     switch (location.row) {
@@ -589,17 +581,8 @@ export function AgentEditor({
             canEditSettings={mode === 'config'}
             builtin={builtin}
             meta={metaLine}
-            prompt={prompt}
-            channels={builtin ? null : { rows: [...channels.phone, ...channels.email, ...channels.threads], loading: channels.loading }}
-            tiles={builtin ? [] : tiles}
-            identity={
-              bot && rows.includes('identity') ? (
-                <AgentIdentity projectId={projectId} bot={bot} readOnly={!bot.access.configure} compact />
-              ) : null
-            }
             showSpace={spacesOn}
             sourcePath={sourcePath}
-            go={go}
           />
         );
       case 'instructions':
@@ -667,17 +650,17 @@ export function AgentEditor({
               projectId={projectId}
               agentName={agent.name}
               agentLabel={name}
-              kortixHref={agentEditorHref(host === 'page' ? pathname : pageHref, 'kortix', 'actions')}
+              kortixHref={agentEditorHref(host === 'page' ? pathname : pageHref, 'rules', 'actions')}
               onSaved={onConnectionsSaved}
             />
           </div>
         );
       case 'apps':
-        if (host !== 'page' || !renderApps) return linkOut('apps', undefined, t('linkOut.apps', { name }), t('linkOut.open'));
+        if (!appsView) return linkOut('apps', undefined, t('linkOut.apps', { name }), t('linkOut.open'));
         return (
           <div className="mx-auto w-full max-w-3xl">
             <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
-              {renderApps({
+              {appsView({
                 agentName: agent.name,
                 grant: appsGrant,
                 needsAppRead: !grantsAppRead(draft.kortix_permissions ?? draft.kortix_cli),
@@ -715,10 +698,12 @@ export function AgentEditor({
           </div>
         ) : null;
       case 'kortix':
+      case 'rules':
         return (
           <EditorSectionStyleProvider value="panel">
             <div className="mx-auto w-full max-w-3xl">
               <AgentKortixView
+                key={location.row}
                 projectId={projectId}
                 agentName={agent.name}
                 agentLabel={name}
@@ -726,8 +711,8 @@ export function AgentEditor({
                 onKortixChange={mode === 'config' ? (on) => set('kortix_permissions', on ? 'all' : 'none') : undefined}
                 canManageRole={mode === 'config' && canManageMembers}
                 canEditRules={mode === 'config'}
-                part="all"
-                onDraft={mode === 'config' ? onRulesDraft : undefined}
+                part={location.row === 'kortix' ? 'access' : 'rules'}
+                onDraft={mode === 'config' && location.row === 'rules' ? onRulesDraft : undefined}
               />
             </div>
           </EditorSectionStyleProvider>
@@ -887,14 +872,8 @@ export function AgentEditor({
         <div className="flex min-h-0 flex-1 flex-col md:flex-row" onKeyDown={onKeyDown}>
           {nav}
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-            {/* `pr-12` clears the dialog's own close button. */}
-            <div className="flex h-12 shrink-0 items-center justify-end gap-2 px-4 pr-12">
-              <Button asChild variant="ghost">
-                <Link href={fullPageHref} onClick={leaveTo(fullPageHref)}>
-                  {t('dialog.openFullPage')}
-                </Link>
-              </Button>
-            </div>
+            {/* Room for the dialog's own close button. */}
+            <div aria-hidden className="h-12 shrink-0" />
             {body}
             {saveBar}
           </div>

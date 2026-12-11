@@ -232,6 +232,7 @@ export const AGENT_EDITOR_ROWS = [
   'secrets',
   'identity',
   'kortix',
+  'rules',
   'advanced',
 ] as const;
 export type AgentEditorRow = (typeof AGENT_EDITOR_ROWS)[number];
@@ -241,7 +242,7 @@ export const AGENT_EDITOR_GROUPS = [
   { key: 'agent', rows: ['general', 'instructions', 'model'] },
   { key: 'reach', rows: ['people', 'channels', 'triggers'] },
   { key: 'work', rows: ['connections', 'apps', 'files', 'secrets', 'identity'] },
-  { key: 'boundary', rows: ['kortix'] },
+  { key: 'boundary', rows: ['kortix', 'rules'] },
   { key: 'advanced', rows: ['advanced'] },
 ] as const satisfies ReadonlyArray<{ key: string; rows: readonly AgentEditorRow[] }>;
 export type AgentEditorGroup = (typeof AGENT_EDITOR_GROUPS)[number]['key'];
@@ -283,6 +284,7 @@ const EDITOR_LOCATION_OF: Record<string, AgentEditorLocation> = {
   secrets: { row: 'secrets' },
   identity: { row: 'identity' },
   kortix: { row: 'kortix' },
+  rules: { row: 'rules' },
   advanced: { row: 'advanced' },
   // Old tabs.
   overview: { row: 'general' },
@@ -291,9 +293,9 @@ const EDITOR_LOCATION_OF: Record<string, AgentEditorLocation> = {
   access: { row: 'advanced', focus: 'tools' },
   runtime: { row: 'model' },
   // Old views and sections.
-  agents: { row: 'kortix', focus: 'agents' },
-  actions: { row: 'kortix', focus: 'actions' },
-  permissions: { row: 'kortix', focus: 'actions' },
+  agents: { row: 'rules', focus: 'agents' },
+  actions: { row: 'rules', focus: 'actions' },
+  permissions: { row: 'rules', focus: 'actions' },
   connectors: { row: 'connections' },
   drives: { row: 'files', focus: 'drives' },
   skills: { row: 'advanced', focus: 'skills' },
@@ -363,8 +365,8 @@ export const YAML_KEY_EDITOR_ROW = {
   policy_sets: 'connections',
   apps: 'apps',
   secrets: 'secrets',
-  // Deprecated: which agents this one calls is a rule in its In Kortix row.
-  subagents: 'kortix',
+  // Deprecated: which agents this one calls is a rule in its Rules row.
+  subagents: 'rules',
   kortix_permissions: 'kortix',
   tools: 'advanced',
   codemode: 'advanced',

@@ -11,9 +11,9 @@ describe('toggleCapability', () => {
 });
 
 describe('identityKinds and identityOn', () => {
-  test('each capability on in the workspace, then the Drive folder; My Kortix has no folder', () => {
-    expect(identityKinds({ builtin: false }, ['vault', 'browser'])).toEqual(['vault', 'browser', 'drive']);
-    expect(identityKinds({ builtin: false }, [])).toEqual(['drive']);
+  test('each capability on in the workspace; the folder lives in Files', () => {
+    expect(identityKinds({ builtin: false }, ['vault', 'browser'])).toEqual(['vault', 'browser']);
+    expect(identityKinds({ builtin: false }, [])).toEqual([]);
     expect(identityKinds({ builtin: true }, ['payments'])).toEqual(['payments']);
   });
   test('the folder is on unless switched off; a capability is on when the agent lists it', () => {

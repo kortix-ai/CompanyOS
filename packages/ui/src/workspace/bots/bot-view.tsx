@@ -454,7 +454,7 @@ function BotLayout({
         <BotHeader
           projectId={projectId}
           bot={bot}
-          detailsOpen={mode === 'details'}
+          panelOpen={mode !== null}
           tasksShown={tasksShown}
           onToggleDetails={toggleDetails}
           onToggleTasks={toggleTasks}
@@ -506,7 +506,7 @@ function BotLayout({
 function BotHeader({
   projectId,
   bot,
-  detailsOpen,
+  panelOpen,
   tasksShown,
   onToggleDetails,
   onToggleTasks,
@@ -514,7 +514,8 @@ function BotHeader({
 }: {
   projectId: string;
   bot: Bot;
-  detailsOpen: boolean;
+  /** The right panel is open: it holds its own close, so the toggle hides. */
+  panelOpen: boolean;
   /** The details panel shows Tasks: the Tasks button reads pressed. */
   tasksShown: boolean;
   onToggleDetails: () => void;
@@ -575,31 +576,31 @@ function BotHeader({
             {t('header.settings')}
           </Button>
         ) : null}
-        <Hint
-          side="bottom"
-          label={
-            <span className="flex items-center gap-1.5">
-              {t('chatHeader.details')}
-              <KbdGroup>
-                <Kbd>{MOD_KEY}</Kbd>
-                <Kbd>I</Kbd>
-              </KbdGroup>
-            </span>
-          }
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t('chatHeader.details')}
-            aria-pressed={detailsOpen}
-            aria-keyshortcuts="Meta+I Control+I"
-            className={cn(detailsOpen && 'bg-active')}
-            onClick={onToggleDetails}
+        {panelOpen ? null : (
+          <Hint
+            side="bottom"
+            label={
+              <span className="flex items-center gap-1.5">
+                {t('chatHeader.details')}
+                <KbdGroup>
+                  <Kbd>{MOD_KEY}</Kbd>
+                  <Kbd>I</Kbd>
+                </KbdGroup>
+              </span>
+            }
           >
-            {/* Mirrored: the panel it opens is on the right. */}
-            <SidebarGlyph mirrored />
-          </Button>
-        </Hint>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('chatHeader.details')}
+              aria-keyshortcuts="Meta+I Control+I"
+              onClick={onToggleDetails}
+            >
+              {/* Mirrored: the panel it opens is on the right. */}
+              <SidebarGlyph mirrored />
+            </Button>
+          </Hint>
+        )}
       </div>
     </div>
   );

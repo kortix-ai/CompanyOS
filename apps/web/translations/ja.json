@@ -13600,7 +13600,7 @@
       "text4f8632819544": "ワークスペース用に接続",
       "text4f9baa5ecfd7": "注意",
       "text4f9f0dabcd26": "安全",
-      "text4fb37eec9d1d": "これを割り当てると、次も付与されます：",
+      "text4fb37eec9d1d": "あわせて付与:",
       "text4fb78818bd18": "GitHubで開く",
       "text4fb7aff6ff92": "任意のピクセル文字サイズを使用しない",
       "text4fb8319405f3": "サンドボックス内で読み取り可能",
@@ -15999,7 +15999,7 @@
       "text96f660c6ea36": "renewal: 2026-09-01",
       "text96f78a1908b4": "追加するメンバーとグループを選択してください。ワークスペースマネージャーは常にアクセスできます。",
       "text96fa8ecff679": "仲介業者を介さず、API仕様から直接接続します。Kortix が仕様を読み、認証方式を判断し、各操作を独自の回答を持つツールに変換します。",
-      "text96feb5be077d": "このエージェントを付与されたメンバーとグループ。これらは、そのコネクタとシークレットを独自のものとして継承します。",
+      "text96feb5be077d": "このエージェントとチャットできるメンバーとチーム。",
       "text9715b82f0966": "（Azure AD）。",
       "text971b61f8cb4d": "エージェントはまだありません",
       "text971ed7129524": "このAppを起動する",
@@ -16869,7 +16869,7 @@
       "textb06f1662da4a": "アクセスをリクエスト",
       "textb073f6c68ef8": "スコープ",
       "textb078c98966e2": "チャンネルではないもの",
-      "textb080141d6840": "これらのみ…",
+      "textb080141d6840": "選択したもののみ",
       "textb091005190d7": "このワークスペースの残りの金額と、この期間に費やした金額。",
       "textb093a8be33b1": "reports/win-rate-weekly.md",
       "textb0b9fe24ffa9": "手動",
@@ -17639,7 +17639,7 @@
       "textc5a4b3f3a022": "{value0} {value1} はワークスペース全体のルールによって設定されます",
       "textc5a93b3848b7": "Kortixが対応するモデルとツール",
       "textc5a9e0731890": "コネクターが受け取る、マスキング済みの値です。",
-      "textc5bb9fda9711": "現在、このワークスペースに参加しているすべてのエージェント ({value0})。後で追加されたエージェントには新しい許可が必要です。エージェントは誰かが許可を得るまで閉じられます。",
+      "textc5bb9fda9711": "すべてのエージェント（{value0}）",
       "textc5c7cdb85034": "一度に1件のレビュー済み変更",
       "textc5cd6589dcd7": "専用ブランチ",
       "textc5d595a751bb": "AppのインストールURLの最後のパス部分：",
@@ -25935,6 +25935,7 @@
         "secrets": "シークレット",
         "identity": "アイデンティティ",
         "kortix": "Kortix 内",
+        "rules": "ルール",
         "advanced": "詳細設定"
       }
     },
@@ -25994,7 +25995,7 @@
     },
     "identity": {
       "failed": "設定を変更できませんでした",
-      "followsWorkspace": "Vault、支払いカード、ブラウザーのアカウントは、ここで変更するまでワークスペースの設定に従います。",
+      "followsWorkspace": "ここで変更するまでワークスペースの設定に従います。",
       "vault": {
         "title": "Vault",
         "hint": "自分のパスワードとキーを保管して使います。"
@@ -26016,7 +26017,7 @@
       "title": "専用フォルダー",
       "hint": "ファイルとメモの場所。セッションからは /drives/agent に見えます。",
       "pathHint": "Drive 内のフォルダーの場所",
-      "open": "フォルダーを開く",
+      "open": "開く",
       "failed": "フォルダーの設定を変更できませんでした"
     },
     "linkOut": {
@@ -28145,8 +28146,8 @@
     "micUnsupported": "このブラウザではマイクを使用できません。"
   },
   "agentMounts": {
-    "lead": "このエージェントのセッションが「ファイル」からマウントするフォルダーです。変更は直ちに適用され、すべての新しいセッションに反映されます。",
-    "mount": "Mount folder",
+    "lead": "セッションが開けるファイルのフォルダー。",
+    "mount": "フォルダーを追加",
     "viaAgent": "このエージェントと共有",
     "viaProject": "このワークスペース全員と共有",
     "from": "{path} · {who}",
@@ -28159,7 +28160,7 @@
     "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
     "skipped": "Not mounted, past the {slots} mount slots: {list}",
     "emptyTitle": "No folders mounted",
-    "emptyDescription": "「ファイル」からフォルダーをマウントして、このエージェントのセッションにファイルを渡します。",
+    "emptyDescription": "共有フォルダーはまだありません。",
     "projectEmptyDescription": "「ファイル」からフォルダーをマウントして、新しいセッションごとにファイルを渡します。",
     "pickerTitle": "Mount a folder",
     "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
@@ -30455,9 +30456,9 @@
   },
   "agentRole": {
     "title": "Kortix",
-    "description": "{agent} が Kortix でできること。ロールが上限で、ルールが実行・事前確認・ブロックを決めます。",
+    "description": "{agent} が Kortix を使えるかと、その範囲。",
     "role": "ロール",
-    "roleHelp": "人と同じく、到達できる上限です。エージェントの既定: エージェントが持てるすべての操作。ロール外の操作は下のルールでロックされます。",
+    "roleHelp": "人と同じく、到達できる上限。",
     "roleHidden": "管理者に表示",
     "noIdentity": "Kortix はこのエージェントの ID を最初のセッションで作成します。",
     "defaultRole": "エージェントの既定",
@@ -30467,7 +30468,7 @@
     "legacyDescription": "{count, plural, other {kortix.yaml はこのエージェントに # 件の Kortix アクションを許可しています。}} リストのアクションは実行され、それ以外はすべてブロックされます。",
     "legacyListLabel": "リストのアクション",
     "legacyListHelp": "Kortix はすべての呼び出しとすべての git push でこのリストを適用します。ロールやルールが許可していても、リストにない操作は拒否されます。kortix.yaml で変更してください。",
-    "kortixOff": "{agent} の Kortix はオフです。上でオンにすると、できることを設定できます。",
+    "kortixOff": "{agent} の Kortix はオフです。",
     "limitedNote": "kortix.yaml で制限",
     "dialogTitle": "{agent} のロール",
     "dialogDescription": "このエージェントが到達できる上限です。各コネクタのルールが、実行するもの、先に確認するもの、ブロックするものを決めます。",
@@ -30484,7 +30485,7 @@
     "kortixApi": "Kortix API",
     "kortixApiHelp": "オフ: {agent} は CLI、MCP、API のいずれでも Kortix を使えません。",
     "rulesTitle": "ルール",
-    "rulesDescription": "トピックごとまたはアクションごとに、許可・確認・ブロック。既定と表示されたツールはワークスペースの Kortix ルールに従います。読み取りは実行され、ワークスペースを管理する書き込みは確認を求めます。キーの作成など人だけが行えるアクションは常に確認を求めます。",
+    "rulesDescription": "実行するもの、先に確認するもの、ブロックするもの。",
     "configureSelf": "自身を設定",
     "configureOthers": "他のエージェントを設定",
     "configureAgent": "{agent} を設定",
@@ -30610,7 +30611,7 @@
   },
   "agentChannels": {
     "title": "チャネル",
-    "description": "{agent} への連絡先：電話番号、メール受信箱、チャットスレッド。変更できるのは人、または {agent} の設定を許可されたエージェントだけです。",
+    "description": "{agent} として応答する番号、受信箱、スレッド。",
     "manage": "チャネルを管理",
     "empty": "{agent} として応答するチャネルはまだありません。",
     "phoneNumbers": "電話番号",

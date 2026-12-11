@@ -4089,7 +4089,7 @@ const catalog = {
       "text4f370db531ba": "Nucleus sampling. Leave it alone unless you are tuning the model.",
       "text4f50bda41e87": "Tree view",
       "text4f9f0dabcd26": "Safe",
-      "text4fb37eec9d1d": "Assigning this also grants",
+      "text4fb37eec9d1d": "Also gets:",
       "text4fb8319405f3": "Readable inside the sandbox",
       "text4fc52a3c4c55": "Duration",
       "text4fce550efde4": "Slack connected",
@@ -4953,7 +4953,7 @@ const catalog = {
       "text96ef9c0ac0c9": "Agents, skills, commands",
       "text96f0c06bbcb7": "Developer tools",
       "text96f2482de866": "Load more events",
-      "text96feb5be077d": "Members and groups granted this agent. They inherit its connectors and secrets as their own.",
+      "text96feb5be077d": "People and teams who can chat with this agent.",
       "text971b61f8cb4d": "No agents yet",
       "text9720774edbde": "Upload a file or create one — you can also drop files anywhere on this page.",
       "text972edfcb5202": "This file is {value0} in this version",
@@ -5242,7 +5242,7 @@ const catalog = {
       "textaffaf0c2671a": "usage credits ledger transactions history purchases receipts spend consumption",
       "textb009c6c5299f": "sk-… (saved as a workspace secret)",
       "textb03a0041ce33": "Couldn't load older messages.",
-      "textb080141d6840": "Only these…",
+      "textb080141d6840": "Only these",
       "textb091005190d7": "What this workspace has left to spend, and what it spent this period.",
       "textb0b9fe24ffa9": "Manual",
       "textb0cdf63b8387": "Granted {value0} of {value1} — some failed.",
@@ -5509,7 +5509,7 @@ const catalog = {
       "textc5752aabf604": "Waits for your approval",
       "textc58e371231b7": "DynamoDB",
       "textc5a9e0731890": "These are the redacted values the connector will receive.",
-      "textc5bb9fda9711": "Every agent in this workspace today ({value0}). Agents added later need a new grant — agents are closed until someone is granted them.",
+      "textc5bb9fda9711": "All agents ({value0})",
       "textc6092ea6beec": "Sample request copied",
       "textc614ae8886f0": "Path to folder",
       "textc616e8ff6ba3": "Session · {value0}",
@@ -9239,6 +9239,7 @@ const catalog = {
         "secrets": "Secrets",
         "identity": "Identity",
         "kortix": "In Kortix",
+        "rules": "Rules",
         "advanced": "Advanced"
       }
     },
@@ -9298,7 +9299,7 @@ const catalog = {
     },
     "identity": {
       "failed": "Could not change the setting",
-      "followsWorkspace": "Vault, Payment card and Browser accounts follow the workspace settings until you change one here.",
+      "followsWorkspace": "Follows the workspace settings until you change one here.",
       "vault": {
         "title": "Vault",
         "hint": "Keeps and uses its own passwords and keys."
@@ -9320,7 +9321,7 @@ const catalog = {
       "title": "Own folder",
       "hint": "Its files and notes. Its sessions see it at /drives/agent.",
       "pathHint": "Where the folder lives in Drive",
-      "open": "Open folder",
+      "open": "Open",
       "failed": "Could not change the folder setting"
     },
     "linkOut": {
@@ -11387,8 +11388,8 @@ const catalog = {
     "scopeAll": "All"
   },
   "agentMounts": {
-    "lead": "Folders from Files this agent's sessions mount. A change applies at once and reaches every new session.",
-    "mount": "Mount folder",
+    "lead": "Folders from Files its sessions can open.",
+    "mount": "Add folder",
     "viaAgent": "shared with this agent",
     "viaProject": "shared with everyone in this workspace",
     "from": "{path} · {who}",
@@ -11401,7 +11402,7 @@ const catalog = {
     "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
     "skipped": "Not mounted, past the {slots} mount slots: {list}",
     "emptyTitle": "No folders mounted",
-    "emptyDescription": "Mount a folder from Files to give this agent's sessions its files.",
+    "emptyDescription": "No shared folders yet.",
     "projectEmptyDescription": "Mount a folder from Files to give every new session its files.",
     "pickerTitle": "Mount a folder",
     "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
@@ -13437,9 +13438,9 @@ const catalog = {
   },
   "agentRole": {
     "title": "Kortix",
-    "description": "What {agent} may do in Kortix. Its role is the most it can reach; its rules decide what runs, what asks you first, and what is blocked.",
+    "description": "Whether {agent} can use Kortix, and how far it reaches.",
     "role": "Role",
-    "roleHelp": "The most it can reach, as for a person. Default for agents: every action an agent may hold. Actions outside its role are locked in the rules below.",
+    "roleHelp": "The most it can reach, as for a person.",
     "roleHidden": "Visible to admins",
     "noIdentity": "Kortix creates this agent's identity on its first session.",
     "defaultRole": "Default for agents",
@@ -13449,7 +13450,7 @@ const catalog = {
     "legacyDescription": "{count, plural, one {kortix.yaml lets this agent use # Kortix action.} other {kortix.yaml lets this agent use # Kortix actions.}} Listed actions run. Every other one is blocked.",
     "legacyListLabel": "Listed actions",
     "legacyListHelp": "Kortix enforces this list on every call and every git push: an action off the list is refused, whatever the role and the rules allow. Change it in kortix.yaml.",
-    "kortixOff": "Kortix is off for {agent}. Turn it on above to set what it may do.",
+    "kortixOff": "Kortix is off for {agent}.",
     "limitedNote": "Limited by kortix.yaml",
     "dialogTitle": "Role of {agent}",
     "dialogDescription": "The most this agent can reach. Its rules on each connector decide what runs, what asks first, and what is blocked.",
@@ -13466,7 +13467,7 @@ const catalog = {
     "kortixApi": "Kortix API",
     "kortixApiHelp": "Off: {agent} cannot use Kortix at all, through the CLI, MCP or the API.",
     "rulesTitle": "Rules",
-    "rulesDescription": "Per topic or per action: Allow, Ask, or Block. A tool marked Default follows the workspace's Kortix rules: reads run, and writes that administer the workspace ask. People-only actions, such as creating keys, always ask.",
+    "rulesDescription": "What runs, what asks you first, and what is blocked.",
     "configureSelf": "Configure itself",
     "configureOthers": "Configure other agents",
     "configureAgent": "Configure {agent}",
@@ -13592,7 +13593,7 @@ const catalog = {
   },
   "agentChannels": {
     "title": "Channels",
-    "description": "Where people reach {agent}: its phone numbers, email inboxes and chat threads. Only a person, or an agent allowed to configure {agent}, changes them.",
+    "description": "Numbers, inboxes and threads that answer as {agent}.",
     "manage": "Manage channels",
     "empty": "No channel answers as {agent} yet.",
     "phoneNumbers": "Phone numbers",

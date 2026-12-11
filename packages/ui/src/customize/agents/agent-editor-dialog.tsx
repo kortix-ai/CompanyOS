@@ -114,7 +114,9 @@ export function AgentEditorDialog({
                 setFocus(next.focus);
                 onRowChange(next.row);
               }}
-              onDirtyChange={(next) => (dirty.current = next)}
+              onDirtyChange={(next) => {
+                dirty.current = next;
+              }}
               confirmLeave={confirmLeave}
             />
           ) : null}

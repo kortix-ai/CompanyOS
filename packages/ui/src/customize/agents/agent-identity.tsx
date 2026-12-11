@@ -138,7 +138,7 @@ export function AgentIdentity({
     );
   return (
     <div className="space-y-3">
-      <div className={cn('grid gap-2', compact ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-1 sm:grid-cols-2')}>
+      <div className={compact ? 'flex flex-wrap gap-2' : 'grid grid-cols-1 gap-2 sm:grid-cols-2'}>
         {kinds.map((kind) => (
           <IdentityTile
             key={kind}

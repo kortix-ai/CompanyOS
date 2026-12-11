@@ -484,7 +484,9 @@ export function AgentEditor({
   // Page: a link off the page asks; row links only change the query, so they pass.
   const leaveGuard = useUnsavedChangesGuard(host === 'page' && dirty, pathname);
   useSaveShortcut(host === 'page' && dirty, saveNow);
-  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const dirtyRows = useMemo(() => {
     const changed = changedEditorRows(editor.draft, editor.baseline);

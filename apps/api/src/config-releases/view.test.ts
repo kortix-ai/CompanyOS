@@ -15,6 +15,7 @@ import { cutViewGovernance } from './builder';
 import { LEDGER_VARIANT_MAX_LENGTH, ledgerVariant } from './desired';
 import { viewSessionAgent, viewVariantFor, type DeclaredAgentRoster } from './session-agent';
 import {
+  AGENT_FILES_WITHOUT_FILE_READ,
   AGENT_SWITCH_NEEDS_NEW_SESSION,
   AGENT_SWITCH_NEEDS_NEW_SESSION_CODE,
   CLONE_NEEDS_WHOLE_CONFIG_READ,
@@ -25,6 +26,7 @@ import {
   viewOf,
   viewPrincipalOf,
   viewAgentSwitchRefusal,
+  viewMayClone,
   viewReadsWholeConfig,
   type ConfigViewFacts,
   type PersonRule,
@@ -38,15 +40,16 @@ function grant(path: string, level: FolderGrant['level'], principalId = AGENT_SA
   return { grantId: `${principalId}:${path}:${level}`, path, level, principalType, principalId, source: 'manual' } as FolderGrant;
 }
 
+/** An agent's facts; IAM lets the agent read files unless `agentFileRead` says otherwise. */
 function facts(over: Partial<ConfigViewFacts> = {}): ConfigViewFacts {
-  return { root: 'kortix.yaml', principal: { kind: 'agent', agent: 'alpha' }, grants: [], person: null, ...over };
+  return { root: 'kortix.yaml', principal: { kind: 'agent', agent: 'alpha' }, grants: [], person: null, agentFileRead: true, ...over };
 }
 
 const EVERY: ObjectRule = { usable: () => true, everyUsable: true };
 function person(over: Partial<PersonRule> = {}): PersonRule {
   return { fileRead: true, agent: EVERY, skill: EVERY, objects: '*|*', ...over };
 }
-const owner = (rule: Partial<PersonRule> = {}) => facts({ principal: { kind: 'owner', userId: OWNER }, person: person(rule) });
+const owner = (rule: Partial<PersonRule> = {}) => facts({ principal: { kind: 'owner', userId: OWNER }, person: person(rule), agentFileRead: null });
 
 const FILES = ['kortix.yaml', 'AGENTS.md', 'agents/alpha.yaml', 'agents/beta.yaml', 'skills/research/SKILL.md', 'notes/plan.md', 'notes/private.md'];
 const readSet = (f: ConfigViewFacts) => FILES.filter((path) => viewOf(f).readable(path));
@@ -86,7 +89,7 @@ describe('the view key', () => {
     expect(viewOf(b).key).toBe(viewKey(a));
   });
 
-  test("moves with every fact: a level, a path, the principal, the root, and an owner's file read and object rules", () => {
+  test("moves with every fact: a level, a path, the principal, the root, an owner's file read and object rules, an agent's file read", () => {
     const base = facts({ grants: [grant('/Config/notes', 'read')] });
     const moved = [
       facts({ grants: [grant('/Config/notes', 'write')] }),
@@ -96,6 +99,8 @@ describe('the view key', () => {
       owner(),
       owner({ fileRead: false }),
       owner({ objects: '*|-,vault-' }),
+      // IAM's file read for the agent: the raw read routes' gate (parity).
+      facts({ grants: [grant('/Config/notes', 'read')], agentFileRead: false }),
     ].map(viewKey);
     expect(new Set([viewKey(base), ...moved]).size).toBe(moved.length + 1);
   });
@@ -116,6 +121,19 @@ describe('a seeded agent reads its grants alone (T10)', () => {
       'skills/research/SKILL.md',
     ]);
     expect(viewOf(facts()).closed).toBeNull();
+  });
+
+  test("IAM refuses the agent `project.file.read`: no grant opens a /Skills or /Config file, as the raw read routes' gate refuses its session every file; /Agents stays (Q3)", () => {
+    const grants = [grant('/Agents', 'read'), grant('/Skills', 'read'), grant('/Config', 'write')];
+    expect(readSet(facts({ grants }))).toEqual(FILES);
+    expect(AGENT_FILES_WITHOUT_FILE_READ).toBe(true);
+    const refused = facts({ grants, agentFileRead: false });
+    expect(readSet(refused)).toEqual(['agents/alpha.yaml', 'agents/beta.yaml']);
+    // An agent's prompt takes its agent file's level: it stays with the agent file.
+    expect(['agents/alpha.md', 'agents/alpha/prompt.md', 'skills/x/SKILL.md'].map(viewOf(refused).readable)).toEqual([true, true, false]);
+    // A root in a folder: the same, beside it.
+    const nestedRefused = facts({ root: 'config/kortix.yaml', grants, agentFileRead: false });
+    expect(['config/agents/alpha.yaml', 'config/agents/alpha.md', 'config/skills/x/SKILL.md', 'config/kortix.yaml'].map(viewOf(nestedRefused).readable)).toEqual([true, true, false, false]);
   });
 
   test('a file grant opens that one file and no sibling', () => {
@@ -378,6 +396,18 @@ describe('the other named switches', () => {
     // A nested root: its agent folder sits beside it.
     expect(viewReadsWholeConfig(viewOf(facts({ root: 'config/kortix.yaml', grants: all })), 'config/kortix.yaml')).toBe(true);
     expect(viewReadsWholeConfig(viewOf(owner({ fileRead: false })), 'kortix.yaml')).toBe(false);
+  });
+
+  test('OQ3 / AD33: a clone also needs read on /Project (it holds `memory/` and `apps/<slug>/`): IAM\'s `project.file.read`', () => {
+    const all = [grant('/Agents', 'read'), grant('/Skills', 'read'), grant('/Config', 'read')];
+    const whole = viewOf(facts({ grants: all }));
+    expect([whole.readsProject, viewMayClone(whole, 'kortix.yaml')]).toEqual([true, true]);
+    // The whole config tree, no /Project read: no clone.
+    expect(viewMayClone({ ...whole, readsProject: false }, 'kortix.yaml')).toBe(false);
+    const refused = viewOf(facts({ grants: all, agentFileRead: false }));
+    expect([refused.readsProject, viewMayClone(refused, 'kortix.yaml')]).toEqual([false, false]);
+    expect([viewOf(owner()).readsProject, viewMayClone(viewOf(owner()), 'kortix.yaml')]).toEqual([true, true]);
+    expect([viewOf(owner({ fileRead: false })).readsProject, viewMayClone(viewOf(owner({ fileRead: false })), 'kortix.yaml')]).toEqual([false, false]);
   });
 });
 

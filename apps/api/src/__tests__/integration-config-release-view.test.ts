@@ -6,7 +6,8 @@
  * One workspace served from its config volume, `path_access` on and seeded
  * (the `path_access_seed` marker PR6b writes): a seeded agent reads only its
  * config grants, stored by hand as a share would store them (the parity
- * suite's `kortix.object_policies` row for `config`). Two agents:
+ * suite's `kortix.object_policies` row for `config`), and only where IAM
+ * lets it read files (`workspace.file.read`). Two agents, both with it:
  * - `alpha`: a file grant on `/Config/prompts/plan.md`; its own skill
  *   `research`.
  * - `beta`: read on `/Config`; its own skill `vault`.
@@ -22,8 +23,11 @@
  * name no other agent; a session with no view keeps the workspace's runtime
  * parts and no agent's; the owner of a workspace with no agents reads by
  * `project.file.read`; a root in a folder (`config/kortix.yaml`) opens no
- * `config/skills/**` file to an agent without read on `/Skills`; and with
- * the flag off, or on but unseeded, the release ids are the ones of today.
+ * `config/skills/**` file to an agent without read on `/Skills`; a view
+ * holds no config file the raw read route refuses the same agent session
+ * (an agent IAM refuses the files keeps `/Agents` alone, Q3), and a clone
+ * needs read on `/Project`; and with the flag off, or on but unseeded, the
+ * release ids are the ones of today.
  * Every id, name and file is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
@@ -55,12 +59,14 @@ const { configReleaseEnvForSession } = await import('../config-releases/publish'
 const { configArchiveKey } = await import('../config-releases/store');
 const rosterModule = await import('../projects/agents/parse');
 const { loadProjectAgents } = rosterModule;
+const { resolveAgentGrant } = await import('../projects/agents');
 const { repositoryAccessDecidedByView, repositoryAccessFor } = await import('../projects/lib/session-repository-access');
 const { sessionWorkspaceAllowsRepositoryAccess, SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE } = await import('../projects/lib/session-workspace-access');
 const { pushSessionAgentConfigToSandbox, sessionPushGovernance } = await import('../projects/lib/sandbox-session-push');
 const { buildSessionSandboxEnvVars } = await import('../projects/lib/session-sandbox-env-build');
 const { latestAgentConfigEtag, reloadDetail } = await import('../projects/lib/session-reload');
 
+/** Both agents may read files (`workspace.file.read`): their grants decide what they read (an agent without it: the parity suite below). */
 const MANIFEST = `default_agent: alpha
 skills:
   research: skills/research
@@ -70,12 +76,12 @@ agents:
     primary: true
     description: Alpha agent.
     prompt: You are alpha.
-    kortix_permissions: [workspace.gitops.read]
+    kortix_permissions: [workspace.gitops.read, workspace.file.read]
     skills: [research]
   beta:
     description: Beta agent.
     prompt: You are beta, BETA-PROMPT-MARKER.
-    kortix_permissions: [workspace.gitops.read]
+    kortix_permissions: [workspace.gitops.read, workspace.file.read]
     skills: [vault]
 `;
 const VERSION = {
@@ -168,10 +174,12 @@ agents:
     primary: true
     description: Alpha agent.
     prompt: You are alpha.
+    kortix_permissions: [workspace.file.read]
     skills: [research]
   beta:
     description: Beta agent.
     prompt: You are beta.
+    kortix_permissions: [workspace.file.read]
     skills: [vault]
 `,
   'AGENTS.md': '# Rules\n',
@@ -305,7 +313,7 @@ describe('path_access on, seeded: each session gets its own view', () => {
     await grant(w, w.sa.beta, '/Config', 'read');
   });
 
-  test("two agents without `project.file.read`: each release is the agent's use set plus what its grants open; a hidden file is in no archive, `files` or compiled config", async () => {
+  test("two agents that may read files: each release is the agent's use set plus what its grants open; a hidden file is in no archive, `files` or compiled config", async () => {
     const alpha = await viewDesired(w, 'alpha');
     const beta = await viewDesired(w, 'beta');
     expect([alpha.variant, beta.variant]).toEqual(['view:alpha', 'view:beta']);
@@ -657,6 +665,106 @@ describe('view mode, a root in a folder (`config/kortix.yaml`, #14151): the fold
   });
 });
 
+/**
+ * Parity with the raw read routes: `alpha`'s list leaves `project.file.read` out (IAM refuses it the files), `beta`'s
+ * holds it. Each prompt is a file under `agents/`, which takes its agent file's level.
+ */
+const PARITY_MANIFEST = `default_agent: alpha
+skills:
+  research: skills/research
+  vault: skills/vault
+agents:
+  alpha:
+    primary: true
+    description: Alpha agent.
+    prompt_file: agents/alpha.md
+    kortix_permissions: [workspace.gitops.read]
+    skills: [research]
+  beta:
+    description: Beta agent.
+    prompt_file: agents/beta.md
+    kortix_permissions: [workspace.gitops.read, workspace.file.read]
+    skills: [vault]
+`;
+const PARITY_VERSION = {
+  'kortix.yaml': PARITY_MANIFEST,
+  'AGENTS.md': '# Rules\n',
+  'agents/alpha.md': 'You are alpha.\n',
+  'agents/beta.md': 'You are beta.\n',
+  'skills/research/SKILL.md': '---\nname: research\ndescription: Research.\n---\nResearch.\n',
+  'skills/research/notes.md': 'Research notes.\n',
+  'skills/vault/SKILL.md': '---\nname: vault\ndescription: Vault.\n---\nVAULT-MARKER\n',
+  'prompts/plan.md': 'The plan.\n',
+  'prompts/private.md': 'PRIVATE-MARKER\n',
+  // Workspace content (/Project): no config path, so outside the comparison; never in a view.
+  'memory/notes.md': 'MEMORY-MARKER\n',
+};
+
+describe('view mode: a view holds no config file the raw read routes refuse the same agent session (parity)', () => {
+  let w: W;
+  /** Each agent's session token as `mintSessionToken` mints it: the agent's grant from the manifest, its service account. */
+  const tokens: Record<'alpha' | 'beta', string> = { alpha: '', beta: '' };
+  const raw = async (agent: 'alpha' | 'beta', path: string) =>
+    (await app.request(`/v1/projects/${w.projectId}/files/content?path=${encodeURIComponent(path)}`, { headers: { Authorization: `Bearer ${tokens[agent]}` } })).status;
+  const CONFIG_PATHS = Object.keys(PARITY_VERSION).filter((path) => !path.startsWith('memory/')).sort();
+  beforeAll(async () => {
+    w = await setUp('crv-parity', ON, 'member', PARITY_VERSION);
+    // `alpha`: a /Config and a /Skills grant, though IAM refuses it the files; `beta`: its own file, a folder, a skill.
+    for (const root of ['/Agents', '/Skills', '/Config']) await grant(w, w.sa.alpha, root, 'read');
+    for (const path of ['/Agents/beta.yaml', '/Config/prompts', '/Skills/research']) await grant(w, w.sa.beta, path, 'read');
+    for (const agent of ['alpha', 'beta'] as const) {
+      const agentGrant = await resolveAgentGrant(agent, w.project);
+      tokens[agent] = (
+        await createAccountToken({ accountId: w.accountId, userId: w.person, projectId: w.projectId, name: `parity-${agent}`, sessionId: w[agent].sessionId, agentGrant, serviceAccountId: w.sa[agent] })
+      ).secretKey;
+    }
+    clearAuthorizeCaches();
+    __clearConfigViewsForTests();
+  });
+
+  test('over every config path, the view reads a path exactly when the raw route answers 200; the one exception is /Agents for an agent IAM refuses the files (Q3)', async () => {
+    const answers: Record<string, { view: string[]; ok: string[]; statuses: number[] }> = {};
+    for (const agent of ['alpha', 'beta'] as const) {
+      const view = (await loadConfigView(w.project, `view:${agent}`, w.person))!;
+      const statuses = await Promise.all(CONFIG_PATHS.map((path) => raw(agent, path)));
+      answers[agent] = { view: CONFIG_PATHS.filter((path) => view.readable(path)), ok: CONFIG_PATHS.filter((_, i) => statuses[i] === 200), statuses: [...new Set(statuses)].sort() };
+    }
+    // `alpha`: the raw routes' gate refuses every file (403); its /Config and /Skills grants open nothing in the view.
+    expect(answers.alpha!.statuses).toEqual([403]);
+    expect(answers.alpha!.ok).toEqual([]);
+    expect(answers.alpha!.view).toEqual(['agents/alpha.md', 'agents/beta.md']);
+    // `beta`: the same set both ways, and 404 (never 403) for the rest.
+    expect(answers.beta!.view).toEqual(answers.beta!.ok);
+    expect(answers.beta!.ok).toEqual(['agents/beta.md', 'prompts/plan.md', 'prompts/private.md', 'skills/research/SKILL.md', 'skills/research/notes.md']);
+    expect(answers.beta!.statuses).toEqual([200, 404]);
+  });
+
+  test("the box holds the view: alpha's is its use set and the agent files, no file its /Config or /Skills grant names; no workspace content", async () => {
+    const alpha = await viewDesired(w, 'alpha');
+    expect(paths(alpha.descriptor.files)).toEqual(['AGENTS.md', 'agents/alpha.md', 'agents/beta.md', 'skills/research/SKILL.md', 'skills/research/notes.md']);
+    for (const agent of ['alpha', 'beta'] as const) {
+      const text = JSON.stringify((await viewDesired(w, agent)).descriptor);
+      for (const hidden of ['memory/', 'MEMORY-MARKER', 'PRIVATE-MARKER'].slice(0, agent === 'alpha' ? 3 : 2)) expect(text).not.toContain(hidden);
+    }
+  });
+
+  test('a clone needs read on /Project too: alpha reads the whole config tree by its grants but IAM refuses it the files, so no clone; beta with the same grants clones', async () => {
+    const loadedAgents = await loadProjectAgents(w.project, { rethrowReadErrors: true });
+    // A service account launches: the launcher half of the rule asks nothing, so the view alone decides.
+    const decide = (agentName: 'alpha' | 'beta') =>
+      repositoryAccessFor({ agentName, loadedAgents, launcher: { kind: 'service_account' }, accountId: w.accountId, projectId: w.projectId, project: { projectId: w.projectId, manifestPath: w.project.manifestPath, metadata: ON } });
+    for (const root of ['/Agents', '/Skills', '/Config']) await grant(w, w.sa.beta, root, 'read');
+    __clearConfigViewsForTests();
+    try {
+      expect([await decide('alpha'), await decide('beta')]).toEqual([false, true]);
+    } finally {
+      await dropGrants(w, w.sa.beta);
+      for (const path of ['/Agents/beta.yaml', '/Config/prompts', '/Skills/research']) await grant(w, w.sa.beta, path, 'read');
+      __clearConfigViewsForTests();
+    }
+  });
+});
+
 describe("view mode, a workspace with no agents: the owner's view reads by `project.file.read` (F2)", () => {
   test('an owner without `project.file.read` gets no /Config or /Skills file and no compiled config; one with it reads them', async () => {
     const member = await setUp('crv-owner-member', ON, 'member', NO_AGENTS_VERSION);
@@ -685,6 +793,7 @@ describe("view mode, a workspace with no agents: the owner's view reads by `proj
       principal: { kind: 'owner', userId: w.person },
       grants: [],
       person: { fileRead: true, agent: every, skill: { usable: (id: string) => id !== 'vault', everyUsable: false }, objects: '*|-,vault-' },
+      agentFileRead: null,
     });
     const readable = await viewReaderAt(w.project, view, V(1));
     expect(['skills/vault/SKILL.md', 'skills/research/SKILL.md', 'prompts/plan.md', 'agents/vault.yaml'].map(readable)).toEqual([false, true, true, true]);

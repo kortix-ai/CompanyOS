@@ -33,8 +33,9 @@
  * In view mode (`path_access` on, the workspace seeded, its config volume
  * serving it; Drive-style Access Plan A5.1, OQ3 / AD33,
  * `CLONE_NEEDS_WHOLE_CONFIG_READ` in config-releases/view.ts), the session's
- * view must also read the whole config tree: the clone holds every config
- * file, so it would bypass the view. A session with no view (`none`) gets no
+ * view must also read the whole config tree and `/Project` (`viewMayClone`):
+ * the clone holds every config file and the workspace content, so it would
+ * bypass the view. A session with no view (`none`) gets no
  * clone. View mode is decided in full ({@link repositoryAccessDecidedByView}):
  * outside it no query. A view narrows with no manifest change (a grant
  * change), so in view mode a repository gate decides a stored `true` again
@@ -109,7 +110,8 @@ export interface ViewedProject {
 }
 
 /**
- * OQ3: does the session's view read the whole config tree? True when the
+ * OQ3: does the session's view read the whole config tree and `/Project`
+ * (`viewMayClone`)? True when the
  * switch is off or git serves the workspace (the rule as with the flag off).
  * The view is the one the session's release gets (`viewSessionAgent`,
  * `viewVariantFor`): its stored agent's, never the project default's; in a
@@ -132,7 +134,7 @@ async function viewReadsWholeConfigFor(input: {
   const variant = own === 'mykortix' ? (`view:${input.agentName}` as const) : own;
   const owner = input.launcher.kind === 'person' ? input.launcher.userId : null;
   const loaded = await view.loadConfigView(input.project, variant, owner);
-  return !!loaded && view.viewReadsWholeConfig(loaded, input.project.manifestPath ?? 'kortix.yaml');
+  return !!loaded && view.viewMayClone(loaded, input.project.manifestPath ?? 'kortix.yaml');
 }
 
 export interface SessionRepositoryAccessRow {

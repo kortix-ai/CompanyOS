@@ -16,7 +16,11 @@
  *     seeded agent takes its grants only (Q5, T10): the seed writes its live
  *     rule (`project.file.read`, its allowed actions) as grants, so IAM's
  *     answers for the agent enter there. IAM closes no agent or skill to an
- *     agent principal.
+ *     agent principal. Parity with the raw read routes: where IAM refuses
+ *     the agent `project.file.read` (their gate refuses its session every
+ *     file), no grant opens a file outside `/Agents`
+ *     ({@link AGENT_FILES_WITHOUT_FILE_READ}), and the view key holds that
+ *     answer.
  *   - the owner of a session in a workspace that declares no agents
  *     (`view:*`) reads by its role rule with IAM's answers, as PR5's read
  *     scope decides a read (`project.file.read` at `/Skills` and `/Config`,
@@ -41,7 +45,7 @@
  * the project row's metadata with no query.
  */
 import { createHash } from 'node:crypto';
-import { serviceAccounts } from '@kortix/db';
+import { serviceAccounts, type AgentGrant } from '@kortix/db';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { AGENT_FILES_DIR } from '@kortix/manifest-schema';
 import { and, eq } from 'drizzle-orm';
@@ -49,13 +53,16 @@ import { grantReaches, type FolderGrant } from '../drives/folders';
 import { objectRuleFor, type ObjectRule } from '../iam';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { actorForUser } from '../iam/actor';
-import { authorize, loadObjectGrants } from '../iam/authorize';
-import { configAccessLevel, listConfigGrants, NO_CONFIG_WRITES, pathLevelAtLeast, type ConfigAccessFacts, type PathLevel } from '../iam/path-access';
+import { agentPrincipalMay, authorize, loadObjectGrants } from '../iam/authorize';
+import { CONFIG_TREE, configAccessLevel, configTreeFolderOf, levelTreePath, listConfigGrants, NO_CONFIG_WRITES, pathLevelAtLeast, type PathLevel } from '../iam/path-access';
 import { logger } from '../lib/logger';
 import {
   buildResourceDenier,
   declaredResourcesAt,
+  grantsByAgent,
   isContentPath,
+  loadProjectAgents,
+  loadProjectRow,
   rethrowConfigVolumeUnavailable,
   servedConfigVolumeHead,
   skillId,
@@ -109,11 +116,25 @@ export const AGENT_SWITCH_NEEDS_NEW_SESSION_CODE = 'agent_switch_needs_new_sessi
  * view-mode session gets repository access (its git clone, the Git proxy,
  * the repository routes) only when its view reads the whole config tree:
  * `/Agents`, `/Skills` and `/Config` at read or above, and no agent or
- * skill closed ({@link viewReadsWholeConfig}). Otherwise it runs without a
- * clone. False: repository access is decided as with the flag off (trap
- * T28: the clone bypasses the view).
+ * skill closed ({@link viewReadsWholeConfig}); and, because a clone holds
+ * the workspace content too (`memory/`, `apps/<slug>/`), when its principal
+ * reads `/Project` (decided 2026-12-11, {@link viewMayClone}). Otherwise it
+ * runs without a clone. False: repository access is decided as with the
+ * flag off (trap T28: the clone bypasses the view).
  */
 export const CLONE_NEEDS_WHOLE_CONFIG_READ = true;
+
+/**
+ * Decision Q3 (2026-12-11, AD11/AD27): an agent's box holds every agent's
+ * file (`/Agents`: the agent files and the prompts beside them) even when
+ * IAM refuses the agent `project.file.read`. The seed gives every agent read
+ * on `/Agents` whatever its rule (`agentSeedLevels`), and a key that may not
+ * read files keeps `/Agents` the same way (`grantWithinScope`). This is the
+ * one config path a view holds that the raw read routes refuse such a
+ * session (their gate asks `project.file.read` first, 403), besides the use
+ * set (AD31). False: such an agent's view is its use set alone.
+ */
+export const AGENT_FILES_WITHOUT_FILE_READ = true;
 
 // ─── View mode ─────────────────────────────────────────────────────────────
 
@@ -166,6 +187,12 @@ export interface ConfigViewFacts {
   grants: readonly FolderGrant[];
   /** IAM's answers for an owner; null for an agent, whose level is its grants alone (T10). */
   person: PersonRule | null;
+  /**
+   * An agent: IAM's `project.file.read` for it, as the raw read routes ask
+   * it of its session (`authorize` step 5a: its list ∩ its ceiling,
+   * `agentPrincipalMay`). Null for an owner (`person.fileRead`).
+   */
+  agentFileRead: boolean | null;
 }
 
 /** One principal's view of the config. */
@@ -182,6 +209,12 @@ export interface ConfigView {
   readable: (path: string) => boolean;
   /** IAM closes some agent or skill to the owner; null when it closes none (and for an agent). */
   closed: { agent: ObjectRule; skill: ObjectRule } | null;
+  /**
+   * The principal reads `/Project`, the workspace content (`memory/`,
+   * `apps/<slug>/`): IAM's `project.file.read`. No grant counts there
+   * (drives/project-folder.ts: a session mounts it only with that right).
+   */
+  readsProject: boolean;
 }
 
 function principalId(principal: ViewPrincipal): string {
@@ -190,7 +223,7 @@ function principalId(principal: ViewPrincipal): string {
 
 /**
  * The view key: sha256 of (root, principal, the sorted (path, level) of the
- * grants, the person's rule: file read, object rules).
+ * grants, the person's rule: file read, object rules; the agent's file read).
  * Stable: the order the grants were read in, and who made them, change
  * nothing.
  */
@@ -198,7 +231,7 @@ export function viewKey(facts: ConfigViewFacts): string {
   const grants = [...new Set(facts.grants.map((g) => `${g.path}\0${g.level}`))].sort();
   const person = facts.person ? [facts.person.fileRead, facts.person.objects] : null;
   return createHash('sha256')
-    .update(JSON.stringify([facts.root, principalId(facts.principal), grants, person]))
+    .update(JSON.stringify([facts.root, principalId(facts.principal), grants, person, facts.agentFileRead]))
     .digest('hex');
 }
 
@@ -209,17 +242,29 @@ export function viewKey(facts: ConfigViewFacts): string {
  * an agent's prompt (`agents/<n>.md`) takes its agent file's level, and a
  * skill beside a root in a folder (`config/skills/…`, and the top
  * `skills/…` beside it) takes `/Skills`'s, never `/Config`'s.
- * - An agent of a seeded workspace: its config grants only (Q5, T10), capped
- *   by the acting key's scope (`grantWithinScope`). A view is built for the
- *   agent, never for a key (AD12): there is no key scope.
+ * - An agent of a seeded workspace: its config grants only (Q5, T10), and
+ *   none outside `/Agents` where IAM refuses it `project.file.read`, as the
+ *   raw read routes refuse its session every file then (parity; Q3 keeps
+ *   `/Agents`, {@link AGENT_FILES_WITHOUT_FILE_READ}). A view is built for
+ *   the agent, never for a key (AD12): no key scope caps it
+ *   (`grantWithinScope`), and a session token carries none.
  * - The owner of a `view:*` session: its role rule with IAM's answers (the
  *   `borrowed` kind of a session that acts for its person).
  */
 function levelOf(facts: ConfigViewFacts, path: string): PathLevel {
-  const access: ConfigAccessFacts = facts.person
-    ? { kind: 'borrowed', root: facts.root, grants: facts.grants, fileRead: facts.person.fileRead }
-    : { kind: 'agent', root: facts.root, grants: facts.grants, seeded: true, keyScopes: null };
-  return configAccessLevel(path, { writes: NO_CONFIG_WRITES, hidden: null }, access);
+  if (facts.person) {
+    return configAccessLevel(path, NO_WRITES, { kind: 'borrowed', root: facts.root, grants: facts.grants, fileRead: facts.person.fileRead });
+  }
+  // The raw read routes' gate: IAM refuses the agent's session `project.file.read`, so no grant opens a file (Q3: /Agents stays).
+  if (!facts.agentFileRead && !(AGENT_FILES_WITHOUT_FILE_READ && atAgents(path, facts.root))) return 'none';
+  return configAccessLevel(path, NO_WRITES, { kind: 'agent', root: facts.root, grants: facts.grants, seeded: true, keyScopes: null });
+}
+
+const NO_WRITES = { writes: NO_CONFIG_WRITES, hidden: null };
+
+/** `path` takes its level in `/Agents`: an agent file, or a prompt beside one (`levelTreePath`). */
+function atAgents(path: string, root: string): boolean {
+  return configTreeFolderOf(levelTreePath(path, root)) === CONFIG_TREE.agents;
 }
 
 /**
@@ -240,6 +285,7 @@ export function viewOf(facts: ConfigViewFacts): ConfigView {
     principal: principalId(facts.principal),
     readable: (path) => reads(facts, path),
     closed: person && !(person.agent.everyUsable && person.skill.everyUsable) ? { agent: person.agent, skill: person.skill } : null,
+    readsProject: person ? person.fileRead : facts.agentFileRead === true,
   };
 }
 
@@ -256,6 +302,11 @@ function wholeTreeProbes(root: string): string[] {
 /** The view reads `/Agents`, `/Skills` and `/Config` at read or above, and IAM closes no agent or skill (OQ3). */
 export function viewReadsWholeConfig(view: ConfigView, root: string): boolean {
   return !view.closed && wholeTreeProbes(root).every((probe) => view.readable(probe));
+}
+
+/** The session of `view` may clone the repository (OQ3): it reads the whole config tree and `/Project`. */
+export function viewMayClone(view: ConfigView, root: string): boolean {
+  return view.readsProject && viewReadsWholeConfig(view, root);
 }
 
 /** A config volume view reads no git: a git read here is a bug. */
@@ -314,15 +365,13 @@ async function agentServiceAccount(projectId: string, agent: string): Promise<st
 }
 
 /**
- * The config grants of `projectId` that reach agent `agent`: its service
- * account's (`drives/service.ts` `agentServiceAccountId`). One indexed read
- * of the project's config grants; the service account only when a grant
- * names an agent.
+ * The config grants of `projectId` that reach the agent of service account
+ * `agentId` (`drives/service.ts` `agentServiceAccountId`). One indexed read
+ * of the project's config grants.
  */
-async function agentGrants(projectId: string, agent: string): Promise<FolderGrant[]> {
+async function agentGrants(projectId: string, agentId: string | null): Promise<FolderGrant[]> {
+  if (agentId === null) return [];
   const grants = await listConfigGrants(projectId);
-  if (!grants.some((g) => g.principalType === 'agent')) return [];
-  const agentId = await agentServiceAccount(projectId, agent);
   return grants.filter((g) => grantReaches(g, { agentId }));
 }
 
@@ -373,16 +422,43 @@ async function personRule(projectId: string, userId: string | null): Promise<Per
 }
 
 /**
+ * IAM's `project.file.read` for agent `agent`: what the raw read routes'
+ * gate asks of its session (`authorize` step 5a, the launcher no input) and
+ * what the `/Project` mount follows. Asked as the seed asks it
+ * (projects/path-access-seed.ts `agentSeedLevelsOf`): the agent's grant from
+ * the manifest, as the session token's is minted (`resolveAgentGrant`), and
+ * its service account. A config volume outage throws (the build's 503); an
+ * agent the manifest does not grant, or a roster that does not read, reads
+ * no file (fail closed).
+ */
+async function agentMayReadFiles(projectId: string, agent: string, serviceAccountId: string | null): Promise<boolean> {
+  const row = await loadProjectRow(projectId);
+  if (!row) return false;
+  let grant: AgentGrant | undefined;
+  try {
+    grant = grantsByAgent(await loadProjectAgents(row, { rethrowReadErrors: true })).get(agent);
+  } catch (error) {
+    rethrowConfigVolumeUnavailable(error);
+    logger.warn('[config-views] the agents could not be read; the agent reads no file', { projectId, agent, error: errorMessage(error) });
+    return false;
+  }
+  if (!grant) return false;
+  const may = await agentPrincipalMay({ accountId: row.accountId, projectId, serviceAccountId, grant });
+  return may(PROJECT_ACTIONS.PROJECT_FILE_READ);
+}
+
+/**
  * What decides one principal's view, read now:
- * - an agent: its config grants. A seeded agent's level is its grants only
- *   (Q5), so IAM's answers for it (`agentPrincipalMay`) move no path; they
- *   entered at the seed. No key scope applies: the view is the agent's, not
- *   a key's (AD12), so `grantWithinScope` passes every grant as it is.
+ * - an agent: its config grants, and IAM's `project.file.read` for it
+ *   ({@link agentMayReadFiles}). A seeded agent's level is its grants only
+ *   (Q5); the file read caps them as the raw read routes cap its session.
  * - an owner: IAM's answers for the person ({@link personRule}).
  */
-async function loadViewFacts(projectId: string, principal: ViewPrincipal): Promise<Pick<ConfigViewFacts, 'grants' | 'person'>> {
-  if (principal.kind === 'agent') return { grants: await agentGrants(projectId, principal.agent), person: null };
-  return { grants: [], person: await personRule(projectId, principal.userId) };
+async function loadViewFacts(projectId: string, principal: ViewPrincipal): Promise<Pick<ConfigViewFacts, 'grants' | 'person' | 'agentFileRead'>> {
+  if (principal.kind === 'owner') return { grants: [], person: await personRule(projectId, principal.userId), agentFileRead: null };
+  const serviceAccountId = await agentServiceAccount(projectId, principal.agent);
+  const [grants, agentFileRead] = await Promise.all([agentGrants(projectId, serviceAccountId), agentMayReadFiles(projectId, principal.agent, serviceAccountId)]);
+  return { grants, person: null, agentFileRead };
 }
 
 /**

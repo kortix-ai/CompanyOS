@@ -201,14 +201,15 @@ import { projectMetadataOf } from '../../feature-flags/for-project';
 import { featureFlagDef, resolveFeatureFlag } from '../../feature-flags/registry';
 import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
-import type { Actor } from '../../iam/actor';
+import { actingPrincipal, type Actor } from '../../iam/actor';
 import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
-import { authorize, type Verdict } from '../../iam/authorize';
+import { authorize, workspaceRoleFor, type Verdict } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import {
   agentFileDeclarationIssue,
   agentHoldsAgent,
   agentOfTree,
+  fileAgents,
   agentPermissionLinesChanged,
   configWriteAction,
   configWriteTargets,
@@ -226,6 +227,8 @@ import {
   treePath,
   treeWriteAction,
   joinRequirements,
+  listConfigGrants,
+  REMOVAL_OF_SHARED_NEEDS_MANAGE,
   writeLevel,
   type ConfigAccessFacts,
   type SuggestionRequirements,
@@ -264,8 +267,9 @@ import { withProjectGitAuth } from '../lib/git';
 import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
-import { configReferences, isConfigPath, isContentPath } from './config-paths';
-import { type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
+import { configReferences, isConfigPath, isContentPath, promptFileAgents } from './config-paths';
+import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
+import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
 import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
 import { ConfigVersionInvalidError, GIT_VERSION_ID, VOLUME_VERSION_ID, servableVolumeHead, type ConfigWriteResult } from './types';
@@ -634,8 +638,19 @@ async function checkAt(
   // A person's hold (`path_access` on): an access refusal holds only when no other check refuses (a secret, a
   // trigger's agent check): those answer as without a hold, so a suggestion never stores what a save refuses.
   const personHold = opts.hold === 'when_access_needed' || opts.hold === 'join_when_access_needed';
+  // AD37: whether the version the change makes still holds a file under `folder`: `on`'s listing, less the removes,
+  // plus the writes. A listing that fails counts as cleared (the removal then needs manage).
+  const removed = new Set(planned.removes);
+  const remains = async (folder: string): Promise<boolean> => {
+    if (planned.files.some((f) => f.path.startsWith(`${folder}/`))) return true;
+    try {
+      return (await on.reader.list(folder, true)).some(([path]) => !removed.has(path));
+    } catch {
+      return false;
+    }
+  };
   const personRefusal = async (): Promise<PersonRefusal | null> => {
-    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true);
+    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains);
     if (access && !(personHold && access.holdable)) return access;
     return (await otherRefusal()) ?? access;
   };
@@ -1210,13 +1225,14 @@ async function checkChange(
   manifestPath: string | null,
   atBase: Map<string, FileState | null>,
   accept: boolean,
+  remains: (folder: string) => Promise<boolean>,
 ): Promise<PersonRefusal | null> {
   const projectId = project.projectId;
   const grantsBefore = grantsOf(before);
   const grantsAfter = grantsOf(after);
   const ask = (action: string) => authorize(actor, action, { type: 'project', id: projectId });
   const access = principal
-    ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal() }, grantsBefore, grantsAfter)
+    ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains }, grantsBefore, grantsAfter)
     : await todaysAccessRefusal(before, after, planned, ask, grantsBefore, grantsAfter, manifestPath);
   if (access) return access;
   const credential = actor.credential;
@@ -1312,6 +1328,8 @@ interface AccessInput {
   accept: boolean;
   ask: (action: string) => Promise<Verdict>;
   principal: Omit<ConfigAccessFacts, 'root'>;
+  /** Whether the version the change makes still holds a file under a folder (AD37, {@link sharedRemovals}). */
+  remains: (folder: string) => Promise<boolean>;
 }
 
 /**
@@ -1334,7 +1352,7 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   const root = rootOf(before, after, input.manifestPath);
   const sections = sectionOnlyFiles(before, after, root, planned, input.atBase);
   const tree = (path: string) => treePath(path, root);
-  const needs = writeNeeds(planned, sections, root, input.atBase);
+  const needs = await sharedRemovalNeeds(input, writeNeeds(planned, sections, root, input.atBase), root);
   // IAM: each write action the paths' rules ask, once, where each path takes its level (`writeLevel`: `levelTreePath`).
   const actionOf = (path: string) => treeWriteAction(levelTreePath(path, root), root);
   const verdicts = new Map<string, Verdict>();
@@ -1359,12 +1377,14 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
     automerge,
     agent: principal.kind === 'agent' ? (agentGrant?.agent ?? null) : null,
     holds: () => true,
+    // A file named as an agent's `prompt_file` is that agent's (AD20, AD28), before or after the change.
+    promptOwners: promptOwnersOf(before, after),
     // A seeded workspace (A2.3): an agent's grants decide its paths, not its list. A key's scope caps every grant.
     seeded: principal.seeded === true,
     keyScopes: principal.keyScopes ?? null,
   };
   if (principal.kind === 'agent' && agentGrant) facts.holds = await agentsHeld(input, facts, agentGrant, grantsBefore, needs, asked);
-  else if (principal.kind === 'agent' && needs.some(({ path }) => agentOfTree(tree(path)) !== null)) {
+  else if (principal.kind === 'agent' && needs.some(({ path }) => fileAgents(path, levelTreePath(path, root), facts).length > 0)) {
     // An activated session with no agent grant (AD20, AD28, fail closed): it holds no grant of another agent.
     facts.agent = await sessionOwnAgent(input.project, credential);
     facts.holds = () => false;
@@ -1543,10 +1563,11 @@ async function agentsHeld(
 ): Promise<(name: string) => boolean> {
   const targets = new Set<string>();
   for (const { path } of needs) {
-    // An agent's prompt is its agent's (`levelTreePath`): writing another agent's prompt asks AD20 too.
+    // An agent's prompt is its agent's (`levelTreePath`), and so is a file an agent names as its `prompt_file`:
+    // writing another agent's prompt asks AD20 too.
     const tree = levelTreePath(path, facts.root);
-    const name = agentOfTree(tree);
-    if (name !== null && name !== facts.agent && pathLevelAtLeast(treeLevel(tree, facts), 'write')) targets.add(name);
+    if (!pathLevelAtLeast(treeLevel(tree, facts), 'write')) continue;
+    for (const name of fileAgents(path, tree, facts)) if (name !== facts.agent) targets.add(name);
   }
   const held = new Map<string, boolean>();
   if (targets.size === 0) return () => true;
@@ -1572,14 +1593,76 @@ async function agentsHeld(
   return (name) => held.get(name) ?? true;
 }
 
+/**
+ * AD37 ({@link REMOVAL_OF_SHARED_NEEDS_MANAGE}): `needs` with manage for each
+ * removed path whose removal clears a config grant of a principal other than
+ * the remover (`clearedTreePaths`: the removed file, a folder whose last file
+ * goes). A removed agent's own grants go with it and count for no one. A
+ * person who is a workspace owner or admin removes it at write, as they
+ * share at write. Reads the project's config grants (the principal's load
+ * holds them) only when the change removes a path; lists a folder only where
+ * another principal's grant sits at or below it.
+ */
+async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: string): Promise<WriteNeed[]> {
+  const { actor, planned, project } = input;
+  if (!REMOVAL_OF_SHARED_NEEDS_MANAGE || planned.removes.length === 0) return needs;
+  const all = input.principal.projectGrants ?? (await listConfigGrants(project.projectId));
+  const me = actingPrincipal(actor);
+  const others = all.filter((g) => !(g.principalId === me.id && (g.principalType === 'user' ? me.type === 'user' : g.principalType === 'agent' && me.type === 'service_account')));
+  if (others.length === 0) return needs;
+  // A removed agent's own grants name the agent removed (its service account, looked up only where an agent grant sits).
+  const ownAccounts = new Map<string, string | null>();
+  const accountOf = async (name: string) => {
+    if (!ownAccounts.has(name)) {
+      const { activeAgentServiceAccountId } = await import('../../repositories/service-accounts');
+      ownAccounts.set(name, 'accountId' in project ? await activeAgentServiceAccountId({ accountId: project.accountId, projectId: project.projectId, agentName: name }) : null);
+    }
+    return ownAccounts.get(name)!;
+  };
+  const sharedAt = new Map<string, boolean>();
+  for (const tree of new Set(planned.removes.map((path) => treePath(path, root)))) {
+    const at = others.filter((g) => pathWithinFolder(g.path, tree));
+    const agent = agentOfTree(tree);
+    const own = agent !== null && at.some((g) => g.principalType === 'agent') ? await accountOf(agent) : null;
+    sharedAt.set(tree, at.some((g) => !(g.principalType === 'agent' && own !== null && g.principalId === own)));
+  }
+  const carries = (tree: string) => sharedAt.get(tree) ?? others.some((g) => pathWithinFolder(g.path, tree));
+  const cleared = await clearedTreePaths({ removed: planned.removes, root, exists: input.remains }, carries);
+  if (cleared.length === 0) return needs;
+  const shared = new Set(planned.removes.filter((path) => cleared.some((tree) => pathWithinFolder(treePath(path, root), tree))));
+  if (shared.size === 0) return needs;
+  if (input.principal.kind === 'person' && ['owner', 'admin'].includes((await workspaceRoleFor(actor, project.projectId)) ?? '')) return needs;
+  return needs.map((n) => (shared.has(n.path) && n.need === 'write' ? { ...n, need: 'manage', shared: true } : n));
+}
+
+/** The agents whose `prompt_file` names a path, in the manifest of any of `versions` ({@link promptFileAgents}). */
+function promptOwnersOf(...versions: CompiledVersion[]): (path: string) => readonly string[] {
+  const owners = new Map<string, Set<string>>();
+  for (const version of versions) {
+    const text = version.manifest?.content;
+    if (!text?.trim()) continue;
+    let raw: unknown;
+    try {
+      raw = parseManifestText(text);
+    } catch {
+      // A manifest that does not read names no prompt file; its compile refuses the change elsewhere.
+      continue;
+    }
+    if (!raw || typeof raw !== 'object') continue;
+    for (const [file, names] of promptFileAgents(raw as Record<string, unknown>)) owners.set(file, new Set([...(owners.get(file) ?? []), ...names]));
+  }
+  return (path) => [...(owners.get(path) ?? [])];
+}
+
 /** 403 `config_level_insufficient`: the first path below its need, the level it needs and the level the writer has, and why. */
 function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: boolean, needs: readonly WriteNeed[], manifest: ReadonlySet<string>): ConfigChangeRefused {
   // The tree path the level was asked at (`writeLevel`): an agent's prompt at its agent file.
   const at = levelTreePath(short.path, facts.root);
-  const target = agentOfTree(at);
+  // The agent the path belongs to: the one the writer does not hold first (a `prompt_file` may name several).
+  const target = fileAgents(short.path, at, facts).find((name) => name !== facts.agent && !facts.holds(name)) ?? agentOfTree(at);
   // A manifest file that takes its path level: its bytes change outside the sections the change changes (AD29).
   const outside = !section && target === null && manifest.has(short.path);
-  const lines = needs.some((n) => n.path === short.path && n.need === 'manage');
+  const lines = needs.some((n) => n.path === short.path && n.need === 'manage' && !n.shared);
   const why =
     facts.kind === 'borrowed'
       ? ' This session acts as the person who started it, and its config changes wait for a person.'
@@ -1591,6 +1674,8 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
           ? ` Agent "${facts.agent}" does not hold every grant of agent "${target}".`
           : lines && short.need === 'manage'
             ? ` The change edits the permission lines of agent "${target}".`
+            : needs.some((n) => n.path === short.path && n.shared)
+              ? ' The change removes what another person, team or agent holds a grant on: that needs manage there (AD37).'
             : outside
               ? ' The change edits the file outside the sections it changes (a comment, a quote or the formatting).'
               : '';

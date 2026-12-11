@@ -677,15 +677,32 @@ describe('a workspace key\'s scope caps what a config grant gives', () => {
   const grants: FolderGrant[] = [{ path: '/Config/workflows', level: 'write', principalType: 'user', principalId: 'ana' }];
   const facts = { writes: new Set<string>(), hidden: null };
 
-  test('no key scope: the grant gives write; a scope without the write action: read at most; with it: write', () => {
-    const person = (keyScopes?: ConfigAccessFacts['keyScopes']): ConfigAccessFacts => ({ kind: 'person', root: 'kortix.yaml', grants, ...(keyScopes ? { keyScopes } : {}) });
+  test('no key scope: the grant gives write; a scope without the write action: read at most; with it: write; without project.file.read, or refused the read by IAM: none', () => {
+    const person = (keyScopes?: ConfigAccessFacts['keyScopes'], fileRead?: boolean): ConfigAccessFacts => ({
+      kind: 'person',
+      root: 'kortix.yaml',
+      grants,
+      ...(keyScopes ? { keyScopes } : {}),
+      ...(fileRead === undefined ? {} : { fileRead }),
+    });
     expect(configAccessLevel('workflows/x.md', facts, person())).toBe('write');
     expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.file.read', 'project.gitops.push'] }))).toBe('read');
     expect(configAccessLevel('workflows/x.md', facts, person({ preset: 'read' }))).toBe('read');
-    expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.file.write'] }))).toBe('write');
-    expect(grantWithinScope('manage', AGENT, { permissions: ['workspace.read'] })).toBe('read');
-    expect(grantWithinScope('read', AGENT, { permissions: ['workspace.read'] })).toBe('read');
-    expect(grantWithinScope('manage', AGENT, null)).toBe('manage');
+    expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.file.read', 'project.file.write'] }))).toBe('write');
+    // A key that may not read files reads nothing through a grant, as the raw read routes (F2).
+    expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.file.write'] }, false))).toBe('none');
+    expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.session.read'] }, false))).toBe('none');
+    expect(configAccessLevel('workflows/x.md', facts, person({ permissions: ['project.file.read', 'project.file.write'] }, false))).toBe('none');
+    // No key scope: IAM's read answer does not move a grant (S4: the grant stands for the read).
+    expect(configAccessLevel('workflows/x.md', facts, person(undefined, false))).toBe('write');
+    expect(grantWithinScope('write', '/Config/workflows', FILE, { permissions: ['project.file.read'] })).toBe('read');
+    expect(grantWithinScope('write', '/Config/workflows', FILE, { permissions: ['workspace.read'] })).toBe('none');
+    expect(grantWithinScope('read', '/Skills/triage', SKILL, { permissions: ['workspace.read'] })).toBe('none');
+    expect(grantWithinScope('read', '/Config/workflows', FILE, { permissions: ['project.file.read'] }, false)).toBe('none');
+    // /Agents reads with no file read (every member reads the agents): only the write action caps a grant there.
+    expect(grantWithinScope('manage', '/Agents/alpha.yaml', AGENT, { permissions: ['workspace.read'] })).toBe('read');
+    expect(grantWithinScope('manage', '/Agents/alpha.yaml', AGENT, null)).toBe('manage');
+    expect(grantWithinScope('manage', '/Config', FILE, null, false)).toBe('manage');
   });
 });
 
@@ -897,7 +914,9 @@ describe('PR4 with PR6b: the write decision takes the level tree path, the seed 
   test('a key scope caps what a grant gives, at read; a rule IAM grants stays', () => {
     const scoped = { permissions: ['project.file.read'] };
     expect(writeLevel('workflows/daily.md', facts({ grants: [grant('/Config')], keyScopes: scoped }))).toBe('read');
-    expect(writeLevel('workflows/daily.md', facts({ grants: [grant('/Config')], keyScopes: { permissions: [FILE] } }))).toBe('write');
+    expect(writeLevel('workflows/daily.md', facts({ grants: [grant('/Config')], keyScopes: { permissions: ['project.file.read', FILE] } }))).toBe('write');
+    // A key that may not read files: a grant gives it nothing (the save route asks project.file.read first); the rule's read stays.
+    expect(writeLevel('workflows/daily.md', facts({ grants: [grant('/Config')], keyScopes: { permissions: [FILE] } }))).toBe('read');
     expect(writeLevel('workflows/daily.md', facts({ grants: [grant('/Config')] }))).toBe('write');
     expect(treeLevel('/Agents/alpha.yaml', facts({ grants: [grant('/Agents', 'manage')], keyScopes: scoped }))).toBe('read');
   });

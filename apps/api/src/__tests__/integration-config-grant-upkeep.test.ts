@@ -35,6 +35,7 @@ const { accountMembers } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { setConfigGrant, withConfigGrantLock } = await import('../iam/path-access');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { createAccountToken } = await import('../repositories/account-tokens');
 
 const world = pathAccessSeedWorld('kortix-config-grant-upkeep-');
 const { fx, operatorPut, workspaceAt, metadataOf, configRows, rowsOf } = world;
@@ -141,6 +142,43 @@ describe('what a change removes takes its grants (T16)', () => {
   });
 });
 
+describe('removing what another principal holds a grant on needs manage (AD37)', () => {
+  /** A person of `w`'s account and a bearer of theirs. */
+  async function bearerOf(w: Workspace): Promise<{ userId: string; as: Workspace }> {
+    const userId = await person(w);
+    return { userId, as: { ...w, token: (await createAccountToken({ accountId: w.accountId, userId, name: 'synthetic-upkeep' })).secretKey } };
+  }
+  const change = (as: Workspace, w: Workspace, files: Array<{ path: string; content: string }>, removes: string[]) =>
+    call(as, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message: 'synthetic: AD37', files, removes });
+  const EXTRA = ['skills/extra/SKILL.md', 'skills/extra/notes.md'];
+
+  test('a writer removes a skill another person holds a grant on: held (202), nothing removed; a manager of it: 200 and its grants go; a skill no one else holds: the writer removes it (200)', async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const writer = await bearerOf(w);
+    const other = await person(w);
+    // Removing a skill also asks write on the agent folder (`configWriteTargets`): the writer and the manager hold it.
+    await share(w, '/Skills', writer.userId, 'write');
+    await share(w, '/Agents', writer.userId, 'write');
+    await share(w, '/Skills/extra', other, 'read');
+
+    const held = await change(writer.as, w, [], EXTRA);
+    expect(held).toMatchObject({ status: 202, body: { held: true, status: 'held', reason: { code: 'config_level_insufficient' } } });
+    expect(String((held.body.reason as { text: string }).text)).toContain('needs manage on /Skills/extra/SKILL.md; the writer has write there. The change removes what another person, team or agent holds a grant on');
+    expect(rowsAt(await configRows(w), '/Skills/extra')).toEqual([[`user:${other}`, 'read', 'manual']]);
+    expect(fx.fileAtHead(w, 'skills/extra/notes.md')).toBe('# notes\n');
+
+    const manager = await bearerOf(w);
+    await share(w, '/Skills/extra', manager.userId, 'manage');
+    await share(w, '/Agents', manager.userId, 'write');
+    expect(await change(manager.as, w, [], EXTRA)).toMatchObject({ status: 200, body: { status: 'applied' } });
+    expect(rowsAt(await configRows(w), '/Skills/extra')).toEqual([]);
+
+    const solo = [{ path: 'skills/solo/SKILL.md', content: '---\nname: solo\ndescription: synthetic\n---\n\n# solo\n' }];
+    expect(await change(writer.as, w, solo, [])).toMatchObject({ status: 200, body: { status: 'applied' } });
+    expect(await change(writer.as, w, [], ['skills/solo/SKILL.md'])).toMatchObject({ status: 200, body: { status: 'applied' } });
+  });
+});
+
 describe('a renamed agent (T16)', () => {
   test('the grants on its file move to the new file, and its own grants move to the new agent; no AD19 for it', async () => {
     const w = await workspaceAt('seeded', FILES);
@@ -158,6 +196,26 @@ describe('a renamed agent (T16)', () => {
       ['/Agents', 'read'],
       ['/Agents/scribe.yaml', 'read'],
     ]);
+  });
+});
+
+describe('a renamed agent onto a name whose service account still holds grants (T16)', () => {
+  test("the new name's leftover config grants go first: the renamed agent holds exactly the grants it moved", async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const scribe = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'scribe' });
+    const left = (path: string, level: 'read' | 'write' | 'manage', source: 'manual' | 'system' | 'seed') =>
+      withConfigGrantLock(w.projectId, () =>
+        setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path, principal: { type: 'agent', id: scribe }, level, source, grantedBy: null }),
+      );
+    await left('/Skills', 'write', 'manual');
+    await left('/Config', 'manage', 'seed');
+    await left('/Skills/triage', 'manage', 'system');
+    await save(w, [{ path: 'agents/scribe.yaml', content: agentFile('scribe', LISTS.reader!) }], ['agents/reader.yaml']);
+    expect(rowsOf(await configRows(w), 'scribe')).toEqual([
+      ['/Agents', 'read'],
+      ['/Agents/scribe.yaml', 'read'],
+    ]);
+    expect(rowsOf(await configRows(w), 'reader')).toEqual([]);
   });
 });
 

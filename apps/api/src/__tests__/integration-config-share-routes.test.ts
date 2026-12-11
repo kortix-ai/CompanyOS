@@ -24,8 +24,9 @@ import type { Workspace } from './helpers/config-volume-write-refusal';
 const { CONFIG, LISTS, pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { insertIntoView } = await import('./helpers/compat-views');
-const { sql } = await import('drizzle-orm');
-const { accountGroupMembers, accountGroups, accountMembers, iamRoleActions, iamRoles, projectMembers } = await import('@kortix/db');
+const { eq, sql } = await import('drizzle-orm');
+const { accountGroupMembers, accountGroups, accountMembers, iamRoleActions, iamRoles, projectMembers, projects } = await import('@kortix/db');
+const { clearWorkspaceFacts } = await import('../iam/workspace-facts');
 const { db } = await import('../shared/db');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createAccountToken } = await import('../repositories/account-tokens');
@@ -191,18 +192,34 @@ describe('sharing a config path', () => {
 });
 
 describe('a grantee must reach the workspace (400 grantee_not_in_workspace)', () => {
-  test('an account member with no project role, and a team of another account → 400, no row; a custom role, a team grant and an account admin reach it → 200', async () => {
+  test("an account member of the account's one workspace reaches it (membership is access): 200, and the grant survives a re-seed; in an account of several workspaces, no role on this one → 400", async () => {
     const { w, put } = await sharing();
-    const share = (principalType: 'user' | 'group', principalId: string) => put(w, { path: '/Skills/triage', principalType, principalId, level: 'read' });
-
-    // In the account, no role on the project: they would read nothing the grant opens.
     const accountOnly = await person(w, 'none');
-    const outside = await share('user', accountOnly.userId);
+    expect((await put(w, { path: '/Skills/triage', principalType: 'user', principalId: accountOnly.userId, level: 'read' })).status).toBe(200);
+    // The re-seed prunes the grants of whoever no longer reaches the workspace: this member still reaches it.
+    expect(await operatorPut(w.projectId, 'path_access', false)).toMatchObject({ status: 200 });
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    expect((await configRows(w)).filter((r) => r.who === `user:${accountOnly.userId}`).map((r) => [r.path, r.level, r.source])).toEqual([['/Skills/triage', 'read', 'manual']]);
+
+    // An account of several workspaces (split_pending): an account member reaches only a workspace they hold a role on.
+    const several = await sharing();
+    await db.update(projects).set({ splitPending: true }).where(eq(projects.projectId, several.w.projectId));
+    clearWorkspaceFacts();
+    clearAuthorizeCaches();
+    const elsewhere = await person(several.w, 'none');
+    const outside = await several.put(several.w, { path: '/Skills/triage', principalType: 'user', principalId: elsewhere.userId, level: 'read' });
     expect([outside.status, outside.body.code, outside.body.message]).toEqual([
       400,
       'grantee_not_in_workspace',
       'This person has no access to this workspace. Add them to the workspace first, then share.',
     ]);
+    expect((await configRows(several.w)).filter((r) => r.source === 'manual')).toEqual([]);
+  });
+
+  test('a team of another account → 400, no row; a custom role, a team grant and an account admin reach it → 200', async () => {
+    const { w, put } = await sharing();
+    const share = (principalType: 'user' | 'group', principalId: string) => put(w, { path: '/Skills/triage', principalType, principalId, level: 'read' });
+
     // A team of another account.
     const other = await workspaceAt('seeded');
     const [foreign] = await db.insert(accountGroups).values({ accountId: other.accountId, name: 'Synthetic foreign team' }).returning({ groupId: accountGroups.groupId });

@@ -535,13 +535,23 @@ export interface ConfigAccessFacts {
 }
 
 /**
- * The level a config grant gives at a path whose write action is `action`,
- * under the acting key's scope: `granted`, but at most read where the scope
- * does not hold `action`. A key never exceeds its scope, and a grant to its
- * person does not widen it.
+ * The level a config grant gives at tree path `tree`, whose write action is
+ * `action`, under the acting key's scope: `granted`, but at most read where
+ * the scope does not hold `action`; and in `/Skills` and `/Config`, which
+ * read only with `project.file.read` ({@link roleRule}), none where the key
+ * may not read files: its scope leaves `project.file.read` out, or IAM
+ * refuses it the read (`fileRead` false: the scope holds it, the role does
+ * not). The raw read routes decide the same: a key reads a file only with
+ * `project.file.read`, never through a grant
+ * (projects/lib/http-project-access.ts `ConfigRequestPaths`). A key never
+ * exceeds its scope, and a grant to its person does not widen it. `fileRead`
+ * absent: the decision point asked the read itself.
  */
-export function grantWithinScope(granted: PathLevel, action: string, keyScopes: KeyScopes | null | undefined): PathLevel {
-  return keyScopes && RANK[granted] > RANK.read && !keyScopeAllows(keyScopes, action) ? 'read' : granted;
+export function grantWithinScope(granted: PathLevel, tree: string, action: string, keyScopes: KeyScopes | null | undefined, fileRead?: boolean): PathLevel {
+  if (!keyScopes || granted === 'none') return granted;
+  const readsFiles = fileRead !== false && keyScopeAllows(keyScopes, PROJECT_ACTIONS.PROJECT_FILE_READ);
+  if (!readsFiles && !pathWithinFolder(tree, CONFIG_TREE.agents)) return 'none';
+  return RANK[granted] > RANK.read && !keyScopeAllows(keyScopes, action) ? 'read' : granted;
 }
 
 /**
@@ -563,7 +573,7 @@ export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'wr
       : access.kind === 'agent'
         ? agentRule(may, path, tree, fileRead, access.root)
         : roleRule(may, path, tree, fileRead, access.root);
-  const granted = grantWithinScope(grantLevel(access.grants, tree), levelAction(path, tree, access.root), access.keyScopes);
+  const granted = grantWithinScope(grantLevel(access.grants, tree), tree, levelAction(path, tree, access.root), access.keyScopes, access.fileRead);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
 
@@ -720,7 +730,7 @@ export function configShareLevel(
         : inAgents || may(PROJECT_ACTIONS.PROJECT_FILE_READ)
           ? 'read'
           : 'none';
-  const granted = grantWithinScope(grantLevel(access.grants, tree), action, access.keyScopes);
+  const granted = grantWithinScope(grantLevel(access.grants, tree), tree, action, access.keyScopes);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
 
@@ -994,7 +1004,7 @@ export function configTreeTopLevel(top: string, writes: ReadonlySet<string>, acc
       : access.kind === 'agent'
         ? agentRule(may, folder, top, fileRead, access.root)
         : roleRule(may, folder, top, fileRead, access.root);
-  const granted = grantWithinScope(grantLevel(access.grants, top), levelAction(folder, top, access.root), access.keyScopes);
+  const granted = grantWithinScope(grantLevel(access.grants, top), top, levelAction(folder, top, access.root), access.keyScopes, access.fileRead);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
 
@@ -1037,6 +1047,21 @@ export const AD20_COMPARES_PATH_GRANTS = true;
  * (a path whose agent permission lines change needs manage anyway, AD13).
  */
 export const SUGGESTION_ACCEPT_LEVEL: 'write' | 'manage' = 'write';
+
+/**
+ * Decision AD37 (decided 2026-12-11: the Drive shared-drive rule, as Files
+ * applies it to a shared folder, drives/routes.ts). A change that removes a
+ * config path whose removal clears a config grant of another principal (a
+ * person, a team, another agent; config-grant-upkeep.ts `clearedTreePaths`:
+ * the removed file, and a skill folder whose last file goes) needs manage
+ * there: the level that changes who has access. A workspace owner or admin
+ * counts as manage, as for a share (projects/config-share.ts `mayShare`).
+ * The remover's own grants, and a removed agent's own grants, name no other
+ * principal. From write the change is held as a suggestion, like any path
+ * below its need (AD2), and a merge of it needs manage too; the grants go
+ * only when the removal lands. False: a removal needs write.
+ */
+export const REMOVAL_OF_SHARED_NEEDS_MANAGE = true;
 
 /**
  * Decision AD17: whether a caller may accept a person's suggestion: a person
@@ -1225,6 +1250,12 @@ export interface WriteLevelFacts {
   agent: string | null;
   /** An agent: whether it holds at least agent `name` ({@link agentHoldsAgent}, AD20). */
   holds: (name: string) => boolean;
+  /**
+   * The agents whose `prompt_file` names config path `path`, in the manifest
+   * before or after the change: that file is theirs for AD20 and AD28,
+   * wherever it lives (`prompts/b.md` as `agents/b.md`). Absent: none.
+   */
+  promptOwners?: (path: string) => readonly string[];
   /** The workspace was seeded (A2.3, {@link ConfigAccessFacts.seeded}): an agent's level is its grants only. */
   seeded?: boolean;
   /** The acting key's scope: it caps what a grant gives ({@link grantWithinScope}). */
@@ -1257,7 +1288,7 @@ export function treeLevel(tree: string, f: Pick<WriteLevelFacts, 'kind' | 'grant
         : action === PROJECT_ACTIONS.PROJECT_AGENT_WRITE && pathWithinFolder(tree, CONFIG_TREE.agents)
           ? 'manage'
           : 'write';
-  return maxLevel(rule, grantWithinScope(grantLevel(f.grants, tree), action, f.keyScopes));
+  return maxLevel(rule, grantWithinScope(grantLevel(f.grants, tree), tree, action, f.keyScopes));
 }
 
 /**
@@ -1271,15 +1302,22 @@ export function writeLevel(path: string, f: WriteLevelFacts): PathLevel {
   const tree = levelTreePath(path, f.root);
   let level = treeLevel(tree, f);
   if (f.kind === 'borrowed') level = minLevel(level, BORROWED_CONFIG_LEVEL_CAP);
-  const target = agentOfTree(tree);
-  if (f.kind === 'agent' && target !== null && target !== f.agent && pathLevelAtLeast(level, 'write') && !f.holds(target)) return 'read';
+  if (f.kind === 'agent' && pathLevelAtLeast(level, 'write') && fileAgents(path, tree, f).some((target) => target !== f.agent && !f.holds(target))) return 'read';
   return level;
+}
+
+/** The agents config path `path` (level tree path `tree`) belongs to: the agent of its agent file, and every agent whose `prompt_file` it is. */
+export function fileAgents(path: string, tree: string, f: Pick<WriteLevelFacts, 'promptOwners'>): string[] {
+  const own = agentOfTree(tree);
+  return [...new Set([...(own === null ? [] : [own]), ...(f.promptOwners?.(path) ?? [])])];
 }
 
 /** One path of a change and the level its change needs: write, or manage (AD13: an agent file whose permission lines change). */
 export interface WriteNeed {
   path: string;
   need: 'write' | 'manage';
+  /** AD37: manage because the removal clears another principal's config grant ({@link REMOVAL_OF_SHARED_NEEDS_MANAGE}). */
+  shared?: boolean;
 }
 
 /** The first path below what its change needs, with that level; null: every path may be saved. */

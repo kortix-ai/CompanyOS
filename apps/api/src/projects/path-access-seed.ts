@@ -246,9 +246,10 @@ export interface ConfigPruneGround {
  *   workspace's): a name removed while the flag was off keeps no grant for
  *   the day it is used again. My Kortix is never declared and keeps its
  *   grants; so does a bot (a service account of no agent);
- * - it is to a person who is no longer a person of the workspace (an
- *   account owner or admin, a project role, a project group grant), or to a
- *   team the account no longer has.
+ * - it is to a person who no longer reaches the workspace
+ *   (iam/membership-read.ts `workspaceMembersAmong`: an account owner or
+ *   admin, any account member of the account's one workspace, a project
+ *   role, a project group grant), or to a team the account no longer has.
  * Throws {@link ConfigGrantPruneUnavailableError} when it cannot check a path
  * (no config volume, or a stat that fails): it never keeps a grant it could
  * not check.

@@ -272,6 +272,24 @@ describe('A2.4 (AD20 + AD28): an agent writes another agent\'s file only when it
   });
 });
 
+describe("AD20 + AD28: a file named as an agent's `prompt_file` is that agent's, wherever it lives", () => {
+  test("a prompt_file outside agents/: the worker's edit of a wider agent's prompt is held (202), of a narrower one's saves (200)", async () => {
+    const promptFile = (name: string, file: string) => agentFile(name, `Prompt in ${file}.`).replace('    tools:', `    prompt_file: ${file}\n    tools:`);
+    const w = await workspace({
+      'agents/wide.yaml': promptFile('wide', 'prompts/wide.md').replace('secrets: []', 'secrets: [WIDE_KEY]'),
+      'agents/narrow.yaml': promptFile('narrow', 'prompts/narrow.md'),
+      'prompts/wide.md': 'The wide prompt.\n',
+      'prompts/narrow.md': 'The narrow prompt.\n',
+    });
+    const session = async () => (await fx.agentSession(w, w.owner, [...AGENT_READS, AGENT, FILE, AUTOMERGE])).bearer.token;
+    const wide = await change(w, await session(), [{ path: 'prompts/wide.md', content: 'Rewritten by worker.\n' }]);
+    expect(wide.status).toBe(202);
+    expect(String((wide.body.reason as { text: string }).text)).toContain('does not hold every grant of agent "wide"');
+    expect(fx.fileAtHead(w, 'prompts/wide.md')).toBe('The wide prompt.\n');
+    expect((await change(w, await session(), [{ path: 'prompts/narrow.md', content: 'Rewritten by worker.\n' }])).status).toBe(200);
+  });
+});
+
 describe('A3.2 (AD17): a person with write on every held path reads and merges a suggestion', () => {
   test('author, accepter (no project.members.manage, no project.gitops.merge) and manager read it; a reader, or a writer of one path only, gets 404 on detail, diff, merge and the list', async () => {
     const w = await workspace();

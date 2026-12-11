@@ -23,8 +23,8 @@ import type { Workspace } from './helpers/config-volume-write-refusal';
 const { CONFIG, pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { insertIntoView } = await import('./helpers/compat-views');
-const { sql } = await import('drizzle-orm');
-const { accountMembers, iamRoleActions, iamRoles, projectMembers } = await import('@kortix/db');
+const { eq, sql } = await import('drizzle-orm');
+const { accountMembers, iamRoleActions, iamRoles, projectMembers, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createAccountToken } = await import('../repositories/account-tokens');
@@ -111,6 +111,44 @@ describe('a read grant on /Config/workflows: the member reads there, and only th
   });
 });
 
+describe('a config grant opens only config paths, and only at the config volume head (never a git ref, never an older version)', () => {
+  test('a /Config read grant: workflows/x.md at the head 200; src/index.ts and README.md at the head, src/index.ts and workflows/x.md at a git commit, workflows/x.md at an older volume version: 403 as with no grant', async () => {
+    // Git holds the whole repository (app source too); the volume holds the config only.
+    const w = await fx.workspace('on', { main: { ...FILES, 'src/index.ts': 'export const secret = 1;\n' }, volume: FILES });
+    await db
+      .update(projects)
+      .set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } })
+      .where(eq(projects.projectId, w.projectId));
+    expect(await world.operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    const member = await person(w, 'member');
+    await share(w, '/Config', member.userId, 'read');
+    const at = (path: string, ref: string) => call(member.as, 'GET', `/v1/projects/${w.projectId}/files/content?path=${encodeURIComponent(path)}&ref=${encodeURIComponent(ref)}`);
+    const rawAt = (path: string, ref: string) => call(member.as, 'GET', `/v1/projects/${w.projectId}/files/raw?path=${encodeURIComponent(path)}&ref=${encodeURIComponent(ref)}`);
+
+    expect(await content(member.as, 'workflows/x.md')).toMatchObject({ status: 200, body: { content: 'X1\n' } });
+    expect((await raw(member.as, 'workflows/x.md')).status).toBe(200);
+    // No config path: the grant stands for nothing, at the head or anywhere.
+    for (const path of ['src/index.ts', 'README.md']) {
+      expect([path, await content(member.as, path)]).toMatchObject([path, { status: 403, body: { code: 'project_role_insufficient', action: FILE_READ } }]);
+      expect([path, await raw(member.as, path)]).toMatchObject([path, { status: 403, body: { action: FILE_READ } }]);
+    }
+    // A git commit: git serves the read, never the grant.
+    const commit = fx.tipOf(w.bare);
+    for (const path of ['src/index.ts', 'workflows/x.md']) {
+      expect([path, await at(path, commit)]).toMatchObject([path, { status: 403, body: { code: 'project_role_insufficient', action: FILE_READ } }]);
+      expect([path, await rawAt(path, commit)]).toMatchObject([path, { status: 403, body: { action: FILE_READ } }]);
+    }
+    // An older config volume version: only the head opens through the grant.
+    const older = fx.headOf(w);
+    expect(await save(w, w, { 'workflows/x.md': 'X2\n' })).toMatchObject({ status: 200, body: { status: 'applied' } });
+    expect(await at('workflows/x.md', older)).toMatchObject({ status: 403, body: { code: 'project_role_insufficient', action: FILE_READ } });
+    expect(await at('workflows/x.md', fx.headOf(w))).toMatchObject({ status: 200, body: { content: 'X2\n' } });
+    // The owner, who holds project.file.read, reads every one of them as before.
+    expect(await call(w, 'GET', `/v1/projects/${w.projectId}/files/content?path=src%2Findex.ts&ref=${commit}`)).toMatchObject({ status: 200 });
+    expect(await call(w, 'GET', `/v1/projects/${w.projectId}/files/content?path=workflows%2Fx.md&ref=${older}`)).toMatchObject({ status: 200, body: { content: 'X1\n' } });
+  });
+});
+
 describe('a write grant on /Config/workflows: saves there, refused elsewhere', () => {
   test('a role with project.gitops.push and no project.file.read saves workflows/x.md; any path outside the grant: 403 project.file.read', async () => {
     const w = await workspaceAt('seeded', FILES);
@@ -149,6 +187,29 @@ describe('a workspace key with a scope acts inside it: a grant never stands for 
     // The scope holds the read, the role does not: still no fallback for a scoped key.
     const fileRead = await scopedKey(w, member.userId, ['project.file.read']);
     expect(await content(fileRead, 'workflows/x.md')).toMatchObject({ status: 403, body: { code: 'project_role_insufficient', action: FILE_READ } });
+  });
+
+  test('the Files tree and the raw routes agree: a scoped key reads through a grant only where it may read files', async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const member = await person(w, 'member');
+    await share(w, '/Config/workflows', member.userId, 'read');
+    const drive = await ensureProjectDrive(w.accountId, w.projectId);
+    const tree = (as: Workspace) => call(as, 'GET', `/v1/drives/${drive.driveId}/files/content?path=${encodeURIComponent('/Config/workflows/x.md')}`);
+    const listed = async (as: Workspace) => {
+      const r = await call(as, 'GET', `/v1/drives/${drive.driveId}/files?path=${encodeURIComponent('/Config')}`);
+      return r.status === 200 ? (r.body.entries as Array<{ path: string; access: string }>).map((e) => `${e.path}:${e.access}`) : r.status;
+    };
+    // No key scope: both read through the grant.
+    expect(await tree(member.as)).toMatchObject({ status: 200, body: { text: 'X1\n' } });
+    expect((await content(member.as, 'workflows/x.md')).status).toBe(200);
+    expect(await listed(member.as)).toEqual(['/Config/workflows:read']);
+    // A scope that leaves project.file.read out, and a scope that holds it while the role does not: neither route reads.
+    for (const permissions of [['project.session.read'], ['project.file.read']]) {
+      const key = await scopedKey(w, member.userId, permissions);
+      expect([permissions, (await content(key, 'workflows/x.md')).status]).toEqual([permissions, 403]);
+      expect([permissions, (await tree(key)).status]).toEqual([permissions, 404]);
+      expect([permissions, await listed(key)]).toEqual([permissions, []]);
+    }
   });
 
   test('check 2: a write grant raises a path only where the key scope holds its write action', async () => {

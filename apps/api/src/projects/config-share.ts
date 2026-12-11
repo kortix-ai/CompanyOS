@@ -156,9 +156,10 @@ export async function shareConfigPath(input: {
 
 /**
  * Whether a config grant to `principal` can count in `projectId`: a person
- * of the workspace (an account owner or admin, a project role, a project
- * group grant: iam/membership-read.ts `workspaceMembersAmong`, the rule the
- * switch's prune keeps) or a team of the account. The share route refuses
+ * who reaches the workspace (iam/membership-read.ts `workspaceMembersAmong`:
+ * an account owner or admin, any account member of the account's one
+ * workspace, a project role, a project group grant; the rule the switch's
+ * prune keeps) or a team of the account. The share route refuses
  * any other grantee (400 `grantee_not_in_workspace`): a grant to them would
  * count for nothing, and the next switch would delete it.
  */

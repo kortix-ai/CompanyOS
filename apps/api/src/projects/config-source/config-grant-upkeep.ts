@@ -19,7 +19,8 @@
  * - An agent renamed (one agent file removed and one added in the change,
  *   the old agent declared before only, the new one after only): the grants
  *   on its file move to the new file, and the old agent's grants move to the
- *   new agent. Neither AD19 nor AD27 runs for it.
+ *   new agent, whose service account first loses every config grant it still
+ *   holds (T16, as for a new agent). Neither AD19 nor AD27 runs for it.
  *
  * Runs while `path_access` is on, and on a seeded workspace while it is off
  * (apply-change.ts `pathAccessState`): the grants stay in line for the day
@@ -126,6 +127,11 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
     if (rename) {
       const from = treePath(rename.from, root);
       const to = treePath(rename.to, root);
+      // T16: the new name's service account (kept for the name) may still hold grants from an earlier use of it. The
+      // renamed agent holds exactly what it moves: those go first, whatever their source.
+      if (renamed && renamed.from !== renamed.to) {
+        for (const g of await configGrantsOf(project.projectId, { principals: [renamed.to] })) await removeConfigGrant(project.accountId, g.grantId);
+      }
       for (const g of await configGrantsOf(project.projectId, { paths: [from] })) {
         await set(`${to}${g.path.slice(from.length)}`, { type: g.principalType, id: g.principalId }, g.level, sourceOf(g));
         await removeConfigGrant(project.accountId, g.grantId);
@@ -171,19 +177,29 @@ function isRename(from: string, to: string, input: Pick<ConfigGrantUpkeepInput, 
  * and each folder above one that the saved version no longer holds. The top
  * folders (the agent folder, the skills folder beside the root and the
  * repository's `skills`, the whole config) stay: removing the last skill
- * beside `config/kortix.yaml` clears no `/Skills` grant.
+ * beside `config/kortix.yaml` clears no `/Skills` grant. `wanted`: only
+ * these tree paths are asked (a folder another tree path is not wanted for
+ * is never checked), for the write decision's AD37 check
+ * (apply-change.ts), which runs before the save.
  */
-async function clearedTreePaths(input: Pick<ConfigGrantUpkeepInput, 'removed' | 'root' | 'exists'>): Promise<string[]> {
+export async function clearedTreePaths(
+  input: Pick<ConfigGrantUpkeepInput, 'removed' | 'root' | 'exists'>,
+  wanted: (tree: string) => boolean = () => true,
+): Promise<string[]> {
   const keep = new Set([agentFilesFolder(input.root), 'skills', skillsFolderOf(input.root), '']);
   const out = new Set<string>();
   const folders = new Set<string>();
   for (const path of input.removed) {
-    out.add(treePath(path, input.root));
+    const tree = treePath(path, input.root);
+    if (wanted(tree)) out.add(tree);
     for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) {
       const folder = path.slice(0, at);
       if (!keep.has(folder)) folders.add(folder);
     }
   }
-  for (const folder of folders) if (!(await input.exists(folder))) out.add(treePath(folder, input.root));
+  for (const folder of folders) {
+    const tree = treePath(folder, input.root);
+    if (wanted(tree) && !(await input.exists(folder))) out.add(tree);
+  }
   return [...out];
 }

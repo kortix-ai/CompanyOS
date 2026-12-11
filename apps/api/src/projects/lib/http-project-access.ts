@@ -15,6 +15,7 @@ import { actorOf, type Actor } from '../../iam/actor';
 import { buildDenialError } from '../../iam/denial-message';
 import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import type { ProjectAccessAction } from '../access';
+import type { ConfigStoreProject } from '../config-source';
 import { authorizeProjectAccess, loadProjectRow, resolveRequestedProjectAccount } from './project-access';
 import { projectCreationDenial } from './project-quota';
 import { normalizeString } from './serializers';
@@ -97,8 +98,17 @@ export async function assertProjectCapability(
  * leaves the read out, or any other refusal, answers as before.
  */
 export interface ConfigRequestPaths {
-  row: { metadata: unknown; manifestPath: string | null };
+  row: ConfigStoreProject & { metadata: unknown; manifestPath: string | null };
   paths: readonly string[];
+  /**
+   * A read (`files/content`, `files/raw`): whether the config volume head
+   * serves it. The grants open a read only there, and only for paths the
+   * served config holds (`refusedServedConfigPaths`, the predicate that
+   * decides what the volume holds): never a git ref, never an older version,
+   * never a file outside the config. Absent for a write, which the config
+   * store checks itself (check 1 of apply-change.ts).
+   */
+  readAtHead?: () => Promise<boolean>;
 }
 
 /**
@@ -118,7 +128,13 @@ async function configGrantsReadEvery(actor: Actor, projectId: string, request: C
     import('../../iam/path-access'),
   ]);
   if (request.paths.some((path) => configRelativePath(path) === null || isContentPath(path))) return false;
-  return grantsReadEvery(actor, projectId, request.row.manifestPath ?? MANIFEST_FILENAME, request.paths);
+  if (!(await grantsReadEvery(actor, projectId, request.row.manifestPath ?? MANIFEST_FILENAME, request.paths))) return false;
+  if (!request.readAtHead) return true;
+  // A read: only config paths of the served config, and only at its volume head (no volume head: git serves it).
+  const { refusedServedConfigPaths, servedConfigWriteRule } = await import('./config-volume-head');
+  const rule = await servedConfigWriteRule(request.row);
+  if (!rule || refusedServedConfigPaths(rule, request.paths).length !== request.paths.length) return false;
+  return request.readAtHead();
 }
 
 /**

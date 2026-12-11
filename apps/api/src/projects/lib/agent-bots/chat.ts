@@ -251,7 +251,7 @@ async function rotateAgentChat(
   });
   const sessionId = result.row?.sessionId ?? result.sessionId ?? null;
   if (result.error || !sessionId) {
-    throw new AgentBotPassthroughError(result.error?.status ?? 503, result.error?.body ?? { error: 'The Bot chat session was not created.' });
+    throw new AgentBotPassthroughError(result.error?.status ?? 503, result.error?.body ?? { error: 'The agent chat session was not created.' });
   }
   const now = new Date();
   const switched = db.transaction(async (tx) => {

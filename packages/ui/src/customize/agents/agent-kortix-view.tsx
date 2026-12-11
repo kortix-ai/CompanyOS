@@ -77,8 +77,11 @@ export function AgentKortixView({
   /**
    * `agents`: only what this agent may do to other agents (the Agents view).
    * `operations`: the Kortix API switch, role and operation rules.
+   * `all`: both under one rules editor, so one draft holds them (the one
+   * agent editor's In Kortix row). With the Kortix API off it still shows
+   * what the agent may do to other agents.
    */
-  part?: 'agents' | 'operations';
+  part?: 'agents' | 'operations' | 'all';
 }) {
   const t = useI18nTranslations('agentRole');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -150,7 +153,7 @@ export function AgentKortixView({
     [detail.data?.config?.agents, agentName],
   );
 
-  const rulesEditor = (editorPart: 'agents' | 'operations') =>
+  const rulesEditor = (editorPart: 'agents' | 'operations' | undefined) =>
     rulesHidden ? (
       <p className="text-muted-foreground text-sm text-pretty" data-testid="agent-rules-hidden">
         {tI18nComplete.raw('textdb7d057a2f68')} {kortix?.name ?? 'Kortix'} {tI18nComplete.raw('text24984f203fd7')}
@@ -257,11 +260,14 @@ export function AgentKortixView({
 
       <EditorSection title={t('rulesTitle')} description={t('rulesDescription', { agent: agentLabel })}>
         {!kortixOn ? (
-          <p className="text-muted-foreground text-sm text-pretty" data-testid="agent-kortix-off">
-            {t('kortixOff', { agent: agentLabel })}
-          </p>
+          <>
+            <p className="text-muted-foreground text-sm text-pretty" data-testid="agent-kortix-off">
+              {t('kortixOff', { agent: agentLabel })}
+            </p>
+            {part === 'all' ? rulesEditor('agents') : null}
+          </>
         ) : (
-          rulesEditor('operations')
+          rulesEditor(part === 'all' ? undefined : 'operations')
         )}
       </EditorSection>
     </div>

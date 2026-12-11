@@ -95,7 +95,7 @@ async function chatScopeOf(project: ProjectRow, actor: BotActor, bot: string | n
   if (actor.sessionBound) {
     const owner = actor.sessionId ? await agentChatOwnerOfSession(actor.sessionId) : null;
     if (!owner || owner.userId !== actor.userId || owner.projectId !== project.projectId || owner.currentSessionId !== actor.sessionId) {
-      throw botForbidden("Only a person, or a Bot chat session for its own chat, reads a person's tasks.");
+      throw botForbidden("Only a person, or an agent chat session for its own chat, reads a person's tasks.");
     }
     onlyChat = owner.chatId;
   }
@@ -417,7 +417,7 @@ export async function createAgentChatTask(
     .from(agentChats)
     .where(and(eq(agentChats.projectId, project.projectId), eq(agentChats.agentName, chat.bot_id), eq(agentChats.userId, actor.userId)))
     .limit(1);
-  if (!chatRow || !chat.session_id) throw new AgentBotPassthroughError(503, { error: 'The Bot chat is not ready. Try again.', code: 'bot_chat_unavailable' });
+  if (!chatRow || !chat.session_id) throw new AgentBotPassthroughError(503, { error: 'The agent chat is not ready. Try again.', code: 'bot_chat_unavailable' });
   const now = new Date();
   const { row, inserted } = await insertPersonTask(chatRow.chatId, input, now);
   if (!row.sessionId) {

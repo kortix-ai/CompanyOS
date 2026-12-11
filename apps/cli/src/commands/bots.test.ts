@@ -126,7 +126,9 @@ describe('kortix bots tasks', () => {
 
     const file = join(home, 'brief.md');
     writeFileSync(file, '  Cover sales and hiring.\n');
-    expect((await cli(['tasks', 'add', 'Plan the offsite', '--bot', 'ledger', '--brief', file])).code).toBe(0);
+    // --agent is the flag's name; --bot (above) stays accepted.
+    expect((await cli(['tasks', 'add', 'Plan the offsite', '--agent', 'ledger', '--brief', file])).code).toBe(0);
+    expect(last().path).toBe('/v1/workspaces/p1/bots/ledger/tasks');
     expect(last().body).toMatchObject({ title: 'Plan the offsite', brief: 'Cover sales and hiring.' });
 
     const piped = await cli(['tasks', 'add', 'Book the room', '--bot', 'ledger', '--brief', '-'], 'For 12 people.\n');
@@ -149,7 +151,7 @@ describe('kortix bots tasks', () => {
 
   test('bad input fails before any request; an API refusal exits 1 with its message', async () => {
     const before = requests.length;
-    expect((await cli(['tasks', 'add', 'No bot'])).out).toContain('--bot <slug>');
+    expect((await cli(['tasks', 'add', 'No agent'])).out).toContain('--agent <slug>');
     expect((await cli(['tasks', 'add', '--bot', 'ledger'])).out).toContain('task title');
     expect((await cli(['tasks', 'add', 'x'.repeat(201), '--bot', 'ledger'])).out).toContain('at most 200');
     expect((await cli(['tasks', 'ls', '--view', 'later'])).out).toContain('--view must be open, scheduled or done');

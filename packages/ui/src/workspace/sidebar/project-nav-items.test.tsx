@@ -329,7 +329,7 @@ test('kortix_bot on: the Bots block lists each live Bot under its heading, My Ko
   // The heading (its name and its All Bots grid), then one row per live Bot (an archived one is not drawn).
   expect(hrefs).toEqual(['/workspaces/p1/bot', '/workspaces/p1/bot', '/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout']);
   expect(host.querySelector('a[href="/workspaces/p1/bot/scout"]')?.textContent).toContain('Scout');
-  expect(host.querySelector('button[aria-label="New Bot"]')).not.toBeNull();
+  expect(host.querySelector('button[aria-label="New agent"]')).not.toBeNull();
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });
 
@@ -363,13 +363,13 @@ test('kortix_bot on: Tasks leads with needs you + ready for review, then the lib
   expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
 });
 
-test('kortix_bot on: More opens on one of its pages and lists Bot templates', async () => {
+test('kortix_bot on: More opens on one of its pages and lists Agent templates', async () => {
   botFlag = true;
   window.history.pushState({}, '', '/workspaces/p1/bot-templates');
   try {
     const host = await mountNav(<ProjectBotNavItems projectId="p1" />);
     const templates = host.querySelector('a[href="/workspaces/p1/bot-templates"]');
-    expect(templates?.textContent).toBe('Bot templates');
+    expect(templates?.textContent).toBe('Agent templates');
     expect(templates?.getAttribute('data-active')).toBe('true');
   } finally {
     window.history.pushState({}, '', '/workspaces/p1/sessions');

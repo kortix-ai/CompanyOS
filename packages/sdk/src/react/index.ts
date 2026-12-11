@@ -246,6 +246,7 @@ export {
   type BotTaskDraft,
   type BotTaskReplyBubble,
 } from './use-bot-tasks';
+export { useBotMessages, type BotMessagesView } from './use-bot-messages';
 export {
   useWorkspaceCalendarActions,
   useWorkspaceCalendarItem,

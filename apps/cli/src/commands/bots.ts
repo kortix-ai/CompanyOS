@@ -1,5 +1,7 @@
 /**
- * `kortix bots tasks` — your tasks with your Bots (workspace flag `kortix_bot`).
+ * `kortix bots tasks` — your tasks with your agents (workspace flag `kortix_bot`).
+ * The CLI says "agent": an agent in the sidebar is what the code calls a Bot.
+ * `--agent` is the flag's name; `--bot` stays accepted for scripts.
  *
  * A task is one unit of Bot work: a person adds it, the Bot starts it at once
  * in its own session, and the person marks it done or archives it. The Bot
@@ -16,29 +18,29 @@ import { C, formatUtcInstant, help, pad, status } from '../style.ts';
 
 const HELP = help`Usage: kortix bots tasks <subcommand> [options]
 
-A task is one unit of work for a Bot. Adding one starts it at once in its own
-session; the Bot plans the steps, works them and reports back. You close it:
+A task is one unit of work for an agent. Adding one starts it at once in its own
+session; the agent plans the steps, works them and reports back. You close it:
 mark it done, or archive it. A reply to a done task opens it again.
 
 Subcommands:
-  ls                          List your open tasks (newest change first).
-  add "<title>" --bot <slug>  Add a task. The Bot starts it at once.
-  done <task_id>              Mark a task done. Its reminders stop.
-  archive <task_id>           Archive a task. Its reminders stop.
+  ls                            List your open tasks (newest change first).
+  add "<title>" --agent <slug>  Add a task. The agent starts it at once.
+  done <task_id>                Mark a task done. Its reminders stop.
+  archive <task_id>             Archive a task. Its reminders stop.
 
 Options:
-  --bot <slug>                ls: only this Bot's tasks. add: the Bot (required).
-  --view open|scheduled|done  ls: which tasks (default open). scheduled adds the
-                              reminders of your Bot chats; done is the last 30 days.
-  --brief <file|->            add: the full brief, from a file or stdin (-).
-  --workspace <id>            Workspace (default: linked or $KORTIX_PROJECT_ID).
-  --host <name>               Operate against a non-default Kortix host.
-  --json                      Machine-readable output.
-  -h, --help                  Show this help.
+  --agent <slug>                ls: only this agent's tasks. add: the agent (required).
+  --view open|scheduled|done    ls: which tasks (default open). scheduled adds the
+                                reminders of your agent chats; done is the last 30 days.
+  --brief <file|->              add: the full brief, from a file or stdin (-).
+  --workspace <id>              Workspace (default: linked or $KORTIX_PROJECT_ID).
+  --host <name>                 Operate against a non-default Kortix host.
+  --json                        Machine-readable output.
+  -h, --help                    Show this help.
 
 Examples:
-  kortix bots tasks add "Draft the weekly update" --bot ledger
-  kortix bots tasks add "Plan the offsite" --bot ledger --brief brief.md
+  kortix bots tasks add "Draft the weekly update" --agent ledger
+  kortix bots tasks add "Plan the offsite" --agent ledger --brief brief.md
   kortix bots tasks ls --view scheduled
   kortix bots tasks done 3f9a1c2e-7b04-4c1e-9a2d-0d5e6f7a8b9c
 `;
@@ -78,7 +80,7 @@ function readBrief(source: string | undefined, readStdin: () => string = () => r
 function writeTask(task: BotTask, heading: string): void {
   process.stdout.write(`\n${status.ok(`${heading} ${C.bold}${task.title}${C.reset}`)}\n`);
   process.stdout.write(`  ${C.dim}task    ${C.reset}${task.task_id}\n`);
-  process.stdout.write(`  ${C.dim}bot     ${C.reset}${task.bot_id}\n`);
+  process.stdout.write(`  ${C.dim}agent   ${C.reset}${task.bot_id}\n`);
   process.stdout.write(`  ${C.dim}status  ${C.reset}${taskStatusLine(task)}\n`);
   if (task.session_id) process.stdout.write(`  ${C.dim}session ${C.reset}${task.session_id}\n`);
   process.stdout.write('\n');
@@ -93,8 +95,8 @@ function writeList(list: BotTaskListResponse, view: string): void {
     process.stdout.write(`  ${C.dim}No ${view === 'open' ? 'open' : view} tasks.${C.reset}\n\n`);
     return;
   }
-  const botW = Math.max(...tasks.map((task) => task.bot_id.length), 3);
-  process.stdout.write(`\n  ${C.dim}${pad('TASK', 36)}  ${pad('BOT', botW)}  ${pad('TITLE', 40)}  STATUS${C.reset}\n`);
+  const botW = Math.max(...tasks.map((task) => task.bot_id.length), 5);
+  process.stdout.write(`\n  ${C.dim}${pad('TASK', 36)}  ${pad('AGENT', botW)}  ${pad('TITLE', 40)}  STATUS${C.reset}\n`);
   for (const task of tasks) {
     const title = task.title.replace(/\s+/g, ' ');
     process.stdout.write(`  ${pad(task.task_id, 36)}  ${pad(task.bot_id, botW)}  ${pad(title.length > 40 ? `${title.slice(0, 39)}…` : title, 40)}  ${taskStatusLine(task)}\n`);
@@ -110,7 +112,7 @@ export async function runBots(argv: string[]): Promise<number> {
   let json = false;
   try {
     flags = {
-      bot: takeFlagValue(rest, ['--bot']),
+      bot: takeFlagValue(rest, ['--agent', '--bot']),
       view: takeFlagValue(rest, ['--view']),
       brief: takeFlagValue(rest, ['--brief']),
       project: takeFlagValue(rest, ['--project', '--workspace']),
@@ -135,9 +137,9 @@ export async function runBots(argv: string[]): Promise<number> {
   let taskId = '';
   if (sub === 'add') {
     const title = rest.join(' ').replace(/\s+/g, ' ').trim();
-    if (!title) return missing('the task title, e.g. kortix bots tasks add "Draft the weekly update" --bot ledger');
+    if (!title) return missing('the task title, e.g. kortix bots tasks add "Draft the weekly update" --agent ledger');
     if (title.length > TITLE_MAX) return fail(`The title has ${title.length} characters; at most ${TITLE_MAX}. Put the rest in --brief.`);
-    if (!flags.bot) return missing('--bot <slug>: the Bot that does the task');
+    if (!flags.bot) return missing('--agent <slug>: the agent that does the task');
     let brief: string | null;
     try {
       brief = readBrief(flags.brief);

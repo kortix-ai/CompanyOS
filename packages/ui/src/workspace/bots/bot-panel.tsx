@@ -49,7 +49,7 @@ function parentPath(path: string): string {
  * Drive folder, where the workspace has Drive and the Bot keeps one). With
  * no Folder there is no tab bar: the panel is the tasks. The header opens the
  * chat's Browser, Files and Terminal here. The Bot's configuration lives in
- * the Bot modal the header's gear opens, not here.
+ * the agent editor dialog the header's gear opens, not here.
  */
 export function BotPanel({
   projectId,

@@ -740,9 +740,9 @@
     "path": "/v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId",
     "typed": true,
     "operation_id": "bots.channels.remove",
-    "action": "project.write",
+    "action": "project.read",
     "exposure": "human",
-    "summary": "Remove a Bot from a channel",
+    "summary": "Remove a Bot from a channel (retired)",
     "tags": [
       "workspaces"
     ]
@@ -754,7 +754,7 @@
     "operation_id": "bots.imessage.handles.remove",
     "action": "project.read",
     "exposure": "human",
-    "summary": "Unpair an iMessage number from a Bot",
+    "summary": "Unpair an iMessage number (retired)",
     "tags": [
       "workspaces"
     ]
@@ -764,9 +764,9 @@
     "path": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId",
     "typed": true,
     "operation_id": "bots.members.remove",
-    "action": "project.write",
+    "action": "project.read",
     "exposure": "human",
-    "summary": "Stop sharing a Bot with a person or a group",
+    "summary": "Stop sharing a Bot (retired)",
     "tags": [
       "workspaces"
     ]
@@ -4339,6 +4339,42 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bot-runs",
+    "typed": true,
+    "operation_id": "bots.runs.all",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List the working sessions of all the caller's Bot chats",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bot-tasks",
+    "typed": true,
+    "operation_id": "bots.tasks.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List the caller's Bot tasks",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bot-tasks/:taskId",
+    "typed": true,
+    "operation_id": "bots.tasks.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read one of the caller's Bot tasks",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/bots",
     "typed": true,
     "operation_id": "bots.list",
@@ -4367,8 +4403,8 @@
     "typed": true,
     "operation_id": "bots.channels.list",
     "action": "project.read",
-    "exposure": "agent",
-    "summary": "List a Bot's channels",
+    "exposure": "human",
+    "summary": "List a Bot's channels (retired)",
     "tags": [
       "workspaces"
     ]
@@ -4380,7 +4416,7 @@
     "operation_id": "bots.imessage.handles.list",
     "action": "project.read",
     "exposure": "human",
-    "summary": "List the caller's iMessage numbers paired with a Bot",
+    "summary": "List paired iMessage numbers (retired)",
     "tags": [
       "workspaces"
     ]
@@ -4391,8 +4427,8 @@
     "typed": true,
     "operation_id": "bots.inbox.list",
     "action": "project.read",
-    "exposure": "agent",
-    "summary": "List a Bot's inbox",
+    "exposure": "human",
+    "summary": "List a Bot's inbox (retired)",
     "tags": [
       "workspaces"
     ]
@@ -4403,8 +4439,20 @@
     "typed": true,
     "operation_id": "bots.members.list",
     "action": "project.read",
+    "exposure": "human",
+    "summary": "List the members of a Bot (retired)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/messages",
+    "typed": true,
+    "operation_id": "bots.messages.list",
+    "action": "project.read",
     "exposure": "agent",
-    "summary": "List the people and groups a Bot is shared with",
+    "summary": "Read the caller's DM with a Bot",
     "tags": [
       "workspaces"
     ]
@@ -4416,7 +4464,7 @@
     "operation_id": "bots.runs.list",
     "action": "project.read",
     "exposure": "agent",
-    "summary": "List a Bot's runs",
+    "summary": "List the working sessions of the caller's chat with a Bot",
     "tags": [
       "workspaces"
     ]
@@ -6301,6 +6349,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/needs-you",
+    "typed": true,
+    "operation_id": "needs_you.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List what waits on the caller",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/oauth",
     "typed": true,
     "operation_id": "oauth.provider_logins.list",
@@ -6583,6 +6643,18 @@
     "action": "project.session.read",
     "exposure": "human",
     "summary": "The session’s Agent browser",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages",
+    "typed": true,
+    "operation_id": "sessions.chatMessages.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read a Bot chat's DM from one of its sessions",
     "tags": [
       "workspaces"
     ]
@@ -7565,10 +7637,22 @@
   },
   {
     "method": "PATCH",
+    "path": "/v1/workspaces/:workspaceId/bot-tasks/:taskId",
+    "typed": true,
+    "operation_id": "bots.tasks.update",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Rename, close or re-open a Bot task",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PATCH",
     "path": "/v1/workspaces/:workspaceId/bots/:botId",
     "typed": true,
     "operation_id": "bots.update",
-    "action": "project.write",
+    "action": "project.read",
     "exposure": "human",
     "summary": "Change a Bot",
     "tags": [
@@ -10784,7 +10868,7 @@
     "path": "/v1/workspaces/:workspaceId/bots",
     "typed": true,
     "operation_id": "bots.create",
-    "action": "project.write",
+    "action": "project.read",
     "exposure": "human",
     "summary": "Create a Bot",
     "tags": [
@@ -10796,9 +10880,9 @@
     "path": "/v1/workspaces/:workspaceId/bots/:botId/archive",
     "typed": true,
     "operation_id": "bots.archive",
-    "action": "project.write",
+    "action": "project.read",
     "exposure": "human",
-    "summary": "Archive a Bot",
+    "summary": "Archive a Bot (retired)",
     "tags": [
       "workspaces"
     ]
@@ -10810,7 +10894,7 @@
     "operation_id": "bots.chat.open",
     "action": "project.read",
     "exposure": "agent",
-    "summary": "Get or create the Bot's chat",
+    "summary": "Get or create the caller's chat with a Bot",
     "tags": [
       "workspaces"
     ]
@@ -10822,7 +10906,7 @@
     "operation_id": "bots.imessage.pairing.create",
     "action": "project.read",
     "exposure": "human",
-    "summary": "Issue an iMessage pairing code for a Bot",
+    "summary": "Issue an iMessage pairing code (retired)",
     "tags": [
       "workspaces"
     ]
@@ -10833,8 +10917,8 @@
     "typed": true,
     "operation_id": "bots.inbox.create",
     "action": "project.read",
-    "exposure": "agent",
-    "summary": "Raise an inbox item",
+    "exposure": "human",
+    "summary": "Raise an inbox item (retired)",
     "tags": [
       "workspaces"
     ]
@@ -10844,9 +10928,33 @@
     "path": "/v1/workspaces/:workspaceId/bots/:botId/inbox/:itemId/resolve",
     "typed": true,
     "operation_id": "bots.inbox.resolve",
-    "action": "project.write",
+    "action": "project.read",
     "exposure": "human",
-    "summary": "Answer an inbox item",
+    "summary": "Answer an inbox item (retired)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/read",
+    "typed": true,
+    "operation_id": "bots.chat.read",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Mark the caller's chat with a Bot read",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/tasks",
+    "typed": true,
+    "operation_id": "bots.tasks.create",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Add a task for a Bot",
     "tags": [
       "workspaces"
     ]
@@ -10856,9 +10964,9 @@
     "path": "/v1/workspaces/:workspaceId/bots/:botId/unarchive",
     "typed": true,
     "operation_id": "bots.unarchive",
-    "action": "project.write",
+    "action": "project.read",
     "exposure": "human",
-    "summary": "Unarchive a Bot",
+    "summary": "Unarchive a Bot (retired)",
     "tags": [
       "workspaces"
     ]
@@ -12659,6 +12767,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages",
+    "typed": true,
+    "operation_id": "sessions.chatMessages.create",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Post to a Bot chat's DM",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/commit-push",
     "typed": true,
     "operation_id": "sessions.commit_push",
@@ -13784,9 +13904,9 @@
     "path": "/v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId",
     "typed": true,
     "operation_id": "bots.channels.set",
-    "action": "project.write",
+    "action": "project.read",
     "exposure": "human",
-    "summary": "Add a Bot to a channel",
+    "summary": "Add a Bot to a channel (retired)",
     "tags": [
       "workspaces"
     ]
@@ -13796,9 +13916,9 @@
     "path": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId",
     "typed": true,
     "operation_id": "bots.members.set",
-    "action": "project.write",
+    "action": "project.read",
     "exposure": "human",
-    "summary": "Share a Bot with a person or a group",
+    "summary": "Share a Bot (retired)",
     "tags": [
       "workspaces"
     ]

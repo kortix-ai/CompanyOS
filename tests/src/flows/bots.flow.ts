@@ -8,20 +8,27 @@
  * cannot be created here: `POST /bots/:id/chat` passes the create's own error
  * through, and the chat row exists with no session. The runs and the task plan
  * are proven on a chat seeded with minted sessions (`agent_chats`,
- * `agent_chat_runs`). The concurrent-open rule (one session for two opens)
+ * `agent_chat_runs`), and so is the chat's DM (`agent_chat_messages`): a
+ * session posts and reads it with its own token, the person reads it at
+ * `GET /bots/:botId/messages`. A person's prompt joining the DM and the
+ * turn-end post need a delivered turn: proven against real Postgres in
+ * `apps/api/src/__tests__/integration-bot-messages.test.ts`. The concurrent-open rule (one session for two opens)
  * is proven against real Postgres in
  * `apps/api/src/__tests__/integration-agent-bots.test.ts`.
  */
 import {
   BotListResponseSchema,
+  BotMessagesResponseSchema,
   BotRunListResponseSchema,
   BotRunSchema,
   BotSchema,
   BotTaskDetailSchema,
   BotTaskListResponseSchema,
   BotTaskSchema,
+  PostChatMessageResponseSchema,
   type Bot,
   type BotListResponse,
+  type BotMessagesResponse,
   type BotRunListResponse,
   type BotTaskListResponse,
 } from '@kortix/api-contract';
@@ -43,6 +50,9 @@ const ROUTES = [
   'GET /v1/projects/:projectId/bot-tasks',
   'GET /v1/projects/:projectId/bot-tasks/:taskId',
   'PATCH /v1/projects/:projectId/bot-tasks/:taskId',
+  'GET /v1/projects/:projectId/bots/:botId/messages',
+  'POST /v1/projects/:projectId/sessions/:sessionId/chat-messages',
+  'GET /v1/projects/:projectId/sessions/:sessionId/chat-messages',
   'POST /v1/projects/:projectId/resource-grants',
   'PATCH /v1/projects/:projectId/features',
 ];
@@ -70,6 +80,8 @@ const PLAN = '/v1/workspaces/:projectId/sessions/:sessionId/plan';
 const TASKS = '/v1/workspaces/:projectId/bot-tasks';
 const TASK = `${TASKS}/:taskId`;
 const BOT_TASKS = `${BOT}/tasks`;
+const BOT_MESSAGES = `${BOT}/messages`;
+const CHAT_MESSAGES = '/v1/workspaces/:projectId/sessions/:sessionId/chat-messages';
 
 const MANIFEST = [
   'project:',
@@ -82,6 +94,8 @@ const MANIFEST = [
   '    primary: true',
   '    prompt: You keep the books.',
   '    tools: "*"',
+  // Its task sessions call the plan route with their own token: the agent rules must let them.
+  '    kortix_permissions: all',
   '  helper:',
   '    prompt: You help.',
   '    kortix_permissions: all',
@@ -102,6 +116,10 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       (await world.owner.get(TASK, { params: { ...params, taskId: crypto.randomUUID() } })).status(403).body().has('$.code', 'feature_disabled');
       (await world.owner.post(BOT_TASKS, { task_id: crypto.randomUUID(), title: 'Off' }, { params: ledger })).status(403).body().has('$.code', 'feature_disabled');
       (await world.owner.patch(TASK, { state: 'done' }, { params: { ...params, taskId: crypto.randomUUID() } })).status(403).body().has('$.code', 'feature_disabled');
+      (await world.owner.get(BOT_MESSAGES, { params: ledger })).status(403).body().has('$.code', 'feature_disabled');
+      const anySession = { ...params, sessionId: crypto.randomUUID() };
+      (await world.owner.get(CHAT_MESSAGES, { params: anySession })).status(403).body().has('$.code', 'feature_disabled');
+      (await world.owner.post(CHAT_MESSAGES, { text: 'Off' }, { params: anySession })).status(403).body().has('$.code', 'feature_disabled');
     });
 
     await ctx.step('an anonymous caller → 401', async () => {
@@ -182,7 +200,9 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       if (!rows[0]?.last_read_at) throw new Error('last_read_at not set');
     });
 
-    // A seeded chat: the local profile cannot create its sessions.
+    // A seeded chat: the local profile cannot create its sessions. The Bot creates above wrote
+    // their agent blocks into kortix.yaml, so the grant resolves at the branch's new head.
+    await world.adoptManifestHead();
     const chatSession = await world.mintAgentSession({ agent: 'ledger', launcher: member });
     const task = await world.mintAgentSession({ agent: 'ledger', launcher: member });
     await world.db.query('UPDATE kortix.agent_chats SET current_session_id = $2, generation = 1 WHERE chat_id = $1', [chatIds[0], chatSession.sessionId]);
@@ -223,6 +243,63 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
 
     await ctx.step("task plan: the chat session's own token on its own path → 404 bot_not_found (a chat is no task)", async () => {
       (await chatSession.client.put(PLAN, { steps }, { params: { ...params, sessionId: chatSession.sessionId } })).status(404).body().has('$.code', 'bot_not_found');
+    });
+
+    // The chat's DM (`kortix board post`, `kortix board history`).
+    const chatPath = { ...params, sessionId: chatSession.sessionId };
+    const taskPath = { ...params, sessionId: task.sessionId };
+    const postId = crypto.randomUUID();
+    await ctx.step("DM post: a person's token → 403 bot_forbidden; another session's token → 403; the chat session's own token → 201 the message, a retry with its message_id → the same seq", async () => {
+      (await asMember.post(CHAT_MESSAGES, { text: 'Which currency?' }, { params: chatPath })).status(403).body().has('$.code', 'bot_forbidden');
+      (await task.client.post(CHAT_MESSAGES, { text: 'Which currency?' }, { params: chatPath })).status(403).body().has('$.code', 'bot_forbidden');
+      (await chatSession.client.post(CHAT_MESSAGES, { text: '' }, { params: chatPath })).status(400).body().has('$.code', 'bot_invalid');
+      for (let i = 0; i < 2; i++) {
+        (await chatSession.client.post(CHAT_MESSAGES, { text: ' Which currency? ', files: [{ path: '/workspace/q.md' }], message_id: postId }, { params: chatPath }))
+          .status(201).body().schema(PostChatMessageResponseSchema)
+          .has('$.message.message_id', postId).has('$.message.chat_id', chatIds[0]).has('$.message.seq', 1).has('$.message.author', 'agent')
+          .has('$.message.source', 'cli').has('$.message.session_id', chatSession.sessionId).has('$.message.text', 'Which currency?')
+          .has('$.message.files', [{ path: '/workspace/q.md', kind: 'md' }]);
+      }
+    });
+
+    await ctx.step('DM post from a task session of the chat → 201 with its run; a session in no chat → 404 bot_not_found', async () => {
+      const { rows: runs } = await world.db.query<{ run_id: string }>('SELECT run_id FROM kortix.agent_chat_runs WHERE session_id = $1', [task.sessionId]);
+      (await task.client.post(CHAT_MESSAGES, { text: 'March total: 4,210 EUR.' }, { params: taskPath }))
+        .status(201).body().schema(PostChatMessageResponseSchema)
+        .has('$.message.seq', 2).has('$.message.session_id', task.sessionId).has('$.message.run_id', runs[0]!.run_id);
+      const loose = await world.mintAgentSession({ agent: 'ledger', launcher: member });
+      const loosePath = { ...params, sessionId: loose.sessionId };
+      (await loose.client.post(CHAT_MESSAGES, { text: 'x' }, { params: loosePath })).status(404).body().has('$.code', 'bot_not_found');
+      (await loose.client.get(CHAT_MESSAGES, { params: loosePath })).status(404).body().has('$.code', 'bot_not_found');
+    });
+
+    await ctx.step('DM history: oldest first, ?limit pages back with has_more and ?before, ?q filters; the person reads the same DM; no chat → 404; a session token on the person route → 403', async () => {
+      const all = (await task.client.get(CHAT_MESSAGES, { params: taskPath })).status(200);
+      all.body().schema(BotMessagesResponseSchema).has('$.has_more', false);
+      const texts = all.json<BotMessagesResponse>().messages.map((m) => m.text);
+      if (texts.join('|') !== 'Which currency?|March total: 4,210 EUR.') throw new Error(`history ${JSON.stringify(texts)}`);
+      (await chatSession.client.get(`${CHAT_MESSAGES}?limit=1`, { params: chatPath }))
+        .status(200).body().has('$.has_more', true).has('$.messages[0].seq', 2);
+      (await chatSession.client.get(`${CHAT_MESSAGES}?limit=1&before=2`, { params: chatPath }))
+        .status(200).body().has('$.has_more', false).has('$.messages[0].message_id', postId);
+      const found = (await chatSession.client.get(`${CHAT_MESSAGES}?q=TOTAL`, { params: chatPath })).status(200).json<BotMessagesResponse>().messages;
+      if (found.map((m) => m.text).join('|') !== 'March total: 4,210 EUR.') throw new Error(`q=TOTAL ${JSON.stringify(found)}`);
+      (await chatSession.client.get(`${CHAT_MESSAGES}?limit=0`, { params: chatPath })).status(400).body().has('$.code', 'bot_invalid');
+      const mine = (await asMember.get(BOT_MESSAGES, { params: ledger })).status(200);
+      mine.body().schema(BotMessagesResponseSchema);
+      if (JSON.stringify(mine.json<BotMessagesResponse>().messages) !== JSON.stringify(all.json<BotMessagesResponse>().messages)) {
+        throw new Error('the person reads another DM than the session');
+      }
+      (await world.owner.get(BOT_MESSAGES, { params: ledger })).status(404).body().has('$.code', 'bot_not_found');
+      (await chatSession.client.get(BOT_MESSAGES, { params: ledger })).status(403).body().has('$.code', 'bot_forbidden');
+    });
+
+    await ctx.step("the Bot row reads the DM: the last message is the task's post, unread", async () => {
+      const list = (await asMember.get(BOTS, { params })).status(200).json<BotListResponse>().bots;
+      const row = list.find((bot) => bot.bot_id === 'ledger');
+      if (row?.last_message?.text !== 'March total: 4,210 EUR.' || row.last_message.from !== 'bot' || row.unread !== true) {
+        throw new Error(`bot row ${JSON.stringify({ last_message: row?.last_message, unread: row?.unread })}`);
+      }
     });
 
     // Bot tasks. The local profile cannot create a task's session, so a fresh create's error passes

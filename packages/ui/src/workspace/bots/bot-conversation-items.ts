@@ -34,7 +34,17 @@ export type ConversationItem =
       /** The message did not send: the typed send error, or null when the server gave up without one. */
       unsent?: KortixSendError | null;
     }
-  | { kind: 'bot'; key: string; text: string; at: string; streaming: boolean }
+  | {
+      kind: 'bot';
+      key: string;
+      text: string;
+      at: string;
+      streaming: boolean;
+      /** A row of the stored DM (`bot-conversation-dm.ts`): `stored`, a post; `live`, the reply the turn writes until a post carries it. Absent: a session-log reply. */
+      post?: 'stored' | 'live';
+      /** The files a post carries: paths in the Bot's workspace, drawn as result cards. */
+      files?: readonly { path: string; kind: string }[];
+    }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
   | {
       kind: 'failed';
@@ -479,10 +489,10 @@ function savedIn(ref: string | undefined, target: RetryTarget): boolean {
 /** Every sender line in a prompt's text: first on a prompt with text, last on a prompt of files only. */
 const SENDER_TAGS = /<kortix_sender\b[^>]*\/>\n?/g;
 
-/** An inbox row's ids: the send's own name, and the ids it went under (`SessionPrompt`). */
-type InboxIds = { client_message_id: string; message_id: string; wire_message_id?: string | null };
-/** A delivered row's ids (`SessionSentPrompt`): the log's id, the id it was sent under, and the send's own name. */
-type SentIds = { message_id: string; wire_message_id?: string | null; client_message_id?: string | null };
+/** An inbox row's ids: the send's own name, the ids it went under, and the prompt's own id (the stored DM row's, `SessionPrompt`). */
+type InboxIds = { client_message_id: string; message_id: string; wire_message_id?: string | null; prompt_id?: string | null };
+/** A delivered row's ids (`SessionSentPrompt`): the log's id, the id it was sent under, the send's own name, and the prompt's id. */
+type SentIds = { message_id: string; wire_message_id?: string | null; client_message_id?: string | null; prompt_id?: string | null };
 /** A recent send's id pairing (`useSessionPrompts().paired`): the send's own name, the log's id, the id it was sent under. */
 type PairIds = { client_message_id: string; message_id: string; wire_message_id?: string | null };
 
@@ -496,7 +506,8 @@ type PairIds = { client_message_id: string; message_id: string; wire_message_id?
  * the log holds it, so a send first seen after the journal under a re-minted
  * id still matches; it pairs only a send this view knows, never another
  * person's. An older API sends no client id: a `sent` row then pairs by the
- * wire id. The pairs are kept: they outlive the rows. Returns `known` itself
+ * wire id. A row's `prompt_id` joins its send's ids too: the stored DM keeps
+ * a prompt under it. The pairs are kept: they outlive the rows. Returns `known` itself
  * when nothing is new. Pure.
  */
 export function learnSendIds(
@@ -515,11 +526,11 @@ export function learnSendIds(
     next.set(client, new Set([...(have ?? []), ...fresh]));
   };
   for (const send of sends) add(send.id, [send.wire]);
-  for (const p of prompts) if (p.client_message_id) add(p.client_message_id, [p.message_id, p.wire_message_id]);
+  for (const p of prompts) if (p.client_message_id) add(p.client_message_id, [p.message_id, p.wire_message_id, p.prompt_id]);
   for (const s of sent) {
-    if (s.client_message_id) add(s.client_message_id, [s.message_id, s.wire_message_id]);
+    if (s.client_message_id) add(s.client_message_id, [s.message_id, s.wire_message_id, s.prompt_id]);
     for (const [client, ids] of next ?? known)
-      if (ids.has(s.message_id) || (s.wire_message_id && ids.has(s.wire_message_id))) add(client, [s.message_id, s.wire_message_id]);
+      if (ids.has(s.message_id) || (s.wire_message_id && ids.has(s.wire_message_id))) add(client, [s.message_id, s.wire_message_id, s.prompt_id]);
   }
   for (const p of paired) if ((next ?? known).has(p.client_message_id)) add(p.client_message_id, [p.message_id, p.wire_message_id]);
   return next ?? known;
@@ -597,18 +608,20 @@ export function bubbleCorners(index: number, count: number): string {
 // the work runs. A task joins the chat at the end of the reply that started it.
 
 /**
- * `items` with a task for each `child` run started from `sessionId`, oldest
+ * `items` with a task for each `child` run started from `sessionId` (or from
+ * any session of a set: a DM spans the chat's sessions), oldest
  * first: each goes before the first person message sent after the run started
  * (the end of the Bot's reply to the request), or last. Pure.
  */
 export function withTasks(
   items: readonly ConversationItem[],
   runs: readonly BotRun[],
-  sessionId: string,
+  sessionId: string | ReadonlySet<string>,
   reports: ReadonlyMap<string, TaskReport> = new Map(),
 ): ConversationItem[] {
+  const from = (parent: string | null) => (typeof sessionId === 'string' ? parent === sessionId : parent !== null && sessionId.has(parent));
   const tasks = runs
-    .filter((run) => run.trigger === 'child' && run.parent_session_id === sessionId)
+    .filter((run) => run.trigger === 'child' && from(run.parent_session_id))
     .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   if (tasks.length === 0) return [...items];
   const out = [...items];
@@ -623,6 +636,26 @@ export function withTasks(
     else out.splice(before, 0, task);
   }
   return out;
+}
+
+/** How long a run has run (or ran), in the locale's narrow units: "12s", "4m", "2h". Pure; `now` in ms. */
+export function runDuration(run: Pick<BotRun, 'created_at' | 'finished_at'>, now: number, locale = 'en'): string {
+  const start = Date.parse(run.created_at);
+  if (!Number.isFinite(start)) return '';
+  const end = run.finished_at ? Date.parse(run.finished_at) : now;
+  const seconds = Math.max(0, Math.floor(((Number.isFinite(end) ? end : now) - start) / 1000));
+  const unit = (value: number, name: 'second' | 'minute' | 'hour') => new Intl.NumberFormat(locale, { style: 'unit', unit: name, unitDisplay: 'narrow' }).format(value);
+  if (seconds < 60) return unit(seconds, 'second');
+  if (seconds < 3_600) return unit(Math.floor(seconds / 60), 'minute');
+  return unit(Math.floor(seconds / 3_600), 'hour');
+}
+
+/** The step a run is on, from 1, of its plan's length: the first step not completed, or the last when all are. Null without a plan. */
+export function runStepOf(run: Pick<BotRun, 'steps'>): { current: number; total: number } | null {
+  const steps = run.steps ?? [];
+  if (steps.length === 0) return null;
+  const open = steps.findIndex((step) => step.status !== 'completed');
+  return { current: open < 0 ? steps.length : open + 1, total: steps.length };
 }
 
 /**

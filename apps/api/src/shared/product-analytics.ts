@@ -131,6 +131,13 @@ export type ProductEvent =
   | 'bot_task_done'
   /** A person archived a task. `from_status`. */
   | 'bot_task_archived'
+  /**
+   * A message joined a Bot chat's DM (projects/lib/agent-bots/messages.ts). Counts only: never its text or a file name.
+   * `author`: person | agent. `via`: person (a prompt) | cli (`kortix board post`) | auto (the turn-end post). `bot_kind`.
+   * A person's message goes through the person path; a post with a session token through the actor path (`actor`);
+   * the turn-end post counts for the person whose chat it is, as `bot_task_ready` does.
+   */
+  | 'bot_message_posted'
   /** A person joined a workspace someone else created. `via`: invite | auto_claim | direct_add | project_invite | access_request, `role`. */
   | 'member_joined'
   // Revenue

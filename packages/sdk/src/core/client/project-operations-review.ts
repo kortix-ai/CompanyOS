@@ -98,6 +98,8 @@ export function bindProjectOperationsReview(projectId: string) {
       unarchive: (botId: string) => P.unarchiveBot(projectId, botId),
       /** The caller's chat with the Bot: `{ session_id, generation, previous_session_ids, member_count }`. */
       chat: (botId: string) => P.openBotChat(projectId, botId),
+      /** One page of the caller's DM with the Bot, oldest first: `{ messages, has_more }`. `{ before }` reads older ones. */
+      messages: (botId: string, options?: P.BotMessageListOptions) => P.listBotMessages(projectId, botId, options),
       runs: (botId: string) => P.listBotRuns(projectId, botId),
       /** Mark the caller's chat with the Bot read (`unread` turns false). */
       read: (botId: string) => P.markBotRead(projectId, botId),

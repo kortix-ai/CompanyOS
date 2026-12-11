@@ -17,7 +17,8 @@ import { Dotm3x3_19 } from '../../primitives/dot-matrix/dotm-3x3-19';
 import Loading from '../../primitives/loading';
 import { STATUS_TEXT } from '../../primitives/status';
 import { TextShimmer } from '../../primitives/text-shimmer';
-import { useUiPathname, useUiShallowNavigate } from '../../providers/ui-provider';
+import { UiLink as Link, useUiPathname, useUiShallowNavigate } from '../../providers/ui-provider';
+import { uiRoutes } from '../../lib/routes';
 import { TurnErrorDisplay } from '../../session/status/session-error-banner';
 import { SessionBusyIndicator } from '../../session/status/session-busy-indicator';
 import { ShowGroupRenderer } from '../../session/tool/show-group-renderer';
@@ -27,7 +28,7 @@ import { parseFileReferences } from '../../session/thread/message-parsing';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
-import { bubbleCorners, foldedSteps, messageTime, parseReply, sendFailureIsTransient, taskTitle, type ConversationItem, type ConversationRow } from './bot-conversation-items';
+import { bubbleCorners, foldedSteps, messageTime, parseReply, runDuration, runStepOf, sendFailureIsTransient, taskTitle, type ConversationItem, type ConversationRow } from './bot-conversation-items';
 import { BotTaskSteps, shownSteps, type ShownStep } from './bot-task-steps';
 import { shownResultDetail, shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { BotMessageActions } from './bot-message-actions';
@@ -77,6 +78,10 @@ export interface GroupProps {
   onReply?: (item: ConversationItem) => void;
   /** The sender's name over a person run from someone else (`showSender`); null draws no name. */
   senderName?: (item: ConversationItem) => string | null;
+  /** The Bot's name: a stored post (and the live reply) opens with "<name> · posted <age>". */
+  agentName?: string;
+  /** What the busy turn does now, beside the working indicator ("Reading files..."). Absent: the rotating working labels. */
+  statusText?: string;
 }
 
 type RowViewProps = GroupProps & {
@@ -164,16 +169,17 @@ export function BotGroup({
   retry,
   unread,
   onReply,
+  agentName,
+  statusText,
 }: GroupProps & { items: ConversationItem[] }) {
-  const t = useTranslations('botPage');
   const last = items[items.length - 1];
   return (
     <div className="flex flex-col items-start gap-1">
-      {items.map((item, index) =>
-        withUnread(
-          item,
-          index,
-          unread,
+      {items.map((item, index) => {
+        // A run of the Bot's posts opens with one caption; the live reply carries the same line, so its post lands in place.
+        const prev = items[index - 1];
+        const caption = agentName && item.kind === 'bot' && item.post && !(prev?.kind === 'bot' && prev.post) ? <PostCaption name={agentName} item={item} /> : null;
+        const node = (
           <BotItem
             key={item.key}
             item={item}
@@ -182,15 +188,62 @@ export function BotGroup({
             runtimeSessionId={runtimeSessionId}
             retry={item === last && item.kind === 'failed' ? retry?.(item) : undefined}
             onReply={onReply}
-          />,
-        ),
-      )}
+          />
+        );
+        return withUnread(
+          item,
+          index,
+          unread,
+          caption ? (
+            <Fragment key={item.key}>
+              {caption}
+              {node}
+            </Fragment>
+          ) : (
+            node
+          ),
+        );
+      })}
       {typing ? (
-        // The Bot is working: the glyph on the bubbles' left edge, then the session page's
-        // shimmering status ("Thinking", then the rotating working labels).
-        <SessionBusyIndicator ambient sessionId={sessionId} glyph={<Dotm3x3_19 size={20} className="shrink-0" />} className="h-9 px-1" />
+        // The Bot is working: the glyph on the bubbles' left edge, then what the turn does now, or the
+        // session page's shimmering status ("Thinking", then the rotating working labels).
+        <SessionBusyIndicator ambient statusText={statusText} sessionId={sessionId} glyph={<Dotm3x3_19 size={20} className="shrink-0" />} className="h-9 px-1" />
       ) : null}
     </div>
+  );
+}
+
+/** A minute clock: a caption's age ("posted 3 min. ago") moves without a re-render from above. */
+function useMinuteClock(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
+
+/** How long ago `at` was, in the locale's short words ("now", "3 min. ago", "2 hr. ago", "yesterday"). */
+function postAge(at: string, now: number, locale: string): string {
+  const seconds = Math.round((Date.parse(messageTime(at)) - now) / 1000);
+  const format = new Intl.RelativeTimeFormat(locale, { numeric: 'auto', style: 'short' });
+  const abs = Math.abs(seconds);
+  if (abs < 60) return format.format(0, 'second');
+  if (abs < 3_600) return format.format(Math.round(seconds / 60), 'minute');
+  if (abs < 86_400) return format.format(Math.round(seconds / 3_600), 'hour');
+  return format.format(Math.round(seconds / 86_400), 'day');
+}
+
+/** The line over a run of the Bot's posts: "<name> · posted <age>", or "<name> · writing" while the live reply streams. */
+function PostCaption({ name, item }: { name: string; item: Extract<ConversationItem, { kind: 'bot' }> }) {
+  const t = useTranslations('botPage');
+  const locale = useLocale();
+  const now = useMinuteClock();
+  const writing = item.post === 'live' && item.streaming;
+  return (
+    <p className="text-muted-foreground max-w-full truncate px-1 pt-1 text-xs">
+      {writing ? t('chat.postWriting', { name }) : t('chat.postedCaption', { name, age: postAge(item.at, now, locale) })}
+    </p>
   );
 }
 
@@ -258,7 +311,7 @@ function BotItem({
     );
   }
   if (item.kind !== 'bot') return null;
-  return (
+  const message = (
     <div className={cn('group/message flex w-full items-center gap-1', entering && ENTER)}>
       <Bubble variant="secondary" align="start" className={cn('mr-0', shape, BUBBLE_WIDTH)}>
         <div className={REPLY_CLASS}>
@@ -270,6 +323,25 @@ function BotItem({
       )}
     </div>
   );
+  if (!item.files?.length) return message;
+  // A post's files: one card each under its text, as the files the Bot shows.
+  return (
+    <div className="flex w-full flex-col items-start gap-1">
+      {message}
+      <ResultItems items={postFiles(item.files, item.at)} shape={shape} entering={entering} />
+    </div>
+  );
+}
+
+/** A post's files as result cards: the file's name, its kind, Preview. */
+function postFiles(files: readonly { path: string; kind: string }[], at: string): BotMediaItem[] {
+  const seen = new Set<string>();
+  return files.flatMap((file): BotMediaItem[] => {
+    if (seen.has(file.path)) return [];
+    seen.add(file.path);
+    const name = file.path.replace(/\/+$/, '').split('/').pop() || file.path;
+    return [{ kind: 'file', key: `file:${file.path}`, name, path: file.path, type: file.kind || 'file', at }];
+  });
 }
 
 /**
@@ -527,6 +599,30 @@ function TaskCard({ item, shape, entering }: { item: Extract<ConversationItem, {
       {ports.map((port) => (
         <TaskAppRow key={port} sessionId={run.session_id} port={port} title={report?.title || taskLabel(run)} />
       ))}
+      <TaskProgressRow run={run} />
+    </div>
+  );
+}
+
+/** A work card's last row: "Step 2 of 5 · 4m", and the link to the session that does the work. */
+function TaskProgressRow({ run }: { run: BotRun }) {
+  const t = useTranslations('botPage.tasks');
+  const { projectId } = useSessionIds();
+  const locale = useLocale();
+  const now = useTaskClock(run.status === 'running');
+  const step = runStepOf(run);
+  const duration = runDuration(run, now, locale);
+  const href = projectId ? uiRoutes().session(projectId, run.session_id) : null;
+  return (
+    <div className="text-muted-foreground flex h-8 items-center gap-2 border-t px-3 text-xs">
+      <span className="min-w-0 flex-1 truncate tabular-nums">
+        {step ? `${t('stepOf', { current: step.current, total: step.total })} · ${duration}` : duration}
+      </span>
+      {href ? (
+        <Link href={href} className="text-foreground shrink-0 hover:underline focus-visible:underline focus-visible:outline-none">
+          {t('openWorkingSession')}
+        </Link>
+      ) : null}
     </div>
   );
 }

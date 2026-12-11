@@ -10,6 +10,11 @@
  *
  * Bot tasks (`/bot-tasks`, `/bots/:botId/tasks`): projects/lib/agent-bots/tasks.ts.
  *
+ * The DM of a chat (`BOT_MESSAGE_ROUTES`): the person reads it with
+ * `GET /bots/:botId/messages`; the chat session and its runs post to it and
+ * read it with their own token (`/sessions/:sessionId/chat-messages`):
+ * projects/lib/agent-bots/messages.ts.
+ *
  * Wire contract: @kortix/api-contract bots.ts. Errors: `404 bot_not_found`,
  * `403 bot_forbidden`, `400 bot_invalid`, `409 bot_exists`, body
  * `{ error, code }`. A store refusal (a read-only config, a conflict, a failed
@@ -19,8 +24,11 @@
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import {
+  BOT_LIMITS,
   BOT_TASK_LIMITS,
   BotChatSchema,
+  BotMessagesQuerySchema,
+  BotMessagesResponseSchema,
   BotCreateInputSchema,
   BotListResponseSchema,
   BotRunListResponseSchema,
@@ -34,9 +42,13 @@ import {
   BotTaskUpdateInputSchema,
   BotTaskViewSchema,
   BotUpdateInputSchema,
+  PostChatMessageBodySchema,
+  PostChatMessageResponseSchema,
+  type BotMessagesQuery,
 } from '@kortix/api-contract';
 import { canonicalAgentName } from '@kortix/shared';
 import type { Context } from 'hono';
+import { captureActorEvent } from '../../analytics/actor-event';
 import { requireFeatureFlag } from '../../feature-flags/gate';
 import { mayWriteConfigPath } from '../../iam/path-access';
 import { analyticsSource } from '../../middleware/analytics-source';
@@ -50,6 +62,8 @@ import { projectsApp } from '../lib/app';
 import type { ProjectRow } from '../lib/serializers';
 import * as bots from '../lib/agent-bots/service';
 import * as botTasks from '../lib/agent-bots/tasks';
+import * as botMessages from '../lib/agent-bots/messages';
+import { botKindOf } from '../lib/agent-bots/task-events';
 import { visibleAskSessionIds } from '../lib/ask-visibility';
 import { needsYouCallerOf } from '../lib/http-needs-you-caller';
 import { needsYouByBot } from '../lib/needs-you/service';
@@ -70,9 +84,15 @@ interface Scope {
 }
 
 /** The project, the flag, and who calls. A Response when the request ends here. */
-async function scopeOf(c: BotContextC): Promise<Scope | Response> {
+/**
+ * `tier`: the project access the route asks. `read` only for a route a session
+ * calls on its own chat (the DM, a task's plan): every agent holds
+ * workspace.read, so a Bot whose `kortix_permissions` is none still posts and
+ * reads its own DM and writes its task's plan.
+ */
+async function scopeOf(c: BotContextC, tier: 'session' | 'read' = 'session'): Promise<Scope | Response> {
   const projectId = workspaceIdParam(c) ?? '';
-  const loaded = await loadProjectForUser(c, projectId, 'session');
+  const loaded = await loadProjectForUser(c, projectId, tier);
   if (!loaded) return c.json({ error: 'Not found', code: 'bot_not_found' }, 404);
   const gate = requireFeatureFlag(c, loaded.row.metadata, 'kortix_bot');
   if (gate) return gate;
@@ -110,9 +130,9 @@ function failure(c: BotContextC, error: unknown): Response {
  * body. The route's typed-response check cannot follow a shared helper's
  * Response, so it is skipped here (as in routes/goals.ts).
  */
-function handler(fn: (c: BotContextC, scope: Scope) => Promise<Response>): never {
+function handler(fn: (c: BotContextC, scope: Scope) => Promise<Response>, tier: 'session' | 'read' = 'session'): never {
   return (async (c: BotContextC) => {
-    const scope = await scopeOf(c);
+    const scope = await scopeOf(c, tier);
     if (scope instanceof Response) return scope;
     try {
       return await fn(c, scope);
@@ -359,7 +379,7 @@ function registerBotWriteRoutes(): void {
       const body = await parseBody(c, BotRunPlanBodySchema);
       if (body instanceof Response) return body;
       return c.json(await bots.setAgentBotRunPlan(scope.project, scope.actor, param(c, 'sessionId'), body.steps), 200);
-    }),
+    }, 'read'),
   );
 }
 
@@ -481,9 +501,119 @@ function registerBotTaskRoutes(): void {
   );
 }
 
+const sessionParams = projectParams.extend({ sessionId: z.string().min(1).max(128) });
+
+/** The DM page query, or the `400 bot_invalid` answer. */
+function messagesQuery(c: BotContextC): BotMessagesQuery | Response {
+  const parsed = BotMessagesQuerySchema.safeParse(c.req.query());
+  if (parsed.success) return parsed.data;
+  const issues = parsed.error.issues.slice(0, 5).map((i) => `${i.path.join('.') || 'query'}: ${i.message}`);
+  return c.json({ error: `The query is invalid. ${issues.join('; ')}`, code: 'bot_invalid' }, 400);
+}
+
+const MESSAGES_QUERY_DOCS = z.object({
+  before: queryText('Only messages with a lower `seq` (exclusive): the page before the one you hold.'),
+  limit: queryText(`At most this many messages, 1-${BOT_LIMITS.messages_page_max}. Default 50.`),
+  q: queryText('Only messages whose text contains this, case-insensitive. At most 200 characters.'),
+});
+
+/**
+ * The DM of a Bot chat (`BOT_MESSAGE_ROUTES`, projects/lib/agent-bots/messages.ts). The person reads
+ * their own chat; the chat session and its runs post and read with their own token.
+ */
+function registerBotMessageRoutes(): void {
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/bots/{botId}/messages',
+      operationId: 'bots.messages.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "Read the caller's DM with a Bot",
+      description:
+        "The caller's own chat with the Bot: the person's prompts and the Bot's posts, one page, oldest first. `before` pages back by `seq`; `q` " +
+        'filters by text. A person only: a session token reads its chat through `GET /sessions/{sessionId}/chat-messages` (`403 bot_forbidden`). ' +
+        '`404 bot_not_found` when the caller may not use the Bot or has no chat with it. Flag `kortix_bot`.',
+      ...auth,
+      request: { params: botParams, query: MESSAGES_QUERY_DOCS },
+      responses: { 200: json(BotMessagesResponseSchema, 'One page of the DM'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const query = messagesQuery(c);
+      if (query instanceof Response) return query;
+      return c.json(await bots.listAgentBotMessages(scope.project, scope.actor, param(c, 'botId'), query), 200);
+    }),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/sessions/{sessionId}/chat-messages',
+      operationId: 'sessions.chatMessages.create',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "Post to a Bot chat's DM",
+      description:
+        "`kortix board post`: the chat session, or a task session of that chat, posts a message to the person's DM, with files named by path. " +
+        "`message_id` (generated by the caller) makes a retry return the same message. Only the session's own token: `403 bot_forbidden` for " +
+        'any other caller, `404 bot_not_found` when the session is no Bot chat session or one of its runs. Flag `kortix_bot`.',
+      ...auth,
+      request: {
+        params: sessionParams,
+        body: { content: { 'application/json': { schema: lenientBody(PostChatMessageBodySchema.shape) } }, required: true },
+      },
+      responses: { 201: json(PostChatMessageResponseSchema, 'The message'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const body = await parseBody(c, PostChatMessageBodySchema);
+      if (body instanceof Response) return body;
+      const posted = await botMessages.postAgentMessage(scope.project, scope.actor, param(c, 'sessionId'), body);
+      // Counts only. A session token is an agent: the actor path counts it for the person who started the session.
+      if (posted.created) {
+        captureActorEvent(c, {
+          workspaceId: scope.project.projectId,
+          accountId: scope.project.accountId,
+          userId: scope.actor.userId,
+          event: 'bot_message_posted',
+          dedupeKey: posted.message.message_id,
+          properties: { author: 'agent', via: 'cli', bot_kind: botKindOf(posted.agentName) },
+        });
+      }
+      return c.json({ message: posted.message }, 201);
+    }, 'read'),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/sessions/{sessionId}/chat-messages',
+      operationId: 'sessions.chatMessages.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "Read a Bot chat's DM from one of its sessions",
+      description:
+        '`kortix board history`: the whole DM of the chat the session belongs to, across every session of the chat, one page, oldest first. ' +
+        "`before` pages back by `seq`; `q` filters by text, case-insensitive. Only the session's own token: `403 bot_forbidden` for any " +
+        'other caller, `404 bot_not_found` when the session is no Bot chat session or one of its runs. Flag `kortix_bot`.',
+      ...auth,
+      request: { params: sessionParams, query: MESSAGES_QUERY_DOCS },
+      responses: { 200: json(BotMessagesResponseSchema, 'One page of the DM'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const query = messagesQuery(c);
+      if (query instanceof Response) return query;
+      return c.json(await botMessages.listSessionChatMessages(scope.project, scope.actor, param(c, 'sessionId'), query), 200);
+    }, 'read'),
+  );
+}
+
 export function registerBotRoutes(): void {
   registerBotReadRoutes();
   registerBotWriteRoutes();
   registerBotTaskRoutes();
+  registerBotMessageRoutes();
   registerRetiredBotRoutes();
 }

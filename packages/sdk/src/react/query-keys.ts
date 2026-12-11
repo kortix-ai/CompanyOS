@@ -760,6 +760,8 @@ export const qk = {
     botChat: (id: string, botId: string) => [...qk.project.bots(id), 'chat', botId] as const,
     /** `listBotRuns` — one Bot's runs. */
     botRuns: (id: string, botId: string) => [...qk.project.bots(id), 'runs', botId] as const,
+    /** `listBotMessages` — the pages of the caller's DM with one Bot (`useBotMessages`). Not under `bot`: a Bot write leaves the DM alone. */
+    botMessages: (id: string, botId: string) => [...qk.project.bots(id), 'messages', botId] as const,
     /** `listBotInbox` — one Bot's inbox; with a status, that filter of it (under the unfiltered key). */
     botInbox: (id: string, botId: string, status?: string) =>
       status

@@ -196,7 +196,13 @@ const COMMAND_HANDLERS: Record<string, RootCommandHandler> = {
   project: (rest) => import('./commands/projects.ts').then((m) => m.runProjects(rest, { olderName: true })),
   sessions: (rest) => import('./commands/sessions.ts').then((m) => m.runSessions(rest)),
   session: (rest) => import('./commands/sessions.ts').then((m) => m.runSessions(rest)),
-  chat: (rest) => import('./commands/sessions-chat.ts').then((m) => m.runSessionsChat(rest)),
+  // `kortix board post|history` is an agent's chat with a person (chat.ts). `kortix chat post|send|history` is the same command;
+  // any other first argument to `chat` is the session REPL.
+  board: (rest) => import('./commands/chat.ts').then((m) => m.runChat(rest)),
+  chat: (rest) =>
+    rest[0] === 'post' || rest[0] === 'send' || rest[0] === 'history'
+      ? import('./commands/chat.ts').then((m) => m.runChat(rest))
+      : import('./commands/sessions-chat.ts').then((m) => m.runSessionsChat(rest)),
   tui: (rest) => import('./commands/tui.ts').then((m) => m.runTui(rest)),
   t: (rest) => import('./commands/tui.ts').then((m) => m.runTui(rest)),
   files: (rest) => import('./commands/files.ts').then((m) => m.runFiles(rest)),

@@ -1,7 +1,7 @@
 'use client';
 
 import { ApiError, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
-import { qk, useBot, useBotChat, useSession } from '@kortix/sdk/react';
+import { qk, useBot, useBotChat, useBotRuns, useSession } from '@kortix/sdk/react';
 import { CaretLeftIcon, GearSixIcon, ListChecksIcon, SidebarSimpleIcon } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
@@ -25,7 +25,7 @@ import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/pan
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
 import { BotConversation } from './bot-conversation';
 import { BOT_PANEL_TABS, BotPanel, type BotPanelTab } from './bot-panel';
-import { BotSettingsModal, botSettingsPanes, type BotSettingsPane } from './bot-settings-modal';
+import { AgentEditorDialog, canOpenAgentEditorDialog, type AgentEditorRow } from '../../customize/agents/agent-editor-dialog';
 import { BotMarkTile, BotStatusDot, useBotStatusLabel } from './bot-status';
 import { MOD_KEY } from './tasks/task-model';
 
@@ -35,7 +35,7 @@ const PANEL_TAB_KEY = 'kortix:bot-panel-tab';
 /**
  * One Bot (`botId` is the agent's slug): the viewer's own one-to-one chat
  * with it (a DM), one right panel that shows either the Bot's details (Tasks,
- * Folder) or a file the chat opened, and the Bot modal the gear opens.
+ * Folder) or a file the chat opened, and the agent editor dialog the gear opens.
  * `?pane=tasks[&task=<task_id>]` opens the panel on Tasks (a task card's
  * header in the chat links there). The panel starts closed: the chat is the page. Below `xl` the open
  * panel takes the whole column; its close button brings the chat back.
@@ -277,16 +277,16 @@ interface BotLayoutState {
   setDetailsOpen: Dispatch<SetStateAction<boolean>>;
   tab: BotPanelTab;
   setTabState: Dispatch<SetStateAction<BotPanelTab>>;
-  settingsPane: BotSettingsPane | null;
-  setSettingsPane: (pane: BotSettingsPane | null) => void;
+  settingsPane: AgentEditorRow | null;
+  setSettingsPane: (pane: AgentEditorRow | null) => void;
 }
 
 function useBotLayoutState(botId: string): BotLayoutState {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [tab, setTabState] = useState<BotPanelTab>(() => readPanelTab() ?? 'tasks');
   // The settings dialog belongs to one Bot: a switch to another closes it.
-  const [settings, setSettings] = useState<{ botId: string; pane: BotSettingsPane | null }>({ botId, pane: null });
-  const setSettingsPane = useCallback((pane: BotSettingsPane | null) => setSettings({ botId, pane }), [botId]);
+  const [settings, setSettings] = useState<{ botId: string; pane: AgentEditorRow | null }>({ botId, pane: null });
+  const setSettingsPane = useCallback((pane: AgentEditorRow | null) => setSettings({ botId, pane }), [botId]);
   return { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane: settings.botId === botId ? settings.pane : null, setSettingsPane };
 }
 
@@ -294,8 +294,8 @@ function useBotLayoutState(botId: string): BotLayoutState {
  * The chat beside one right panel. The panel shows the details or a file,
  * never both: a file the chat opens takes the panel, and closing it brings
  * back the details if they were open before. The panel button and ⌘I open
- * the details, close them, or swap a file for them. The gear opens the Bot
- * modal on General (a viewer who may not configure the Bot has no gear).
+ * the details, close them, or swap a file for them. The gear opens the agent
+ * editor dialog on General (a viewer who may not configure the Bot has no gear).
  */
 function BotLayout({
   projectId,
@@ -318,9 +318,9 @@ function BotLayout({
     closeTerminal?.();
   }, [closeDetail, closeTerminal]);
   const { detailsOpen, setDetailsOpen, tab, setTabState, settingsPane, setSettingsPane } = layout;
-  const settingsPanes = botSettingsPanes(bot);
-  // The gear opens General; a viewer who may not configure the Bot has no gear.
-  const openSettings = settingsPanes.length > 0 ? () => setSettingsPane(settingsPanes[0] ?? null) : undefined;
+  const canConfigure = canOpenAgentEditorDialog(bot);
+  // The gear opens the agent editor on General; a viewer who may not configure the agent has no gear.
+  const openSettings = canConfigure ? () => setSettingsPane('general') : undefined;
   const setTab = useCallback(
     (next: BotPanelTab) => {
       setTabState(next);
@@ -457,13 +457,13 @@ function BotLayout({
           </ResizablePanel>
         </>
       ) : null}
-      {settingsPanes.length > 0 ? (
-        <BotSettingsModal
+      {canConfigure ? (
+        <AgentEditorDialog
           projectId={projectId}
           bot={bot}
-          pane={settingsPane}
-          onPaneChange={setSettingsPane}
-          onOpenChange={(open) => setSettingsPane(open ? (settingsPane ?? settingsPanes[0] ?? null) : null)}
+          row={settingsPane}
+          onRowChange={setSettingsPane}
+          onOpenChange={(open) => setSettingsPane(open ? (settingsPane ?? 'general') : null)}
         />
       ) : null}
     </ResizablePanelGroup>
@@ -471,7 +471,7 @@ function BotLayout({
 }
 
 /**
- * The Bot's mark and name, and what the Bot does now (only while it works). The name is a heading, not a control: the gear opens the Bot modal.
+ * The Bot's mark and name, and what the Bot does now (only while it works). The name is a heading, not a control: the gear opens the agent editor dialog.
  * A DM is one person and the Bot, so there are no faces, no lock and no
  * Share. At the right, in this order, all fixed: Tasks (the details panel on
  * Tasks), the gear, and the details panel button (⌘I). Tasks carries no
@@ -493,13 +493,15 @@ function BotHeader({
   tasksShown: boolean;
   onToggleDetails: () => void;
   onToggleTasks: () => void;
-  /** Opens the Bot modal; absent: the viewer cannot configure the Bot. */
+  /** Opens the agent editor dialog; absent: the viewer cannot configure the Bot. */
   onOpenSettings?: () => void;
 }) {
   const t = useTranslations('botPage');
   const statusLabel = useBotStatusLabel(bot.status);
+  // What it works on now: each task that runs (a chat's own run never settles, so it does not count). The chat's own read of the runs, shared.
+  const running = (useBotRuns(projectId, bot.bot_id).data ?? []).filter((run) => run.trigger === 'child' && run.status === 'running').length;
   // Only "working": a Bot that waits shows one "Needs you", the button with the feed's count.
-  const liveStatus = bot.status === 'working' ? statusLabel : null;
+  const liveStatus = running > 0 ? t('header.workingOn', { count: running }) : bot.status === 'working' ? statusLabel : null;
   const botsHref = uiRoutes().bots?.(projectId);
   const sidebar = useOptionalSidebar();
   return (
@@ -520,7 +522,7 @@ function BotHeader({
         <BotMarkTile bot={bot} size={21} />
         <h1 className="text-foreground min-w-0 truncate text-sm font-medium">{bot.name}</h1>
         {liveStatus ? (
-          <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
             <BotStatusDot status={bot.status} className="flex items-center" />
             {liveStatus}
           </span>
@@ -540,11 +542,10 @@ function BotHeader({
           </Button>
         </Hint>
         {onOpenSettings ? (
-          <Hint side="bottom" label={t('header.settings')}>
-            <Button variant="ghost" size="icon" aria-label={t('header.settings')} aria-haspopup="dialog" onClick={onOpenSettings}>
-              <GearSixIcon />
-            </Button>
-          </Hint>
+          <Button variant="ghost" aria-haspopup="dialog" onClick={onOpenSettings}>
+            <GearSixIcon />
+            {t('header.settings')}
+          </Button>
         ) : null}
         <Hint
           side="bottom"

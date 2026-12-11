@@ -128,6 +128,13 @@ export const TIERS: readonly CommandTier[] = [
             args: '[session-id]',
             blurb: "Talk to a session's agent (REPL or --prompt)",
           },
+          // kortix board post|history (chat.ts). kortix chat post|send|history routes to the same code.
+          {
+            name: 'board',
+            args: 'post | history',
+            blurb: "An agent's chat with a person: post to it from the agent's session, read it",
+            featureFlag: 'kortix_bot',
+          },
           {
             name: 'tasks',
             args: '[<lead>] <subcommand>',
@@ -288,7 +295,7 @@ export const TIERS: readonly CommandTier[] = [
           {
             name: 'bots',
             args: 'tasks <subcommand>',
-            blurb: 'Your tasks with your Bots: tasks ls, add, done, archive',
+            blurb: 'Your tasks with your agents: tasks ls, add, done, archive',
             featureFlag: 'kortix_bot',
           },
           {

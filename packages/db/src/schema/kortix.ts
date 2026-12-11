@@ -11879,6 +11879,13 @@ export const agentChats = kortixSchema.table(
     generation: integer('generation').default(0).notNull(),
     /** When the person last read the chat; a newer Bot reply shows as unread. */
     lastReadAt: timestamp('last_read_at', { withTimezone: true }),
+    /**
+     * The `seq` of the chat's newest stored message (`agent_chat_messages`); 0
+     * before the first. An insert takes the next one with
+     * `UPDATE ... SET last_message_seq = last_message_seq + 1 RETURNING` in the
+     * same transaction, so the row lock orders concurrent posts.
+     */
+    lastMessageSeq: bigint('last_message_seq', { mode: 'number' }).default(0).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -11971,6 +11978,49 @@ export const agentChatTasks = kortixSchema.table(
     index('idx_agent_chat_tasks_chat').on(table.chatId, table.updatedAt.desc()),
     uniqueIndex('uniq_agent_chat_tasks_session').on(table.sessionId).where(sql`${table.sessionId} IS NOT NULL`),
     index('idx_agent_chat_tasks_run').on(table.runId),
+  ],
+).enableRLS();
+
+/**
+ * Bots v1: the stored DM of one person's chat with a Bot, apart from the
+ * sessions that do the work. A `person` row is written when a prompt reaches
+ * the chat's session (idempotent on the prompt's own message id). An `agent`
+ * row is a post from `kortix board post` (`cli`) or the turn's last visible
+ * text the platform posts at turn end (`auto`). `seq` orders the chat, from 1,
+ * taken from `agent_chats.last_message_seq` in the insert's transaction.
+ */
+export const agentChatMessages = kortixSchema.table(
+  'agent_chat_messages',
+  {
+    messageId: uuid('message_id').primaryKey().defaultRandom(),
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => agentChats.chatId, { onDelete: 'cascade' }),
+    seq: bigint('seq', { mode: 'number' }).notNull(),
+    /** `person` or `agent`. */
+    author: text('author').notNull(),
+    /** The person who wrote a `person` row. Null for an `agent` row. */
+    userId: uuid('user_id'),
+    /** The session the message reached (person) or came from (agent). */
+    sessionId: text('session_id'),
+    /** The chat run of that session, when it has one. */
+    runId: uuid('run_id'),
+    /** The task whose session posted it. */
+    taskId: uuid('task_id'),
+    text: text('text').notNull(),
+    /** Files the message carries: `[{ path, kind }]`. */
+    files: jsonb('files').$type<{ path: string; kind: string }[]>().default(sql`'[]'::jsonb`).notNull(),
+    /** `person` (a prompt), `cli` (`kortix board post`) or `auto` (the turn-end post). */
+    source: text('source').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('agent_chat_messages_author_check', sql`${table.author} in ('person', 'agent')`),
+    check('agent_chat_messages_source_check', sql`${table.source} in ('person', 'cli', 'auto')`),
+    // The chat's order, the page read (`seq < before`, newest first) and the next-seq guard.
+    uniqueIndex('uniq_agent_chat_messages_seq').on(table.chatId, table.seq),
+    // A session's rows by session id, for the session-log purge.
+    index('idx_agent_chat_messages_session').on(table.sessionId).where(sql`${table.sessionId} IS NOT NULL`),
   ],
 ).enableRLS();
 

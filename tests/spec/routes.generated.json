@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2070,
-  "aliases": 822,
+  "count": 2076,
+  "aliases": 825,
   "routes": [
     {
       "method": "GET",
@@ -3196,6 +3196,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/bots/:botId/messages",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/messages"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/bots/:botId/read",
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/read"
@@ -4884,6 +4889,16 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/browser/takeover",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/browser/takeover"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-messages",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-messages",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
     },
     {
       "method": "POST",
@@ -6620,6 +6635,10 @@
     {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/messages"
     },
     {
       "method": "POST",
@@ -8456,6 +8475,14 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/browser/takeover"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
     },
     {
       "method": "POST",

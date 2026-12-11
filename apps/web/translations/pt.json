@@ -1441,8 +1441,8 @@
           "description": "Os agentes recebem números de telefone na Telnyx: enviam SMS, fazem ligações e falam ao vivo, e as pessoas os contatam por SMS ou ligação. Em desenvolvimento."
         },
         "kortix_bot": {
-          "name": "Kortix Bot",
-          "description": "Uma página de Bots abaixo de Início na barra lateral. Cada pessoa conversa em privado com um bot. O bot trabalha em segundo plano, pergunta quando precisa de você e traz o resultado."
+          "name": "Agentes",
+          "description": "Uma página de Agentes abaixo de Início na barra lateral. Cada pessoa conversa em privado com um agente. O agente trabalha em segundo plano, pergunta quando precisa de você e traz o resultado."
         },
         "library": {
           "name": "Library",
@@ -1782,7 +1782,7 @@
       "loadError": "Não foi possível carregar esta lista",
       "searchGoals": "Buscar metas",
       "noMatches": "Nenhum resultado",
-      "bot": "Bots"
+      "bot": "Agentes"
     },
     "customize": "Personalizar",
     "sessions": "Sessões",
@@ -2084,7 +2084,7 @@
     },
     "tasks": "Tarefas",
     "tasksCount": "Tarefas, {count} aguardando",
-    "botTemplates": "Modelos de bots"
+    "botTemplates": "Modelos de agentes"
   },
   "dashboard": {
     "title": "Painel",
@@ -21659,8 +21659,7 @@
       "textba98740fde39": "Uso da assinatura do ChatGPT",
       "text856bf8853b69": "Uso da assinatura do Claude",
       "text116cd3982a9b": "Objetivos",
-      "textf17c0acbd8e5": "Bots",
-      "textb9956d5895ce": "bots bot assistant teammate chat point of contact",
+      "textb9956d5895ce": "agents agent all agents bots bot assistant teammate chat needs you sessions point of contact",
       "textb0571ad96905": "objetivos objetivo metas resultados",
       "text20d55e8c3373": "Cancelando",
       "text3bd428ea044b": "Código de créditos criado",
@@ -22551,8 +22550,8 @@
       },
       "channels": {
         "name": "Canais",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord, e-mail, telefone e iMessage continuam funcionando. As mensagens passam pelo serviço que você conecta: onde ele as guarda depende desse serviço e do seu plano com ele. As caixas de e-mail e os números de telefone do Kortix funcionam nos Estados Unidos. O Kortix Bot no iMessage também funciona nos Estados Unidos.",
-        "open": "As mensagens passam pelo serviço que você conecta: onde ele as guarda depende desse serviço e do seu plano com ele. As caixas de e-mail e os números de telefone do Kortix funcionam nos Estados Unidos. O Kortix Bot no iMessage também funciona nos Estados Unidos."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, e-mail, telefone e iMessage continuam funcionando. As mensagens passam pelo serviço que você conecta: onde ele as guarda depende desse serviço e do seu plano com ele. As caixas de e-mail e os números de telefone do Kortix funcionam nos Estados Unidos. O iMessage com os agentes do Kortix também funciona nos Estados Unidos.",
+        "open": "As mensagens passam pelo serviço que você conecta: onde ele as guarda depende desse serviço e do seu plano com ele. As caixas de e-mail e os números de telefone do Kortix funcionam nos Estados Unidos. O iMessage com os agentes do Kortix também funciona nos Estados Unidos."
       },
       "web_search": {
         "name": "Busca na web",
@@ -25896,6 +25895,133 @@
       "jsonSet": "JSON · definido"
     }
   },
+  "agentSettings": {
+    "nav": {
+      "label": "Configurações do agente",
+      "groups": {
+        "agent": "Agente",
+        "reach": "Alcance",
+        "work": "Trabalho",
+        "boundary": "Limites"
+      },
+      "rows": {
+        "general": "Geral",
+        "instructions": "Instruções",
+        "model": "Modelo",
+        "people": "Pessoas",
+        "channels": "Canais",
+        "triggers": "Gatilhos",
+        "connections": "Conexões",
+        "apps": "Apps",
+        "files": "Arquivos",
+        "secrets": "Segredos",
+        "identity": "Identidade",
+        "kortix": "No Kortix",
+        "advanced": "Avançado"
+      }
+    },
+    "meta": {
+      "default": "Padrão",
+      "all": "Todos",
+      "none": "Nenhum",
+      "on": "Ativado",
+      "off": "Desativado",
+      "drives": "Drives",
+      "ofTotal": "{count} de {total}"
+    },
+    "general": {
+      "edit": "Editar",
+      "done": "Concluído",
+      "name": "Nome",
+      "namePlaceholder": "Nome do agente",
+      "nameRequired": "O nome é obrigatório",
+      "description": "Descrição",
+      "descriptionPlaceholder": "O que este agente faz, em uma linha",
+      "addDescription": "Adicionar uma descrição",
+      "noDescription": "Sem descrição",
+      "personal": "Agente pessoal",
+      "team": "Agente da equipe",
+      "ownedByYou": "É seu",
+      "inSidebar": "Na barra lateral",
+      "inSidebarFor": "Na barra lateral de {count, plural, one {# pessoa} other {# pessoas}}",
+      "defaultAgent": "Agente padrão",
+      "off": "Desativado",
+      "builtinNote": "A Kortix gerencia as instruções e o modelo de {name}.",
+      "whereTitle": "Onde ele responde",
+      "kortixChat": "Chat do Kortix",
+      "kortixChatSidebar": "Barra lateral e compositor",
+      "kortixChatComposer": "Compositor",
+      "noChannels": "Ainda não há canais",
+      "instructionsTitle": "Instruções",
+      "noInstructions": "Ainda não há instruções",
+      "instructionsUnavailable": "Não foi possível ler o arquivo de instruções. Tente novamente mais tarde.",
+      "usesTitle": "O que ele pode usar"
+    },
+    "people": {
+      "manage": "Gerenciar acesso",
+      "personalTitle": "Pessoal",
+      "personalHint": "{name} não está compartilhado com o espaço de trabalho. Só as pessoas com acesso podem usá-lo, cada uma no seu próprio chat.",
+      "shareWithWorkspace": "Compartilhar com o workspace",
+      "shareTitle": "Compartilhar {name} com o workspace?",
+      "shareDescription": "Todos no workspace podem usar {name}, cada um no próprio chat. Ele passa a ser um agente da equipe.",
+      "share": "Compartilhar",
+      "shared": "{name} agora é um agente da equipe",
+      "shareFailed": "Não foi possível compartilhar o agente",
+      "teamTitle": "Agente da equipe",
+      "teamHint": "Quem tem acesso a {name} pode usá-lo, cada um no próprio chat.",
+      "ownedHint": "{name} é seu. Quem tem acesso a {name} pode usá-lo, cada um no próprio chat.",
+      "grantsTitle": "Quem pode usar",
+      "grantsHint": "As pessoas com acesso a {name} podem usá-lo, cada uma no próprio chat.",
+      "grantsCount": "Acesso para {count, plural, =0 {ninguém ainda} one {# pessoa ou grupo} other {# pessoas ou grupos}}. Cada um tem o próprio chat com {name}."
+    },
+    "identity": {
+      "failed": "Não foi possível alterar a configuração",
+      "followsWorkspace": "Cofre, Cartão de pagamento e Contas do navegador seguem as configurações do workspace até você alterar um deles aqui.",
+      "vault": {
+        "title": "Cofre",
+        "hint": "Guarda e usa as próprias senhas e chaves."
+      },
+      "payments": {
+        "title": "Cartão de pagamento",
+        "hint": "Paga com um cartão que alguém compartilhou com ele."
+      },
+      "browser": {
+        "title": "Contas do navegador",
+        "hint": "Entra e trabalha em um navegador na nuvem."
+      },
+      "drive": {
+        "title": "Pasta do Drive",
+        "hint": "A pasta própria dele no Drive, em /drives/agent nas sessões dele."
+      }
+    },
+    "folder": {
+      "title": "Pasta própria",
+      "hint": "Os arquivos e notas dele. As sessões dele a veem em /drives/agent.",
+      "pathHint": "Onde a pasta fica no Drive",
+      "open": "Abrir pasta",
+      "failed": "Não foi possível alterar a configuração da pasta"
+    },
+    "linkOut": {
+      "triggers": "Os gatilhos que iniciam {name} abrem na página completa de configurações dele.",
+      "apps": "Quais apps do Kortix {name} pode abrir é definido na página completa de configurações dele.",
+      "open": "Abrir"
+    },
+    "advanced": {
+      "sharedDefaults": "As configurações iniciais de todo agente ficam em <link>Padrões compartilhados</link>."
+    },
+    "dialog": {
+      "title": "Configurações de {name}",
+      "close": "Fechar",
+      "openFullPage": "Abrir página completa",
+      "saved": "{name} salvo",
+      "saveFailed": "Não foi possível salvar {name}",
+      "discardTitle": "Descartar as alterações?",
+      "discardDescription": "Suas alterações em {name} não foram salvas.",
+      "discard": "Descartar",
+      "loadError": "Não foi possível carregar as configurações de {name}",
+      "retry": "Tentar novamente"
+    }
+  },
   "turnShare": {
     "shareResponse": "Compartilhar resposta",
     "whatToInclude": "O que incluir",
@@ -28694,7 +28820,7 @@
       "members": "Membros",
       "review": "Revisão",
       "setup": "Concluir a configuração",
-      "bots": "Bots"
+      "bots": "Agentes"
     },
     "sections": {
       "agents": "Agentes",
@@ -29201,20 +29327,16 @@
     "trigger": "Gatilho"
   },
   "botPage": {
-    "title": "Bots",
-    "description": "Um bot trabalha em segundo plano e traz o resultado para você.",
-    "newBot": "Novo bot",
-    "emptyTitle": "Nenhum bot ainda",
-    "emptyDescription": "Os bots que você criar aparecerão aqui.",
-    "pickTitle": "Escolha um bot",
+    "title": "Agentes",
+    "description": "Um agente trabalha em segundo plano e traz o resultado para você.",
+    "newBot": "Novo agente",
     "pickDescription": "Seu chat privado com ele abre aqui.",
-    "loadFailed": "Não foi possível carregar os bots",
-    "loadFailedDescription": "Os bots continuam trabalhando em segundo plano.",
-    "botLoadFailed": "Não foi possível carregar este bot",
-    "botLoadFailedDescription": "O bot continua trabalhando em segundo plano.",
-    "notFoundTitle": "Este bot não existe mais",
+    "loadFailed": "Não foi possível carregar os agentes",
+    "botLoadFailed": "Não foi possível carregar este agente",
+    "botLoadFailedDescription": "O agente continua trabalhando em segundo plano.",
+    "notFoundTitle": "Este agente não existe mais",
     "notFoundDescription": "Foi removido ou você não pode usá-lo.",
-    "backToBots": "Voltar aos bots",
+    "backToBots": "Voltar aos agentes",
     "tryAgain": "Tentar novamente",
     "archivedGroup": "Arquivados",
     "status": {
@@ -29223,32 +29345,31 @@
       "archived": "Arquivado"
     },
     "create": {
-      "title": "Novo bot",
-      "description": "Um bot trabalha em segundo plano e traz o resultado para você.",
+      "title": "Novo agente",
+      "description": "Um agente trabalha em segundo plano e traz o resultado para você.",
       "nameLabel": "Nome",
       "namePlaceholder": "Notas de versão",
       "nameRequired": "O nome é obrigatório",
       "instructionsLabel": "Instruções",
-      "instructionsPlaceholder": "Deixe em branco e o bot deduz a função pelo nome",
+      "instructionsPlaceholder": "Deixe em branco e o agente deduz a função pelo nome",
       "visibilityLabel": "Quem pode usar",
       "visibilityPrivate": "Só eu",
       "visibilityWorkspace": "Todos no workspace",
-      "submit": "Criar bot",
+      "submit": "Criar agente",
       "cancel": "Cancelar",
-      "created": "Bot criado",
-      "failed": "Não foi possível criar o bot. Tente novamente.",
+      "created": "Agente criado",
+      "failed": "Não foi possível criar o agente. Tente novamente.",
       "descriptionLabel": "Descrição",
       "descriptionPlaceholder": "Uma linha sobre o que ele faz",
-      "pickTitle": "O que seu bot deve fazer?",
+      "pickTitle": "O que seu agente deve fazer?",
       "pickDescription": "Comece com um modelo ou do zero. Você pode editar tudo na próxima etapa.",
       "searchPlaceholder": "Pesquisar modelos",
       "clearSearch": "Limpar pesquisa",
       "templatesLabel": "Modelos",
       "scratchName": "Começar do zero",
       "scratchTagline": "Um nome basta para começar",
-      "scratchDescription": "Um bot vazio. Dê um nome a ele e adicione instruções agora ou depois.",
+      "scratchDescription": "Um agente vazio. Dê um nome a ele e adicione instruções agora ou depois.",
       "previewInstructions": "Instruções",
-      "previewScratch": "Nenhuma. O bot deduz a função pelo nome. Adicione instruções agora ou a qualquer momento nas configurações dele.",
       "noMatch": "Nenhum modelo corresponde à sua pesquisa",
       "continue": "Continuar",
       "back": "Voltar",
@@ -29259,14 +29380,14 @@
         "operations": "Operações"
       },
       "showAll": "Mostrar todos os modelos",
-      "customTitle": "Um bot só seu"
+      "customTitle": "Um agente só seu"
     },
     "chat": {
       "privateHint": "Chat privado. Só você vê.",
       "placeholder": "Mensagem para {name}",
       "openFailed": "Não foi possível abrir o chat",
-      "openFailedDescription": "O bot mantém seu trabalho e sua memória.",
-      "startFailed": "Não foi possível iniciar o bot",
+      "openFailedDescription": "O agente mantém seu trabalho e sua memória.",
+      "startFailed": "Não foi possível iniciar o agente",
       "newMessages": "Novas mensagens",
       "earlier": "Mostrar mensagens anteriores",
       "today": "Hoje {time}",
@@ -29295,7 +29416,7 @@
       "notSent": "Não enviado",
       "retry": "Tentar de novo",
       "reattachToRetry": "Anexe o arquivo de novo para tentar outra vez",
-      "noAccessLine": "Você não pode mais conversar com este bot.",
+      "noAccessLine": "Você não pode mais conversar com este agente.",
       "sendFailed": "Não foi possível enviar a mensagem",
       "reply": "Responder",
       "replyingTo": "Respondendo a {name}",
@@ -29314,7 +29435,9 @@
       "remindTomorrow": "Amanhã",
       "remindPrompt": "Lembre-me de: {text}",
       "reminderSet": "Lembrete definido para {time}",
-      "reminderFailed": "O lembrete não foi criado"
+      "reminderFailed": "O lembrete não foi criado",
+      "postedCaption": "{name} · publicou {age}",
+      "postWriting": "{name} · escrevendo"
     },
     "panel": {
       "label": "Detalhes de {name}",
@@ -29323,7 +29446,6 @@
       "unsaved": "Alterações não salvas",
       "discard": "Descartar",
       "save": "Salvar",
-      "saveFailed": "Não foi possível salvar o bot",
       "browser": "Navegador",
       "files": "Arquivos",
       "terminal": "Terminal"
@@ -29359,7 +29481,6 @@
       "showLess": "Mostrar menos"
     },
     "settings": {
-      "instructionsPlaceholder": "Como este bot deve trabalhar. Ele segue isso em cada chat e execução.",
       "agentDefault": "Padrão do workspace",
       "memory": "Memória",
       "memoryMine": "Só você",
@@ -29371,20 +29492,11 @@
       "removeLabel": "Remover de #{channel}",
       "channelAdded": "Adicionado a #{channel}",
       "channelRemoved": "Removido de #{channel}",
-      "channelAddFailed": "Não foi possível adicionar o bot a #{channel}",
-      "channelRemoveFailed": "Não foi possível remover o bot de #{channel}",
       "undo": "Desfazer",
-      "archiveLabel": "Arquivar bot",
       "archiveButton": "Arquivar…",
       "archive": "Arquivar",
       "archiveTitle": "Arquivar {name}?",
-      "archiveDescription": "{name} para de trabalhar e sai da lista de bots. Quem pode configurá-lo pode desarquivá-lo.",
-      "archived": "Bot arquivado",
-      "archiveFailed": "Não foi possível arquivar o bot",
-      "unarchiveLabel": "Desarquivar bot",
       "unarchive": "Desarquivar",
-      "unarchived": "Bot desarquivado",
-      "unarchiveFailed": "Não foi possível desarquivar o bot",
       "instructions": "Instruções",
       "memoryShared": "Compartilhada",
       "memorySharedHint": "Todos que usam {name} leem isto. Quem o gerencia pode alterar.",
@@ -29397,15 +29509,11 @@
       "memoryRemember": "Lembrar",
       "memoryFailure": {
         "secret": "Isso parece um segredo. Remova e salve.",
-        "readOnly": "Este bot está arquivado. A memória é somente leitura.",
-        "forbidden": "Só quem gerencia este bot pode alterar a memória compartilhada.",
         "failed": "Não foi salvo. Tente de novo."
       },
       "agent": "Agente",
       "agentFailed": "Não foi possível alterar o agente",
       "accessLocked": "Só o dono e quem gerencia este workspace podem alterar isto.",
-      "accessFailed": "Não foi possível alterar quem usa o bot",
-      "bot": "Bot",
       "people": "Pessoas",
       "invitePeople": "Convidar pessoas",
       "editPeople": "Editar pessoas",
@@ -29458,32 +29566,31 @@
     },
     "startFromTemplate": "Ou comece com um modelo",
     "sidebar": {
-      "search": "Pesquisar bots",
-      "noMatch": "Nenhum bot corresponde",
-      "empty": "Ainda não há bots",
-      "loadFailed": "Não foi possível carregar os bots",
+      "search": "Pesquisar agentes",
+      "noMatch": "Nenhum agente corresponde",
+      "empty": "Ainda não há agentes",
+      "loadFailed": "Não foi possível carregar os agentes",
       "archived": "Arquivados",
-      "allBots": "Todos os bots",
+      "allBots": "Todos os agentes",
       "showArchived": "Mostrar arquivados"
     },
     "home": {
-      "emptyTitle": "Seu primeiro bot",
-      "emptyDescription": "Um bot trabalha em segundo plano e traz o resultado.",
       "templates": "Começar com um modelo",
-      "loadFailed": "Não foi possível carregar os bots",
-      "loadFailedDescription": "Os bots continuam trabalhando em segundo plano.",
+      "loadFailed": "Não foi possível carregar os agentes",
+      "loadFailedDescription": "Os agentes continuam trabalhando em segundo plano.",
       "groups": {
         "needsYou": "Precisa de você",
         "working": "Trabalhando",
         "idle": "Ocioso",
         "archived": "Arquivados"
       },
-      "search": "Pesquisar bots"
+      "search": "Pesquisar agentes"
     },
     "header": {
       "settings": "Configurações",
       "archived": "Arquivado",
-      "textFromPhone": "Escreva pelo telefone"
+      "textFromPhone": "Escreva pelo telefone",
+      "workingOn": "Trabalhando em {count, plural, one {# coisa} other {# coisas}}"
     },
     "apps": {
       "search": "Buscar apps",
@@ -29491,24 +29598,19 @@
       "empty": "Nenhum app conectado neste workspace",
       "connect": "Conectar apps",
       "loadFailed": "Os apps não carregaram",
-      "failed": "Não foi possível alterar os apps do bot",
       "lockedNote": "Apps que o agente {agent} não pode usar ficam desligados.",
-      "applyNote": "As alterações valem para os chats deste bot e para o trabalho que ele iniciar depois.",
       "editAgent": "Editar agente"
     },
     "details": {
       "nameLabel": "Nome",
       "descriptionLabel": "Descrição",
-      "descriptionPlaceholder": "O que este bot faz, em uma linha",
-      "nameRequired": "O nome é obrigatório",
-      "failed": "Não foi possível salvar o bot"
+      "nameRequired": "O nome é obrigatório"
     },
     "media": {
       "empty": "{name} ainda não compartilhou nada",
       "openLink": "Abrir {name} em uma nova aba"
     },
     "modal": {
-      "title": "Configurações do bot",
       "close": "Fechar",
       "navGeneral": "Geral",
       "groupAccess": "Acesso",
@@ -29528,7 +29630,6 @@
       "appsSubtitle": "Desative um app para que {name} não o use.",
       "channelsEmptyDescription": "Adicione {name} a um canal para trabalhar lá com os membros.",
       "everyoneHint": "Todos neste workspace podem usar {name} e escrever no chat dele.",
-      "agentRowHint": "As configurações dele definem quais apps este bot pode usar.",
       "memoryEmptyShared": "{name} salva aqui o que aprende enquanto trabalha.",
       "memoryEmptyMine": "O que {name} guarda sobre você aparece aqui.",
       "memoryPages": "Páginas de memória",
@@ -29555,14 +29656,14 @@
     },
     "viewTemplates": "Ver modelos",
     "templates": {
-      "title": "Modelos de bots",
-      "fact": "{count, plural, one {# modelo} other {# modelos}}. Cada um preenche o nome, a descrição e as instruções de um bot novo.",
+      "title": "Modelos de agentes",
+      "fact": "{count, plural, one {# modelo} other {# modelos}}. Cada um preenche o nome, a descrição e as instruções de um agente novo.",
       "categories": "Categorias",
       "all": "Todos",
       "featured": "Destaques",
       "allTemplates": "Todos os modelos",
       "create": "Usar modelo",
-      "createFrom": "Criar um bot a partir de {name}"
+      "createFrom": "Criar um agente a partir de {name}"
     },
     "tasks": {
       "app": "App ao vivo",
@@ -29577,7 +29678,9 @@
       },
       "open": "Abrir a tarefa {title}, {status}",
       "planning": "Planejando as etapas…",
-      "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}"
+      "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}",
+      "stepOf": "Etapa {current} de {total}",
+      "openWorkingSession": "Abrir sessão de trabalho"
     }
   },
   "botTasks": {
@@ -29620,18 +29723,18 @@
     "add": {
       "label": "Adicionar uma tarefa",
       "placeholder": "Adicione uma tarefa e {bot} começa nela",
-      "yourBot": "seu Bot",
-      "botPicker": "Escolher o Bot",
-      "botPicked": "Bot: {bot}. Escolher outro",
-      "botSearch": "Buscar Bots"
+      "yourBot": "seu agente",
+      "botPicker": "Escolher o agente",
+      "botPicked": "Agente: {bot}. Escolher outro",
+      "botSearch": "Buscar agentes"
     },
     "filter": {
-      "label": "Mostrar as tarefas de um Bot",
-      "all": "Todos os Bots"
+      "label": "Mostrar as tarefas de um agente",
+      "all": "Todos os agentes"
     },
     "empty": {
       "title": "Ainda não há tarefas",
-      "description": "As tarefas que seus Bots assumem aparecem aqui.",
+      "description": "As tarefas que seus agentes assumem aparecem aqui.",
       "action": "Adicionar uma tarefa"
     },
     "emptyScheduled": {
@@ -30063,7 +30166,6 @@
   },
   "bots": {
     "nav": {
-      "title": "Bots",
       "you": "Você: {text}",
       "unread": "Não lido",
       "working": "Trabalhando",
@@ -30076,30 +30178,30 @@
       "untitledTask": "Tarefa sem título"
     },
     "home": {
-      "title": "Todos os bots",
-      "tabs": "Grupos de bots",
+      "title": "Todos os agentes",
+      "tabs": "Grupos de agentes",
       "personal": "Pessoais",
       "team": "Equipe",
-      "createBot": "Novo bot",
+      "createBot": "Novo agente",
       "needsYou": "Precisa de você",
       "sessions": "Tarefas",
-      "emptyPersonalTitle": "Ainda não há bots pessoais",
-      "emptyPersonalDescription": "Crie um bot que só você pode usar.",
-      "emptyTeamTitle": "Ainda não há bots da equipe",
-      "emptyTeamDescription": "Os bots compartilhados com o workspace aparecem aqui.",
-      "activityLoadFailed": "Não foi possível carregar a atividade dos Bots",
+      "emptyPersonalTitle": "Ainda não há agentes pessoais",
+      "emptyPersonalDescription": "Crie um agente que só você pode usar.",
+      "emptyTeamTitle": "Ainda não há agentes da equipe",
+      "emptyTeamDescription": "Os agentes compartilhados com o workspace aparecem aqui.",
+      "activityLoadFailed": "Não foi possível carregar a atividade dos agentes",
       "tasksNeedYou": "{count, plural, one {# tarefa precisa de você} other {# tarefas precisam de você}}",
       "openTasks": "Abrir Tarefas"
     },
     "create": {
-      "nameTaken": "Outro bot ou agente já tem este nome. Escolha outro.",
+      "nameTaken": "Outro agente já tem este nome. Escolha outro.",
       "personal": "Só você",
       "team": "Todos no workspace"
     },
     "page": {
       "files": {
         "tab": "Pasta",
-        "label": "Arquivos do bot",
+        "label": "Arquivos do agente",
         "off": "A pasta de {name} está desligada. Ligue-a nas configurações dele.",
         "loadFailed": "Os arquivos não carregaram",
         "empty": "{name} ainda não salvou nenhum arquivo.",
@@ -30108,7 +30210,6 @@
       }
     },
     "modal": {
-      "saveFailed": "Não foi possível salvar o bot",
       "color": "Cor",
       "colorHint": "A cor dele em seletores e listas.",
       "colorNone": "Sem cor",
@@ -30124,7 +30225,6 @@
       "model": "Modelo",
       "modelDefault": "Padrão do workspace",
       "modelDefaultHint": "Segue o padrão do workspace",
-      "modelPinned": "Fixado para este bot",
       "modelUseDefault": "Usar padrão",
       "builtinNote": "A Kortix gerencia as instruções e o modelo de {name}.",
       "nav": {
@@ -30146,11 +30246,7 @@
         "personalHint": "{name} não está compartilhado com o espaço de trabalho. Só as pessoas com acesso podem usá-lo, cada uma no seu próprio chat.",
         "shareWithWorkspace": "Compartilhar com o workspace",
         "shareTitle": "Compartilhar {name} com o workspace?",
-        "shareDescription": "Todos no workspace podem usar {name}, cada um no próprio chat. Ele vira um bot do time.",
         "share": "Compartilhar",
-        "shared": "{name} agora é um bot do time",
-        "shareFailed": "Não foi possível compartilhar o bot",
-        "teamTitle": "Bot do time",
         "teamHint": "Quem tem acesso a {name} pode usá-lo, cada um no próprio chat.",
         "ownedHint": "{name} é seu. Quem tem acesso a {name} pode usá-lo, cada um no próprio chat.",
         "manage": "Gerenciar acesso"
@@ -30180,7 +30276,6 @@
         }
       },
       "apps": {
-        "readOnly": "Só quem pode editar agentes muda os apps de um bot.",
         "allNote": "Apps conectados depois também ficam ligados para {name}.",
         "listNote": "Apps conectados depois ficam desligados para {name} até você ligá-los."
       }

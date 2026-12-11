@@ -70,7 +70,7 @@ export class AgentBotPassthroughError extends Error {
   }
 }
 
-export const botNotFound = () => new AgentBotError(404, 'bot_not_found', 'Bot not found.');
+export const botNotFound = () => new AgentBotError(404, 'bot_not_found', 'Agent not found.');
 export const botForbidden = (message: string) => new AgentBotError(403, 'bot_forbidden', message);
 export const botInvalid = (message: string) => new AgentBotError(400, 'bot_invalid', message);
 export const botTaskNotFound = () => new AgentBotError(404, 'bot_task_not_found', 'Task not found.');

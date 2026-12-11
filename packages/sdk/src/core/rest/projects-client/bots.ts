@@ -364,6 +364,83 @@ export async function listAllBotRuns(projectId: string): Promise<BotRun[]> {
   ).runs;
 }
 
+/*
+ * Bot chat messages (flag `kortix_bot`): the stored DM of the caller's chat
+ * with a Bot, apart from the sessions that do the work. A `person` message is
+ * stored when a prompt reaches the chat session (web, mobile and CLI alike).
+ * An `agent` message is a post: `kortix board post` from the chat session or
+ * one of its task sessions (`cli`), or the turn-end post of a chat session
+ * turn (`auto`), which carries the turn's last visible text. `seq` orders one
+ * chat, from 1, across every session the chat has had.
+ */
+
+/** `person`: a prompt the person sent. `agent`: a post of the Bot. */
+export type BotMessageAuthor = 'person' | 'agent';
+/** `person`: a prompt the person sent. `cli`: `kortix board post`. `auto`: the turn-end post. */
+export type BotMessageSource = 'person' | 'cli' | 'auto';
+
+/** A file a message carries: a path in the workspace of the session that posted it. */
+export interface BotMessageFile {
+  path: string;
+  kind: string;
+}
+
+/** One message of the DM. */
+export interface BotMessage {
+  message_id: string;
+  chat_id: string;
+  /** The message's place in its chat, from 1. */
+  seq: number;
+  author: BotMessageAuthor;
+  /** The person who wrote a `person` message; null for an `agent` message. */
+  user_id: string | null;
+  /** The session the message reached (person) or came from (agent); null when none. */
+  session_id: string | null;
+  /** The chat run of that session; null when it has none. */
+  run_id: string | null;
+  /** The task whose session posted it; null when none. */
+  task_id: string | null;
+  /** Markdown. */
+  text: string;
+  files: BotMessageFile[];
+  source: BotMessageSource;
+  /** ISO 8601. */
+  created_at: string;
+}
+
+/** One page of the DM: the newest messages before `before`, oldest first. */
+export interface BotMessagesResponse {
+  messages: BotMessage[];
+  /** Older messages exist: ask again with `before` = the first message's `seq`. */
+  has_more: boolean;
+}
+
+/** `before`: only messages with a lower `seq`. `limit`: 1–200, the server's default 50. `q`: only messages whose text contains it, case-insensitive. */
+export interface BotMessageListOptions {
+  before?: number;
+  limit?: number;
+  q?: string;
+}
+
+/**
+ * One page of the caller's DM with a Bot (`access.use`): the newest messages,
+ * or the ones before `options.before`, oldest first. Rejects with an
+ * `ApiError` 404 `bot_not_found` when the flag is off or the caller has no
+ * chat with the Bot.
+ */
+export async function listBotMessages(projectId: string, botId: string, options?: BotMessageListOptions): Promise<BotMessagesResponse> {
+  const params = new URLSearchParams();
+  if (options?.before !== undefined) params.set('before', String(options.before));
+  if (options?.limit !== undefined) params.set('limit', String(options.limit));
+  if (options?.q) params.set('q', options.q);
+  const query = params.toString();
+  return unwrap(
+    // The caller decides what a refusal means (a host draws the chat without its DM): no toast here.
+    await backendApi.get<BotMessagesResponse>(`${botPath(projectId, botId)}/messages${query ? `?${query}` : ''}`, { showErrors: false }),
+    'Bot messages request failed',
+  );
+}
+
 /**
  * The inbox items the caller can see, optionally only `open` or `resolved` ones.
  * @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. Read `getNeedsYou`.

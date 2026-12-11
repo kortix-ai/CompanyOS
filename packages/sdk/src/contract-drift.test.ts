@@ -130,6 +130,11 @@ import type {
   BotTaskStatus,
   BotTaskUpdateInput,
   BotTaskView,
+  BotMessage,
+  BotMessageAuthor,
+  BotMessageListOptions,
+  BotMessageSource,
+  BotMessagesResponse,
 } from './core/rest/projects-client/bots';
 import type { NeedsYouItem, NeedsYouKind, NeedsYouResponse } from './core/rest/projects-client/needs-you';
 
@@ -271,6 +276,21 @@ export function contractDrift(): void {
   fits<NeedsYouResponse>(wire<C.NeedsYouResponse>());
   noPhantom<NoPhantom<NeedsYouResponse, C.NeedsYouResponse>>();
   noPhantom<NoPhantom<C.NeedsYouResponse, NeedsYouResponse>>();
+  // Bot chat messages (flag `kortix_bot`): the stored DM, both ways; the list options are the query's keys.
+  fits<BotMessageAuthor>(wire<C.BotMessageAuthor>());
+  fits<C.BotMessageAuthor>(wire<BotMessageAuthor>());
+  fits<BotMessageSource>(wire<C.BotMessageSource>());
+  fits<C.BotMessageSource>(wire<BotMessageSource>());
+  fits<BotMessage>(wire<C.BotMessage>());
+  fits<C.BotMessage>(wire<BotMessage>());
+  noPhantom<NoPhantom<BotMessage, C.BotMessage>>();
+  noPhantom<NoPhantom<C.BotMessage, BotMessage>>();
+  fits<BotMessagesResponse>(wire<C.BotMessagesResponse>());
+  noPhantom<NoPhantom<BotMessagesResponse, C.BotMessagesResponse>>();
+  noPhantom<NoPhantom<C.BotMessagesResponse, BotMessagesResponse>>();
+  fits<Partial<C.BotMessagesQuery>>(wire<BotMessageListOptions>());
+  noPhantom<NoPhantom<BotMessageListOptions, C.BotMessagesQuery>>();
+  noPhantom<NoPhantom<C.BotMessagesQuery, BotMessageListOptions>>();
   // Bot tasks (flag `kortix_bot`): every record both ways, the inputs the way the SDK sends them.
   fits<BotTaskStatus>(wire<C.BotTaskStatus>());
   fits<C.BotTaskStatus>(wire<BotTaskStatus>());

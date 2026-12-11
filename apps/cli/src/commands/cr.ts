@@ -77,9 +77,11 @@ Subcommands:
                                          /Agents/scout.yaml. --json prints
                                          {suggestions, next_cursor}.
   show <cr> [--json]                     Show one CR's metadata; for a person's
-                                         suggestion, its revision.
+                                         suggestion, its revision (review it
+                                         with diff).
   diff <cr> [--no-color] [--json]        Show the CR's unified diff; for a
-                                         person's suggestion, its revision.
+                                         person's suggestion, the revision shown
+                                         and the merge that accepts it.
   open --head <ver> [--base <ver>]       Open a new CR.
        --title "<text>" [--description "<text>"]
        [--session <id>]                  Prints what happens to it next.
@@ -96,10 +98,10 @@ Subcommands:
                                          Merging a suggestion accepts it: it needs
                                          write on every path it changes. For a
                                          person's suggestion, --revision names the
-                                         revision you read (show, diff and
-                                         ls --suggestions print it): one its author
-                                         changed since is refused. A workspace with
-                                         path access requires it (exit 2).
+                                         revision kortix cr diff printed when you
+                                         reviewed it: one its author changed since
+                                         is refused. A workspace with path access
+                                         requires it (exit 2).
   revert <cr> [--allow-secrets]          Undo a merged CR: one new commit on its
          [--json]                        base branch takes back what the merge
                                          brought in; later commits stay. Needs
@@ -475,7 +477,7 @@ async function crShow(ref: string | undefined, opts: CtxOpts, json = false): Pro
   process.stdout.write(`  ${C.dim}Base ${C.reset}${base}\n`);
   process.stdout.write(`  ${C.dim}Opened ${C.reset}${relativeTime(cr.created_at)}\n`);
   process.stdout.write(`  ${C.dim}URL ${C.reset}${url}\n`);
-  printSuggestionRevision(cr);
+  printSuggestionRevision(cr, 'metadata');
   if (cr.merged_at) {
     const m = cr.merge_commit_sha?.slice(0, 7);
     process.stdout.write(

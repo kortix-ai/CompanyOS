@@ -13,13 +13,15 @@
  * 2). The member's `kortix cr merge --revision 2` is refused (exit 1).
  * OWNER's merge with revision 1, the one listed before the join, is refused
  * (`suggestion_changed`, exit 1); without `--revision` it stops (exit 2);
- * `kortix cr show` prints revision 2 and `--revision 2` accepts it. `kortix
- * ship --workspace` in a folder `kortix config pull` wrote saves OWNER's edit
- * as one config version and never pushes git; the member's ship is held as a
- * suggestion (exit 3).
+ * `kortix cr show` prints revision 2 with no merge, `kortix cr diff` prints it
+ * with the merge, and `--revision 2` accepts it. `kortix ship` with no
+ * `--workspace` in a folder `kortix config pull` wrote (this machine's record
+ * names it) saves OWNER's edit as one config version and never pushes git; a
+ * copy of that folder (a handed folder: no record) is refused with nothing
+ * sent; the member's ship is held as a suggestion (exit 3).
  * Every fixture is synthetic.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { flow } from '../core/flow';
@@ -213,13 +215,20 @@ flow(
 
       await ctx.step("OWNER's kortix cr merge with no --revision → exit 2: show it, then merge with --revision; nothing sent, the head unchanged", async () => {
         const r = await ownerCli.run(['cr', 'merge', String(number), ...at]);
-        check(r.exitCode === 2 && r.stderr.includes(`Merge #${number} with the revision you read: show it with kortix cr show ${number}`), 'the --revision sentence', r.all);
+        check(r.exitCode === 2 && r.stderr.includes(`Merge #${number} with the revision you reviewed: review it with kortix cr diff ${number}`), 'the --revision sentence', r.all);
         check((await head()) === before, 'the head is unchanged', await head());
       });
 
-      await ctx.step("OWNER's kortix cr show → exit 0: revision 2 and the merge that accepts it", async () => {
+      await ctx.step("OWNER's kortix cr show → exit 0: revision 2 as information, pointing to cr diff, never the merge (it shows no held file)", async () => {
         const r = await ownerCli.run(['cr', 'show', String(number), ...at]);
-        check(r.exitCode === 0 && r.stdout.includes(`Revision 2: accept what you read with kortix cr merge ${number} --revision 2`), 'the revision line', r.all);
+        check(r.exitCode === 0 && r.stdout.includes(`Revision 2: review it with kortix cr diff ${number}, which prints the revision to merge`), 'the revision line', r.all);
+        check(!r.stdout.includes('--revision'), 'no merge instruction', r.all);
+      });
+
+      await ctx.step("OWNER's kortix cr diff → exit 0: the held files' diff and revision 2 with the merge that accepts it", async () => {
+        const r = await ownerCli.run(['cr', 'diff', String(number), '--no-color', ...at]);
+        check(r.exitCode === 0 && r.stdout.includes(`Revision 2: accept what you read with kortix cr merge ${number} --revision 2`), 'the revision and the merge', r.all);
+        check(r.stdout.includes('kortix.yaml') && r.stdout.includes('agents/scout.yaml'), 'both held files', r.all);
       });
 
       await ctx.step("OWNER's kortix cr merge --revision 2 → exit 0; the head holds the member's put and push", async () => {
@@ -235,14 +244,14 @@ flow(
       const mainBefore = gitMain();
       check(Boolean(mainBefore), "the workspace's local git repository has a main branch to compare", { repo, mainBefore });
       const shipArgs = ['ship', '-y', '--no-env', '--no-connect'];
-      await ctx.step("OWNER's kortix ship --workspace in the folder kortix config pull wrote → exit 0: one new config version holds the edit; git is not pushed", async () => {
+      await ctx.step("OWNER's kortix ship with no --workspace in the folder kortix config pull wrote (this machine's record names it) → exit 0: one new config version holds the edit; git is not pushed", async () => {
         const pulled = await ownerCli.run(['config', 'pull', 'ship-owner', ...at]);
         check(pulled.exitCode === 0, 'OWNER pulls', pulled.all);
         const file = join(ownerCli.cwd, 'ship-owner', 'agents', 'worker.yaml');
         const edited = SPLIT['agents/worker.yaml']!.replace('The sessions agent.', 'The sessions agent, shipped from the CLI.');
         writeFileSync(file, edited);
         const before = await head();
-        const r = await ownerCli.run([...shipArgs, '-m', 'Ship from the CLI', ...at], { cwd: join(ownerCli.cwd, 'ship-owner') });
+        const r = await ownerCli.run([...shipArgs, '-m', 'Ship from the CLI'], { cwd: join(ownerCli.cwd, 'ship-owner') });
         check(r.exitCode === 0, 'exit 0', r.all);
         const saved = /Saved version (vc_\w+): 1 written, 0 removed\./.exec(r.stdout)?.[1] ?? fail('the saved version', r.all);
         check(r.stdout.includes('Shipped') && r.stdout.includes(`version  ${saved}`), 'the ship report names the version', r.all);
@@ -252,6 +261,19 @@ flow(
         const newest = (await owner.get(VERSIONS, { params: { projectId: project.id }, query: { limit: 1 } })).status(200).json<{ versions: Array<{ message: string }> }>();
         check(newest.versions[0]?.message === 'Ship from the CLI', 'the version message is -m', newest.versions[0]);
         check(gitMain() === mainBefore, 'the git default branch did not move', { mainBefore, now: gitMain() });
+      });
+
+      await ctx.step("a copy of OWNER's pulled folder (a handed folder: its state, no record on this machine): OWNER's kortix config push and kortix ship there, no --workspace → exit 1 naming --workspace; the head unchanged", async () => {
+        const handed = join(ownerCli.cwd, 'ship-handed');
+        cpSync(join(ownerCli.cwd, 'ship-owner'), handed, { recursive: true });
+        writeFileSync(join(handed, 'kortix.yaml'), `${readFileSync(join(handed, 'kortix.yaml'), 'utf8')}# from a handed folder\n`);
+        const before = await head();
+        const pushed = await ownerCli.run(['config', 'push', 'ship-handed']);
+        check(pushed.exitCode === 1 && pushed.stderr.includes('but kortix config pull did not write it on this machine: run kortix config push --workspace <id>'), 'push refused', pushed.all);
+        const shipped = await ownerCli.run(shipArgs, { cwd: handed });
+        check(shipped.exitCode === 1 && shipped.stderr.includes('This folder holds the config of workspace') && shipped.stderr.includes('run kortix ship --workspace <id>'), 'ship refused', shipped.all);
+        check(!shipped.stdout.includes('Shipped'), 'nothing shipped', shipped.all);
+        check((await head()) === before, 'the head is unchanged', await head());
       });
 
       await ctx.step("the member's edit of kortix.yaml and kortix ship in their pulled folder → exit 3: held as a suggestion, its change request printed; the head and git unchanged", async () => {

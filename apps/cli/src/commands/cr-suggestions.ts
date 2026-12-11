@@ -92,13 +92,14 @@ export function printSuggestions(
       process.stdout.write(`${indent}${C.dim}Needs: ${needs.map((p) => `${p.need} on ${terminalName(p.tree)}`).join(', ')}${C.reset}\n`);
     }
     if (held.from === 'person' && typeof held.revision === 'number') {
-      process.stdout.write(`${indent}${C.dim}Revision ${held.revision}${C.reset}\n`);
+      // Information only: this list shows no held file, so it never names the merge (cr diff does).
+      process.stdout.write(`${indent}${C.dim}Revision ${held.revision}: review it with kortix cr diff ${cr.number}, which prints the revision to merge${C.reset}\n`);
     }
     process.stdout.write('\n');
   }
   const count = `${suggestions.length} suggestion${suggestions.length === 1 ? '' : 's'}`;
   process.stdout.write(
-    `  ${C.dim}${count}. Accept one with kortix cr merge <n> (a person's suggestion: add --revision <r>, the revision you read); reject it with kortix cr close <n>.${C.reset}\n`,
+    `  ${C.dim}${count}. Review one with kortix cr diff <n> and accept it with kortix cr merge <n> (a person's suggestion: add the --revision cr diff prints); reject it with kortix cr close <n>.${C.reset}\n`,
   );
   if (page.next_cursor && query.more) process.stdout.write(`  ${C.dim}More: ${query.more} --cursor ${page.next_cursor}${C.reset}\n`);
   process.stdout.write('\n');
@@ -114,16 +115,23 @@ export function suggestionRevision(cr: ChangeRequest): number | undefined {
 }
 
 /**
- * `cr show` and `cr diff`: the revision the reviewer reads, and the merge that
- * accepts exactly it. Each reads the change request before its content, so the
- * revision printed is never newer than what it shows: a merge with it is
- * accepted, or refused when its author wrote since (`suggestion_changed`).
+ * A person's suggestion's revision. `cr diff` (`shows: 'content'`) prints the
+ * merge that accepts exactly it: it reads the change request before the diff,
+ * so the revision is never newer than the content shown, and a merge with it is
+ * accepted or refused when its author wrote since (`suggestion_changed`).
+ * `cr show` shows no held file: it prints the revision as information and
+ * points to `cr diff`, so no one merges a revision they have not seen.
  */
-export function printSuggestionRevision(cr: ChangeRequest): void {
+export function printSuggestionRevision(cr: ChangeRequest, shows: 'content' | 'metadata'): void {
   const revision = suggestionRevision(cr);
   if (revision === undefined) return;
-  const accept = cr.status === 'open' ? `: accept what you read with kortix cr merge ${cr.number} --revision ${revision}` : '';
-  process.stdout.write(`  ${C.dim}Revision ${C.reset}${revision}${C.dim}${accept}${C.reset}\n`);
+  const next =
+    cr.status !== 'open'
+      ? ''
+      : shows === 'content'
+        ? `: accept what you read with kortix cr merge ${cr.number} --revision ${revision}`
+        : `: review it with kortix cr diff ${cr.number}, which prints the revision to merge`;
+  process.stdout.write(`  ${C.dim}Revision ${C.reset}${revision}${C.dim}${next}${C.reset}\n`);
 }
 
 /**
@@ -133,7 +141,7 @@ export function printSuggestionRevision(cr: ChangeRequest): void {
  * revision it read itself just before the merge.
  */
 export function refuseMergeWithoutRevision(n: number): number {
-  const line = `Merge #${n} with the revision you read: show it with kortix cr show ${n}, then run kortix cr merge ${n} --revision <revision>.`;
+  const line = `Merge #${n} with the revision you reviewed: review it with kortix cr diff ${n}, which prints the revision, then run kortix cr merge ${n} --revision <revision>.`;
   if (machineErrors()) {
     writeMachineError({ kind: 'failed', status: 400, code: 'expected_revision_required', message: line });
   } else {
@@ -172,7 +180,7 @@ export function surfaceSuggestionRefusal(err: unknown, cr: ChangeRequest): numbe
       line = `Only a person accepts #${n}: a session, a service account or a key never does.`;
       break;
     case 'suggestion_changed':
-      line = `#${n} changed since you read it${typeof refusal.revision === 'number' ? ` (now revision ${refusal.revision})` : ''}: read it again with kortix cr show ${n} and kortix cr diff ${n}, then merge it with the revision you read.`;
+      line = `#${n} changed since you read it${typeof refusal.revision === 'number' ? ` (now revision ${refusal.revision})` : ''}: review it again with kortix cr diff ${n}, then merge it with the revision it prints.`;
       break;
     case 'CR_HELD_MERGE_BUSY':
       line = `Another person is accepting #${n} right now, or it is no longer open: see kortix cr show ${n}.`;

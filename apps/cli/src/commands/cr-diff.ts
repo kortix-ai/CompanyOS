@@ -245,7 +245,7 @@ export async function crDiff(argv: string[], opts: CtxOpts, json = false): Promi
     `\n  ${C.dim}${diff.files_changed} file${diff.files_changed === 1 ? '' : 's'},${C.reset} ${C.green}+${diff.additions}${C.reset} ${C.red}-${diff.deletions}${C.reset}\n`,
   );
   // `cr` was read before the diff: the revision printed is never newer than the diff.
-  printSuggestionRevision(cr);
+  printSuggestionRevision(cr, 'content');
   process.stdout.write('\n');
 
   if (noColor) {

@@ -190,13 +190,13 @@ describe('kortix cr ls --suggestions', () => {
       '       From ana@example.test (person)',
       '       Why: You may read /Agents/scout.yaml, not write it: a person with write accepts this change.',
       '       Needs: write on /Agents/scout.yaml, manage on /Agents/worker.yaml',
-      '       Revision 2',
+      '       Revision 2: review it with kortix cr diff 12, which prints the revision to merge',
       '',
       '  #11  Add a nightly trigger',
       '       From worker (agent session)',
       '       Why: The agent may not apply config changes on its own.',
       '',
-      "  2 suggestions. Accept one with kortix cr merge <n> (a person's suggestion: add --revision <r>, the revision you read); reject it with kortix cr close <n>.",
+      "  2 suggestions. Review one with kortix cr diff <n> and accept it with kortix cr merge <n> (a person's suggestion: add the --revision cr diff prints); reject it with kortix cr close <n>.",
       '',
       '',
     ]);
@@ -236,10 +236,11 @@ describe('kortix cr show and cr diff of a suggestion', () => {
     expect(run.stdout).toContain('+new');
   });
 
-  test("cr show prints the revision of a person's suggestion and the merge with it; a git change request shows none", async () => {
+  test("cr show prints the revision as information and points to cr diff, never the merge (it shows no held file); a git change request shows none", async () => {
     const run = await runCli(['cr', 'show', '12']);
     expect(run.code).toBe(0);
-    expect(run.stdout).toContain('Revision 2: accept what you read with kortix cr merge 12 --revision 2');
+    expect(run.stdout).toContain('Revision 2: review it with kortix cr diff 12, which prints the revision to merge');
+    expect(run.stdout).not.toContain('--revision');
     const git = await runCli(['cr', 'show', '10']);
     expect(git.code).toBe(0);
     expect(git.stdout).not.toContain('Revision');
@@ -259,7 +260,7 @@ describe('kortix cr merge of a suggestion', () => {
     pathAccess = true;
     const run = await runCli(['cr', 'merge', '12', '--revision', '1']);
     expect(run.code).toBe(1);
-    expect(errors(run.stderr)).toBe('✗  #12 changed since you read it (now revision 2): read it again with kortix cr show 12 and kortix cr diff 12, then merge it with the revision you read.');
+    expect(errors(run.stderr)).toBe('✗  #12 changed since you read it (now revision 2): review it again with kortix cr diff 12, then merge it with the revision it prints.');
     expect(merges).toEqual([{ crId: PERSON_CR, body: { expected_revision: 1 } }]);
     expect(run.stdout).not.toContain('Merged');
   });
@@ -268,7 +269,7 @@ describe('kortix cr merge of a suggestion', () => {
     pathAccess = true;
     const run = await runCli(['cr', 'merge', '12']);
     expect(run.code).toBe(2);
-    expect(errors(run.stderr)).toBe('✗  Merge #12 with the revision you read: show it with kortix cr show 12, then run kortix cr merge 12 --revision <revision>.');
+    expect(errors(run.stderr)).toBe('✗  Merge #12 with the revision you reviewed: review it with kortix cr diff 12, which prints the revision, then run kortix cr merge 12 --revision <revision>.');
     expect(merges).toEqual([]);
   });
 
@@ -282,7 +283,7 @@ describe('kortix cr merge of a suggestion', () => {
     mergeRefusal = { status: 400, body: { error: 'Change request #12 is a suggestion at revision 2.', code: 'expected_revision_required', revision: 2 } };
     const run = await runCli(['cr', 'merge', '12']);
     expect(run.code).toBe(2);
-    expect(errors(run.stderr)).toBe('✗  Merge #12 with the revision you read: show it with kortix cr show 12, then run kortix cr merge 12 --revision <revision>.');
+    expect(errors(run.stderr)).toBe('✗  Merge #12 with the revision you reviewed: review it with kortix cr diff 12, which prints the revision, then run kortix cr merge 12 --revision <revision>.');
   });
 
   test('--revision on a change request with no revision, or a revision that is no number: exit 2, no merge', async () => {
@@ -321,7 +322,7 @@ describe('kortix cr merge of a suggestion', () => {
       { action: 'project.file.read', error: 'Accepting this suggestion needs read on /Skills/vault; the merging person has none there. It adds that skill to an agent.' },
       'You may not accept #12: it adds a skill you do not read to an agent. Accepting this suggestion needs read on /Skills/vault; the merging person has none there. It adds that skill to an agent.',
     ],
-    ['suggestion_changed', 409, { revision: 3, error: 'Change request #12 changed since revision 2.' }, '#12 changed since you read it (now revision 3): read it again with kortix cr show 12 and kortix cr diff 12, then merge it with the revision you read.'],
+    ['suggestion_changed', 409, { revision: 3, error: 'Change request #12 changed since revision 2.' }, '#12 changed since you read it (now revision 3): review it again with kortix cr diff 12, then merge it with the revision it prints.'],
     ['CR_HELD_NEEDS_PERSON', 403, { error: "Change request #12 holds a person's suggestion. A person accepts it." }, 'Only a person accepts #12: a session, a service account or a key never does.'],
   ];
   for (const [code, httpStatus, body, line] of refusals) {

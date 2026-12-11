@@ -451,7 +451,7 @@ describe('buildResourceDenier — with a closed agent name, an archive that hold
 describe('buildResourceDenier — a seeded agent reads by its config grants only (Q5), whatever IAM lets it use', () => {
   const declared = { agents: [{ name: 'worker', path: 'config/agents/worker.yaml' }], skills: [{ name: 'triage', path: 'config/skills/triage/SKILL.md' }] };
   const all = { agents: new Set(['worker']), skills: new Set(['triage']) };
-  const grant = (path: string): FolderGrant => ({ path, level: 'read', principalType: 'service_account', principalId: 'worker-sa' });
+  const grant = (path: string): FolderGrant => ({ path, level: 'read', principalType: 'agent', principalId: 'worker-sa' });
   const agent = (grants: FolderGrant[], seeded = true): ConfigAccessFacts => ({ kind: 'agent', root: 'config/kortix.yaml', grants, seeded });
 
   test('grants on /Agents and /Config: every skill path is denied, the skills folders beside the root and at the top included; an archive that holds one is refused', () => {

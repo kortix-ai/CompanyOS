@@ -168,22 +168,7 @@ export class AgentPrincipalsWorld {
     const { tmpdir } = await import('node:os');
     const { join, dirname } = await import('node:path');
     const work = await mkdtemp(join(tmpdir(), 'ke2e-agp-'));
-    const local = await this.localRepoPath();
-    let remote: string;
-    let extraEnv: Record<string, string> = {};
-    if (local) {
-      remote = local;
-    } else {
-      const credential = await mintAccountToken(this.owner, this.ctx.fixtures.name('agp-manifest-writer'));
-      this.tokens.push(credential.token_id);
-      const secret = credential.secret_key;
-      remote = `${this.ctx.env.apiUrl.replace(/\/v1$/, '')}/v1/git/${this.projectId}`;
-      extraEnv = {
-        GIT_CONFIG_COUNT: '1',
-        GIT_CONFIG_KEY_0: 'http.extraHeader',
-        GIT_CONFIG_VALUE_0: `Authorization: Bearer ${secret}`,
-      };
-    }
+    const { remote, env: extraEnv } = await this.gitRemote();
     try {
       await git(['clone', '--branch', 'main', remote, work], { env: extraEnv });
       for (const [path, content] of Object.entries(files)) {
@@ -200,6 +185,39 @@ export class AgentPrincipalsWorld {
     } finally {
       await rm(work, { recursive: true, force: true });
     }
+  }
+
+  /**
+   * The project repository as a git remote. Local target: the fixture's bare
+   * repository. Deployed target: the Kortix Git proxy with an OWNER PAT.
+   */
+  private async gitRemote(): Promise<{ remote: string; env: Record<string, string> }> {
+    const local = await this.localRepoPath();
+    if (local) return { remote: local, env: {} };
+    const credential = await mintAccountToken(this.owner, this.ctx.fixtures.name('agp-manifest-writer'));
+    this.tokens.push(credential.token_id);
+    return {
+      remote: `${this.ctx.env.apiUrl.replace(/\/v1$/, '')}/v1/git/${this.projectId}`,
+      env: {
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: 'http.extraHeader',
+        GIT_CONFIG_VALUE_0: `Authorization: Bearer ${credential.secret_key}`,
+      },
+    };
+  }
+
+  /**
+   * Adopt the default branch's head as the manifest commit a minted session's
+   * grant must resolve at. Call it after a product route wrote `kortix.yaml`
+   * itself (a Bot create writes its agent block): the server resolves the grant
+   * at that newer commit, never at this fixture's last write.
+   */
+  async adoptManifestHead(): Promise<string> {
+    const { remote, env } = await this.gitRemote();
+    const sha = (await git(['ls-remote', remote, 'refs/heads/main'], { env })).trim().split(/\s+/)[0] ?? '';
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`no main head in the project repository: ${JSON.stringify(sha)}`);
+    this.lastManifestCommit = sha;
+    return sha;
   }
 
   /** Write `kortix.yaml` on the default branch. */

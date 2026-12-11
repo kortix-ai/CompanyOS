@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { AGENT_CHAT_NOTE, AGENT_CHAT_NOTE_CONTEXT_KEY, AGENT_CHAT_NOTE_MAX, agentChatSection } from '../harness/pi/agent-chat'
-import { subagentContextFrom } from '../harness/pi/cloud-subagent'
+import { AGENT_CHAT_NOTE, AGENT_CHAT_NOTE_CONTEXT_KEY, AGENT_CHAT_NOTE_MAX, agentChatSection } from '@/harness/pi/agent-chat'
+import { subagentContextFrom } from '@/harness/pi/cloud-subagent'
 
 const NOTE = '## How you talk here\nThis is a one-to-one chat with one person. Answer them directly.'
 

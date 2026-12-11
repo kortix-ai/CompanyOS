@@ -181,6 +181,9 @@ export const WORKSPACE_KEY_CLASSES = {
   project_only: [
     // An agent's access to a connector account (kortix-surface, 2026-12-03).
     'agent_connector_access',
+    // Bots v1 (2026-12-11): a primary agent's profile switches and each person's 1:1 chat with it.
+    'agent_chats',
+    'agent_profiles',
     'artifact_folders',
     'bots',
     // The workspace calendar (removed 2026-12-04; the tables drop one release later): items and their comments carry project_id only.

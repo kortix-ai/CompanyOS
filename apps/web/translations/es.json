@@ -26356,6 +26356,7 @@
         "textColor": "Color del texto",
         "fill": "Relleno",
         "noFill": "Sin relleno",
+        "lineColor": "Color de línea",
         "align": "Alinear",
         "alignLeft": "Izquierda",
         "alignCenter": "Centro",

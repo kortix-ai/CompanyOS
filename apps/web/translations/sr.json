@@ -26356,6 +26356,7 @@
         "textColor": "Boja teksta",
         "fill": "Ispuna",
         "noFill": "Bez ispune",
+        "lineColor": "Boja linije",
         "align": "Poravnanje",
         "alignLeft": "Levo",
         "alignCenter": "Sredina",

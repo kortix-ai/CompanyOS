@@ -9630,6 +9630,7 @@ const catalog = {
         "textColor": "Text color",
         "fill": "Fill",
         "noFill": "No fill",
+        "lineColor": "Line color",
         "align": "Align",
         "alignLeft": "Left",
         "alignCenter": "Center",

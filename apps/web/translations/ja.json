@@ -26356,6 +26356,7 @@
         "textColor": "文字色",
         "fill": "塗り",
         "noFill": "塗りなし",
+        "lineColor": "線の色",
         "align": "揃え",
         "alignLeft": "左",
         "alignCenter": "中央",

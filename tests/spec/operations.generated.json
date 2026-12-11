@@ -1039,7 +1039,7 @@
     "typed": true,
     "operation_id": "gateway.keys.delete",
     "action": "project.gateway.keys.manage",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "Revoke a workspace LLM gateway API key",
     "tags": [
       "workspaces"
@@ -4195,6 +4195,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas",
+    "typed": true,
+    "operation_id": "artifacts.canvas.get",
+    "action": "project.artifact.read",
+    "exposure": "agent",
+    "summary": "Read a canvas",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId/content",
     "typed": true,
     "operation_id": "artifacts.content.get",
@@ -4351,6 +4363,30 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bot-tasks",
+    "typed": true,
+    "operation_id": "bots.tasks.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List the caller's Bot tasks",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bot-tasks/:taskId",
+    "typed": true,
+    "operation_id": "bots.tasks.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read one of the caller's Bot tasks",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/bots",
     "typed": true,
     "operation_id": "bots.list",
@@ -4417,6 +4453,18 @@
     "action": "project.read",
     "exposure": "human",
     "summary": "List the members of a Bot (retired)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/messages",
+    "typed": true,
+    "operation_id": "bots.messages.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read your chat with an agent",
     "tags": [
       "workspaces"
     ]
@@ -5561,7 +5609,7 @@
     "typed": true,
     "operation_id": "gateway.keys.list",
     "action": "project.gateway.keys.manage",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "List workspace LLM gateway API keys",
     "tags": [
       "workspaces"
@@ -6613,6 +6661,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages",
+    "typed": true,
+    "operation_id": "sessions.chatMessages.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read an agent's chat from one of its sessions",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/config",
     "typed": true,
     "operation_id": "sessions.config.get",
@@ -7583,6 +7643,18 @@
     "action": "account.write",
     "exposure": "agent",
     "summary": "Pause or resume every automation of the workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/workspaces/:workspaceId/bot-tasks/:taskId",
+    "typed": true,
+    "operation_id": "bots.tasks.update",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Rename, close or re-open a Bot task",
     "tags": [
       "workspaces"
     ]
@@ -8765,7 +8837,7 @@
     "typed": true,
     "operation_id": "billing.subscription.cancel",
     "action": "billing.write",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "Cancel the active subscription",
     "tags": [
       "billing"
@@ -8965,7 +9037,7 @@
     "typed": true,
     "operation_id": "billing.subscription.reactivate",
     "action": "billing.write",
-    "exposure": "human",
+    "exposure": "agent",
     "summary": "Reactivate a cancelled subscription",
     "tags": [
       "billing"
@@ -10697,6 +10769,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas",
+    "typed": true,
+    "operation_id": "artifacts.canvas.ops",
+    "action": "project.artifact.write",
+    "exposure": "agent",
+    "summary": "Change a canvas with ops",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId/restore",
     "typed": true,
     "operation_id": "artifacts.restore",
@@ -10883,6 +10967,18 @@
     "action": "project.read",
     "exposure": "human",
     "summary": "Mark the caller's chat with a Bot read",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/tasks",
+    "typed": true,
+    "operation_id": "bots.tasks.create",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Add a task for a Bot",
     "tags": [
       "workspaces"
     ]
@@ -12689,6 +12785,18 @@
     "action": "project.session.read",
     "exposure": "human",
     "summary": "Take control of the session’s Agent browser",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages",
+    "typed": true,
+    "operation_id": "sessions.chatMessages.create",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Post to an agent's chat",
     "tags": [
       "workspaces"
     ]

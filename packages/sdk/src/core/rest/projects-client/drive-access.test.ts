@@ -111,14 +111,21 @@ test('every sharing and config tree refusal reads as one typed value', async () 
       expected: { code: 'share_needs_manage', status: 403, message: 'You cannot change who has access to this path' },
     },
     {
-      // An API before share_needs_manage names no code for it; nor for a write below write: the SDK names it.
+      // A write below write: the API's code (from 2026-12-11).
+      call: () => moveDriveFile(D, '/Sales/a.md', '/Sales/b.md'),
+      status: 403,
+      body: { error: true, message: 'You can only view this folder', status: 403, code: 'level_insufficient' },
+      expected: { code: 'level_insufficient', status: 403, message: 'You can only view this folder' },
+    },
+    {
+      // An API before share_needs_manage names no code for it; nor one before 2026-12-11 for a write below write: the SDK names it.
       call: () => unshareFolder(D, 'g-1'),
       status: 403,
       body: { error: true, message: 'You cannot change who has access to this folder', status: 403 },
       expected: { code: 'level_insufficient', status: 403, message: 'You cannot change who has access to this folder' },
     },
     {
-      // A person or a team on a Files folder, or anywhere while `path_access` is off: the validation 400 on principalType.
+      // A person or a team anywhere while `path_access` is off: the validation 400 on principalType.
       call: () => shareFolder(D, { path: '/Sales', principalType: 'group', principalId: TEAM, level: 'read' }),
       status: 400,
       body: {

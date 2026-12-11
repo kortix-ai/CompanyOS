@@ -412,7 +412,8 @@ describe('path_access and kortix_bot on: one /Agents folder (AD36)', () => {
        order by object_type, principal_type`)) as unknown as Array<{ object_type: string; object_id: string; principal_type: string }>;
     expect(rows.map((r) => [r.object_type, r.principal_type, r.object_id.endsWith('/Agents/alpha.yaml') || r.object_id === '/Agents/alpha.yaml', r.object_id.endsWith('/Agents/alpha')])).toEqual([
       ['config', 'user', true, false],
-      ['folder', 'agent', false, true],
+      // An agent's grant names its service account.
+      ['folder', 'service_account', false, true],
       ['folder', 'user', false, true],
     ]);
   });

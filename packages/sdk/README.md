@@ -1571,12 +1571,13 @@ Kortix is at capacity). React: `useDriveUsage(driveId)` and
 A Files path has three levels: read, write and manage. To change who has
 access, you need manage on the path.
 
-- A Files folder can be shared with agents only (`shared_drives` on). A
-  person reaches it through an agent they may use.
+- A Files folder can be shared with agents (`shared_drives` on). A person
+  reaches it through an agent they may use.
 - With `path_access` on, Files also shows the workspace config (`/Agents`,
-  `/Skills`, `/Config`). A config path can be shared with a person
-  (`user`), a team (`group`) or an `agent`. People and teams are accepted
-  on config paths only, until the API accepts them on Files folders.
+  `/Skills`, `/Config`). Any path, a config path or a Files folder, can be
+  shared with a person (`user`), a team (`group`) or an `agent`. A share
+  with a person or a team counts for them, never for a session of theirs.
+- With `path_access` off, no path takes a person or a team.
 - The `project` principal is deprecated. The API has not returned or
   accepted it since 2026-11-03.
 
@@ -1595,7 +1596,7 @@ try {
 } catch (err) {
   const refusal = driveAccessRefusal(err); // null when it is not a sharing refusal
   if (refusal?.code === "principal_not_accepted") {
-    // a person or a team on a Files folder, or on any path while path_access is off
+    // a person or a team on any path while path_access is off
   }
 }
 
@@ -1607,10 +1608,11 @@ try {
 }
 ```
 
-- `DRIVE_ACCESS_REFUSAL_CODES` lists every code. The API sends two
-  refusals without a code, so the SDK names them:
+- `DRIVE_ACCESS_REFUSAL_CODES` lists every code. The SDK names the
+  refusals an API sends without a code:
   - `level_insufficient` (403): the caller has less than write to write.
-    An API before 2026-12-11 also sends a manage refusal without a code.
+    The API sends this code from 2026-12-11. An earlier API sends no code
+    for it, nor for a manage refusal.
   - `principal_not_accepted` (400): see the example above.
 
   The other codes come from the API:

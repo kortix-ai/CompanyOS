@@ -178,7 +178,7 @@ describe('sharing a config path', () => {
     expect((await put(viewer.w, body('/Agents/writer.yaml'))).status).toBe(403);
   });
 
-  test('refusals: a path the config does not hold, an unknown agent → 404; an unknown person or team → 400 grantee_not_in_workspace; a Files folder shared with a person → 400', async () => {
+  test('refusals: a path the config does not hold, an unknown agent → 404; an unknown person or team → 400 grantee_not_in_workspace; a Files folder shared with a person → a Files grant, never a config one (A2.10)', async () => {
     const { w, put } = await sharing();
     const member = await person(w, { actions: READS_FILES });
     const share = (path: string, principalType: string, principalId: string) => put(w, { path, principalType, principalId, level: 'read' });
@@ -193,7 +193,7 @@ describe('sharing a config path', () => {
       expect([notUuid.status, notUuid.body.code]).toEqual([400, 'grantee_not_in_workspace']);
     }
     const files = await share('/Shared', 'user', member.userId);
-    expect(files.status).toBe(400);
+    expect(files.status).toBe(200);
     expect((await configRows(w)).filter((r) => r.source === 'manual')).toEqual([]);
   });
 });

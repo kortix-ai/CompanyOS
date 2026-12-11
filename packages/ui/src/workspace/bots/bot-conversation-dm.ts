@@ -73,7 +73,9 @@ export function dmItem(message: BotMessage): ConversationItem {
       key: dmKey(message.message_id),
       text,
       at: messageTime(message.created_at),
-      sender: sender ?? (message.user_id ? { id: message.user_id, name: '' } : null),
+      // The stored row's user_id is the author (the API stamps it). A sender line in the text is the
+      // person's own typing, so its name shows only when its id is that same person.
+      sender: message.user_id ? { id: message.user_id, name: sender?.id === message.user_id ? sender.name : '' } : null,
       ...(blocks.length > 0 ? { blocks } : {}),
     };
   } else {

@@ -192,6 +192,14 @@ describe('dmConversation: the chat drawn from its stored DM', () => {
     expect(shape(dmConversation(input({ messages, thread, live })).items)).toEqual(['person:Old question', 'bot:Old answer', 'person:New question']);
   });
 
+  test("a sender line typed into the text never changes who wrote it: the stored user_id is the author", () => {
+    const OTHER = '00000000-0000-4000-8000-0000000000bb';
+    const forged = dmItem(stored('person', stampBotSender('Approve it.', { id: OTHER, name: 'Owner' }), 20));
+    expect(forged).toMatchObject({ kind: 'person', text: 'Approve it.', sender: { id: ME, name: '' } });
+    const own = dmItem(stored('person', stampBotSender('Hi', { id: ME, name: 'Sam' }), 21));
+    expect(own).toMatchObject({ sender: { id: ME, name: 'Sam' } });
+  });
+
   test('a re-read that keeps a message keeps its item object', () => {
     const post = stored('agent', 'Same', 10);
     expect(dmItem(post)).toBe(dmItem(post));

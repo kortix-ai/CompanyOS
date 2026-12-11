@@ -24,7 +24,7 @@
 
 import { connectorCalls, projectSessions, sessionColleagueAccess, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
 import { agentChatRuns, agentChatTasks } from '@kortix/db/schema';
-import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { isUnattendedSessionMetadata } from '../../channels/question-release';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { db } from '../../shared/db';
@@ -154,6 +154,10 @@ export async function listOpenAsks(input: {
 }): Promise<SessionAsk[]> {
   const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
   if (input.sessionIds && input.sessionIds.length === 0) return [];
+  // A Bot task the person marked done or archived waits on no one: its asks leave every list but its own session's.
+  // Dropped in each read, before its limit, so closed tasks never crowd out open asks. Re-opening the task brings them back.
+  const botTasks = !input.surfaceSessionId && (input.projectMetadata === undefined || resolveFeatureFlag(input.projectMetadata, 'kortix_bot'));
+  const open = (...columns: AnyColumn[]) => (botTasks ? and(...columns.map(notInClosedBotTask)) : undefined);
   const qSurface = input.surfaceSessionId
     ? or(eq(sessionPendingQuestions.surfaceSessionId, input.surfaceSessionId), and(isNull(sessionPendingQuestions.surfaceSessionId), eq(sessionPendingQuestions.sessionId, input.surfaceSessionId)))
     : undefined;
@@ -179,6 +183,7 @@ export async function listOpenAsks(input: {
           pendingAskNotExpired(sessionPendingQuestions.expiresAt),
           qSurface,
           input.sessionIds ? inArray(sessionPendingQuestions.sessionId, [...input.sessionIds]) : undefined,
+          open(sessionPendingQuestions.sessionId, sessionPendingQuestions.surfaceSessionId),
         ),
       )
       .orderBy(desc(sessionPendingQuestions.askedAt))
@@ -204,6 +209,7 @@ export async function listOpenAsks(input: {
           pendingAskNotExpired(sessionPendingPermissions.expiresAt),
           pSurface,
           input.sessionIds ? inArray(sessionPendingPermissions.sessionId, [...input.sessionIds]) : undefined,
+          open(sessionPendingPermissions.sessionId, sessionPendingPermissions.surfaceSessionId),
         ),
       )
       .orderBy(desc(sessionPendingPermissions.askedAt))
@@ -223,6 +229,7 @@ export async function listOpenAsks(input: {
           eq(connectorCalls.status, 'pending_approval'),
           pendingAskNotExpired(connectorCalls.expiresAt),
           input.sessionIds ? inArray(connectorCalls.sessionId, [...input.sessionIds]) : undefined,
+          open(connectorCalls.sessionId),
         ),
       )
       .orderBy(desc(connectorCalls.createdAt))
@@ -288,10 +295,8 @@ export async function listOpenAsks(input: {
       access: { colleague: a.title, connectors: a.connectors, secrets: a.secrets },
     })),
   ].filter((ask) => !input.surfaceSessionId || ask.surface_session_id === input.surfaceSessionId);
-  // A Bot task the person marked done or archived waits on no one: its asks leave every list but its own session's.
-  // Re-opening the task brings them back. Nothing changes for a project without Bot tasks.
-  const botTasks = input.projectMetadata === undefined || resolveFeatureFlag(input.projectMetadata, 'kortix_bot');
-  if (botTasks && !input.surfaceSessionId && asks.length > 0) {
+  // Colleague access asks come from their own reader: a closed task's are dropped here (the reads above drop the rest).
+  if (botTasks && asks.length > 0) {
     const closed = await closedBotTaskSessions(asks.flatMap((ask) => [ask.session_id, ask.surface_session_id]));
     if (closed.size > 0) asks.splice(0, asks.length, ...asks.filter((ask) => !closed.has(ask.session_id) && !closed.has(ask.surface_session_id)));
   }
@@ -330,6 +335,15 @@ async function closedBotTaskSessions(sessionIds: readonly string[]): Promise<Set
       .where(and(inArray(agentChatRuns.sessionId, ids), closed)),
   ]);
   return new Set([...tasks, ...children].map((row) => row.sessionId).filter((id): id is string => !!id));
+}
+
+/** `column` (a session id, or null) is no session of a closed Bot task, nor a child session such a task started. */
+function notInClosedBotTask(column: AnyColumn): SQL {
+  return sql`(${column} is null or (
+    not exists (select 1 from kortix.agent_chat_tasks t where t.session_id = ${column}::text and t.state in ('done', 'archived'))
+    and not exists (
+      select 1 from kortix.agent_chat_runs r join kortix.agent_chat_tasks t on t.session_id = r.parent_session_id
+       where r.session_id = ${column}::text and t.state in ('done', 'archived'))))`;
 }
 
 function toIso(value: unknown): string {

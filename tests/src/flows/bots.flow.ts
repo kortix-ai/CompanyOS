@@ -12,18 +12,22 @@
  * is proven against real Postgres in
  * `apps/api/src/__tests__/integration-agent-bots.test.ts`.
  */
+import { createHmac } from 'node:crypto';
 import {
   BotListResponseSchema,
   BotRunListResponseSchema,
   BotRunSchema,
   BotSchema,
+  NeedsYouResponseSchema,
   type Bot,
   type BotListResponse,
   type BotRunListResponse,
+  type NeedsYouResponse,
 } from '@kortix/api-contract';
 import { flow, flowMeta } from '../core/flow';
+import { LOCAL_IMESSAGE_LINE_HANDLE, LOCAL_IMESSAGE_WEBHOOK_SECRET } from '../core/local-profile';
 import { waitFor } from '../core/poll';
-import { openWorld } from '../fixtures/agent-principals';
+import { openWorld, type AgentPrincipalsWorld } from '../fixtures/agent-principals';
 
 const ROUTES = [
   'GET /v1/projects/:projectId/bots',
@@ -71,6 +75,8 @@ const MANIFEST = [
   '    primary: true',
   '    prompt: You keep the books.',
   '    tools: "*"',
+  // Its task sessions call the plan route with their own token: the agent rules must let them.
+  '    kortix_permissions: all',
   '  helper:',
   '    prompt: You help.',
   '    kortix_permissions: all',
@@ -167,7 +173,9 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       if (!rows[0]?.last_read_at) throw new Error('last_read_at not set');
     });
 
-    // A seeded chat: the local profile cannot create its sessions.
+    // A seeded chat: the local profile cannot create its sessions. The Bot creates above wrote
+    // their agent blocks into kortix.yaml, so the grant resolves at the branch's new head.
+    await world.adoptManifestHead();
     const chatSession = await world.mintAgentSession({ agent: 'ledger', launcher: member });
     const task = await world.mintAgentSession({ agent: 'ledger', launcher: member });
     await world.db.query('UPDATE kortix.agent_chats SET current_session_id = $2, generation = 1 WHERE chat_id = $1', [chatIds[0], chatSession.sessionId]);
@@ -249,6 +257,122 @@ flow('BOT-2', flowMeta('spaces', RETIRED_ROUTES, { timeoutMs: 60_000 }), async (
     await world.setFeature('kortix_bot', true);
     await ctx.step('with kortix_bot on, every retired route → 410 bot_route_retired', async () => {
       for (const [method, path] of retired) (await call(method, path)).status(410).body().has('$.code', 'bot_route_retired');
+    });
+  } finally {
+    await world.close();
+  }
+});
+
+const NEEDS_YOU = '/v1/workspaces/:projectId/needs-you';
+
+flow('BOT-3', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/needs-you', 'PATCH /v1/projects/:projectId/features'], { timeoutMs: 60_000 }), async (ctx) => {
+  const { project, world } = await openWorld(ctx);
+  const params = { projectId: project.id };
+  try {
+    await ctx.step('with kortix_bot off, GET /needs-you → 403 feature_disabled; an anonymous caller → 401', async () => {
+      (await world.owner.get(NEEDS_YOU, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_bot');
+      (await ctx.client.as(ctx.P.ANON).get(NEEDS_YOU, { params })).status(401);
+    });
+
+    await world.setFeature('kortix_bot', true);
+
+    await ctx.step('with kortix_bot on, the owner reads what waits on them → 200, the contract shape, on both mounts', async () => {
+      for (const path of [NEEDS_YOU, '/v1/projects/:projectId/needs-you'] as const) {
+        const res = await world.owner.get(path, { params, query: { tz: 'Europe/Berlin' } });
+        res.status(200).body().schema(NeedsYouResponseSchema);
+        const body = res.json<NeedsYouResponse>();
+        if (!Array.isArray(body.items) || !Array.isArray(body.resolved_today)) throw new Error(`needs-you lists: ${JSON.stringify(body)}`);
+      }
+    });
+
+    await ctx.step('?bot=ledger narrows to one Bot → 200; an unknown tz or a bot longer than a slug → 400 needs_you_invalid', async () => {
+      (await world.owner.get(NEEDS_YOU, { params, query: { bot: 'ledger' } })).status(200).body().schema(NeedsYouResponseSchema);
+      (await world.owner.get(NEEDS_YOU, { params, query: { tz: 'Not/AZone' } })).status(400).body().has('$.code', 'needs_you_invalid');
+      (await world.owner.get(NEEDS_YOU, { params, query: { bot: 'x'.repeat(65) } })).status(400).body().has('$.code', 'needs_you_invalid');
+    });
+  } finally {
+    await world.close();
+  }
+});
+
+const IMESSAGE_WEBHOOK = '/v1/webhooks/imessage';
+
+/** A `message.received` event of the local provider, as the raw body it signs. `service: null` leaves the field out. */
+function imessageEvent(input: { messageId: string; from: string; text: string; to?: string; service?: 'imessage' | 'sms' | null }): string {
+  const service = input.service === undefined ? 'imessage' : input.service;
+  return JSON.stringify({
+    type: 'message.received',
+    message_id: input.messageId,
+    from: input.from,
+    to: input.to ?? LOCAL_IMESSAGE_LINE_HANDLE,
+    text: input.text,
+    ...(service ? { service } : {}),
+    sent_at: new Date().toISOString(),
+  });
+}
+
+/** The local provider's signature headers: hex HMAC-SHA256 of `<unix seconds>.<raw body>`. */
+function signedHeaders(rawBody: string, secret = LOCAL_IMESSAGE_WEBHOOK_SECRET): Record<string, string> {
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
+  return { 'content-type': 'application/json', 'x-imessage-timestamp': timestamp, 'x-imessage-signature': `sha256=${signature}` };
+}
+
+/** The `imessage.inbound` job rows of one provider message (key `<line>:<message id>`; the local profile's line id is its handle). */
+async function inboundJobs(world: AgentPrincipalsWorld, messageId: string) {
+  const { rows } = await world.db.query<{ status: string; last_error: string | null }>(
+    "SELECT status, last_error FROM kortix.job_queue WHERE queue = 'imessage.inbound' AND job_key = $1",
+    [`${LOCAL_IMESSAGE_LINE_HANDLE}:${messageId}`],
+  );
+  return rows;
+}
+
+flow('BOT-4', flowMeta('spaces', ['POST /v1/webhooks/imessage'], { timeoutMs: 90_000 }), async (ctx) => {
+  // The webhook of the one Kortix iMessage line. Pairing a number to a Bot is
+  // retired (BOT-2), but the line still answers: each text is verified, then
+  // stored as one durable job. The local profile runs the `local` provider.
+  const { world } = await openWorld(ctx);
+  const anon = ctx.client.as(ctx.P.ANON);
+  const webhook = (rawBody: string, headers: Record<string, string> = signedHeaders(rawBody)) => anon.post(IMESSAGE_WEBHOOK, rawBody, { headers });
+  const phone = `+1555${String(Math.floor(Math.random() * 10_000_000)).padStart(7, '0')}`;
+  const newMessageId = () => `ke2e-${crypto.randomUUID()}`;
+  try {
+    await ctx.step('a bad signature → 401 and no signature → 401; nothing is stored', async () => {
+      const messageId = newMessageId();
+      const raw = imessageEvent({ messageId, from: phone, text: 'forged' });
+      (await webhook(raw, signedHeaders(raw, 'not-the-line-secret'))).status(401);
+      (await webhook(raw, { 'content-type': 'application/json' })).status(401);
+      if ((await inboundJobs(world, messageId)).length !== 0) throw new Error('a refused webhook stored a job');
+    });
+
+    await ctx.step('a signed SMS, a message with no service, or one to another line → 200 {ok: true, ignored: true}; no job', async () => {
+      const cases = [{ service: 'sms' as const }, { service: null }, { to: '+15555550199' }];
+      for (const extra of cases) {
+        const messageId = newMessageId();
+        (await webhook(imessageEvent({ messageId, from: phone, text: 'Ship it', ...extra })))
+          .status(200).body().has('$.ok', true).has('$.ignored', true);
+        if ((await inboundJobs(world, messageId)).length !== 0) throw new Error(`an ignored message stored a job: ${JSON.stringify(extra)}`);
+      }
+    });
+
+    const messageId = newMessageId();
+    const accepted = imessageEvent({ messageId, from: phone, text: 'What is on the release list today?' });
+
+    await ctx.step('a signed iMessage → 200 {ok: true}; the job worker runs its one imessage.inbound job to done', async () => {
+      (await webhook(accepted)).status(200).body().has('$.ok', true).has('$.duplicate', undefined).has('$.ignored', undefined);
+      const [job] = await waitFor(() => inboundJobs(world, messageId), {
+        until: ([row]) => Boolean(row && (row.status !== 'queued' || row.last_error)),
+        timeoutMs: 30_000,
+        intervalMs: 250,
+        description: `the imessage.inbound job of ${messageId}`,
+      });
+      if (job?.status !== 'done') throw new Error(`imessage.inbound job ${messageId}: ${job?.status} ${job?.last_error ?? ''}`);
+    });
+
+    await ctx.step('the same webhook replayed → 200 {ok: true, duplicate: true}; still one job', async () => {
+      (await webhook(accepted)).status(200).body().has('$.ok', true).has('$.duplicate', true);
+      const jobs = await inboundJobs(world, messageId);
+      if (jobs.length !== 1) throw new Error(`inbound jobs for one message: ${jobs.length}`);
     });
   } finally {
     await world.close();

@@ -248,21 +248,30 @@ async function send(w: Workspace, bearer: Bearer, principal: string, change: str
 }
 
 describe('path_access on: check 2 answers through the Drive-style resolver, exactly as today', () => {
-  test('every principal × every change: the same status, outcome, held reason and refusal, flag off and on', async () => {
-    const off = await parityWorkspace(false);
-    const on = await parityWorkspace(true);
-    const answers = { off: [] as Answer[], on: [] as Answer[] };
-    for (const principal of PRINCIPALS) {
-      for (const change of Object.keys(CHANGES)) {
-        answers.off.push(await send(off.w, off.principals[principal]!, principal, change));
-        answers.on.push(await send(on.w, on.principals[principal]!, principal, change));
-      }
-    }
-    expect(answers.on).toEqual(answers.off);
+  let off: Awaited<ReturnType<typeof parityWorkspace>>;
+  let on: Awaited<ReturnType<typeof parityWorkspace>>;
+  const withFlag: Answer[] = [];
+  beforeAll(async () => {
+    off = await parityWorkspace(false);
+    on = await parityWorkspace(true);
+  });
 
+  // Keep the original write order on each head, with a separate deadline per principal.
+  for (const principal of PRINCIPALS) {
+    test(`${principal}: every change has the same answer with the flag off and on`, async () => {
+      for (const change of Object.keys(CHANGES)) {
+        const without = await send(off.w, off.principals[principal]!, principal, change);
+        const withAccess = await send(on.w, on.principals[principal]!, principal, change);
+        expect(withAccess).toEqual(without);
+        withFlag.push(withAccess);
+      }
+    });
+  }
+
+  test('applied, held, and refused outcomes are not vacuous', () => {
     // The table is not vacuous: check 2 decided for people, service accounts and agents, with the flag on too.
     const at = (principal: string, change: string) => {
-      const a = answers.on.find((x) => x.principal === principal && x.change === change)!;
+      const a = withFlag.find((x) => x.principal === principal && x.change === change)!;
       return { status: a.status, outcome: a.outcome, code: a.code, action: a.action, held: a.held };
     };
     // Saved: the owner and the manager everywhere; My Kortix as its owner, automerge on.

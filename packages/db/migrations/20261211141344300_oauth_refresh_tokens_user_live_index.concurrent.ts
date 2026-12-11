@@ -1,7 +1,7 @@
 // Migration: oauth_refresh_tokens_user_live_index  (NON-TRANSACTIONAL -- CONCURRENTLY escape hatch)
 //
 // The password-change trigger on auth.users
-// (20261211133937802_revoke_login_credentials_on_password_change) revokes a
+// (20261211141344200_revoke_login_credentials_on_password_change) revokes a
 // person's live OAuth refresh tokens inside GoTrue's password write.
 // oauth_refresh_tokens had no user_id index, and refresh rotation leaves every
 // used row behind, so that UPDATE scanned the whole table. A partial index

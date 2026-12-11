@@ -31,9 +31,12 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react';
 
+import { useContext } from 'react';
+
 import { useTranslations } from '@/i18n/use-translations';
 
 import { useModKey } from '../doc-chrome';
+import { DeckAskContext } from './deck-ask';
 import type { TableOp } from './deck-insert';
 import type { ReorderDirection } from './deck-model';
 
@@ -77,6 +80,7 @@ export function ElementContextMenu({
   onCloseAutoFocus?: (e: Event) => void;
 }) {
   const t = useTranslations('artifacts.deck');
+  const canAsk = !!useContext(DeckAskContext);
   const mod = useModKey();
   const mac = mod === '⌘';
   const k = (key: string, alt = false, shift = false) =>
@@ -167,10 +171,14 @@ export function ElementContextMenu({
         <SelectionSlashIcon /> {t('ungroup')}
         <ContextMenuShortcut>{k('G', false, true)}</ContextMenuShortcut>
       </ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuItem disabled={!any} onClick={actions.ask}>
-        <SparkleIcon weight="fill" /> {t('askAbout')}
-      </ContextMenuItem>
+      {canAsk ? (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem disabled={!any} onClick={actions.ask}>
+            <SparkleIcon weight="fill" /> {t('askAbout')}
+          </ContextMenuItem>
+        </>
+      ) : null}
     </ContextMenuContent>
   );
 }

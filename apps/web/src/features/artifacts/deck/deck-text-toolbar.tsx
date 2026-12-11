@@ -60,6 +60,7 @@ import {
 import { useTranslations } from '@/i18n/use-translations';
 
 import { Divider } from '../doc-chrome';
+import { DeckAskContext } from './deck-ask';
 import { DeckSaveContext, useDeck, useDeckStore } from './deck-context';
 import { clearOfPins } from './deck-comments-model';
 import { aabb, ROTATE_GAP } from './deck-geometry';
@@ -175,7 +176,12 @@ export function DeckTextTools({
       const visTop = view.top - box.top + EDGE;
       const visBottom = view.bottom - box.top - EDGE;
       const visLeft = view.left - box.left + EDGE;
-      const visRight = view.right - box.left - EDGE;
+      // In a small window the side panel lies over the stage: the bar stays left of it.
+      const panel = container.current
+        ?.closest('[data-testid=deck-editor]')
+        ?.querySelector('[data-testid=deck-properties]')
+        ?.getBoundingClientRect();
+      const visRight = Math.min(view.right, panel && panel.left > view.left ? panel.left : Infinity) - box.left - EDGE;
       const above = r.y * k - (editingRef.current ? GAP : HANDLE_CLEAR) - BAR_H;
       const below = (r.y + r.h) * k + GAP;
       let top = above;
@@ -188,6 +194,9 @@ export function DeckTextTools({
           if (c && c.bottom * k > top && c.top * k < top + BAR_H) top = visBottom - BAR_H;
         }
       }
+      // A view narrower than the bar (a small window with the side panel open): the bar takes
+      // the view's width and scrolls sideways, so no tool hides under the panel.
+      node.style.maxWidth = `${Math.max(0, visRight - visLeft)}px`;
       const left = Math.max(visLeft, Math.min(r.x * k, visRight - node.offsetWidth));
       // Comment pins sit above their element too: the bar moves up past them, never over them.
       if (top === above) {
@@ -269,6 +278,7 @@ function TextToolbar({
   onLinkOpen: (open: boolean) => void;
 }) {
   const t = useTranslations('artifacts.deck');
+  const canAsk = !!useContext(DeckAskContext);
   const inline = state.inline;
   const AlignGlyph = HALIGN.find((a) => a.id === state.align)?.icon ?? TextAlignLeftIcon;
   const ListGlyph = state.list === 'ol' ? ListNumbersIcon : ListBulletsIcon;
@@ -321,7 +331,7 @@ function TextToolbar({
       role="toolbar"
       aria-label={t('text.toolbar')}
       data-testid="deck-text-toolbar"
-      className="bg-popover absolute top-0 left-0 z-10 flex h-8 items-center gap-0.5 rounded-lg border px-0.5 shadow-xs"
+      className="bg-popover absolute top-0 left-0 z-10 flex h-8 items-center gap-0.5 overflow-x-auto overflow-y-hidden rounded-lg border px-0.5 shadow-xs [scrollbar-width:none] *:shrink-0"
       // Plain buttons must not take the focus from the text being edited.
       onMouseDown={(e) => {
         if (!(e.target as Element).closest('input')) e.preventDefault();
@@ -400,11 +410,16 @@ function TextToolbar({
           ))}
         </DropdownMenuRadioGroup>
       </ToolMenu>
-      <Divider />
-      <Button size="xs" variant="ghost" onClick={() => session.ask()} data-testid="deck-text-ask">
-        <SparkleIcon aria-hidden />
-        {t('text.askKortix')}
-      </Button>
+      {/* No Ask where it cannot run (the session that made the deck: its chat is beside it). */}
+      {canAsk ? (
+        <>
+          <Divider />
+          <Button size="xs" variant="ghost" onClick={() => session.ask()} data-testid="deck-text-ask">
+            <SparkleIcon aria-hidden />
+            {t('text.askKortix')}
+          </Button>
+        </>
+      ) : null}
       <ToolMenu icon={DotsThreeIcon} label={t('text.more')} align="end" onClose={back}>
         <DropdownMenuCheckboxItem checked={inline.strike} onCheckedChange={() => session.format('s')}>
           {t('text.strikethrough')}

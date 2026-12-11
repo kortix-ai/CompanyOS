@@ -142,6 +142,18 @@ export function isOpenThreadSession(
   );
 }
 
+/**
+ * The menu session's sub-agent count: the open thread's (`subAgents`, read
+ * for its project session) when the menu is for that project session, also
+ * while a runtime sub-session of it is on screen (KRTX-5564); else 0.
+ */
+export function subAgentCountFor(
+  session: { session_id: string },
+  subAgents: { sessionId: string | null; count: number },
+): number {
+  return session.session_id === subAgents.sessionId ? subAgents.count : 0;
+}
+
 /** The branch a session's change request merges into: its base, else `main` (web). */
 export function changeRequestBaseRef(session: { base_ref: string | null | undefined }): string {
   return session.base_ref?.trim() || 'main';
@@ -180,7 +192,7 @@ export interface SessionActionRowsInput {
   busy: boolean;
   /** A compaction of this session is running. */
   compacting: boolean;
-  /** The open thread's sub-agent count (`subAgentsOf`, COR-162). */
+  /** The sheet's session's sub-agent count (`subAgentCountFor`). */
   subAgents: number;
 }
 
@@ -198,9 +210,11 @@ export function sessionActionRows(input: SessionActionRowsInput): SessionActionR
   const live = input.isOpenThread && input.hasRuntime;
 
   // Subagents (KRTX-5564): the header's count moved here. Shown only while
-  // the open thread has sub-agents, so the row never opens an empty list.
+  // the session has sub-agents, so the row never opens an empty list. Only
+  // the open thread's project session has a count (`subAgentCountFor`), a
+  // runtime sub-session on screen included: the list needs no runtime.
   const subAgents: ActionRowState =
-    input.isOpenThread && input.subAgents > 0 ? { visible: true, enabled: true, value: String(input.subAgents) } : HIDDEN;
+    input.subAgents > 0 ? { visible: true, enabled: true, value: String(input.subAgents) } : HIDDEN;
 
   // Web shows "Propose changes" only while the session has changes; so does
   // this row. It needs the changes read, so only for the thread on screen.

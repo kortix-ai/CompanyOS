@@ -20,9 +20,10 @@
  *
  * COR-148 (Jay, 2026-09-24): four rows sit above Rename, in their own
  * untitled group — Open change request · View changes · Files · Compact.
- * Subagents (KRTX-5564) leads that group while the open thread has
- * sub-agents: the count the thread header's chip used to show. It closes the
- * sheet, then opens the sub-agent list (`onOpenSubAgents`).
+ * Subagents (KRTX-5564) leads that group while the open thread's project
+ * session has sub-agents, also with a runtime sub-session of it on screen:
+ * the count the thread header's chip used to show. It closes the sheet, then
+ * opens the sub-agent list (`onOpenSubAgents`).
  * Files (KRTX-1636) closes the sheet, then opens the project's Files page
  * as a sub-page over the thread (`onOpenFiles`), so back returns to that
  * thread; it shows for the open thread even when the sandbox is asleep. Open change
@@ -109,6 +110,7 @@ import {
   isOpenThreadSession,
   sessionActionRows,
   sessionListActions,
+  subAgentCountFor,
   type ChangedFile,
   type SessionListAction,
 } from '@/lib/session/session-actions';
@@ -406,7 +408,7 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
       },
       busy: isBusy,
       compacting: isCompacting,
-      subAgents: live.subAgents,
+      subAgents: menuSession ? subAgentCountFor(menuSession, live.subAgents) : 0,
     });
     const hasTopRows =
       topRows.subAgents.visible ||

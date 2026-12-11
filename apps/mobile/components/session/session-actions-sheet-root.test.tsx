@@ -33,7 +33,8 @@ const live = {
   busy: false,
   compacting: false,
   changes: { pending: false, error: false, count: 1 },
-  subAgents: 2,
+  // The open thread's project session's sub-agents (ProjectScreen's `subAgentsOf`).
+  subAgents: { sessionId: 's-1', count: 2 },
 };
 
 await mockGraph(['@/components/session/SessionActionsSheet'], ['@/lib/session/session-actions'], {
@@ -139,7 +140,7 @@ test('the open thread with sub-agents: Subagents leads the options with its coun
 });
 
 test('the open thread without sub-agents: no Subagents row, the other rows stay', () => {
-  live.subAgents = 0;
+  live.subAgents = { sessionId: 's-1', count: 0 };
   try {
     const ref = mount();
     act(() => ref.current.present(session));
@@ -148,8 +149,36 @@ test('the open thread without sub-agents: no Subagents row, the other rows stay'
     expect(labels).toContain('View changes');
     expect(labels).toContain('Rename');
   } finally {
-    live.subAgents = 2;
+    live.subAgents = { sessionId: 's-1', count: 2 };
   }
+});
+
+test('a runtime sub-session on screen: its project session keeps Subagents, the runtime rows stay off', () => {
+  // A drawer tap opened a runtime child of the session's root runtime session:
+  // the header `···` acts on the owning project session (`activeProjectSession`).
+  live.activeSessionId = 'r-child';
+  try {
+    const owner = { ...session, runtime_sessions: [{ id: 'r-child', parent_id: 'r-1' }] };
+    const ref = mount();
+    act(() => ref.current.present(owner));
+    const rows = tree?.root.findAll((node) => String(node.type) === 'row') ?? [];
+    const labels = rows.map((row) => row.props.label);
+    expect(labels[0]).toBe('Subagents');
+    expect(rows[0].props.value).toBe('2');
+    // View changes and Files act on the thread on screen: not this session's.
+    expect(labels).not.toContain('View changes');
+    expect(labels).not.toContain('Files');
+  } finally {
+    live.activeSessionId = 'r-1';
+  }
+});
+
+test('another session: no Subagents row, the count is the open thread\'s', () => {
+  const ref = mount();
+  act(() => ref.current.present({ session_id: 's-2', runtime_session_id: 'r-2' }));
+  const labels = (tree?.root.findAll((node) => String(node.type) === 'row') ?? []).map((row) => row.props.label);
+  expect(labels).not.toContain('Subagents');
+  expect(labels).toContain('Rename');
 });
 
 test('opened on View changes: no Back on the page; a file pushes Back, which returns to View changes', () => {

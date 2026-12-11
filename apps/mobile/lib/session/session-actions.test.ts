@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   changedFilesLabel,
   isOpenThreadSession,
+  subAgentCountFor,
   changeRequestBaseRef,
   openChangeRequestPrompt,
   patchForFile,
@@ -281,8 +282,23 @@ describe('sessionActionRows subagents row (KRTX-5564)', () => {
     expect(sessionActionRows({ ...input, subAgents: 0 }).subAgents.visible).toBe(false);
   });
 
-  test('not the open thread: hidden', () => {
-    expect(sessionActionRows({ ...input, isOpenThread: false }).subAgents.visible).toBe(false);
+  test('the owner of a runtime sub-session on screen: visible, the runtime rows hidden', () => {
+    const rows = sessionActionRows({ ...input, isOpenThread: false, canCompact: true });
+    expect(rows.subAgents).toEqual({ visible: true, enabled: true, value: '3' });
+    expect(rows.viewChanges.visible).toBe(false);
+    expect(rows.compact.visible).toBe(false);
+    expect(rows.files.visible).toBe(false);
+  });
+});
+
+describe('subAgentCountFor (KRTX-5564)', () => {
+  const subAgents = { sessionId: 's-1', count: 2 };
+  test('the open thread\'s project session, its root or a runtime sub-session on screen: the count', () => {
+    expect(subAgentCountFor({ session_id: 's-1' }, subAgents)).toBe(2);
+  });
+  test('another session, or no open thread: 0', () => {
+    expect(subAgentCountFor({ session_id: 's-2' }, subAgents)).toBe(0);
+    expect(subAgentCountFor({ session_id: 's-1' }, { sessionId: null, count: 0 })).toBe(0);
   });
 });
 

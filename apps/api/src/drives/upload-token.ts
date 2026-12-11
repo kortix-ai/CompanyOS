@@ -16,6 +16,10 @@ export interface DriveUpload {
   size: number;
   /** The file version the upload replaces (`If-Match` at plan time). */
   ifMatch?: string;
+  /** The sha256 of the file's first block: its bytes get the upload type check when they arrive. */
+  head?: string;
+  /** Storage already held the first block at plan time, so the client may skip it: the commit checks the landed file's first bytes. */
+  headStored?: boolean;
 }
 
 const UPLOAD_TOKEN_TTL_MS = 24 * 60 * 60_000;

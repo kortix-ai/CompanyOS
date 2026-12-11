@@ -7,6 +7,7 @@ import { db } from '../shared/db';
 import { toPublicStorageUrl } from '../shared/supabase';
 import type { PromptPartWire } from './session-lifecycle/store';
 import { completeChunkedPromptAttachment, processingError } from './prompt-attachment-chunks';
+import { assertUploadName, checkUploadType, UPLOAD_SNIFF_BYTES, uploadTypeErrorResponse } from '../shared/upload-type-policy';
 import { PromptAttachmentError, type BindingRow, type Transaction, type PromptAttachmentScope, type Row, storage, storageUnavailable, chunkedMode, chunkBytes, filePath, metadata, assertOwner, assertUnexpired, selectAttachment, noReferences, COMPLETE_BOUND_MS, isMissingObject, storageWriteFailure } from './prompt-attachment-storage';
 
 /** Lifetime reported for a direct upload URL. Storage signs for 2 hours by
@@ -58,6 +59,9 @@ export async function beginPromptAttachment(
       'attachment_owner_required',
       'Attachment upload requires a user.',
     );
+  // A program's name or declared type is refused before any byte is sent;
+  // completion checks the bytes (shared upload type policy).
+  assertUploadName(input);
   if (input.attachment_id) {
     const row = await selectAttachment(input.attachment_id);
     assertOwner(row, scope);
@@ -171,7 +175,7 @@ export async function beginPromptAttachment(
  * holding the file in memory. */
 async function verifyStoredObject(
   row: Row,
-): Promise<{ state: 'missing' } | { state: 'mismatch' } | { state: 'verified'; sha256: string }> {
+): Promise<{ state: 'missing' } | { state: 'mismatch' } | { state: 'verified'; sha256: string; head: Uint8Array }> {
   const { data, error } = await storage()
     .download(filePath(row), {}, { signal: AbortSignal.timeout(COMPLETE_BOUND_MS) })
     .asStream();
@@ -182,10 +186,13 @@ async function verifyStoredObject(
   const hash = createHash('sha256');
   const reader = data.getReader();
   let size = 0;
+  // The file's first bytes, for the upload type check.
+  const head = new Uint8Array(Math.min(row.sizeBytes, UPLOAD_SNIFF_BYTES));
   try {
     for (;;) {
       const next = await reader.read();
       if (next.done) break;
+      if (size < head.length) head.set(next.value.subarray(0, head.length - size), size);
       size += next.value.byteLength;
       if (size > row.sizeBytes) {
         await reader.cancel().catch(() => {});
@@ -198,7 +205,7 @@ async function verifyStoredObject(
   } finally {
     reader.releaseLock();
   }
-  return size === row.sizeBytes ? { state: 'verified', sha256: hash.digest('hex') } : { state: 'mismatch' };
+  return size === row.sizeBytes ? { state: 'verified', sha256: hash.digest('hex'), head } : { state: 'mismatch' };
 }
 
 export async function completePromptAttachment(scope: PromptAttachmentScope, attachmentId: string) {
@@ -246,6 +253,17 @@ async function completeDirectPromptAttachment(scope: PromptAttachmentScope, atta
       'Attachment bytes do not match the declared size. Attach the file again.',
       400,
     );
+  }
+  const typed = checkUploadType({ filename: row.filename, mime: row.mime, head: verified.head });
+  if (!typed.ok) {
+    await storage()
+      .remove([filePath(row)])
+      .catch(() => undefined);
+    await db
+      .update(promptAttachments)
+      .set({ status: 'failed', updatedAt: new Date() })
+      .where(uploading);
+    throw new HTTPException(415, { message: typed.message, res: uploadTypeErrorResponse(typed) });
   }
   const [ready] = await db
     .update(promptAttachments)

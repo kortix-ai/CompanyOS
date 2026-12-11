@@ -2,6 +2,7 @@ import { promptAttachments } from '@kortix/db';
 import { PROMPT_ATTACHMENT_TTL_MS } from '@kortix/shared';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../shared/db';
+import { assertUploadType, UPLOAD_SNIFF_BYTES } from '../shared/upload-type-policy';
 import { PromptAttachmentError, type PromptAttachmentScope, storage, storageUnavailable, storageWriteFailure, chunkedMode, chunkBytes, formatBytes, filePath, chunkPath, metadata, assertOwner, assertUnexpired, selectAttachment, digest, download, STORAGE_TIMEOUT_MS, COMPLETE_BOUND_MS, FINALIZE_LEASE_MS } from './prompt-attachment-storage';
 
 /** Chunked assembly holds one whole file in memory; this bounds it per process. */
@@ -196,6 +197,7 @@ export async function completeChunkedPromptAttachment(
       const failedRead = reads.find((result) => result.status === 'rejected');
       if (failedRead?.status === 'rejected') throw failedRead.reason;
       if (Date.now() > assemblyDeadline) throw timedOut();
+      assertUploadType({ filename: row.filename, mime: row.mime, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
       const hash = digest(bytes);
       const { error } = await storage().upload(filePath(row), bytes, {
         upsert: true,

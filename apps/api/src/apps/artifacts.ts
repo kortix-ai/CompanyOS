@@ -4,6 +4,10 @@ import { mkdir, readdir, readlink, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import * as tar from 'tar';
 import { getSupabase, toPublicStorageUrl } from '../shared/supabase';
+import { appArtifacts } from '@kortix/db';
+import { and, eq } from 'drizzle-orm';
+import { db } from '../shared/db';
+import { checkUploadType, readUploadHead, type UploadTypeVerdict } from '../shared/upload-type-policy';
 
 export const APP_ARTIFACT_BUCKET = 'app-artifacts';
 // Managed Supabase Storage rejects bucket limits above the project's global
@@ -146,6 +150,32 @@ export async function createAppArtifactUploadUrl(
       ? new AppArtifactStorageRefusedError(error)
       : new AppArtifactStorageUnavailableError(error);
   }
+}
+
+/**
+ * The upload type check of an App archive before it is finalized: its bytes
+ * must be a gzip archive (`source.tar.gz`) under the shared upload type
+ * policy. A refused archive is removed. Null: no archive is awaiting
+ * finalization, or nothing was uploaded yet.
+ */
+export async function checkUploadedAppArtifact(projectId: string, artifactId: string): Promise<UploadTypeVerdict | null> {
+  const [pending] = await db
+    .select({ objectPath: appArtifacts.objectPath })
+    .from(appArtifacts)
+    .where(and(
+      eq(appArtifacts.artifactId, artifactId), eq(appArtifacts.projectId, projectId),
+      eq(appArtifacts.kind, 'archive'), eq(appArtifacts.status, 'uploading'),
+    ))
+    .limit(1);
+  if (!pending?.objectPath) return null;
+  const { data, error } = await getSupabase()
+    .storage.from(APP_ARTIFACT_BUCKET)
+    .download(pending.objectPath, {}, { signal: AbortSignal.timeout(30_000) })
+    .asStream();
+  if (error || !data) return null;
+  const verdict = checkUploadType({ filename: 'source.tar.gz', head: await readUploadHead(data) });
+  if (!verdict.ok) await getSupabase().storage.from(APP_ARTIFACT_BUCKET).remove([pending.objectPath]).catch(() => undefined);
+  return verdict;
 }
 
 export async function downloadAppArtifact(

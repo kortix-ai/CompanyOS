@@ -41,6 +41,7 @@ import { readJsonObject } from '../shared/http-body';
 import { auditIam, requireEntitlement } from './iam/http-helpers';
 import { accountIdParam } from '../shared/route-params';
 import { accountsView, updateAccountRowsReturning } from '../workspaces/rows';
+import { assertUploadType, UPLOAD_SNIFF_BYTES } from '../shared/upload-type-policy';
 
 export const BRANDING_BUCKET = 'branding';
 /** Same ceiling the bucket enforces (`storage.buckets.file_size_limit`). */
@@ -470,7 +471,7 @@ export function registerBrandingRoutes(): void {
       },
       responses: {
         200: json(AccountBrandingStateSchema, 'Updated branding'),
-        ...errors(400, 401, 402, 403, 404, 413),
+        ...errors(400, 401, 402, 403, 404, 413, 415),
       },
     }),
     async (c: any) => {
@@ -493,6 +494,9 @@ export function registerBrandingRoutes(): void {
         );
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
+      // The shared upload type policy first (415), then this surface's own
+      // narrower allowlist: PNG, JPEG, WebP, ICO, or SVG without active content.
+      assertUploadType({ filename: file.name, mime: file.type, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
       const sniffed = sniffBrandingImage(bytes);
       if (!sniffed) {
         return c.json({ error: 'file must be a PNG, JPEG, WebP, SVG, or ICO image' }, 400);

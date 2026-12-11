@@ -66,6 +66,7 @@ import {
 } from '../drives/volumes';
 import { docTitle, fileTitle, htmlTitle, kindFitsType, pickEntry, typeOfEntry, type ArtifactKind, type ArtifactType } from './formats';
 import { entrySaves } from './versions';
+import { assertUploadType, UPLOAD_SNIFF_BYTES } from '../shared/upload-type-policy';
 export const ARTIFACT_VISIBILITIES = ['private', 'project', 'public'] as const;
 export type ArtifactVisibility = (typeof ARTIFACT_VISIBILITIES)[number];
 /** How far each visibility reaches: a higher rank is a wider share. */
@@ -309,6 +310,8 @@ function encodeFiles(files: Record<string, FileInput>) {
     if (!rel) throw new ArtifactError(400, `Invalid file path: ${raw}`, 'invalid_path');
     const bytes = decodeFile(rel, file);
     if (bytes.byteLength > MAX_FILE_BYTES) throw new ArtifactError(413, `${rel} is larger than 16 MB`, 'file_too_large');
+    // The shared upload type policy: 415 for a program, a type off the allowlist, or bytes that contradict the name.
+    assertUploadType({ filename: rel, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
     total += bytes.byteLength;
     out.push({ rel, bytes });
   }

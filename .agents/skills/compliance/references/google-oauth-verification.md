@@ -158,6 +158,12 @@ user, and remove both `GOOGLE_REVIEW_*` lines.
 Newest first. Add a line for every submission, Google email, CASA step and
 recertification.
 
+- 2026-12-11: TAC failed ASVS 5.2.1 (malicious file uploads): the evidence
+  did not show expected-file-type validation for chat attachments,
+  Files/Drive and artifacts. Fix: one upload type policy for every upload
+  route (allowlist, magic-byte content check, programs refused, 415 with a
+  stable code), described in `references/upload-type-policy.md`. Next:
+  resubmit 5.2.1 with the code links at the merge SHA.
 - 2026-12-10: TAC shows the assessment at "Assessment Review", with no
   tester question, ticket or vulnerability result yet. The tester runs Burp
   Suite Professional with the ADA audit scan configuration, plus manual

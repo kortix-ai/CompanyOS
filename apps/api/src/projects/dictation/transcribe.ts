@@ -23,6 +23,7 @@ import {
   recordGatewayUsage,
 } from '../../llm-gateway/hooks';
 import { releaseBudgetReservation } from '../../llm-gateway/budgets';
+import { checkUploadType, UPLOAD_SNIFF_BYTES, uploadExtension } from '../../shared/upload-type-policy';
 
 /** The managed Whisper (Platinum Inference `/audio/transcriptions`). */
 export const DICTATION_MODEL = 'whisper-large-v3-turbo';
@@ -166,11 +167,16 @@ export async function transcribeDictation(
   // client's to fix on every deployment.
   // An empty part loses its type in transit: empty is checked first.
   if (audio.size === 0) return refusal(400, 'empty_audio', 'The recording is empty.');
-  const head = new Uint8Array(await audio.slice(0, 16).arrayBuffer());
-  const extension = dictationAudioExtension(head, audio instanceof File ? audio.name : '');
+  const head = new Uint8Array(await audio.slice(0, UPLOAD_SNIFF_BYTES).arrayBuffer());
+  const name = audio instanceof File ? audio.name : '';
+  const extension = dictationAudioExtension(head, name);
   if (!extension) {
     return refusal(415, 'unsupported_audio', 'Send a WebM, Ogg, MP4/M4A, MP3, WAV or FLAC recording.');
   }
+  // The shared upload type policy too: no program, and bytes that match the
+  // name. A clip without an extension is checked as the container it is.
+  const typed = checkUploadType({ filename: uploadExtension(name) ? name : `recording.${extension}`, mime: audio.type, head });
+  if (!typed.ok) return refusal(415, typed.code, typed.message);
   if (audio.size > DICTATION_MAX_BYTES) return refusal(413, 'audio_too_large', 'The recording is larger than 25 MB.');
 
   const { accountId, projectId, userId } = scope;

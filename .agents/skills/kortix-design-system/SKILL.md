@@ -45,8 +45,8 @@ text Button is `rounded-md`, the radius of `Input` and `SelectTrigger`):
 | Hover and ⋯ actions on a list row, a table row or a chip | 22px | `variant="ghost" size="icon-xs"` |
 | Auth, onboarding, marketing | 33px | `Button size="lg"`, `Input size="md"`, `SelectTrigger size="md"` |
 
-- **Button is shadcn's Button** (ui.shadcn.com/docs/components/radix/button), plus Kortix's `brand` and `blue` variants. Sizes: no prop (`default`) 29px, `xs` 22px, `sm` 26px, `lg` 33px; icon-only `icon` 29px, `icon-xs` 22px, `icon-sm` 26px, `icon-lg` 33px. Write no prop for a text button and `size="icon"` for an icon-only one; take another step only when the whole row takes it. Never pin a Button with a `size-*` or `h-*` class. Typecheck rejects any other name.
-- **Fields.** `Input` and `SelectTrigger` are 29px with no prop (`sm`), then `md` 33px, `lg` 37px. Input text is `text-base md:text-sm` (shadcn). `TabsList` and `Toggle` default to 33px: pass `size="sm"` in a 29px row.
+- **Button sizes:** no prop (`default`) 29px, `xs` 22px, `sm` 26px, `lg` 33px; icon-only `icon` 29px, `icon-xs` 22px, `icon-sm` 26px, `icon-lg` 33px. Write no prop for a text button and `size="icon"` for an icon-only one; take another step only when the whole row takes it. Never pin a Button with a `size-*` or `h-*` class. Typecheck rejects any other name.
+- **Fields.** `Input` and `SelectTrigger` are 29px with no prop (`sm`), then `md` 33px, `lg` 37px. Input text is `text-base md:text-sm`. `TabsList` and `Toggle` default to 33px: pass `size="sm"` in a 29px row.
 - **Variants:** `default` (the one primary action per surface), `outline` (secondary action, empty-state call to action, search, sort, view), `secondary` (item actions, settings-row actions), `ghost` (icon buttons, toolbars, close, row actions), `destructive` (the `ConfirmDialog` confirm only), `link` (inline). Kortix adds `brand` and `blue`. Cancel is `outline`. There are no other variants.
 - **Never:** `h-*`, `py-*`, `px-*`, `size-*` or `rounded-*` on a control; a size class on an icon inside a control; `size="sm"` (write no prop); a size name from memory ("`lg` is 32px").
 
@@ -238,7 +238,7 @@ the rest by hand:
 | A rule is marked OPEN in `kortix-brand` | Follow the current code and name the OPEN rule in the handoff. Do not pick a side. |
 | The component you need is missing from `@kortix/ui` | Add it in `packages/ui/src/primitives/`, tokens only, and add it to `/design-system`. Never build it locally in apps/web. |
 | Memory (`mem rules`) or chat says 32px steps, "`lg` is the default" or `rounded-lg` controls | Those rules describe the unmerged `design-system-v2` ladder. Run `controls.mjs` and follow its output. If it exits `2`, your branch has a different ladder: read its primitives by hand. Name the conflict in the handoff. |
-| Typecheck rejects a `size` on a `Button` | Button has shadcn's sizes: no prop 29px, `xs`, `sm`, `lg`; icon-only `icon`, `icon-xs`, `icon-sm`, `icon-lg`. |
+| Typecheck rejects a `size` on a `Button` | Button sizes: no prop 29px, `xs`, `sm`, `lg`; icon-only `icon`, `icon-xs`, `icon-sm`, `icon-lg`. |
 | An icon button stands shorter than the controls beside it | Do not add `size-*`. Check that its row holds a 29px control as its parent or grandparent; the rule in `styles/components.css` grows it. |
 | `/design-system` or a JSDoc example shows a legacy variant, a sized icon or `h-8` on an `Input` | Those examples predate the ladder. Follow [`controls.md`](references/controls.md). |
 | `clutter.mjs` prints `OVER` | Read the listed lines. Cut, or fold the extra actions into one `⋯` menu. Two branches of one `if` can count twice: say so in the handoff. |

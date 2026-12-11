@@ -9,9 +9,8 @@ import { Slot } from '../lib/base-ui-compat';
 import { Separator } from './separator';
 import { cn } from '../lib/utils';
 
-// shadcn's ButtonGroup (ui.shadcn.com/docs/components/radix/button-group): the members
-// touch, the corners between them are square, and neighbours share one border.
-// One change: "first" and "last" skip the focus-guard spans Base UI inserts beside
+// A ButtonGroup's members touch, the corners between them are square, and neighbours
+// share one border. "First" and "last" skip the focus-guard spans Base UI inserts beside
 // an open menu or popover trigger (`data-base-ui-focus-guard`). Counted as members,
 // they made an open trigger lose its outer corners.
 const buttonGroupVariants = cva(

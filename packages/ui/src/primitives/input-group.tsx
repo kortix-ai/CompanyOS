@@ -9,9 +9,8 @@ import { Textarea, type AutosizeTextAreaProps } from './textarea';
 import { Close } from '../icons/close';
 import { cn } from '../lib/utils';
 
-// shadcn's InputGroup (ui.shadcn.com/docs/components/radix/input-group): the addons, the
-// button sizes, the alignment and the focus and invalid rings, copied as they are. The
-// surface is `Input`'s (`inputSurfaceClasses`), so a group and a bare field look the same.
+// An InputGroup holds a field with its addons, buttons and text. The surface and the
+// focus ring are `Input`'s (`inputSurfaceClasses`), so a group and a bare field look the same.
 function InputGroup({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div

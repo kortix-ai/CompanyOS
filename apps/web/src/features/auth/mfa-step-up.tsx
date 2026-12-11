@@ -244,7 +244,7 @@ export function MfaChallengeDialog({ open, dismissible, onDismiss, onVerified }:
   );
 }
 
-/** The six-digit code: InputOTP (shadcn), two groups of three. */
+/** The six-digit code: InputOTP, two groups of three. */
 function CodeCells({
   code,
   invalid,

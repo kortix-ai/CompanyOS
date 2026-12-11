@@ -125,7 +125,8 @@ const togDefault = (block(toggle, 'defaultVariants: {')?.text ?? '').match(/size
 const ig = read('input-group.tsx');
 const igUnits = hUnits(need(ig.match(/data-slot="input-group"[\s\S]*?'[^']*?(?:^|\s)(h-\d+)(?=\s|')/), 'InputGroup height')[1]);
 const igbStart = ig.indexOf('inputGroupButtonVariants');
-const igbSizes = entries(need(block(ig, 'size: {', igbStart), 'InputGroupButton size block').text)// An empty class (shadcn's `sm`) inherits the default Button's height.
+const igbSizes = entries(need(block(ig, 'size: {', igbStart), 'InputGroupButton size block').text)
+  // An empty size class (`sm`) inherits the default Button's height.
   .map((e) => ({ ...e, units: e.cls.trim() ? hUnits(e.cls) : bSizes.find((b) => b.key === bDefaultSize)?.units }));
 const igbDefault = ig.match(/function InputGroupButton[\s\S]*?size = '([\w-]+)'/)?.[1] ?? '?';
 const searchDefault = ig.match(/function InputGroupSearchInput[\s\S]*?size = '([\w-]+)'/)?.[1] ?? '?';

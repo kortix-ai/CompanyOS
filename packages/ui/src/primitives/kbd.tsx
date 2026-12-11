@@ -1,6 +1,6 @@
 import { cn } from '../lib/utils';
 
-// shadcn's Kbd (ui.shadcn.com/docs/components/radix/kbd), copied as it is.
+// A key hint: one look everywhere, lighter inside a tooltip.
 function Kbd({ className, ...props }: React.ComponentProps<'kbd'>) {
   return (
     <kbd

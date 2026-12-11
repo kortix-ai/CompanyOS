@@ -419,7 +419,7 @@ export function ApproveDenyActions({
 
 const CODE_LENGTH = 6;
 
-// InputOTP (shadcn), two groups of three. One real input takes typing, paste and the
+// InputOTP, two groups of three. One real input takes typing, paste and the
 // OS one-time-code autofill.
 export function CodeInput({
   value,

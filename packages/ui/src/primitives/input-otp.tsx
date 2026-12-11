@@ -6,7 +6,8 @@ import * as React from 'react';
 
 import { cn } from '../lib/utils';
 
-// shadcn's InputOTP (ui.shadcn.com/docs/components/radix/input-otp), copied as it is.
+// A one-time code field: one real input (typing, paste, the OS one-time-code autofill)
+// drawn as slots.
 function InputOTP({
   className,
   containerClassName,

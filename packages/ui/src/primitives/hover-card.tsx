@@ -21,12 +21,11 @@ import { FLOATING_PANEL_SURFACE } from './menu-recipe';
 
 const HoverCardPortal = withPortalContainer(HoverCardPrimitive.Portal);
 
-// shadcn's timing (ui.shadcn.com/docs/components/radix/hover-card): the card opens 10ms
-// after the pointer arrives and closes 100ms after it leaves.
+// The card opens 10ms after the pointer arrives and closes 100ms after it leaves.
 const DEFAULT_OPEN_DELAY = 10;
 const DEFAULT_CLOSE_DELAY = 100;
 
-// shadcn's enter and exit: 100ms, a fade, a 95% zoom and a 2-step slide from the trigger's side.
+// Enter and exit: 100ms, a fade, a 95% zoom and a 2-step slide from the trigger's side.
 const HOVER_CARD_MOTION =
   'duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95';
 

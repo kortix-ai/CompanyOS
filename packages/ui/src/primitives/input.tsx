@@ -8,9 +8,8 @@ import * as React from 'react';
  *
  * `bg-popover` is the top surface in both themes (white / #141414), so the well
  * lifts off any substrate instead of sinking into a `bg-card` panel the way the
- * old `bg-input` fill did. The corner and invalid ring are shadcn's
- * (ui.shadcn.com/docs/components/radix/input). The focus ring is Kortix's prod field ring: a
- * `ring` border plus a 3px halo at 15%.
+ * old `bg-input` fill did. The corner is `rounded-lg`, the radius of `Button`. The focus
+ * ring is a `ring` border plus a 3px halo at 15%.
  */
 const inputSurfaceClasses = 'bg-popover border-border rounded-lg border';
 const inputFocusClasses = 'focus:border-ring focus:ring-ring/15 focus:ring-3 focus:outline-none';
@@ -45,7 +44,7 @@ function Input({ className, type, variant: _variant, size = 'sm', ...props }: In
           '[&::-webkit-search-cancel-button]:appearance-none [&::-webkit-search-decoration]:appearance-none [&::-webkit-search-results-button]:appearance-none [&::-webkit-search-results-decoration]:appearance-none',
         type === 'file' &&
           'text-muted-foreground file:border-border file:text-foreground p-0 pr-3 italic file:me-3 file:h-full file:border-0 file:border-r file:border-solid file:bg-transparent file:px-3 file:text-sm file:font-medium file:not-italic',
-        // shadcn's font size: 16px on a phone (no zoom on focus), 14px from `md` up.
+        // 16px on a phone (no zoom on focus), 14px from `md` up.
         size === 'sm' && 'h-8',
         size === 'md' && 'h-9',
         size === 'lg' && 'h-10',

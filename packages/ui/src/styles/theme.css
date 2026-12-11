@@ -444,7 +444,7 @@
     }
   }
 
-  /* InputOTP's fake caret (shadcn). */
+  /* InputOTP's fake caret. */
   @keyframes caret-blink {
     0%,
     70%,

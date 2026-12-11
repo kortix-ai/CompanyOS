@@ -67,7 +67,7 @@ function LazyAgentCard({ className, card, children }: { className?: string; card
   );
 }
 
-// The HoverCard default (shadcn's 10ms), so the first hover and later ones open alike.
+// The HoverCard default (10ms), so the first hover and later ones open alike.
 const OPEN_DELAY = 10;
 
 export function AgentHoverCard({

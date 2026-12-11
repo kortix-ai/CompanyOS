@@ -22,7 +22,7 @@ Then write no `className` that changes height, padding, radius or font size. A w
 
 ## Control sizes: one height ladder
 
-Every height is a whole number of spacing units (`--spacing`, 3.68px). A Button has a fixed height (`h-8` for no prop, `size-8` for `icon`), so a bordered variant is the same height as a filled one. A Button is `rounded-lg` (10px); `xs`/`sm` and `icon-xs`/`icon-sm` take the smaller shadcn corner. Focus rings are Kortix prod's: a Button draws a 0.6px `ring-kortix-base` ring; Input, InputGroup and InputOTP draw a `ring` border plus a 3px `ring/15` halo.
+Every height is a whole number of spacing units (`--spacing`, 3.68px). A Button has a fixed height (`h-8` for no prop, `size-8` for `icon`), so a bordered variant is the same height as a filled one. A Button is `rounded-lg` (10px); `xs`/`sm` and `icon-xs`/`icon-sm` take a smaller corner. Focus rings are Kortix prod's: a Button draws a 0.6px `ring-kortix-base` ring; Input, InputGroup and InputOTP draw a `ring` border plus a 3px `ring/15` halo.
 
 | Height | Button text | Button icon | Input | SelectTrigger | TabsList (horizontal) | Toggle |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -36,10 +36,10 @@ Every height is a whole number of spacing units (`--spacing`, 3.68px). A Button 
 
 With no size prop, `Button`, `Input` and `SelectTrigger` are all 29px. The field sizes keep their own names (`sm` 29px, `md` 33px, `lg` 37px): a 33px row is `Button size="lg"` beside `Input size="md"`. `TabsList` and `Toggle` keep a 33px default.
 
-- **Button is shadcn's Button** (ui.shadcn.com/docs/components/radix/button), plus Kortix's `brand` and `blue` variants. Sizes: no prop (`default`) 29px, `xs` 22px, `sm` 26px, `lg` 33px; icon-only `icon` 29px, `icon-xs` 22px, `icon-sm` 26px, `icon-lg` 33px. Write no prop for a text button and `size="icon"` for an icon-only one; take another step only when the whole row takes it. Never pin a Button with a `size-*` or `h-*` class. Typecheck rejects any other name.
+- **Button sizes:** no prop (`default`) 29px, `xs` 22px, `sm` 26px, `lg` 33px; icon-only `icon` 29px, `icon-xs` 22px, `icon-sm` 26px, `icon-lg` 33px. Write no prop for a text button and `size="icon"` for an icon-only one; take another step only when the whole row takes it. Never pin a Button with a `size-*` or `h-*` class. Typecheck rejects any other name.
 - **No size prop is 29px** on `Button`, `Input`, `SelectTrigger`, `InputGroup` and `InputGroupSearchInput`. `TabsList` and `Toggle` with no size prop are 33px: pass `size="sm"` in an app row.
 - **Field variants.** `Input` has one look: its `variant` prop is deprecated and ignored, so never pass it. `SelectTrigger` defaults to `secondary`, the field look (`outline` is the same look); write no variant in a form. `variant="transparent"` is only for a borderless select in a toolbar.
-- **A button inside a field** is an `InputGroupButton`: `xs` or `icon-xs` (22px, the default), `sm` or `icon-sm` (29px). Its corners are the radius less 3px (shadcn).
+- **A button inside a field** is an `InputGroupButton`: `xs` or `icon-xs` (22px, the default), `sm` or `icon-sm` (29px). Its corners are the radius less 3px.
 - **Fields share one inset.** A bare `Input`, `Textarea` and `SelectTrigger` pad `px-3`, so their text starts on one x. A search field indents its text past the glyph (`pl-9`); an `InputGroup` with an add-on insets by its parts.
 - **Menus.** Rows are `px-2`, `gap-2`, with a `size-4` icon slot; the panel is `p-1`. The recipe is `packages/ui/src/primitives/menu-recipe.ts`: never restyle a row.
 
@@ -58,7 +58,7 @@ One row of controls has one height. Find the surface, then write exactly these p
 
 ## Button variants
 
-Button has shadcn's six variants plus Kortix's `brand` and `blue`. There are no others: the legacy names (`outline-ghost`, `popover`, `danger`, `muted`, …) were removed.
+Button has six variants plus Kortix's `brand` and `blue`. There are no others: the legacy names (`outline-ghost`, `popover`, `danger`, `muted`, …) were removed.
 
 | Variant | Role | Examples |
 | --- | --- | --- |

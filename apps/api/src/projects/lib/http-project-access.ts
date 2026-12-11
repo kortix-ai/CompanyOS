@@ -205,6 +205,8 @@ export async function assertAgentSessionWorkspaceAllowsRepository(
         hint: sessionRepositoryAccessHint(verdict.byView),
         status: 403,
         code: SESSION_REPOSITORY_ACCESS_DENIED,
+        // The CLI keys its remedy on it: no grant fixes a view-mode refusal.
+        ...(verdict.byView ? { reason: 'git_needs_manage' } : {}),
       }),
       { status: 403, headers: { 'content-type': 'application/json' } },
     ),

@@ -314,8 +314,8 @@ describe('M1: a session never gets the repository in view mode', () => {
     // As the refresh left it: no access, decided by view mode.
     await db.update(projectSessions).set({ metadata: { repository_access: false, repository_access_view: true } }).where(eq(projectSessions.sessionId, sessionId));
     const res = await app.request(`/v1/projects/${w.projectId}/files/content?path=AGENTS.md`, { headers: { Authorization: `Bearer ${tokens.sessionPat}` } });
-    const body = (await res.json()) as { code?: string; hint?: string };
-    expect([res.status, body.code]).toEqual([403, 'session_repository_access_denied']);
+    const body = (await res.json()) as { code?: string; hint?: string; reason?: string };
+    expect([res.status, body.code, body.reason]).toEqual([403, 'session_repository_access_denied', 'git_needs_manage']);
     expect(body.hint).toContain('git is admin-only');
     expect(body.hint).toContain('`kortix config pull`');
     expect(body.hint).not.toContain('Merge the grant');

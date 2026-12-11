@@ -526,6 +526,8 @@ export interface ChangeRequestDiffResponse {
   additions: number;
   deletions: number;
   patch: string;
+  /** True when the server could not produce the patch text (over its diff size limit): `patch` is '' and `files` lists what changed. */
+  patch_truncated?: boolean;
 }
 
 export interface ChangeRequestMergePreview {

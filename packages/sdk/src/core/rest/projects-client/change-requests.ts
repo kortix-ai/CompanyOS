@@ -278,8 +278,9 @@ export async function mergeChangeRequest(
     /** Merge although the secret check flags what the change adds (409 `CR_SECRET_DETECTED`). A person only. */
     allow_secrets?: boolean;
     /**
-     * A person's suggestion: the revision the caller read
-     * (`heldConfigChangeOf(cr).revision`). A later write of its author makes a
+     * A held change with a revision (a person's suggestion; a session's held
+     * change with `path_access` on): the revision the caller read
+     * (`heldConfigChangeOf(cr).revision`). A later write that joins it makes a
      * new revision; merging another answers 409 `suggestion_changed`, nothing
      * merged. With `path_access` on it is required: without it, 400
      * `expected_revision_required`. Send the revision the person saw, never one
@@ -455,7 +456,7 @@ export interface HeldConfigChange {
   detail: string | null;
   /** Set once merged: the config version its accept saved. */
   version_id?: string;
-  /** A person's suggestion: 1 when held, one more at each write that joins it. Pass it to `mergeChangeRequest` as `expected_revision`. */
+  /** A person's suggestion, and a session's held change with `path_access` on: 1 when held (or when the flag turns on), one more at each write that joins it. Pass it to `mergeChangeRequest` as `expected_revision`. */
   revision?: number;
   /** A person's suggestion: what accepting it asks. */
   requires?: HeldConfigChangeRequirements;
@@ -567,10 +568,10 @@ export async function listConfigSuggestions(
  *   `project.file.read`.
  * - `CR_HELD_NEEDS_PERSON` (403): only a person accepts it; a session, a
  *   service account or a bot key never does.
- * - `suggestion_changed` (409): its author wrote again since the revision the
+ * - `suggestion_changed` (409): a write joined it since the revision the
  *   caller read; `revision` is the one it is at. Read it again.
  * - `expected_revision_required` (400): with `path_access` on, an accept of a
- *   person's suggestion names the revision the caller read
+ *   held change with a revision names the revision the caller read
  *   (`expected_revision`); `revision` is the one it is at. Read it, then
  *   accept with that revision.
  * - `MERGE_CONFLICT` (409): another write changed `conflicts` since it was held. Reject it.

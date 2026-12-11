@@ -91,7 +91,7 @@ export function printSuggestions(
     if (needs.length > 0) {
       process.stdout.write(`${indent}${C.dim}Needs: ${needs.map((p) => `${p.need} on ${terminalName(p.tree)}`).join(', ')}${C.reset}\n`);
     }
-    if (held.from === 'person' && typeof held.revision === 'number') {
+    if (typeof held.revision === 'number') {
       // Information only: this list shows no held file, so it never names the merge (cr diff does).
       process.stdout.write(`${indent}${C.dim}Revision ${held.revision}: review it with kortix cr diff ${cr.number}, which prints the revision to merge${C.reset}\n`);
     }
@@ -99,19 +99,20 @@ export function printSuggestions(
   }
   const count = `${suggestions.length} suggestion${suggestions.length === 1 ? '' : 's'}`;
   process.stdout.write(
-    `  ${C.dim}${count}. Review one with kortix cr diff <n> and accept it with kortix cr merge <n> (a person's suggestion: add the --revision cr diff prints); reject it with kortix cr close <n>.${C.reset}\n`,
+    `  ${C.dim}${count}. Review one with kortix cr diff <n> and accept it with kortix cr merge <n> (one with a revision: add the --revision cr diff prints); reject it with kortix cr close <n>.${C.reset}\n`,
   );
   if (page.next_cursor && query.more) process.stdout.write(`  ${C.dim}More: ${query.more} --cursor ${page.next_cursor}${C.reset}\n`);
   process.stdout.write('\n');
 }
 
 /**
- * The revision of a person's suggestion, as this read of `cr` found it; none
- * for any other change request. A later write of its author makes a new one.
+ * The revision of a held change, as this read of `cr` found it: a person's
+ * suggestion, or a session's held change with `path_access` on. None for any
+ * other change request. A later write that joins it makes a new one.
  */
 export function suggestionRevision(cr: ChangeRequest): number | undefined {
   const held = heldConfigChangeOf(cr);
-  return held?.from === 'person' && typeof held.revision === 'number' ? held.revision : undefined;
+  return typeof held?.revision === 'number' ? held.revision : undefined;
 }
 
 /**
@@ -123,15 +124,25 @@ export function suggestionRevision(cr: ChangeRequest): number | undefined {
  * points to `cr diff`, so no one merges a revision they have not seen.
  */
 export function printSuggestionRevision(cr: ChangeRequest, shows: 'content' | 'metadata'): void {
+  if (shows === 'content') return printRevisionLine(cr, (n, r) => `accept what you read with kortix cr merge ${n} --revision ${r}`);
+  printRevisionLine(cr, (n) => `review it with kortix cr diff ${n}, which prints the revision to merge`);
+}
+
+/**
+ * `cr diff` that printed no patch (`truncated`: over the server's diff size
+ * limit): the revision, never the merge, and where to review the change.
+ */
+export function printUnshownRevision(cr: ChangeRequest, truncated: boolean, reviewUrl: string): void {
+  const why = truncated ? "the file bodies are over the server's diff size limit, so cr diff shows none" : 'cr diff shows no file body for it';
+  printRevisionLine(cr, () => `${why} and names no merge. Review it in the web app: ${terminalText(reviewUrl)}`);
+}
+
+/** `Revision <r>`, and for an open request `: <next>`. */
+function printRevisionLine(cr: ChangeRequest, next: (n: number, revision: number) => string): void {
   const revision = suggestionRevision(cr);
   if (revision === undefined) return;
-  const next =
-    cr.status !== 'open'
-      ? ''
-      : shows === 'content'
-        ? `: accept what you read with kortix cr merge ${cr.number} --revision ${revision}`
-        : `: review it with kortix cr diff ${cr.number}, which prints the revision to merge`;
-  process.stdout.write(`  ${C.dim}Revision ${C.reset}${revision}${C.dim}${next}${C.reset}\n`);
+  const tail = cr.status === 'open' ? `: ${next(cr.number, revision)}` : '';
+  process.stdout.write(`  ${C.dim}Revision ${C.reset}${revision}${C.dim}${tail}${C.reset}\n`);
 }
 
 /**

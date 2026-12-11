@@ -19,6 +19,8 @@ const SESSION_ID = '5a1e0c0a-0000-4000-8000-0000000c5002';
 const PERSON_CR = '5a1e0c0a-0000-4000-8000-0000000c5003';
 const SESSION_CR = '5a1e0c0a-0000-4000-8000-0000000c5004';
 const GIT_CR = '5a1e0c0a-0000-4000-8000-0000000c5005';
+const SESSION_REV_CR = '5a1e0c0a-0000-4000-8000-0000000c5006';
+const SESSION_2 = '5a1e0c0a-0000-4000-8000-0000000c5007';
 const workspacePath = `/v1/workspaces/${PROJECT_ID}`;
 
 function cr(crId: string, number: number, title: string, fields: Record<string, unknown>) {
@@ -67,6 +69,12 @@ const SESSION = cr(SESSION_CR, 11, 'Add a nightly trigger', {
   origin_session_id: SESSION_ID,
   metadata: { held_change: { base: 'vc_00000000000000000000000001', author: { kind: 'agent', id: 'sa-1', label: 'worker' }, reason: 'automerge' } },
 });
+/** An agent session's held change with `path_access` on: a revision too (3: two writes joined it). */
+const SESSION_REV = cr(SESSION_REV_CR, 13, 'Widen the scout agent', {
+  head_ref: `held:${SESSION_2}`,
+  origin_session_id: SESSION_2,
+  metadata: { held_change: { base: 'vc_00000000000000000000000001', author: { kind: 'agent', id: 'sa-2', label: 'scout' }, reason: 'config_level_insufficient', detail: 'The agent may read /Agents/worker.yaml, not write it.', revision: 3 } },
+});
 /** A change request from a git branch: no suggestion. */
 const GIT = cr(GIT_CR, 10, 'Fix the README', { head_ref: 'session/abc', origin_session_id: SESSION_ID });
 
@@ -79,6 +87,8 @@ let mergeRefusal: { status: number; body: Record<string, unknown> } | null;
 /** The workspace's flag `path_access`, as `GET /workspaces/:id` answers it. */
 let pathAccess: boolean;
 let projectReads: number;
+/** The diff route drops the patch (`patch_truncated`: over the server's diff limit), when set. */
+let truncated: boolean;
 
 function startApi() {
   return Bun.serve({
@@ -89,7 +99,7 @@ function startApi() {
       if (req.method === 'GET' && url.pathname === `${workspacePath}/change-requests`) {
         lists.push(url.searchParams);
         const held = url.searchParams.get('held');
-        const from = held === 'person' ? [PERSON] : held === 'session' ? [SESSION] : held === 'any' ? [PERSON, SESSION] : [PERSON, SESSION, GIT];
+        const from = held === 'person' ? [PERSON] : held === 'session' ? [SESSION, SESSION_REV] : held === 'any' ? [PERSON, SESSION] : [PERSON, SESSION, GIT, SESSION_REV];
         const path = url.searchParams.get('path');
         const rows = path ? from.filter((row) => row === PERSON && path === '/Agents') : from;
         return Response.json({ change_requests: rows, next_cursor: null });
@@ -100,11 +110,15 @@ function startApi() {
       }
       const one = url.pathname.match(new RegExp(`^${workspacePath}/change-requests/([0-9a-f-]+)$`));
       if (req.method === 'GET' && one) {
-        const row = [PERSON, SESSION, GIT].find((x) => x.cr_id === one[1]);
+        const row = [PERSON, SESSION, GIT, SESSION_REV].find((x) => x.cr_id === one[1]);
         return row ? Response.json({ change_request: row }) : Response.json({ error: 'not found' }, { status: 404 });
       }
       const diff = url.pathname.match(new RegExp(`^${workspacePath}/change-requests/([0-9a-f-]+)/diff$`));
       if (req.method === 'GET' && diff) {
+        // Over the server's diff limit: the files are listed, the patch is ''.
+        if (truncated) {
+          return Response.json({ files: [{ path: 'agents/scout.yaml', status: 'modified', additions: 900, deletions: 1 }], files_changed: 1, additions: 900, deletions: 1, patch: '', patch_truncated: true });
+        }
         return Response.json({
           files: [{ path: 'agents/scout.yaml', status: 'modified', additions: 1, deletions: 1 }],
           files_changed: 1,
@@ -122,10 +136,13 @@ function startApi() {
         if (merge[1] === PERSON_CR && body.expected_revision !== undefined && body.expected_revision !== 2) {
           return Response.json({ error: 'Change request #12 changed since revision 1: it is at revision 2.', code: 'suggestion_changed', revision: 2 }, { status: 409 });
         }
+        if (merge[1] === SESSION_REV_CR && body.expected_revision === undefined && pathAccess) {
+          return Response.json({ error: 'Change request #13 is a suggestion at revision 3: name the revision you read.', code: 'expected_revision_required', revision: 3 }, { status: 400 });
+        }
         if (merge[1] === PERSON_CR && body.expected_revision === undefined && pathAccess) {
           return Response.json({ error: 'Change request #12 is a suggestion at revision 2: name the revision you read.', code: 'expected_revision_required', revision: 2 }, { status: 400 });
         }
-        const row = [PERSON, SESSION, GIT].find((x) => x.cr_id === merge[1])!;
+        const row = [PERSON, SESSION, GIT, SESSION_REV].find((x) => x.cr_id === merge[1])!;
         return Response.json({
           change_request: { ...row, status: 'merged' },
           merge: { merge_commit_sha: 'vc_00000000000000000000000002', fast_forward: true, base_sha_before: 'a', base_sha_after: 'b' },
@@ -170,6 +187,7 @@ beforeEach(() => {
   mergeRefusal = null;
   pathAccess = false;
   projectReads = 0;
+  truncated = false;
   server = startApi();
 });
 
@@ -196,7 +214,7 @@ describe('kortix cr ls --suggestions', () => {
       '       From worker (agent session)',
       '       Why: The agent may not apply config changes on its own.',
       '',
-      "  2 suggestions. Review one with kortix cr diff <n> and accept it with kortix cr merge <n> (a person's suggestion: add the --revision cr diff prints); reject it with kortix cr close <n>.",
+      "  2 suggestions. Review one with kortix cr diff <n> and accept it with kortix cr merge <n> (one with a revision: add the --revision cr diff prints); reject it with kortix cr close <n>.",
       '',
       '',
     ]);
@@ -221,6 +239,20 @@ describe('kortix cr ls --suggestions', () => {
     expect(lists).toEqual([]);
   });
 
+  test("--from session: an agent session's held change with a revision (path_access on) prints it as information too", async () => {
+    const run = await runCli(['cr', 'ls', '--suggestions', '--from', 'session']);
+    expect(run.code).toBe(0);
+    const lines = run.stdout.split('\n').map((line) => line.trimEnd());
+    const at = lines.indexOf('  #13  Widen the scout agent');
+    expect(lines.slice(at, at + 4)).toEqual([
+      '  #13  Widen the scout agent',
+      '       From scout (agent session)',
+      '       Why: The agent may read /Agents/worker.yaml, not write it.',
+      '       Revision 3: review it with kortix cr diff 13, which prints the revision to merge',
+    ]);
+    expect(lines.filter((line) => line.includes('Revision'))).toHaveLength(1);
+  });
+
   test('plain cr ls is unchanged: no held filter', async () => {
     const run = await runCli(['cr', 'ls', '--json']);
     expect(run.code).toBe(0);
@@ -234,6 +266,27 @@ describe('kortix cr show and cr diff of a suggestion', () => {
     expect(run.code).toBe(0);
     expect(run.stdout).toContain('Revision 2: accept what you read with kortix cr merge 12 --revision 2');
     expect(run.stdout).toContain('+new');
+  });
+
+  test("an agent session's held change with a revision: cr diff prints it with the merge; cr show as information", async () => {
+    const diff = await runCli(['cr', 'diff', '13', '--no-color']);
+    expect(diff.code).toBe(0);
+    expect(diff.stdout).toContain('Revision 3: accept what you read with kortix cr merge 13 --revision 3');
+    const show = await runCli(['cr', 'show', '13']);
+    expect(show.code).toBe(0);
+    expect(show.stdout).toContain('Revision 3: review it with kortix cr diff 13, which prints the revision to merge');
+    expect(show.stdout).not.toContain('--revision');
+  });
+
+  test('a diff the server could not show (patch_truncated, patch empty): the files and the revision, never the merge; it says why and points to the web review; exit 0', async () => {
+    truncated = true;
+    const run = await runCli(['cr', 'diff', '12', '--no-color']);
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain('agents/scout.yaml');
+    expect(run.stdout).not.toContain('accept what you read');
+    expect(run.stdout).not.toContain('--revision');
+    const line = run.stdout.split('\n').find((l) => l.includes('Revision 2')) ?? '';
+    expect(line.trim()).toMatch(/^Revision 2: the file bodies are over the server's diff size limit, so cr diff shows none and names no merge\. Review it in the web app: http\S+\/review\?\S+$/);
   });
 
   test("cr show prints the revision as information and points to cr diff, never the merge (it shows no held file); a git change request shows none", async () => {
@@ -290,11 +343,21 @@ describe('kortix cr merge of a suggestion', () => {
     const git = await runCli(['cr', 'merge', '10', '--revision', '1']);
     expect([git.code, errors(git.stderr)]).toEqual([2, '✗  #10 has no revision: merge it without --revision. Run `kortix cr --help`.']);
     const bad = await runCli(['cr', 'merge', '12', '--revision', 'two']);
-    expect([bad.code, errors(bad.stderr)]).toEqual([2, '✗  --revision takes the revision number kortix cr show prints. Run `kortix cr --help`.']);
+    expect([bad.code, errors(bad.stderr)]).toEqual([2, '✗  --revision takes the revision number kortix cr diff prints. Run `kortix cr --help`.']);
     expect(merges).toEqual([]);
   });
 
-  test("an agent session's held change and a git change request send no revision", async () => {
+  test("an agent session's held change with a revision (path_access on): no --revision, exit 2, nothing sent; --revision 3 is sent", async () => {
+    pathAccess = true;
+    const none = await runCli(['cr', 'merge', '13']);
+    expect([none.code, errors(none.stderr)]).toEqual([2, '✗  Merge #13 with the revision you reviewed: review it with kortix cr diff 13, which prints the revision, then run kortix cr merge 13 --revision <revision>.']);
+    expect(merges).toEqual([]);
+    const named = await runCli(['cr', 'merge', '13', '--revision', '3']);
+    expect(named.code).toBe(0);
+    expect(merges).toEqual([{ crId: SESSION_REV_CR, body: { expected_revision: 3 } }]);
+  });
+
+  test("an agent session's held change with no revision (path_access off) and a git change request send no revision", async () => {
     expect((await runCli(['cr', 'merge', SESSION_CR])).code).toBe(0);
     expect((await runCli(['cr', 'merge', GIT_CR, '-m', 'ship it'])).code).toBe(0);
     expect(merges).toEqual([

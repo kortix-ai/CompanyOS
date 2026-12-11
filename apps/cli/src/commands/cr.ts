@@ -76,12 +76,14 @@ Subcommands:
                                          path or a path below it, for example
                                          /Agents/scout.yaml. --json prints
                                          {suggestions, next_cursor}.
-  show <cr> [--json]                     Show one CR's metadata; for a person's
-                                         suggestion, its revision (review it
-                                         with diff).
-  diff <cr> [--no-color] [--json]        Show the CR's unified diff; for a
-                                         person's suggestion, the revision shown
-                                         and the merge that accepts it.
+  show <cr> [--json]                     Show one CR's metadata; for a held
+                                         change with a revision, the revision
+                                         (review it with diff).
+  diff <cr> [--no-color] [--json]        Show the CR's unified diff; for a held
+                                         change with a revision, the revision
+                                         shown and the merge that accepts it
+                                         (none when the diff is too large to
+                                         show).
   open --head <ver> [--base <ver>]       Open a new CR.
        --title "<text>" [--description "<text>"]
        [--session <id>]                  Prints what happens to it next.
@@ -97,11 +99,13 @@ Subcommands:
                                          person checked it. Agent sessions get 403.
                                          Merging a suggestion accepts it: it needs
                                          write on every path it changes. For a
-                                         person's suggestion, --revision names the
-                                         revision kortix cr diff printed when you
-                                         reviewed it: one its author changed since
-                                         is refused. A workspace with path access
-                                         requires it (exit 2).
+                                         held change with a revision (a person's
+                                         suggestion; a session's with path access
+                                         on), --revision names the revision
+                                         kortix cr diff printed when you reviewed
+                                         it: one a later write changed is refused.
+                                         A workspace with path access requires it
+                                         (exit 2).
   revert <cr> [--allow-secrets]          Undo a merged CR: one new commit on its
          [--json]                        base branch takes back what the merge
                                          brought in; later commits stay. Needs
@@ -631,9 +635,9 @@ async function crMerge(argv: string[], opts: CtxOpts): Promise<number> {
   } catch (err) {
     return fail((err as Error).message);
   }
-  // The revision the reviewer read (cr show, cr diff, ls --suggestions), never one this merge fetches.
+  // The revision the reviewer read (cr diff prints it with the merge), never one this merge fetches.
   const revision = revisionFlag === undefined ? undefined : /^[1-9][0-9]{0,8}$/.test(revisionFlag) ? Number(revisionFlag) : null;
-  if (revision === null) return argError('--revision takes the revision number kortix cr show prints', HELP);
+  if (revision === null) return argError('--revision takes the revision number kortix cr diff prints', HELP);
   const ctx = await resolveProjectContext(opts);
   if (!ctx) return 1;
   const cr = await resolveCr(ctx, argv[0]);

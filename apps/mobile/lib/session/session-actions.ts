@@ -180,9 +180,12 @@ export interface SessionActionRowsInput {
   busy: boolean;
   /** A compaction of this session is running. */
   compacting: boolean;
+  /** The open thread's sub-agent count (`subAgentsOf`, COR-162). */
+  subAgents: number;
 }
 
 export interface SessionActionRows {
+  subAgents: ActionRowState;
   openChangeRequest: ActionRowState;
   viewChanges: ActionRowState;
   files: ActionRowState;
@@ -193,6 +196,11 @@ const HIDDEN: ActionRowState = { visible: false, enabled: false };
 
 export function sessionActionRows(input: SessionActionRowsInput): SessionActionRows {
   const live = input.isOpenThread && input.hasRuntime;
+
+  // Subagents (KRTX-5564): the header's count moved here. Shown only while
+  // the open thread has sub-agents, so the row never opens an empty list.
+  const subAgents: ActionRowState =
+    input.isOpenThread && input.subAgents > 0 ? { visible: true, enabled: true, value: String(input.subAgents) } : HIDDEN;
 
   // Web shows "Propose changes" only while the session has changes; so does
   // this row. It needs the changes read, so only for the thread on screen.
@@ -220,7 +228,7 @@ export function sessionActionRows(input: SessionActionRowsInput): SessionActionR
     else compact = { visible: true, enabled: true };
   }
 
-  return { openChangeRequest, viewChanges, files, compact };
+  return { subAgents, openChangeRequest, viewChanges, files, compact };
 }
 
 // ─── Pin and archive (KRTX-2418) ─────────────────────────────────────────────
@@ -254,6 +262,7 @@ export function sessionListChange(action: SessionListAction): SessionListChange 
 /** One action of the session menu. `pin` … `unarchive` are `SessionListAction`s. */
 export type SessionMenuActionId =
   | SessionListAction
+  | 'subagents'
   | 'rename'
   | 'share'
   | 'view-changes'
@@ -296,6 +305,7 @@ const MENU_TITLES: Record<SessionMenuActionId, string> = {
   unarchive: 'Unarchive',
   rename: 'Rename',
   share: 'Share',
+  subagents: 'Subagents',
   'view-changes': 'View changes',
   'open-cr': 'Open change request',
   files: 'Open files',
@@ -312,6 +322,7 @@ const MENU_SYMBOLS: Record<SessionMenuActionId, string> = {
   unarchive: 'archivebox',
   rename: 'pencil',
   share: 'square.and.arrow.up',
+  subagents: 'point.3.connected.trianglepath.dotted',
   'view-changes': 'plus.forwardslash.minus',
   'open-cr': 'arrow.triangle.pull',
   files: 'folder',
@@ -326,8 +337,8 @@ const MENU_SYMBOLS: Record<SessionMenuActionId, string> = {
  * and Sessions page rows' context menu), as inline sections — a divider
  * between each:
  *   1. Pin or Unpin · Rename · Share · Archive or Unarchive (the session itself)
- *   2. View changes · Open change request · Open files · Compact (its work,
- *      the open thread only: `sessionActionRows`)
+ *   2. Subagents · View changes · Open change request · Open files · Compact
+ *      (its work, the open thread only: `sessionActionRows`)
  *   3. Restart sandbox · Stop (lifecycle permission; Stop while running)
  *   4. Delete, red, alone (lifecycle permission)
  * The same rules as the sheet's rows, so both show the same actions. A
@@ -349,6 +360,7 @@ export function sessionMenuSections(input: SessionMenuInput): SessionMenuItem[][
   if (input.listActions) session.push(item(input.listActions.archive));
 
   const work = [
+    ...fromRow('subagents', input.rows.subAgents),
     ...fromRow('view-changes', input.rows.viewChanges),
     ...fromRow('open-cr', input.rows.openChangeRequest),
     ...fromRow('files', input.rows.files),

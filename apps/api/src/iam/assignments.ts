@@ -585,13 +585,66 @@ export async function revokeAssignment(
  * that hold the project folder in its scope come in line now (drives/service.ts
  * `followAccessChange`). An object assignment decides no action the folder's
  * level asks: those name the project, never a resource of it.
+ *
+ * A config grant to an agent (`object_type = 'config'`, a service account),
+ * or a role on an agent's service account in a workspace: in view mode the
+ * agent's view of the config moves, so its running boxes converge
+ * ({@link followConfigView}, Drive-style Access Plan A5.2, trap T26). A
+ * person's config grant moves no view (AD12: a session reaches no grant to
+ * its person).
  */
-export async function followAssignment(row: { accountId: string; scopeType: string; scopeId: string | null; objectType: string | null }): Promise<void> {
+export async function followAssignment(row: {
+  accountId: string;
+  scopeType: string;
+  scopeId: string | null;
+  objectType: string | null;
+  principalType?: string;
+}): Promise<void> {
+  const view = configViewProjectOf(row);
+  if (view) await followConfigView(view);
   if (row.objectType !== null) return;
   // Loaded here: the drive service imports this module.
   const { followAccessChange } = await import('../drives/service');
   await followAccessChange(row.scopeType === 'project' && row.scopeId ? { projectId: row.scopeId } : { accountId: row.accountId });
 }
+
+/**
+ * The project whose agents' views `row` can move, or null: a config grant to
+ * an agent's service account, or a role on one in a workspace. A person's row
+ * moves no view (AD12).
+ */
+export function configViewProjectOf(row: { scopeType: string; scopeId: string | null; objectType: string | null; principalType?: string }): string | null {
+  if (row.principalType !== 'service_account' || row.scopeType !== 'project' || !row.scopeId) return null;
+  return row.objectType === null || row.objectType === 'config' ? row.scopeId : null;
+}
+
+/**
+ * Converge the running boxes of `projectId` onto their views
+ * (projects/lib/config-convergence-triggers.ts `notifyConfigViewChanged`:
+ * one read of the project row, nothing more outside view mode). Inside a
+ * transaction (a share, the seed, the grants a save keeps in line, all under
+ * the config grant lock) it runs after the commit: the fan-out reads the
+ * grants. Never throws.
+ */
+export async function followConfigView(projectId: string): Promise<void> {
+  // Loaded here: tests stub ../shared/db with `db` alone, and the project surface imports this module.
+  const database = await import('../shared/db');
+  const notify = () => {
+    // One notice per project for the rows one commit wrote (a seed writes several per agent).
+    if (viewNoticesDue.has(projectId)) return;
+    viewNoticesDue.add(projectId);
+    setTimeout(() => {
+      viewNoticesDue.delete(projectId);
+      void import('../projects/surface')
+        .then(({ notifyConfigViewChanged }) => notifyConfigViewChanged(projectId, 'iam:assignment'))
+        .catch(() => {});
+    }, 0);
+  };
+  if (!database.afterDbCommit?.(notify)) notify();
+}
+
+// replica-local: the projects whose view notice waits for the next tick, after a commit; a notice of one replica fans out to every replica.
+const viewNoticesDue = new Set<string>();
 
 /**
  * Emit the revoke audit event for a row a caller deleted itself.

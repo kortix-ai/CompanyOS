@@ -404,7 +404,7 @@ export function CreditsView({
           <div className="bg-popover rounded-md border px-4 py-3">
             <div className="flex items-center justify-between gap-4">
               <p className="text-muted-foreground min-w-0 text-xs">{t('historyDescription')}</p>
-              <Button asChild size="sm" variant="outline" className="shrink-0 gap-1.5">
+              <Button asChild variant="outline" className="shrink-0 gap-1.5">
                 <HubLink to={hubTarget(accountId, { tab: 'transactions' })}>
                   <ReceiptIcon className="size-3.5 shrink-0" />
                   {t('openLedger')}

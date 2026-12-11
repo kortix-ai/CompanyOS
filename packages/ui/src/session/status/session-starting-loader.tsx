@@ -152,7 +152,6 @@ export function RestartFallback({
       <Button
         type="button"
         variant="secondary"
-        size="sm"
         className={cn('w-full active:scale-[0.96]', buttonClassName)}
         disabled={pending}
         onClick={onRestart}
@@ -310,7 +309,6 @@ export function SessionConnectingBanner({
           <Button
             type="button"
             variant="outline"
-            size="sm"
             className="shrink-0 active:scale-[0.96]"
             disabled={restart.isPending}
             onClick={restart.restart}

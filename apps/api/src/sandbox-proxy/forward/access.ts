@@ -412,3 +412,56 @@ function isConcreteAgentSwitch(requestedAgent: string | null, sessionAgent: stri
   // passes exactly as they do on the concrete-to-concrete path.
   return requestedAgent !== sessionAgent;
 }
+
+/**
+ * The agent boundary for a turn a sandbox's own credential starts through this
+ * proxy: running another agent there (a body that switches agent, or another
+ * session's turn) is a call, decided as the API decides it (`@call`,
+ * `@call.<name>`; Block by default with no person behind the caller's token).
+ * Response to refuse, or null. Turns a person starts are not an agent's call.
+ */
+export async function agentCallRefusal(
+  access: PreviewProxyAccess,
+  record: { projectId: string; sessionId: string; agentName?: string | null },
+  requestedAgent: string | null,
+  origin?: string,
+): Promise<Response | null> {
+  if (access.kind !== 'principal' || !access.sandboxAuthored || !access.callerSessionId) return null;
+  const sessionAgent = record.agentName ?? DEFAULT_AGENT_SENTINEL;
+  const switched = isConcreteAgentSwitch(requestedAgent, sessionAgent);
+  const sameSession = access.callerSessionId === record.sessionId;
+  if (sameSession && !switched) return null;
+  const [{ db }, { accountTokens, readStoredAgentGrant }, { and, eq, isNull }, { decideAgentBoundaryFor }, { resolveHandlerAgent, loadProjectRow }] =
+    await Promise.all([
+      import('../../shared/db'),
+      import('@kortix/db'),
+      import('drizzle-orm'),
+      import('../../connectors/project-policies'),
+      import('../../projects/surface'),
+    ]);
+  const [token] = await db
+    .select({ projectId: accountTokens.projectId, agentGrant: accountTokens.agentGrant, onBehalfOfUserId: accountTokens.onBehalfOfUserId })
+    .from(accountTokens)
+    .where(and(eq(accountTokens.sessionId, access.callerSessionId), eq(accountTokens.status, 'active'), isNull(accountTokens.revokedAt)))
+    .limit(1);
+  const grant = token ? readStoredAgentGrant(token.agentGrant) : null;
+  if (!token?.projectId || !grant?.agent) return null;
+  let target = switched ? (requestedAgent as string) : sessionAgent;
+  if (target === DEFAULT_AGENT_SENTINEL) {
+    const row = await loadProjectRow(record.projectId);
+    target = row ? await resolveHandlerAgent(row as never, 'default') : '*';
+  }
+  // Another workspace's agent by name could match a rule here for a different agent: any agent.
+  const targets = record.projectId === token.projectId ? [target] : ['*'];
+  const decided = await decideAgentBoundaryFor(token.projectId, grant, targets, { unattended: token.onBehalfOfUserId === null });
+  if (decided.action === 'always_run') return null;
+  return jsonProxyError(
+    {
+      error: `This agent may not call the agent '${target}'. A person can allow it under "Call other agents" on the agent's page.`,
+      code: 'agent_boundary',
+      requested_agent: target,
+    },
+    403,
+    origin,
+  );
+}

@@ -1416,6 +1416,10 @@
           "name": "Životni ciklus zahteva za izmenu",
           "description": "Kortix odbija zahtev za izmenu agenta kada njegov kortix.yaml nije ispravan ili je njegova grana u konfliktu sa osnovnom granom. Sesija agenta zadržava jedan otvoren zahtev za izmenu: ponovno otvaranje ga ažurira, a Kortix ga zatvara posle 7 dana bez aktivnosti. Kortix ga uključuje, jedan radni prostor po jedan."
         },
+        "path_access": {
+          "name": "Pristup kao u Drive-u",
+          "description": "Ljudi, timovi i agenti dobijaju čitanje, pisanje ili upravljanje nad pojedinačnim fajlovima i folderima konfiguracije i Fajlova ovog radnog prostora, kao u Google Drive-u. Potreban je konfiguracioni volumen. Kortix ga uključuje, jedan radni prostor po jedan."
+        },
         "agent_rail": {
           "name": "Трака агената",
           "description": "На десктопу трака приказује радни простор, My Kortix и примарне агенте, заједничке странице (Преглед, Све сесије, Drive, Апликације, Циљеви) и Прилагоди. Агент отвара своју бочну траку: Нова сесија, одмах испод његова подешавања (Упутства, Окидачи, Конектори, Вештине, Више) и његове сесије."
@@ -2655,7 +2659,6 @@
     "submitEdit": "Pošalji",
     "collapseQueue": "Скупи поруке на чекању",
     "expandQueue": "Прошири поруке на чекању",
-    "myKortixRoutes": "Сваки задатак шаље правом агенту",
     "chatInputReset": "Reset",
     "queuedDisconnected": "Ova sesija je izgubila vezu sa Kortixom. Pokreni novu sesiju da nastaviš."
   },
@@ -3015,6 +3018,15 @@
     },
     "pricing": {
       "plans": {
+        "trial": {
+          "name": "Бесплатни пробни период",
+          "note": "Испробај Kortix 7 дана. Потребна је картица.",
+          "unit": "на 7 дана",
+          "f1": "500 кредита на 7 дана",
+          "f2": "Данас без наплате. Затим 50 $ месечно на Credits",
+          "f3": "Откажи у Наплати пре 7. дана и не плаћаш ништа",
+          "f4": "Управљани модели укључени"
+        },
         "free": {
           "name": "Free",
           "note": "Почните са стварним sandbox кредитима.",
@@ -3027,14 +3039,13 @@
           "name": "Кредити",
           "note": "Од 50 $ месечно. Изаберите кредите који су потребни вашем тиму.",
           "unit": "/ месечно и више",
-          "f1": "Све из Free плана",
-          "f2": "Управљани модели: DeepSeek, GLM. Нулто задржавање података",
-          "f3": "Неограничен број чланова, један заједнички фонд кредита",
-          "f4": "Неискоришћени кредити преносе се месец дана",
-          "f5": "Повећајте ниво било када. Нови кредити стижу одмах",
-          "f6": "Виша ограничења брзине модела",
-          "f7": "Подршка путем е-поште",
-          "f8": "До 30% бонус кредита на већим нивоима"
+          "f1": "Управљани модели: DeepSeek, GLM. Нулто задржавање података",
+          "f2": "Неограничен број чланова, један заједнички фонд кредита",
+          "f3": "Неискоришћени кредити преносе се месец дана",
+          "f4": "Повећајте ниво било када. Нови кредити стижу одмах",
+          "f5": "Виша ограничења брзине модела",
+          "f6": "Подршка путем е-поште",
+          "f7": "До 30% бонус кредита на већим нивоима"
         },
         "enterprise": {
           "name": "Enterprise",
@@ -3050,8 +3061,8 @@
       },
       "faq": {
         "free": {
-          "question": "Шта укључује Free?",
-          "answer": "Free укључује {freeCredits} кредита месечно у твом првом радном простору, све функције и без картице. Остали радни простори почињу са 0 кредита и могу да додају кредите или изаберу план. Користи сопствени API кључ или ChatGPT претплату за моделе. Моделима којима управља Kortix потребан је Credits."
+          "question": "Како функционише бесплатни пробни период?",
+          "answer": "Нови радни простор почиње бесплатним пробним периодом од {trialDays} дана: {trialCredits} кредита и управљани модели. Потребна је картица, а ништа се не наплаћује до краја пробног периода. Затим прелази на план Credits за {minUsd} месечно док га не откажеш у Наплати. Радни простор који је већ на Free задржава својих {freeCredits} месечних кредита. За моделе у сваком тренутку можеш да користиш свој API кључ или ChatGPT претплату."
         },
         "credit": {
           "question": "Шта може да се купи једним кредитом?",
@@ -3104,7 +3115,7 @@
         "b1": "{credits} бесплатних кредита сваког месеца",
         "b2": "Без кредитне картице",
         "b3": "Неограничен број чланова, један заједнички фонд кредита",
-        "cta": "Почните бесплатно"
+        "cta": "Региструј се"
       },
       "hours": {
         "eyebrow": "Сати агента",
@@ -3207,7 +3218,8 @@
     "freeGrant": {
       "elsewhere": "Овај радни простор нема бесплатне кредите. Твоји месечни бесплатни кредити су у {workspace}.",
       "firstOnly": "Овај радни простор нема бесплатне кредите. Само твој први радни простор добија месечне бесплатне кредите.",
-      "action": "Додај кредите или изабери план да би овде покретао сесије."
+      "action": "Додај кредите или изабери план да би овде покретао сесије.",
+      "here": "Овај радни простор нема бесплатне кредите."
     },
     "costs": {
       "billedElsewhere": "{amount} кредита овог трошка наплаћено је радном простору из ког је премештен.",
@@ -4154,7 +4166,7 @@
     },
     "finish": {
       "title": "Направи налог",
-      "description": "Почни са 500 кредита у свом првом радном простору."
+      "description": "Почни бесплатни 7-дневни пробни период са 500 кредита. Потребна је картица."
     },
     "art": {
       "workspace": "Твој радни простор",
@@ -14286,7 +14298,6 @@
       "text655d15facaf2": "Сваки члан радног простора може да отвори ове сесије.",
       "text6562d4f7e6fb": "Основна улога радног простора. Нема имплицитан приступ — виде само оно што им је додељено, директно или преко групе.",
       "text6568e46c8eb2": "Илустрација. Acme је пример, није клијент.",
-      "text656db1b39511": "Почните бесплатно, повежите алатку и гледајте како прва контролна тачка за одобрење зауставља агента усред извршавања. Хостујте сами ако желите да све буде у вашем окружењу.",
       "text65716e73a7c3": "Прво подесите SAML SSO",
       "text65837ce7a4be": "Грешка при рашчлањивању",
       "text6588df7e32c9": "Изаберите најмање један приступ који желите да одобрите. Веза без приступа не може ништа да уради, а њена каснија измена захтева нови захтев.",
@@ -20812,7 +20823,6 @@
       "text146aaf3c71fa": "Одржава SSO, SCIM, RBAC и ревизију омогућеним за потписани Enterprise радни простор који се такође наплаћује преко плаћеног плана, како их Stripe усклађивање не би уклонило.",
       "text517105fd13ce": "Кредити финансирају рачунарску снагу sandbox-а — чак и BYOK пробни период захтева стање у новчанику за покретање сесија. Бесплатни уводни износ је 2 $.",
       "text2f1d17f50af8": "Enterprise омогућава SAML SSO, SCIM синхронизацију директоријума, RBAC и приступ ревизији за овај радни простор. Наплаћени план се не мења.",
-      "text1554fd387f25": "Free кошта 0 $: 500 кредита месечно у првом радном простору и све функције, уз ваш кључ или ChatGPT претплату за моделе. Моделима којима управља Kortix потребан је плаћени план. Плаћени планови су кредити: изаберите месечни износ, чланови су бесплатни и неограничени, а један фонд покрива цео радни простор. При самосталном хостовању ви покрећете инфраструктуру и плаћате сопствене рачунарске ресурсе и моделе.",
       "text5dffd4db88c5": "План, кредити и обрачун за овај радни простор.",
       "text49fd64c206dd": "Ваш план је активан. Кредити су спремни.",
       "textad828837ddd8": "чланови члан радни простор приступ сарадници људи колеге списак ко може да види дозволе додели дели",
@@ -21130,7 +21140,7 @@
       "textd529a06f471c": "Resend ће направити овај префикс када буде доступан, на пример",
       "text51cfb12fffdd": "Primljen dolazni imejl",
       "text7c0a91e5b3d2": "Некласификовани алати",
-      "text9d2b6f0c41ae": "Алати и правила",
+      "text9d2b6f0c41ae": "Правила",
       "openThreadAction": "Отвори тему",
       "untitledThread": "Тема без наслова",
       "text314ae71b8c8d": "Артефакти",
@@ -21188,7 +21198,6 @@
       "textfad839251867": "Једно чланство.",
       "text426f4b82195d": "Питања.",
       "text10db059690a0": "Мапирај. Изгради. Покрени.",
-      "textffbda9db2206": "Почните бесплатно",
       "text9ef9267ca343": "Питања тима.",
       "texta31c526d967c": "Gmail правило: Питај",
       "text6b7396fbb5d0": "Јавни линк: само за читање, без пријаве.",
@@ -21802,7 +21811,12 @@
       "triggerDueNow": "Na redu sada",
       "textdc20b3d5d2cd": "Библиотека",
       "text2b938243440a": "Радни простор · DPA",
-      "connectorEventsTab": "Događaji"
+      "connectorEventsTab": "Događaji",
+      "text1fcd222d44e6": "Људи и агенти који имају приступ овом радном простору.",
+      "textae145ed161d9": "Kortix API",
+      "text5e2b8e96503d": "Региструј се",
+      "text13264d868d92": "Региструј се, повежи алат и гледај како прва капија за одобрење зауставља агента усред рада. Хостуј га сам ако више волиш да све живи у твом окружењу.",
+      "text78b4910d7a6a": "Нови радни простор почиње бесплатним 7-дневним пробним периодом: 500 кредита и управљани модели. Потребна је картица, а ништа се не наплаћује до краја пробног периода. Затим пробни период прелази на план Credits док га не откажеш. Плаћени планови су кредити: изабери месечни износ, чланови су бесплатни и неограничени, а један фонд покрива цео радни простор. Уз самостално хостовање ти водиш инфраструктуру и плаћаш своје рачунање и моделе."
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -22636,7 +22650,8 @@
     "secretsEmptyDescription": "Тајне додате у радни простор приказују се овде за овог агента.",
     "connectorsSearch": "Search connectors",
     "sandboxSecretsEmptyTitle": "Nema tajni za sandbox",
-    "sandboxSecretsEmptyDescription": "Agent dobija promenljive okruženja i tajne koje se primenjuju na mreži. Prijave za modele i akreditivi konektora ostaju u Kortixu: Modeli i Konektori određuju ko ih koristi."
+    "sandboxSecretsEmptyDescription": "Agent dobija promenljive okruženja i tajne koje se primenjuju na mreži. Prijave za modele i akreditivi konektora ostaju u Kortixu: Modeli i Konektori određuju ko ih koristi.",
+    "builtIn": "Уграђено"
   },
   "connectorsAppReturn": {
     "done": "Gotovo. Nazad u Kortix aplikaciju"
@@ -22928,7 +22943,7 @@
     "toolsSummaryAsk": "{count} prvo pita",
     "toolsSummaryRun": "{count} radi",
     "toolsOnlyChanged": "Samo izmenjeni",
-    "toolsNoneChangedSet": "Ovaj skup pravila još ne menja nijedan alat. Alati na Nasledi prate osnovna pravila.",
+    "toolsNoneChangedSet": "Овај скуп правила још не мења ниједан алат. Сваки алат прати основна правила.",
     "toolsNoneChangedBase": "Nijedan alat još nema svoje pravilo. Svaki alat prati podrazumevano ponašanje konektora.",
     "toolsChanged": "Izmenjeno",
     "statusNeedsAccount": "Потребан налог",
@@ -23180,7 +23195,18 @@
     "browserAccountsSettingsDescription": "Izmene važe kada se pregledač ovog naloga sledeći put otvori.",
     "browserAccountsIdentityWarning": "{site} može ponovo da traži prijavu: nova zemlja, operativni sistem ili mreža daju ovom nalogu drugu adresu ili drugi računar.",
     "browserAccountsSave": "Sačuvaj",
-    "browserAccountsSettingsSaved": "Podešavanja su sačuvana. Važe kada se pregledač sledeći put otvori."
+    "browserAccountsSettingsSaved": "Podešavanja su sačuvana. Važe kada se pregledač sledeći put otvori.",
+    "toolsGroupAsk": "{count} пита",
+    "toolsGroupBlocked": "{count} блокирано",
+    "toolsGroupControl": "Правило за сваку радњу у {group}",
+    "turnOn": "Укључи",
+    "turnOnNamed": "Укључи {name} за {agent}",
+    "onForAgent": "Укључено",
+    "toolsNotInRole": "Ван његове улоге ({role})",
+    "toolsAgentSharedSet": "{agent} користи скуп правила \"{set}\". Измене важе за сваког агента на њему.",
+    "toolsSummaryOutsideRole": "{count} ван његове улоге",
+    "toolsGroupOutsideRole": "{count} ван његове улоге",
+    "toolsNotInRoleShort": "Ван улоге"
   },
   "connectMcp": {
     "title": "Povežite Kortix preko MCP-a",
@@ -23881,7 +23907,7 @@
     "viewFolderAccess": "Прикажи приступ",
     "myDrive": "My drive",
     "allFiles": "All files",
-    "drivesSection": "Дискови",
+    "users": "Корисници",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",
     "adminSection": "Admin",
@@ -25667,7 +25693,6 @@
       "askToEdit": "Замоли My Kortix да измени",
       "fullScreen": "Full screen",
       "exitFullScreen": "Exit full screen",
-      "myKortixPromise": "Једини агент са којим разговарате. Сваки задатак прослеђује агенту направљеном за њега и извршава га с вашим дозволама.",
       "myKortixNoInstructions": "My Kortix је уграђен и овде нема упутстава за измену. Да промените рад, измените агенте које покреће.",
       "composerLabel": "Ask My Kortix",
       "composerPlaceholder": "Замолите My Kortix да направи агента или промени шта сме да ради",
@@ -25770,7 +25795,8 @@
       "tabCapabilities": "Mogućnosti",
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "Канал у ком овај агент ради: идентификатор као engineering или sales. Празно: цео радни простор.",
-      "spacePlaceholder": "нпр. engineering"
+      "spacePlaceholder": "нпр. engineering",
+      "railAbilities": "Способности"
     },
     "myKortix": {
       "allowed": "Дозвољено",
@@ -26877,7 +26903,7 @@
   },
   "connectorPolicySets": {
     "rulesFor": "Правила за",
-    "baseRules": "Основна правила",
+    "baseRules": "Подразумевана правила",
     "edit": "Измени скуп правила",
     "delete": "Обриши скуп правила",
     "deleteInUse": "Користи {agents}. Прво доделите тим агентима други скуп правила.",
@@ -26942,7 +26968,7 @@
   "agentCapabilities": {
     "skillsTitle": "Veštine",
     "skillsDescription": "Svaka veština koju ovaj agent može da učita. Ugrađene veštine dolaze uz Kortix.",
-    "toolsTitle": "Alati",
+    "toolsTitle": "Алати сандбокса",
     "toolsDescription": "Svaki alat koji ovaj agent može da pozove. Isključen alat se ne nudi modelu.",
     "extensionsTitle": "Proširenja",
     "extensionsDescription": "Kod koji se pokreće u svakoj sesiji ovog agenta.",
@@ -29241,6 +29267,7 @@
     "sortActivity": "Poslednja aktivnost",
     "sortName": "Ime",
     "sortCreated": "Datum kreiranja",
+    "scopeAll": "Svi",
     "yourSpaces": "Tvoji prostori",
     "sharedWithYou": "Podeljeno sa tobom",
     "sharedShort": "Podeljeno",
@@ -29604,14 +29631,14 @@
     "botLoadFailed": "Није могуће учитати овог бота",
     "botLoadFailedDescription": "Бот наставља да ради у позадини.",
     "notFoundTitle": "Овај бот више не постоји",
-    "notFoundDescription": "Неко га је архивирао, или не можете да га користите.",
+    "notFoundDescription": "Уклоњен је, или не можете да га користите.",
     "backToBots": "Назад на ботове",
     "tryAgain": "Покушајте поново",
     "archivedGroup": "Архивирани",
     "needsYouCount": "{count, plural, one {# ставка вас чека} few {# ставке вас чекају} other {# ставки вас чека}}",
     "status": {
       "working": "Ради",
-      "waiting": "Чека вас",
+      "waiting": "Чека те",
       "archived": "Архивиран"
     },
     "create": {
@@ -29658,10 +29685,8 @@
       "placeholder": "Порука за {name}",
       "openFailed": "Није могуће отворити чет",
       "openFailedDescription": "Бот задржава свој рад и меморију.",
-      "archivedTitle": "Овај бот је архивиран",
-      "archivedDescription": "Вратите га из архиве у Подешавањима да бисте поново ћаскали.",
       "startFailed": "Bot nije mogao da se pokrene",
-      "viewWork": "Pogledaj rad",
+      "viewWork": "Прикажи задатке",
       "newMessages": "Nove poruke",
       "earlier": "Prikaži ranije poruke",
       "today": "Danas {time}",
@@ -29689,20 +29714,18 @@
       "replyFailed": "Odgovor nije uspeo.",
       "notSent": "Nije poslato",
       "retry": "Pokušaj ponovo",
-      "archivedLine": "Ovaj bot je arhiviran.",
+      "reattachToRetry": "Ponovo priloži fajl da pokušaš ponovo",
       "noAccessLine": "Više ne možeš da ćaskaš sa ovim botom.",
-      "unarchive": "Vrati iz arhive",
-      "unarchiveFailed": "Bot nije mogao da se vrati iz arhive",
-      "rememberThis": "Запамти ово",
-      "rememberedShared": "Сачувано у заједничкој меморији. Сви који користе {name} то виде.",
-      "rememberedMine": "Сачувано у вашој меморији. Само ви то видите.",
-      "rememberFailed": "Није могуће сачувати у меморији",
       "sendFailed": "Poruka nije poslata",
       "reply": "Одговори",
       "replyingTo": "Одговор за {name}",
       "replyingToYourself": "Одговор себи",
       "cancelReply": "Откажи одговор",
-      "earlierFailed": "Nije moguće učitati ranije poruke."
+      "earlierFailed": "Nije moguće učitati ranije poruke.",
+      "dismissFailed": "Pitanje nije moglo da se odbaci. Pokušaj ponovo.",
+      "waitsElsewhere": "{count, plural, one {# zahtev čeka van ovog četa} few {# zahteva čekaju van ovog četa} other {# zahteva čeka van ovog četa}}",
+      "openAsk": "Otvori",
+      "votedWaiting": "{count, plural, one {Glasali ste o # pitanju · čeka se na ostale} few {Glasali ste o # pitanja · čeka se na ostale} other {Glasali ste o # pitanja · čeka se na ostale}}"
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -29718,7 +29741,7 @@
     },
     "tabs": {
       "needsYou": "Чека вас",
-      "work": "Рад",
+      "work": "Задаци",
       "settings": "Подешавања",
       "media": "Медији",
       "apps": "Апликације"
@@ -29856,7 +29879,6 @@
       "loadFailed": "Није могуће учитати ботове",
       "archived": "Arhivirani",
       "allBots": "Svi botovi",
-      "moreOptions": "Još opcija",
       "showArchived": "Prikaži arhivirane"
     },
     "home": {
@@ -29880,10 +29902,10 @@
       "textFromPhone": "Piši sa telefona"
     },
     "work": {
-      "emptyTitle": "Još nema posla",
-      "emptyDescription": "Pokretanja se pojavljuju ovde kada {name} počne da radi.",
-      "loadFailed": "Posao nije učitan",
-      "untitled": "Pokretanje bez naslova",
+      "emptyTitle": "Још нема задатака",
+      "emptyDescription": "Задаци се приказују овде када {name} покрене један.",
+      "loadFailed": "Задаци се нису учитали",
+      "untitled": "Задатак без наслова",
       "group": {
         "running": "U toku",
         "needs": "Čeka tebe",
@@ -29935,6 +29957,7 @@
       "navApps": "Aplikacije",
       "navMemory": "Memorija",
       "instructions": "Uputstva",
+      "instructionsUnavailable": "Datoteka sa uputstvima nije mogla da se pročita. Pokušajte ponovo kasnije.",
       "editName": "Preimenuj",
       "editDescription": "Izmeni opis",
       "addDescription": "Dodaj opis",
@@ -30135,13 +30158,379 @@
   },
   "signupTrial": {
     "startedTitle": "Бесплатни пробни период је почео",
-    "startedDescription": "Отварамо твој први разговор са Kortix-ом.",
+    "startedDescription": "Tvoj radni prostor je spreman. Upiši svoj prvi prompt.",
     "pendingTitle": "Пробни период се још подешава",
-    "pendingDescription": "То може потрајати минут. Покушај поново да отвориш свој први разговор.",
+    "pendingDescription": "Može potrajati minut. Pokušaj ponovo.",
     "canceledTitle": "Пробни период није почео",
     "canceledDescription": "Ништа није наплаћено. Покрени бесплатни 7-дневни пробни период кад будеш спреман.",
     "startAction": "Покрени бесплатни пробни период",
     "retryAction": "Покушај поново",
-    "onboardingFailed": "Нисмо могли да отворимо твој први разговор. Покрени га из бочне траке."
+    "offerTitle": "Покрени бесплатни {days}-дневни пробни период",
+    "offerDescription": "Добијаш {credits} кредита и управљане моделе. Потребна је картица. Данас без наплате; после {days} дана, {price} месечно док не откажеш.",
+    "offerFailed": "Плаћање за пробни период није могло да се отвори. Покушај поново.",
+    "setupTitle": "Podešavamo tvoj radni prostor",
+    "setupDescription": "Tvoja probna verzija od 7 dana je počela. Ovo traje nekoliko sekundi.",
+    "setupFailedTitle": "Tvoj radni prostor još nije spreman",
+    "setupFailedDescription": "Tvoja probna verzija je aktivna i ništa nije izgubljeno. Pokušaj ponovo da završiš podešavanje."
+  },
+  "connectorRulesDraft": {
+    "unsaved": "Није сачувано",
+    "changedCount": "{count, plural, one {# алат промењен} few {# алата промењена} other {# алата промењено}}",
+    "saved": "{count, plural, one {Правило је сачувано.} few {# правила су сачувана.} other {# правила је сачувано.}}",
+    "switchTitle": "{count, plural, one {Одбацити # несачувану промену?} few {Одбацити # несачуване промене?} other {Одбацити # несачуваних промена?}}",
+    "switchBody": "Отвара се други скуп правила. Прво сачувај да задржиш оно што си овде променио.",
+    "discardAndSwitch": "Одбаци и пређи",
+    "filterLabel": "Прикажи",
+    "filterAll": "Сви",
+    "filterAsk": "Питај · {count}",
+    "filterBlock": "Блокирани · {count}",
+    "filterSet": "Подешено овде"
+  },
+  "connectorTable": {
+    "label": "Конектори",
+    "connector": "Конектор",
+    "accounts": "Налози",
+    "tools": "Алати",
+    "agents": "Агенти са приступом",
+    "status": "Статус",
+    "builtIn": "Уграђено",
+    "runsAsCaller": "Извршава се као позивалац",
+    "accountCount": "{count, plural, one {# налог} few {# налога} other {# налога}}",
+    "toolCount": "{count, plural, one {# алат} few {# алата} other {# алата}}",
+    "none": "Нема",
+    "everyAgent": "Сваки агент",
+    "ready": "Спремно",
+    "addConnector": "Додај конектор",
+    "addConnectorDescription": "Претражи апликације које Kortix повезује или повежи своју преко URL-а.",
+    "otherWays": "Други начини",
+    "workspaceRules": "Правила радног простора",
+    "addConnectorFor": "Додај конектор за {agent}",
+    "addConnectorForDescription": "Повежи апликацију. Враћа се у конекторе агента {agent}, укључена и спремна за чување."
+  },
+  "kortixTopics": {
+    "sessions": "Сесије и ћаскање",
+    "agents": "Агенти и вештине",
+    "automations": "Окидачи и аутоматизације",
+    "memory": "Циљеви и меморија",
+    "files": "Фајлови и код",
+    "connectors": "Конектори и налози",
+    "channels": "Канали",
+    "apps": "Апликације и сандбокси",
+    "models": "Модели",
+    "secrets": "Тајне и кључеви",
+    "people": "Чланови и приступ",
+    "billing": "Наплата",
+    "workspace": "Подешавања радног простора",
+    "audit": "Ревизија и снимање",
+    "other": "Остало",
+    "general": "Опште"
+  },
+  "agentRole": {
+    "title": "Kortix",
+    "description": "Шта {agent} сме у Kortix-у. Његова улога је максимум; његова правила одлучују шта ради, шта те прво пита, а шта је блокирано.",
+    "role": "Улога",
+    "roleHelp": "Максимум, као за особу. Подразумевано за агенте: свака радња коју агент може да има. Радње ван улоге су закључане у правилима испод.",
+    "roleHidden": "Видљиво администраторима",
+    "noIdentity": "Kortix прави идентитет овог агента при његовој првој сесији.",
+    "defaultRole": "Подразумевано за агенте",
+    "roleSaved": "Улога за {agent} је сачувана.",
+    "roleFailed": "Улога није могла да се сачува.",
+    "legacyTitle": "Ограничење у kortix.yaml",
+    "legacyDescription": "{count, plural, one {kortix.yaml дозвољава овом агенту # Kortix радњу.} few {kortix.yaml дозвољава овом агенту # Kortix радње.} other {kortix.yaml дозвољава овом агенту # Kortix радњи.}} Наведене радње се извршавају. Све остале су блокиране.",
+    "legacyListLabel": "Наведене радње",
+    "legacyListHelp": "Kortix примењује ову листу на сваки позив и сваки git push: радња ван листе се одбија, шта год улога и правила дозвољавају. Измените је у kortix.yaml.",
+    "kortixOff": "Kortix је искључен за {agent}. Укључи га изнад да подесиш шта сме.",
+    "limitedNote": "Ограничено кроз kortix.yaml",
+    "dialogTitle": "Улога за {agent}",
+    "dialogDescription": "Највише што овај агент може да досегне. Његова правила на сваком конектору одлучују шта се извршава, шта прво пита и шта је блокирано.",
+    "cancel": "Откажи",
+    "save": "Сачувај",
+    "changeRole": "Промени улогу",
+    "openAgent": "Отвори агента",
+    "agentKind": "Агент",
+    "filterAgents": "Агенти",
+    "sectionTitle": "Kortix",
+    "kortixOn": "Укључено",
+    "kortixOffShort": "Искључено",
+    "builtInAgentsIntro": "Сваки агент има овај конектор. Овде изабери правила за сваког агента. Kortix API укључујеш или искључујеш на страници Конектори сваког агента.",
+    "kortixApi": "Kortix API",
+    "kortixApiHelp": "Искључено: {agent} не може да користи Kortix ни преко CLI-ја, MCP-а ни API-ја.",
+    "rulesTitle": "Правила",
+    "rulesDescription": "По теми или по радњи: Дозволи, Питај или Блокирај. Алат означен као Подразумевано прати Kortix правила радног простора: читања се извршавају, а уписи који управљају радним простором питају. Радње само за људе, као што је прављење кључева, увек питају.",
+    "configureSelf": "Podešava sebe",
+    "configureOthers": "Podešava druge agente",
+    "configureAgent": "Podešava agenta {agent}",
+    "callOthers": "Pozivanje drugih agenata",
+    "callAgent": "Pozovi {agent}",
+    "addAgent": "Dodaj agenta",
+    "boundaryUnsaved": "Nije sačuvano",
+    "agentsTitle": "Drugi agenti",
+    "agentsDescription": "Šta {agent} sme da menja kod svakog agenta i koje agente sme da poziva. Red za jednog agenta odlučuje pre reda „Svaki drugi agent“.",
+    "columnAgent": "Agent",
+    "columnConfigure": "Podešavanje",
+    "columnCall": "Pozivanje",
+    "thisAgent": "ovaj agent",
+    "callSelfAlways": "Uvek",
+    "everyOtherAgent": "Svaki drugi agent",
+    "everyOtherAgentHelp": "Pokretanje bez osobe iza sebe poziva samo agente podešene na Dozvoli ili Pitaj."
+  },
+  "agentAccess": {
+    "agentTitle": "Конектори",
+    "agentDescription": "С чим {agent} ради: сваки конектор укључен или не, налог под којим се извршавају његови позиви и правила која прате. Сачувај примењује све измене одједном.",
+    "agentEmpty": "Овај радни простор још нема конектор. Додај један.",
+    "builtInDescription": "Сваки агент има овај конектор. Његови позиви се извршавају као сам агент. Изабери правила за сваког агента.",
+    "connectorDescription": "Агенти који раде са овим конектором: налози под којима се сваки извршава и правила за сваки налог.",
+    "loadFailed": "Приступ није могао да се учита.",
+    "retry": "Покушај поново",
+    "baseRules": "Подразумевана правила",
+    "problem_no_account": "Нема налога",
+    "problem_ask_each_time": "Пита за налог",
+    "problem_rule_set_missing": "Недостаје скуп правила",
+    "builtIn": "Уграђено",
+    "runsAs": "Извршава се као",
+    "default": "подразумевано",
+    "rules": "Правила",
+    "saveFailed": "Приступ није могао да се сачува.",
+    "makeDefault": "Постави {account} као подразумевани",
+    "rulesFor": "Правила за {account}",
+    "removeAccount": "Уклони {account}",
+    "addAccount": "Додај налог",
+    "kortixApi": "Kortix API",
+    "accountCount": "{count, plural, one {# налог} few {# налога} other {# налога}}",
+    "noAccountYet": "Још нема налога",
+    "addAccountFirst": "Додај налог",
+    "columnConnector": "Конектор",
+    "columnAgent": "Агент",
+    "columnAccess": "Приступ",
+    "itself": "сам",
+    "alwaysOn": "Увек укључен",
+    "accessTo": "Приступ за {name}",
+    "addAccountTo": "Додај налог за {connector}",
+    "noAgents": "Овај радни простор још нема агента.",
+    "forAgentReady": "Додато за {agent}. Врати се да га укључиш.",
+    "forAgentNeedsAccount": "Додато за {agent}. Додај налог, па се врати да га укључиш.",
+    "backToAgent": "Назад на {agent}",
+    "newAccount": "Нови налог…",
+    "ownRules": "Сопствена правила",
+    "accountShared": "Дељен",
+    "accountPrivate": "Приватан",
+    "setDefault": "Постави као подразумевани",
+    "accountAccess": "{account}: агент може да га користи"
+  },
+  "agentConnections": {
+    "title": "Конектори",
+    "description": "Налози преко којих {agent} ради. Сваки прати своја правила: подразумевана правила конектора, приступ за читање, пун приступ или сопствена. Правило радног простора увек побеђује.",
+    "addConnection": "Додај налог",
+    "addTitle": "Дај налог агенту {agent}",
+    "addDescription": "Подели налог радног простора или повежи нов.",
+    "searchPlaceholder": "Претражи налоге и апликације",
+    "noSpareAccounts": "{agent} већ има сваки налог у овом радном простору.",
+    "connectNew": "Повежи нов налог",
+    "connectNewHint": "Пријави се у апликацију радног простора или додај другу.",
+    "browseApps": "Прегледај све апликације…",
+    "readAccess": "Приступ за читање",
+    "fullAccess": "Пун приступ",
+    "customize": "Прилагоди…",
+    "giveReadAccess": "Дај приступ за читање налогу {account}",
+    "moreLevels": "Још нивоа приступа за {account}",
+    "accessFor": "Приступ налогу {account}: {level}",
+    "moreFor": "Још за {account}",
+    "makeDefault": "Постави као подразумевано",
+    "default": "подразумевано",
+    "openConnector": "Отвори {connector}",
+    "kortixSettings": "Kortix прекидач и улога",
+    "removeAccess": "Уклони приступ",
+    "builtIn": "Уграђено",
+    "alwaysOn": "Увек укључено",
+    "runsAs": "Ради као {agent}",
+    "reachShared": "Дељено",
+    "reachPrivate": "Приватно",
+    "emptyTitle": "{agent} још нема налоге",
+    "emptyDescription": "Додај везу да би радио у твојим апликацијама.",
+    "loadFailed": "Није могуће учитати везе",
+    "saveFailed": "Није могуће сачувати приступ",
+    "given": "{agent} сада може да користи {account}",
+    "levelSaved": "Приступ налогу {account} је сачуван",
+    "removed": "Приступ налогу {account} је уклоњен",
+    "customizeTitle": "Алати које {agent} може да покреће на налогу {account} ({connector})",
+    "customizeDescription": "Дозволи, Питај или Блокирај по алату. Алат означен као Подразумевано прати подразумевана правила конектора. Правило радног простора увек побеђује.",
+    "cancel": "Откажи",
+    "connectTitle": "Повежи {connector}",
+    "whoMayUse": "Ко може да користи овај налог",
+    "reachAgent": "Само {agent} и ти",
+    "reachEveryone": "Сви у {workspace}",
+    "reachEveryoneShort": "Сви у радном простору",
+    "continueTo": "Настави на {connector}",
+    "connectorAgentsBuiltIn": "Сваки агент има {connector}. Његова улога и правила су на његовој страници.",
+    "giveAgentTitle": "Дај агенту приступ за {connector}",
+    "noAgentsTitle": "Ниједан агент још не користи {connector}",
+    "noAgentsDescription": "Дајте агенту налог да би радио преко овог конектора.",
+    "customizeTitleOne": "Алати које {agent} сме да покреће на {connector}",
+    "saveRules": "Сачувај правила",
+    "ownRules": "Сопствена правила",
+    "accessLabel": "Приступ за {agent}",
+    "accessHelp": "Можете га променити, или подесити Дозволи, Питај или Блокирај по алату, на страници Конектори агента.",
+    "connectDescription": "Додаје налог апликације у радни простор и даје га агенту {agent}.",
+    "levelDefaultHelp": "Правила конектора, иста за сваког агента.",
+    "levelReadHelp": "Читања се извршавају. Све остало прво пита особу.",
+    "levelFullHelp": "Сваки алат се извршава.",
+    "levelCustomHelp": "Дозволи, Питај или Блокирај по алату, само за овог агента и овај налог.",
+    "giveAccess": "Дај приступ",
+    "connectorAccessDescription": "Ко може да користи сваки {connector} налог и шта сваки агент сме да ради с њим.",
+    "accountNoAgents": "Ниједан агент још не користи овај налог",
+    "giveAgentNoneAccount": "Сваки агент већ користи {account}."
+  },
+  "agentChannels": {
+    "title": "Kanali",
+    "description": "Gde ljudi dolaze do agenta {agent}: brojevi telefona, imejl sandučići i niti četa. Menja ih samo osoba ili agent kome je dozvoljeno da podešava {agent}.",
+    "manage": "Upravljaj kanalima",
+    "empty": "Nijedan kanal još ne odgovara kao {agent}.",
+    "phoneNumbers": "Brojevi telefona",
+    "emailInboxes": "Imejl sandučići",
+    "chatThreads": "Niti četa"
+  },
+  "bots": {
+    "nav": {
+      "title": "Ботови",
+      "you": "Ти: {text}",
+      "unread": "Непрочитано",
+      "working": "Ради",
+      "needsYou": "Чека те",
+      "resolvedToday": "Решено данас",
+      "sessions": "Задаци",
+      "workingFor": "Ради · {duration}",
+      "minutes": "{minutes} мин",
+      "hours": "{hours} ч {minutes} мин",
+      "done": "Готово",
+      "failed": "Није успело",
+      "progress": "{done} од {total}",
+      "showAll": "Прикажи све ({count})",
+      "showLess": "Прикажи мање",
+      "untitledTask": "Задатак без наслова",
+      "loadFailed": "Учитавање није успело",
+      "partial": "Неке ставке нису учитане"
+    },
+    "home": {
+      "title": "Сви ботови",
+      "tabs": "Групе ботова",
+      "personal": "Лични",
+      "team": "Тим",
+      "createBot": "Нови бот",
+      "needsYou": "Чека те",
+      "sessions": "Задаци",
+      "emptyPersonalTitle": "Још нема личних ботова",
+      "emptyPersonalDescription": "Направи бот који само ти можеш да користиш.",
+      "emptyTeamTitle": "Још нема тимских ботова",
+      "emptyTeamDescription": "Ботови подељени са радним простором појављују се овде.",
+      "activityLoadFailed": "Није могуће учитати „Чека те“ и задатке"
+    },
+    "create": {
+      "nameTaken": "Drugi bot ili agent već ima ovo ime. Izaberi drugo.",
+      "personal": "Samo ti",
+      "team": "Svi u radnom prostoru"
+    },
+    "page": {
+      "needsYou": {
+        "label": "Čeka na tebe",
+        "loadFailed": "„Čeka na tebe“ nije učitano",
+        "empty": "Ništa ne čeka na tebe",
+        "kind": {
+          "question": "Pitanje",
+          "permission": "Dozvola",
+          "approval": "Odobrenje",
+          "access": "Pristup",
+          "review": "Pregled",
+          "change_request": "Zahtev za izmenu",
+          "goal": "Cilj"
+        }
+      },
+      "files": {
+        "tab": "Фасцикла",
+        "label": "Fajlovi bota",
+        "off": "Фасцикла бота {name} је искључена. Укључи је у његовим подешавањима.",
+        "loadFailed": "Fajlovi nisu učitani",
+        "empty": "{name} još nije sačuvao nijedan fajl.",
+        "open": "Otvori u Fajlovima",
+        "openAll": "Otvori svih {count} u Fajlovima"
+      }
+    },
+    "modal": {
+      "saveFailed": "Bot nije sačuvan",
+      "color": "Boja",
+      "colorHint": "Njegova boja u biračima i listama.",
+      "colorNone": "Bez boje",
+      "colorCustom": "Prilagođena boja",
+      "colors": {
+        "blue": "Plava",
+        "green": "Zelena",
+        "yellow": "Žuta",
+        "orange": "Narandžasta",
+        "red": "Crvena",
+        "purple": "Ljubičasta"
+      },
+      "model": "Model",
+      "modelDefault": "Podrazumevani za radni prostor",
+      "modelDefaultHint": "Prati podrazumevani model radnog prostora",
+      "modelPinned": "Fiksiran za ovog bota",
+      "modelUseDefault": "Koristi podrazumevani",
+      "builtinNote": "Kortix upravlja uputstvima i modelom za {name}.",
+      "nav": {
+        "access": "Pristup",
+        "capabilities": "Mogućnosti"
+      },
+      "subtitle": {
+        "access": "Ko može da koristi {name}. Svaka osoba ima svoje ćaskanje.",
+        "apps": "Aplikacije koje {name} sme da koristi u svakoj sesiji.",
+        "capabilities": "Šta {name} sme da koristi pored aplikacija. Svaka traži i svoje podešavanje radnog prostora."
+      },
+      "advanced": {
+        "title": "Sva podešavanja agenta",
+        "hint": "Veštine, alati, tajne i okidači za {name}.",
+        "open": "Otvori"
+      },
+      "access": {
+        "personalTitle": "Lični",
+        "personalHint": "{name} nije podeljen sa radnim prostorom. Mogu ga koristiti samo osobe kojima je dodeljen, svaka u svom četu.",
+        "shareWithWorkspace": "Podeli sa radnim prostorom",
+        "shareTitle": "Podeliti {name} sa radnim prostorom?",
+        "shareDescription": "Svi u radnom prostoru mogu da koriste {name}, svako u svom ćaskanju. Postaje timski bot.",
+        "share": "Podeli",
+        "shared": "{name} je sada timski bot",
+        "shareFailed": "Bot nije podeljen",
+        "teamTitle": "Timski bot",
+        "teamHint": "Svi kojima je {name} dodeljen mogu da ga koriste, svako u svom ćaskanju.",
+        "ownedHint": "{name} je tvoj. Svi kojima je {name} dodeljen mogu da ga koriste, svako u svom ćaskanju.",
+        "manage": "Upravljaj pristupom"
+      },
+      "drive": {
+        "folder": "Sopstveni folder",
+        "folderHint": "Njegovi fajlovi i beleške. Njegove sesije ga vide u /drives/agent.",
+        "pathHint": "Gde je folder u Drive-u",
+        "open": "Otvori folder",
+        "failed": "Podešavanje foldera nije promenjeno"
+      },
+      "capabilities": {
+        "noneAvailable": "Nijedna mogućnost nije uključena u ovom radnom prostoru. Uključi ih u podešavanjima radnog prostora.",
+        "failed": "Mogućnosti nisu promenjene",
+        "followsWorkspace": "Prati podešavanja radnog prostora dok ovde ne promeniš prekidač.",
+        "vault": {
+          "title": "Trezor",
+          "hint": "Čuva i koristi svoje lozinke i ključeve."
+        },
+        "payments": {
+          "title": "Plaćanja",
+          "hint": "Plaća karticom koju je neko podelio sa njim."
+        },
+        "browser": {
+          "title": "Pregledač",
+          "hint": "Prijavljuje se i radi u pregledaču u oblaku."
+        }
+      },
+      "apps": {
+        "readOnly": "Samo osobe koje mogu da menjaju agente menjaju aplikacije bota.",
+        "allNote": "Aplikacije povezane kasnije su uključene i za {name}.",
+        "listNote": "Aplikacije povezane kasnije ostaju isključene za {name} dok ih ne uključiš."
+      }
+    }
   }
 }

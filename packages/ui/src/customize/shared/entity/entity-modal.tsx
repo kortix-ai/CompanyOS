@@ -440,7 +440,7 @@ export function EntityFilePane({
               error instanceof Error ? error.message : tI18nComplete.raw('text553d1ec7c9e6')
             }
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {tI18nComplete.raw('text942087cc2d41')}
               </Button>
             }
@@ -469,7 +469,7 @@ export function EntityFilePane({
 function EntityEditButton({ pending, onEdit }: { pending: boolean; onEdit: () => void }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
-    <Button variant="secondary" size="sm" className="w-full justify-start border" disabled={pending} onClick={onEdit}>
+    <Button variant="secondary" className="w-full justify-start border" disabled={pending} onClick={onEdit}>
       {pending ? (
         <Loading className="text-foreground size-3.5 shrink-0" />
       ) : (

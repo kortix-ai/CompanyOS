@@ -281,10 +281,10 @@ export function DeviceDetailsModal({
           </ModalBody>
         ) : null}
         <ModalFooter className="sm:justify-between">
-          <Button variant="outline-ghost" size="sm" onClick={onClose}>
+          <Button variant="outline" onClick={onClose}>
             {t('close')}
           </Button>
-          <Button size="sm" className="gap-1.5" disabled={!device} onClick={() => device && copy(diagnosticsText(device, name))}>
+          <Button className="gap-1.5" disabled={!device} onClick={() => device && copy(diagnosticsText(device, name))}>
             {copied ? <CheckIcon className="text-kortix-green size-3.5 shrink-0" /> : <Copy className="size-3.5 shrink-0" />}
             {copied ? t('copied') : t('copy')}
           </Button>

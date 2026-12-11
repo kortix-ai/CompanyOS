@@ -74,7 +74,7 @@ export function jobTone(job: Pick<WorkspaceEvalJob, 'status' | 'stats'>): Status
 /** The `i` beside a title: one explanation, on hover and on focus. */
 export function InfoHint({ text }: { text: string }) {
   return (
-    <HoverCard openDelay={150}>
+    <HoverCard>
       <HoverCardTrigger asChild>
         <button
           type="button"
@@ -192,7 +192,6 @@ export function ShareButton() {
   const t = useTranslations('evals');
   return (
     <Button
-      size="sm"
       variant="outline"
       className="gap-1.5"
       onClick={() =>

@@ -129,7 +129,6 @@ export function SessionAuditPanel({
             description={tI18nComplete.raw('textb4415e2f9e92')}
             action={
               <Button
-                size="sm"
                 variant="outline"
                 onClick={() => {
                   void approvalQuery.refetch();
@@ -252,7 +251,6 @@ export function SessionAuditPanel({
                 {timelineQuery.hasNextPage ? (
                   <div className="flex justify-center pt-1">
                     <Button
-                      size="sm"
                       variant="outline"
                       disabled={timelineQuery.isFetchingNextPage}
                       onClick={() => void timelineQuery.fetchNextPage()}

@@ -205,7 +205,6 @@ export function SendStopControl({
       <Hint side="top" label={refusal ?? submitLabel}>
         <span className="inline-flex">
           <Button
-            size="sm"
             disabled={!canSubmit || submitDisabled}
             onClick={onSubmit}
             title={refusal ?? undefined}
@@ -251,7 +250,7 @@ export function SendStopControl({
                 ))}
               </span>
               <span className="flex items-center gap-1">
-                <Kbd className="h-4 w-auto">{tDesktop('escape')}</Kbd>
+                <Kbd>{tDesktop('escape')}</Kbd>
                 <span className="tabular-nums">
                   {escCount === 1
                     ? tI18nComplete.raw('textb9ef397631ca')
@@ -267,7 +266,7 @@ export function SendStopControl({
             <span className="flex items-center gap-2">
               {tI18nComplete.raw('textcae7d57bc067')}
               <span className="flex items-center gap-1 opacity-60">
-                <Kbd className="h-4 w-auto">{tDesktop('escape')}</Kbd>
+                <Kbd>{tDesktop('escape')}</Kbd>
                 <span className="tabular-nums">×3</span>
               </span>
             </span>
@@ -301,7 +300,6 @@ export function SendStopControl({
   if (lockForQuestion && questionButtonLabel && !hasText) {
     return (
       <Button
-        size="sm"
         disabled={!questionCanAct || disabled}
         onClick={onSubmit}
         className="hit-area-1 shrink-0 rounded-lg transition-[color,background-color,opacity,scale] duration-(--duration-slow) ease-out active:scale-[0.96] active:duration-(--duration-normal)"

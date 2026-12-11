@@ -419,12 +419,12 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
           {!resources.isSuccess ? null : empty ? tAccount('noChatGptAccounts', 'noClaudeAccounts')
             : oauth ? t('accountCount', { count: keys.length }) : t('keyCount', { count: keys.length })}
         </p>
-        {canWrite && <Button size="sm" variant={empty ? 'default' : 'secondary'} onClick={openCreate}>
+        {canWrite && <Button variant={empty ? 'default' : 'secondary'} onClick={openCreate}>
           {empty ? tAccount('connectChatGpt', 'connectClaude') : oauth ? t('addAccount') : t('addKey')}
         </Button>}
       </div>
       {resources.isLoading ? <div role="status" aria-label={t('loadingKeys')}><Loading /></div> : resources.isError ? (
-        <ErrorState size="sm" title={t('loadError')} action={<Button size="sm" variant="secondary" disabled={resources.isFetching} onClick={() => void resources.refetch()}>{common('retry')}</Button>} />
+        <ErrorState size="sm" title={t('loadError')} action={<Button variant="secondary" disabled={resources.isFetching} onClick={() => void resources.refetch()}>{common('retry')}</Button>} />
       ) : keys.length ? (
         <ul className="space-y-1">{keys.map((secret) => {
           const canManage = canWrite && manageable(secret);
@@ -461,22 +461,22 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
               </span>
               {undecryptable && <UndecryptableValue hint={tUndecryptable(oauth ? 'loginHint' : 'keyHint')} />}
               {(stale || undecryptable) && canReconnect && (
-                <Button size="sm" variant="secondary" aria-label={t('reconnectTitle', { label: secret.label })} onClick={() => openReconnect(secret)}>
+                <Button variant="secondary" aria-label={t('reconnectTitle', { label: secret.label })} onClick={() => openReconnect(secret)}>
                   {t('reconnectAccount')}
                 </Button>
               )}
               {undecryptable && canManage && !oauth && (
-                <Button size="sm" variant="secondary" onClick={() => { setValue(''); save.reset(); setRotating(secret); }}>
+                <Button variant="secondary" onClick={() => { setValue(''); save.reset(); setRotating(secret); }}>
                   {tUndecryptable('reenterKey')}
                 </Button>
               )}
               {secret.paused_at && canManage && (
-                <Button size="sm" variant="secondary" disabled={control.isPending} onClick={() => control.mutate({ secret, paused: false })}>
+                <Button variant="secondary" disabled={control.isPending} onClick={() => control.mutate({ secret, paused: false })}>
                   {t('resume')}
                 </Button>
               )}
               {(canManage || canReconnect) && <DropdownMenu>
-                <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={t('actionsFor', { label: secret.label })}><DotsThreeIcon className="size-4" /></Button></DropdownMenuTrigger>
+                <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" aria-label={t('actionsFor', { label: secret.label })}><DotsThreeIcon className="size-4" /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {canReconnect && <DropdownMenuItem onSelect={() => openReconnect(secret)}>{t('reconnectAccount')}</DropdownMenuItem>}
                   {canChangeAccess && <DropdownMenuItem onSelect={() => { changeGrant.reset(); setSharingMode(secret.access_mode); setSelectedMembers({ memberIds: secret.granted_user_ids, groupIds: [], inviteEmails: [] }); setSharing(secret); }}>{t('manageAccess')}</DropdownMenuItem>}
@@ -572,8 +572,8 @@ export function AccountSecretResourcesPanel({ accountId, projectId, providerId, 
               value={selectedMembers} onChange={setSelectedMembers} disabled={changeGrant.isPending} autoFocus={false} /></Field>}
           </ModalBody>
           <ModalFooter className="sm:justify-between">
-            <Button size="sm" variant="outline-ghost" disabled={changeGrant.isPending} onClick={() => setSharing(null)}>{t('cancel')}</Button>
-            <Button size="sm" disabled={changeGrant.isPending} onClick={() => changeGrant.mutate()}>{changeGrant.isPending ? t('saving') : t('done')}</Button>
+            <Button variant="outline" disabled={changeGrant.isPending} onClick={() => setSharing(null)}>{t('cancel')}</Button>
+            <Button disabled={changeGrant.isPending} onClick={() => changeGrant.mutate()}>{changeGrant.isPending ? t('saving') : t('done')}</Button>
           </ModalFooter>
         </ModalContent>
       </Modal>

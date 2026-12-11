@@ -187,7 +187,7 @@ function PromptComposer({ hint, text }: { hint: string; text: string }) {
     <figure className="bg-background border-border border !my-6 flex flex-col overflow-hidden rounded-lg">
       <figcaption className="border-border flex items-center justify-between gap-3 border-b py-2 pr-2 pl-4">
         <span className="text-foreground min-w-0 truncate text-sm font-medium">{hint}</span>
-        <Button type="button" size="sm" onClick={onCopy}>
+        <Button type="button" onClick={onCopy}>
           {copied ? t.raw('text8d525e5f158b') : t.raw('text18e8185e96b0')}
         </Button>
       </figcaption>

@@ -40,7 +40,7 @@ export function InfoHint({
   const [open, setOpen] = useState(false);
   const contentId = useId();
   return (
-    <HoverCard open={open} onOpenChange={setOpen} openDelay={150} closeDelay={100}>
+    <HoverCard open={open} onOpenChange={setOpen}>
       <HoverCardTrigger asChild>
         <button
           type="button"

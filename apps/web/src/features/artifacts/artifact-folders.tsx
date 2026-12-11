@@ -173,7 +173,7 @@ export function ArtifactFolderEditor({
                 onGlyphChange={(glyph) => setIcon({ glyph })}
                 onClear={icon ? () => setIcon(null) : undefined}
                 disabled={pending}
-                triggerClassName="size-9 shrink-0"
+                triggerClassName="shrink-0"
               />
               <Label htmlFor="artifact-folder-name" className="sr-only">{t('folderName')}</Label>
               <Input
@@ -436,7 +436,7 @@ export function ArtifactFolderActions({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
-              size="icon-sm"
+              size="icon"
               variant={variant}
               aria-label={t('folderActions', { name: folder.name })}
             >

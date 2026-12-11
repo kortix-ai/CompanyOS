@@ -285,7 +285,6 @@ export function AdvancedFields({
                 <Button
                   type="button"
                   variant="secondary"
-                  size="sm"
                   className="w-fit gap-1.5"
                   onClick={() => setAddOpen(true)}
                 >
@@ -318,7 +317,7 @@ export function AdvancedFields({
                   if (option) onChange({ ...withGitAccount(state, option), git: null });
                 }}
               >
-                <SelectTrigger id="workspace-source" className="w-full" size="md">
+                <SelectTrigger id="workspace-source" className="w-full" size="lg">
                   <SelectValue placeholder={t('repository.selectGitAccount')} />
                 </SelectTrigger>
                 <SelectContent>
@@ -441,7 +440,7 @@ export function AdvancedFields({
               <Label htmlFor="workspace-branch">{t('repository.defaultBranch')}</Label>
               <Input
                 id="workspace-branch"
-                size="md"
+                size="lg"
                 value={state.defaultBranch}
                 onChange={(event) => onChange({ ...state, defaultBranch: event.target.value })}
                 placeholder="main"

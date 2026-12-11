@@ -67,7 +67,7 @@ mock.module('@gorhom/bottom-sheet', () => ({
 (globalThis as Record<string, unknown>).__nativeComponentRegistry__hasComponent = (name: string) =>
   name === 'RNSFormSheetHost';
 
-const { NativeSheet, NATIVE_SHEET_AVAILABLE } = require('./native-sheet') as typeof import('./native-sheet');
+const { NativeSheet, NATIVE_SHEET_AVAILABLE, NativeSheetScreenInsets } = require('./native-sheet') as typeof import('./native-sheet');
 const { SheetScrollView, SheetFooter, useSheetDismiss } = require('./sheet-parts') as typeof import('./sheet-parts');
 const { SheetSettledContext } = require('./sheet-settled') as typeof import('./sheet-settled');
 
@@ -432,6 +432,28 @@ describe('the content ends at the visible edge', () => {
     call((r) => r.present());
     expect(avoider().props.style.height).toBe(734);
     expect(avoider().props.style.maxHeight).toBe(734);
+  });
+
+  test('a sheet opened inside the Settings page sheet sizes from the screen insets, not the page top 0', () => {
+    // The Settings page sheet overrides the top inset to 0 for its pages. A
+    // native sheet sized from that 0 was 50pt taller than the visible sheet:
+    // its bottom bar (Fire now, Create schedule, Save) sat below the screen.
+    ref = React.createRef<Ref>();
+    act(() => {
+      tree = create(
+        React.createElement(
+          NativeSheetScreenInsets.Provider,
+          { value: { top: 50, bottom: 34, left: 0, right: 0 } },
+          React.createElement(
+            SafeAreaInsetsContext.Provider,
+            { value: { top: 0, bottom: 34 } },
+            React.createElement(NativeSheet as never, { ref, header: null, snapPoints: ['100%'], enableDynamicSizing: false }, null)
+          )
+        )
+      );
+    });
+    call((r) => r.present());
+    expect(avoider().props.style.height).toBe(734);
   });
 
   test('a box laid out at the full detent ends the content above the part below the screen (the picker tabs)', () => {

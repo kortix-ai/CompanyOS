@@ -70,7 +70,7 @@ export interface ProjectSelectProps {
   id?: string;
   className?: string;
   /** Trigger height: `md` matches the dialog's other md fields. */
-  size?: 'sm' | 'md';
+  size?: 'md' | 'lg';
 }
 
 export function ProjectSelect({
@@ -131,7 +131,7 @@ export function ProjectSelect({
   );
 
   if (projectsQuery.isLoading) {
-    return <Skeleton className={cn(size === 'md' ? 'h-10' : 'h-9', 'w-full rounded-md', className)} />;
+    return <Skeleton className={cn(size === 'lg' ? 'h-10' : 'h-9', 'w-full rounded-md', className)} />;
   }
 
   if (candidates.length === 0 && !allOptionLabel) {

@@ -199,7 +199,7 @@ function Card({
         {ended ? (
           <>
             {state?.end !== 'unavailable' && controls && (
-              <Button variant="secondary" size="sm" onClick={controls.callAgain} className="cursor-default">
+              <Button variant="secondary" onClick={controls.callAgain} className="cursor-default">
                 <PhoneIcon weight="fill" className="size-3.5" />
                 {t('callAgain')}
               </Button>

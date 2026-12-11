@@ -122,7 +122,7 @@ export function DiffLayoutToggle({
             <Button
               type="button"
               variant="outline"
-              size="icon-sm"
+              size="icon"
               aria-label={translateUiCatalogText(
                 DIFF_LAYOUT_LABEL[value],
                 tI18nComplete,
@@ -322,7 +322,6 @@ export function ExpandAllButton({
     <Button
       type="button"
       variant="ghost"
-      size="xs"
       onClick={onToggle}
       className={cn('text-muted-foreground hover:text-foreground active:scale-[0.96]', className)}
     >

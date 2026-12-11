@@ -384,7 +384,6 @@ function SkipButton({
     <Button
       type="button"
       variant="link"
-      size="sm"
       className="text-muted-foreground hover:text-foreground hit-area-2 no-underline hover:no-underline"
       disabled={disabled}
       onClick={onClick}
@@ -554,7 +553,6 @@ function ModelStep({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               onClick={models.retry}
             >
               {t("tryAgain")}
@@ -879,7 +877,6 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
             <Button
               type="button"
               variant="outline"
-              size="sm"
               onClick={() => {
                 apps.refresh();
                 catalog.refetch();
@@ -895,7 +892,7 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
           <MagnifyingGlassIcon />
         </InputGroupSearchIcon>
         <InputGroupSearchInput
-          size="md"
+          size="lg"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t("apps.search")}
@@ -944,7 +941,7 @@ function AppsStep({ projectId, useCase, apps, picked, pendingCount, signedIn, on
           ) : catalog.hasMore && !loading ? (
             // The fallback when the scroll marker cannot load the next page.
             <div className="flex justify-center py-3">
-              <Button type="button" variant="outline" size="sm" onClick={() => catalog.loadMore()}>
+              <Button type="button" variant="outline" onClick={() => catalog.loadMore()}>
                 {t("apps.loadMore")}
               </Button>
             </div>
@@ -1138,7 +1135,6 @@ function ConnectStep({
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   disabled={connecting !== null}
                   aria-busy={connecting === entry.key || undefined}
                   aria-label={t("apps.connectName", { name: entry.name })}

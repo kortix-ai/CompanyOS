@@ -126,7 +126,7 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
           <KortixLogo variant="icon" size={24} className="text-foreground" />
         </Link>
         {nav}
-        <Button asChild variant="ghost" size="sm" className="hit-area-y-2 justify-self-end">
+        <Button asChild variant="ghost" className="hit-area-y-2 justify-self-end">
           <Link href={authHref}>{t('signIn')}</Link>
         </Button>
       </header>
@@ -179,7 +179,6 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     className="text-muted-foreground mt-4 w-full"
                     onClick={() => {
                       setChannel(null);
@@ -205,7 +204,6 @@ export function SignupWizard({ params }: { params: URLSearchParams }) {
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     className="text-muted-foreground mt-2 w-full"
                     onClick={() => go(STEPS.length - 1)}
                   >

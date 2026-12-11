@@ -2473,6 +2473,30 @@
   },
   {
     "method": "GET",
+    "path": "/v1/connectors/workspaces/:workspaceId/access",
+    "typed": true,
+    "operation_id": "connectors.access_view.get",
+    "action": "project.connector.write",
+    "exposure": "agent",
+    "summary": "Every connector × every agent: the accounts each runs as and their rule sets",
+    "tags": [
+      "connector"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/connectors/workspaces/:workspaceId/agents/:agentName/access",
+    "typed": true,
+    "operation_id": "connectors.agent_access.get",
+    "action": "project.connector.write",
+    "exposure": "agent",
+    "summary": "One agent's connectors: the accounts it runs as, each with its rule set",
+    "tags": [
+      "connector"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/connectors/workspaces/:workspaceId/catalog",
     "typed": true,
     "operation_id": "connectors.catalog.list",
@@ -2515,6 +2539,18 @@
     "action": "project.connector.read",
     "exposure": "agent",
     "summary": "List a project's connectors with status (dashboard)",
+    "tags": [
+      "connector"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/connectors/workspaces/:workspaceId/connectors/:slug/access",
+    "typed": true,
+    "operation_id": "connectors.access.list",
+    "action": "project.connector.write",
+    "exposure": "agent",
+    "summary": "One connector's agents: the accounts each runs as, each with its rule set",
     "tags": [
       "connector"
     ]
@@ -12881,6 +12917,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/resize",
+    "typed": true,
+    "operation_id": "sessions.resize",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Resize a session's computer",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/restart",
     "typed": true,
     "operation_id": "sessions.restart",
@@ -13324,6 +13372,18 @@
     ]
   },
   {
+    "method": "POST",
+    "path": "/v1/workspaces/trial",
+    "typed": true,
+    "operation_id": "workspaces.trial.start",
+    "action": "project.create",
+    "exposure": "human",
+    "summary": "Start the first workspace on the signup trial",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
     "method": "PUT",
     "path": "/scim/v2/workspaces/:workspaceId/Groups/:groupId",
     "typed": true,
@@ -13429,6 +13489,18 @@
     "summary": "Set provider failover config",
     "tags": [
       "admin"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/connectors/workspaces/:workspaceId/agents/:agentName/access/:slug",
+    "typed": true,
+    "operation_id": "connectors.agent_access.set",
+    "action": "project.agent.write",
+    "exposure": "human",
+    "summary": "Set the accounts an agent runs a connector as, each with its rule set; [] returns it to kortix.yaml",
+    "tags": [
+      "connector"
     ]
   },
   {

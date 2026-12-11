@@ -301,7 +301,7 @@ export function SpacesHeading({ projectId, onNew }: { projectId: string; onNew: 
       <Hint label={tGroups('newGroup')} side="right">
         <Button
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           type="button"
           aria-label={tGroups('newGroup')}
           onClick={() => {
@@ -539,7 +539,7 @@ function SessionGroupMenu({
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             type="button"
             aria-label={`${tGroups('groupOptions')}: ${group.name}`}
             className={cn(

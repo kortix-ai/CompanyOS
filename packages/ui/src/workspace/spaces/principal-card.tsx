@@ -172,7 +172,7 @@ export function PrincipalHover({
   const t = useTranslations('spaces.profile');
   const canOpen = !!openProfile && !!profileParam(principal);
   return (
-    <HoverCard openDelay={400} closeDelay={120}>
+    <HoverCard>
       <HoverCardTrigger asChild>
         <button
           type="button"
@@ -329,7 +329,7 @@ function AgentSummary({ projectId, name, onOpenProfile }: { projectId: string; n
       </p>
       <div className="flex gap-2">
         {chatHref ? (
-          <Button variant="outline" size="sm" className="min-w-0 flex-1 gap-1.5" onClick={() => router.push(chatHref)}>
+          <Button variant="outline" className="min-w-0 flex-1 gap-1.5" onClick={() => router.push(chatHref)}>
             <ChatCircleIcon className="size-3.5 shrink-0" />
             {t('message')}
           </Button>
@@ -338,7 +338,7 @@ function AgentSummary({ projectId, name, onOpenProfile }: { projectId: string; n
           <Hint label={linkLabel} side="top">
             <Button
               variant="outline"
-              size="icon-sm"
+              size="icon"
               aria-label={linkLabel}
               onClick={() => void copy(new URL(chatHref, window.location.origin).toString())}
             >
@@ -382,13 +382,13 @@ function PersonSummary({
         {message || onOpenProfile ? (
           <div className="flex gap-2">
             {message ? (
-              <Button variant="outline" size="sm" className="flex-1 gap-1.5" onClick={message}>
+              <Button variant="outline" className="flex-1 gap-1.5" onClick={message}>
                 <ChatCircleIcon className="size-3.5 shrink-0" />
                 {t('message')}
               </Button>
             ) : null}
             {onOpenProfile ? (
-              <Button variant={message ? 'ghost' : 'outline'} size="sm" className="flex-1" onClick={onOpenProfile}>
+              <Button variant={message ? 'ghost' : 'outline'} className="flex-1" onClick={onOpenProfile}>
                 {t('viewProfileShort')}
               </Button>
             ) : null}
@@ -415,7 +415,7 @@ export function ProfilePanel({ projectId, principal, onClose }: { projectId: str
           <h2 className="text-sm font-medium">{t('heading')}</h2>
         </div>
         <Hint label={t('close')} side="bottom">
-          <Button variant="ghost" size="icon-sm" aria-label={t('close')} onClick={onClose}>
+          <Button variant="ghost" size="icon" aria-label={t('close')} onClick={onClose}>
             <Close />
           </Button>
         </Hint>
@@ -487,7 +487,7 @@ function PersonProfile({ projectId, principal }: { projectId: string; principal:
         {role ? <p className="text-muted-foreground text-sm">{role}</p> : null}
       </div>
       {message ? (
-        <Button variant="outline" size="sm" className="w-full gap-1.5" onClick={message}>
+        <Button variant="outline" className="w-full gap-1.5" onClick={message}>
           <ChatCircleIcon className="size-3.5 shrink-0" />
           {t('message')}
         </Button>

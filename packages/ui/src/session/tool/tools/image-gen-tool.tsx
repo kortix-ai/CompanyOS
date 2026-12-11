@@ -88,7 +88,7 @@ function ConnectModelAction() {
   return (
     <>
       {modal}
-      <Button size="sm" className="mt-1 active:scale-[0.96]" onClick={() => openConnectProvider('providers')}>
+      <Button className="mt-1 active:scale-[0.96]" onClick={() => openConnectProvider('providers')}>
         {t('connectModel')}
       </Button>
     </>

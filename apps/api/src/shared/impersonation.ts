@@ -211,6 +211,8 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   { re: /^\/v1\/projects\/[^/]+\/connectors\/[^/]+\/oauth2\/connection(\/|$)/ },
   { re: /^\/v1\/connectors\/projects\/[^/]+\/connectors(\/|$)/ },
   { re: /^\/v1\/connectors\/projects\/[^/]+\/policies(\/|$)/ },
+  // Which accounts and rule set each agent uses on a connector.
+  { re: /^\/v1\/connectors\/projects\/[^/]+\/agents\/[^/]+\/access(\/|$)/ },
   // Channels are connections too: email/slack/teams connect binds an external
   // workspace or address that keeps reaching the account after the hour.
   { re: /^\/v1\/projects\/[^/]+\/channels\/[^/]+\/connect(\/|$)/ },
@@ -253,6 +255,10 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // workspace in its config) and the export settings (a pause stops the
   // customer's export; a run pushes to their repository).
   { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/config$/ },
+  // A Bot's create and update write its agent block (prompt, model, grants) into
+  // `kortix.yaml`, as the agent editor does. Opening a chat and its read mark stay open.
+  { re: /^\/v1\/projects\/[^/]+\/bots$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+$/, methods: ['PATCH'] },
   { re: /^\/v1\/projects\/[^/]+\/default-agent$/ },
   { re: /^\/v1\/projects\/[^/]+\/skills(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/config\/export(\/|$)/ },

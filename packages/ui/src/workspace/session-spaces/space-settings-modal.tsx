@@ -222,7 +222,7 @@ export function SpaceSettingsModal({
                 {shown === 'files' ? <span className="text-muted-foreground hidden font-mono text-xs sm:inline">{SPACE_DRIVE_PATH}</span> : null}
                 <Hint label={tSpaces('cancel')}>
                   <ModalClose asChild>
-                    <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground -mr-2 shrink-0" aria-label={tSpaces('cancel')} disabled={pending}>
+                    <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground -mr-2 shrink-0" aria-label={tSpaces('cancel')} disabled={pending}>
                       <XIcon className="size-4" />
                     </Button>
                   </ModalClose>
@@ -398,7 +398,7 @@ function GeneralPane({
             />
             <Input
               id={nameId}
-              size="md"
+              size="lg"
               value={draft.name}
               maxLength={NAME_MAX}
               aria-invalid={nameProblem ? true : undefined}
@@ -475,7 +475,7 @@ function DeleteRow({ projectId, space }: { projectId: string; space: ProjectSess
   return (
     <SettingRow label={t('deleteLabel')} hint={t('deleteHint')} align="center">
       <div className="flex md:justify-end">
-        <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirmOpen(true)}>
+        <Button type="button" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setConfirmOpen(true)}>
           {t('deleteAction')}
         </Button>
       </div>

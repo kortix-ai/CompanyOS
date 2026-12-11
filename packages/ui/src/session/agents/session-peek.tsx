@@ -98,7 +98,7 @@ export function SessionPeek({
             size="sm"
             title={t('loadFailed')}
             action={
-              <Button variant="outline" size="sm" onClick={view.retry}>
+              <Button variant="outline" onClick={view.retry}>
                 {t('retry')}
               </Button>
             }
@@ -127,7 +127,6 @@ export function SessionPeek({
                 <div className="mb-4 flex justify-center">
                   <Button
                     variant="ghost"
-                    size="xs"
                     disabled={view.isLoadingOlder}
                     onClick={() => {
                       pinned.current = false;
@@ -176,7 +175,7 @@ export function SessionPeek({
         <div className={cn('absolute inset-x-0 bottom-3 z-20 flex justify-center', !away && 'pointer-events-none')}>
           <Button
             variant="outline"
-            size="icon-md"
+            size="icon"
             aria-label={t('scrollToBottom')}
             aria-hidden={!away}
             tabIndex={away ? undefined : -1}

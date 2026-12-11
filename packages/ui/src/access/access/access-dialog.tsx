@@ -1302,7 +1302,7 @@ function PrincipalAccessDialog({
                 </FieldLabel>
                 <ProjectSelect
                   id="access-attach-project"
-                  size="md"
+                  size="lg"
                   className="w-full"
                   accountId={accountId}
                   value={attachProjectId}
@@ -1328,7 +1328,7 @@ function PrincipalAccessDialog({
                 </FieldLabel>
                 <RoleSelect
                   id="access-role"
-                  size="md"
+                  size="lg"
                   scope={roleScope}
                   accountId={accountId}
                   value={role}
@@ -1368,7 +1368,7 @@ function PrincipalAccessDialog({
                 {resourceGrantsQuery.isError ? (
                   <BannerAlert variant="destructive" ><BannerAlertDescription>
                     {resourceGrantsQuery.error.message}
-                  </BannerAlertDescription><BannerAlertActions>{<Button size="sm" variant="outline" onClick={() => void resourceGrantsQuery.refetch()}>
+                  </BannerAlertDescription><BannerAlertActions>{<Button variant="outline" onClick={() => void resourceGrantsQuery.refetch()}>
                         {tCommon('retry')}
                       </Button>}</BannerAlertActions></BannerAlert>
                 ) : resourceGrantsQuery.isLoading ? (
@@ -1480,7 +1480,6 @@ function PrincipalAccessDialog({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   className="text-destructive hover:text-destructive -ml-2"
                   disabled={pending}
                   onClick={() => setRemoveOpen(true)}
@@ -1494,8 +1493,7 @@ function PrincipalAccessDialog({
           <chrome.Footer>
             <Button
               type="button"
-              variant="outline-ghost"
-              size="sm"
+              variant="outline"
               disabled={pending}
               onClick={() => onOpenChange(false)}
             >
@@ -1503,7 +1501,6 @@ function PrincipalAccessDialog({
             </Button>
             <Button
               type="button"
-              size="sm"
               className="gap-1.5"
               disabled={!canSubmit}
               onClick={() => saveMutation.mutate()}
@@ -1797,7 +1794,7 @@ export function ExpiryPicker({
           type="button"
           disabled={disabled}
           className={cn(
-            triggerVariants({ size: 'md' }),
+            triggerVariants({ size: 'lg' }),
             'w-full justify-start gap-2 font-normal',
             !selected && 'text-muted-foreground',
           )}
@@ -1822,7 +1819,6 @@ export function ExpiryPicker({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               className="w-full"
               onClick={() => {
                 onChange('');

@@ -23,7 +23,7 @@ import { CHANNEL_PLATFORM_IDS, channelConnectorSlug } from '@kortix/shared/chann
 export const EVERY_GRANT = '*';
 
 /** The `agents.<name>` keys whose value may be "every name". */
-export const EVERY_GRANT_KEYS = ['tools', 'skills', 'subagents', 'commands', 'extensions', 'connectors', 'secrets', 'apps', 'kortix_permissions'] as const;
+export const EVERY_GRANT_KEYS = ['tools', 'skills', 'commands', 'extensions', 'connectors', 'secrets', 'apps', 'kortix_permissions'] as const;
 
 /**
  * True when a grant value means "every name": `"*"` (canonical), `all` in any
@@ -499,7 +499,7 @@ export const RETIRED_KORTIX_TOOL_HINTS: Readonly<Record<string, string>> = {
   'kortix-connectors_call': 'Agents reach connectors with the `kortix connectors` CLI.',
   'kortix-connectors_describe': 'Agents reach connectors with the `kortix connectors` CLI.',
   memory:
-    'Agents read and write `memory/` with the file tools (the kortix-memory skill), and My Kortix remembers each person with `kortix_memory`. To keep the old tool, register a copy under `tools.memory`.',
+    'Agents read and write `memory/` with the file tools (the kortix-memory skill), and My Kortix remembers each person with `kortix memory.me.agent.*`. To keep the old tool, register a copy under `tools.memory`.',
 };
 
 /** A v2 `tools:` value that kept a Kortix tool: `kortix:<name>`. The current format rejects it. */

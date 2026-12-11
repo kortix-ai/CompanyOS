@@ -158,7 +158,6 @@ export function ActionBar({
                 key={a.id}
                 type="button"
                 variant={a.emphasis === 'primary' ? 'default' : 'secondary'}
-                size="sm"
                 onClick={a.onSelect}
                 disabled={busy || a.disabled || a.loading}
                 aria-busy={a.loading || undefined}
@@ -178,7 +177,7 @@ export function ActionBar({
                         key={key}
                         className={cn(
                           'font-mono',
-                          a.emphasis === 'primary' && 'text-action-foreground/70',
+                          a.emphasis === 'primary' && 'text-primary-foreground/70',
                         )}
                       >
                         {keyLabel(key, isMac)}
@@ -199,7 +198,7 @@ export function ActionBar({
               aria-label={close.label}
               onClick={close.onSelect}
               disabled={busy}
-              className="order-2 size-8 shrink-0 @lg/action-bar:order-3"
+              className="order-2 shrink-0 @lg/action-bar:order-3"
             >
               <XIcon className="size-4 shrink-0" />
             </Button>

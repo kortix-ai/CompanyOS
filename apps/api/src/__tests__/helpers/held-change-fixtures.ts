@@ -18,8 +18,13 @@ import type { AgentGrant } from '@kortix/db';
 import type { FakePlatinum } from './fake-config-volume';
 import { writeRefusalFixtures, type Workspace } from './config-volume-write-refusal';
 import { seedConfigWriters } from './config-change-writers';
+import { KORTIX_AGENTS_RULE_ENTRY } from './agent-boundary-rule';
 
-/** Three agents: `worker` (the governed sessions' agent), `narrow` (less) and `wide` (also `project.skill.write`). */
+/**
+ * Three agents: `worker` (the governed sessions' agent), `narrow` (less) and
+ * `wide` (also `project.skill.write`). It ends in its `connectors:` list (the
+ * Kortix connector rule): a suite adds a connector by appending its entry.
+ */
 export const ROSTER = [
   'default_agent: worker',
   'agents:',
@@ -38,6 +43,9 @@ export const ROSTER = [
   '    kortix_permissions: [project.agent.write]',
   '    connectors: []',
   '    secrets: []',
+  // A person let agents configure other agents: these suites test how a write is held, not the boundary.
+  'connectors:',
+  KORTIX_AGENTS_RULE_ENTRY,
   '',
 ].join('\n');
 

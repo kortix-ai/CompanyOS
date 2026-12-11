@@ -1416,6 +1416,10 @@
           "name": "変更リクエストのライフサイクル",
           "description": "エージェントの変更リクエストは、kortix.yaml が有効でない場合、またはブランチがベースブランチと競合する場合に Kortix が拒否します。エージェントのセッションが開いておける変更リクエストは 1 件です。もう一度開くとそのリクエストが更新され、7 日間アクティビティがないと Kortix が閉じます。Kortix がワークスペースごとにオンにします。"
         },
+        "path_access": {
+          "name": "Drive 形式のアクセス",
+          "description": "Google Drive と同じように、人・チーム・エージェントが、このワークスペースの設定とファイルの個々のファイルやフォルダーに対して閲覧・編集・管理の権限を持ちます。設定ボリュームが必要です。Kortix がワークスペースごとに有効にします。"
+        },
         "agent_rail": {
           "name": "エージェントレール",
           "description": "デスクトップでは、レールにワークスペース、My Kortix と主要エージェント、共有ページ（レビュー、すべてのセッション、Drive、アプリ、ゴール）、カスタマイズが並びます。エージェントを選ぶと専用のサイドバーが開きます：新しいセッション、そのすぐ下に設定（指示、トリガー、コネクター、スキル、その他）、そのセッション。"
@@ -2655,7 +2659,6 @@
     "submitEdit": "送信",
     "collapseQueue": "待機中のメッセージを折りたたむ",
     "expandQueue": "待機中のメッセージを展開",
-    "myKortixRoutes": "各タスクを適したエージェントへ",
     "chatInputReset": "Reset",
     "queuedDisconnected": "このセッションは Kortix への接続を失いました。続けるには新しいセッションを開始してください。"
   },
@@ -3015,6 +3018,15 @@
     },
     "pricing": {
       "plans": {
+        "trial": {
+          "name": "無料トライアル",
+          "note": "Kortix を 7 日間お試しください。カードが必要です。",
+          "unit": "7 日間",
+          "f1": "7 日間で 500 クレジット",
+          "f2": "本日の請求はありません。その後は Credits で月 50 ドル",
+          "f3": "7 日目までに請求設定でキャンセルすれば支払いは不要",
+          "f4": "マネージドモデルを利用可能"
+        },
         "free": {
           "name": "Free",
           "note": "実際のサンドボックスクレジットで始めましょう。",
@@ -3027,14 +3039,13 @@
           "name": "クレジット",
           "note": "月 50 ドルから。チームに必要なクレジットを選べます。",
           "unit": "/ 月から",
-          "f1": "Free のすべて",
-          "f2": "マネージドモデル：DeepSeek、GLM。データ保持ゼロ",
-          "f3": "メンバー無制限、クレジットプールは 1 つを共有",
-          "f4": "未使用のクレジットは 1 か月繰り越し",
-          "f5": "ティアはいつでも上げられます。追加のクレジットはすぐに反映されます",
-          "f6": "より高いモデルのレート制限",
-          "f7": "メールサポート",
-          "f8": "上位ティアは最大 30% のボーナスクレジット"
+          "f1": "マネージドモデル：DeepSeek、GLM。データ保持ゼロ",
+          "f2": "メンバー無制限、クレジットプールは 1 つを共有",
+          "f3": "未使用のクレジットは 1 か月繰り越し",
+          "f4": "ティアはいつでも上げられます。追加のクレジットはすぐに反映されます",
+          "f5": "より高いモデルのレート制限",
+          "f6": "メールサポート",
+          "f7": "上位ティアは最大 30% のボーナスクレジット"
         },
         "enterprise": {
           "name": "エンタープライズ",
@@ -3050,8 +3061,8 @@
       },
       "faq": {
         "free": {
-          "question": "Free には何が含まれますか？",
-          "answer": "Free には、最初のワークスペースで毎月 {freeCredits} クレジットとすべての機能が含まれ、カードは不要です。2 つ目以降のワークスペースは 0 クレジットで始まり、クレジットを追加するかプランを選べます。モデルは自分の API キーか ChatGPT のサブスクリプションで利用できます。Kortix のマネージドモデルには Credits が必要です。"
+          "question": "無料トライアルはどのような仕組みですか？",
+          "answer": "新しいワークスペースは {trialDays} 日間の無料トライアルで始まります：{trialCredits} クレジットとマネージドモデル。カードが必要ですが、トライアル終了までは請求されません。その後は、請求設定でキャンセルするまで月額 {minUsd} の Credits プランになります。すでに Free のワークスペースは毎月 {freeCredits} クレジットをそのまま利用できます。モデルにはいつでも自分の API キーや ChatGPT サブスクリプションを使えます。"
         },
         "credit": {
           "question": "1 クレジットで何が使えますか？",
@@ -3104,7 +3115,7 @@
         "b1": "毎月 {credits} クレジットが無料",
         "b2": "クレジットカード不要",
         "b3": "メンバー数無制限、共有のクレジットプール 1 つ",
-        "cta": "無料で始める"
+        "cta": "登録"
       },
       "hours": {
         "eyebrow": "エージェント時間",
@@ -3207,7 +3218,8 @@
     "freeGrant": {
       "elsewhere": "このワークスペースには無料クレジットがありません。毎月の無料クレジットは {workspace} にあります。",
       "firstOnly": "このワークスペースには無料クレジットがありません。毎月の無料クレジットは最初のワークスペースにのみ付与されます。",
-      "action": "ここでセッションを実行するには、クレジットを追加するかプランを選んでください。"
+      "action": "ここでセッションを実行するには、クレジットを追加するかプランを選んでください。",
+      "here": "このワークスペースには無料クレジットがありません。"
     },
     "costs": {
       "billedElsewhere": "このコストのうち {amount} クレジットは、移動元のワークスペースに請求されました。",
@@ -4154,7 +4166,7 @@
     },
     "finish": {
       "title": "アカウントを作成",
-      "description": "最初のワークスペースで 500 クレジットから始めましょう。"
+      "description": "500 クレジット付きの 7 日間無料トライアルを開始します。カードが必要です。"
     },
     "art": {
       "workspace": "あなたのワークスペース",
@@ -14286,7 +14298,6 @@
       "text655d15facaf2": "すべてのワークスペースメンバーがこれらのセッションを開けます。",
       "text6562d4f7e6fb": "ワークスペースの基本ロールです。暗黙のアクセスはなく、直接またはグループ経由で付与されたものだけが表示されます。",
       "text6568e46c8eb2": "イラスト。Acmeはプレースホルダーであり、顧客ではありません。",
-      "text656db1b39511": "無料で始め、ツールを接続し、最初の承認ゲートが実行中のエージェントを停止する様子を確認できます。すべてを自分の環境で運用したい場合はセルフホストも可能です。",
       "text65716e73a7c3": "先にSAML SSOを設定してください",
       "text65837ce7a4be": "解析エラー",
       "text6588df7e32c9": "承認するアクセス権を1つ以上選択してください。アクセス権のない接続は何も実行できず、後から変更するには新しいリクエストが必要です。",
@@ -20812,7 +20823,6 @@
       "text146aaf3c71fa": "契約済みで有料プランでも請求されているエンタープライズワークスペースについて、SSO、SCIM、RBAC、監査の権限を維持し、Stripe の突合で外されないようにします。",
       "text517105fd13ce": "クレジットはサンドボックスの計算に使われます。BYOK のトライアルでも、セッションの実行にはウォレット残高が必要です。無料のウェルカム付与は 2 ドルです。",
       "text2f1d17f50af8": "エンタープライズにより、このワークスペースで SAML SSO、SCIM ディレクトリ同期、RBAC、監査アクセスが有効になります。請求プランは変わりません。",
-      "text1554fd387f25": "Free は $0 です。最初のワークスペースで毎月 500 クレジットとすべての機能を使え、モデルには自分のキーまたは ChatGPT サブスクリプションを使います。Kortix 管理のモデルには有料プランが必要です。有料プランはクレジット制です。月額を選び、メンバーは無料かつ無制限で、ひとつのプールでワークスペース全体をまかないます。セルフホストでは、インフラを自分で運用し、計算資源とモデルの費用を自分で支払います。",
       "text5dffd4db88c5": "このワークスペースのプラン、クレジット、請求。",
       "text49fd64c206dd": "プランが有効になりました。クレジットをご利用いただけます。",
       "textad828837ddd8": "メンバー メンバー ワークスペース アクセス コラボレーター ユーザー チームメイト 名簿 閲覧者 権限 付与 共有",
@@ -21130,7 +21140,7 @@
       "textd529a06f471c": "利用可能な場合、Resend はこのプレフィックスを作成します。例：",
       "text51cfb12fffdd": "受信メールを受け取りました",
       "text7c0a91e5b3d2": "未分類のツール",
-      "text9d2b6f0c41ae": "ツールとルール",
+      "text9d2b6f0c41ae": "ルール",
       "openThreadAction": "スレッドを開く",
       "untitledThread": "無題のスレッド",
       "text314ae71b8c8d": "アーティファクト",
@@ -21269,7 +21279,6 @@
       "text03d5959d51bb": "誰がどのエージェントを実行できるか",
       "text144d11a3e58a": "ワークスペースとリソースごとのロール、ユーザーごとのエージェント。",
       "text0e5f4cbdf444": "人が承認",
-      "textffbda9db2206": "無料で始める",
       "text9ef9267ca343": "チームの質問。",
       "texta31c526d967c": "Gmailルール: 確認",
       "text6b7396fbb5d0": "公開リンク: 読み取り専用、サインイン不要。",
@@ -21802,7 +21811,12 @@
       "triggerDueNow": "実行待ち",
       "textdc20b3d5d2cd": "ライブラリ",
       "text2b938243440a": "ワークスペース · DPA",
-      "connectorEventsTab": "イベント"
+      "connectorEventsTab": "イベント",
+      "text1fcd222d44e6": "このワークスペースにアクセスできる人とエージェント。",
+      "textae145ed161d9": "Kortix API",
+      "text5e2b8e96503d": "登録",
+      "text13264d868d92": "登録してツールを接続し、最初の承認ゲートが実行中のエージェントを止める様子をご覧ください。すべてを自分の環境で動かしたい場合はセルフホストできます。",
+      "text78b4910d7a6a": "新しいワークスペースは 7 日間の無料トライアルで始まります：500 クレジットとマネージドモデル。カードが必要ですが、トライアル終了までは請求されません。その後は、キャンセルするまでトライアルが Credits プランになります。有料プランはクレジット制です。月額を選び、メンバーは無料で無制限、1 つのプールでワークスペース全体をカバーします。セルフホストでは、インフラを自分で運用し、コンピュートとモデルの費用を自分で支払います。"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -22636,7 +22650,8 @@
     "secretsEmptyDescription": "ワークスペースに追加したシークレットが、このエージェント用にここに表示されます。",
     "connectorsSearch": "Search connectors",
     "sandboxSecretsEmptyTitle": "サンドボックスのシークレットはありません",
-    "sandboxSecretsEmptyDescription": "エージェントが受け取るのは環境変数とネットワークで適用されるシークレットです。モデルのログインとコネクタの認証情報は Kortix が保持し、誰が使うかはモデルとコネクタの設定で決まります。"
+    "sandboxSecretsEmptyDescription": "エージェントが受け取るのは環境変数とネットワークで適用されるシークレットです。モデルのログインとコネクタの認証情報は Kortix が保持し、誰が使うかはモデルとコネクタの設定で決まります。",
+    "builtIn": "組み込み"
   },
   "connectorsAppReturn": {
     "done": "完了。Kortix アプリに戻る"
@@ -22928,7 +22943,7 @@
     "toolsSummaryAsk": "{count} 件は事前に確認",
     "toolsSummaryRun": "{count} 件は実行",
     "toolsOnlyChanged": "変更のみ",
-    "toolsNoneChangedSet": "このルールセットはまだどのツールも変更していません。継承のツールは基本ルールに従います。",
+    "toolsNoneChangedSet": "このルールセットはまだどのツールも変更していません。すべてのツールが基本ルールに従います。",
     "toolsNoneChangedBase": "独自のルールを持つツールはまだありません。すべてのツールはコネクタの既定に従います。",
     "toolsChanged": "変更あり",
     "statusNeedsAccount": "アカウントが必要",
@@ -23180,7 +23195,18 @@
     "browserAccountsSettingsDescription": "変更は、このアカウントのブラウザが次に開くときに適用されます。",
     "browserAccountsIdentityWarning": "{site} から再度サインインを求められる場合があります。国、オペレーティングシステム、ネットワークを変えると、このアカウントのアドレスやマシンが変わります。",
     "browserAccountsSave": "保存",
-    "browserAccountsSettingsSaved": "設定を保存しました。次にブラウザが開くときに適用されます。"
+    "browserAccountsSettingsSaved": "設定を保存しました。次にブラウザが開くときに適用されます。",
+    "toolsGroupAsk": "確認 {count}",
+    "toolsGroupBlocked": "ブロック {count}",
+    "toolsGroupControl": "{group} のすべての操作のルール",
+    "turnOn": "オンにする",
+    "turnOnNamed": "{agent} で {name} をオンにする",
+    "onForAgent": "オン",
+    "toolsNotInRole": "ロール外 ({role})",
+    "toolsAgentSharedSet": "{agent} はルールセット「{set}」を使っています。変更はそれを使うすべてのエージェントに適用されます。",
+    "toolsSummaryOutsideRole": "ロール外 {count}",
+    "toolsGroupOutsideRole": "ロール外 {count}",
+    "toolsNotInRoleShort": "ロール外"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -23881,7 +23907,7 @@
     "viewFolderAccess": "アクセスを表示",
     "myDrive": "My drive",
     "allFiles": "All files",
-    "drivesSection": "ドライブ",
+    "users": "ユーザー",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",
     "adminSection": "Admin",
@@ -25667,7 +25693,6 @@
       "askToEdit": "My Kortix に編集を依頼",
       "fullScreen": "Full screen",
       "exitFullScreen": "Exit full screen",
-      "myKortixPromise": "あなたが話す唯一のエージェント。各タスクを適したエージェントに振り分け、あなたの権限で実行します。",
       "myKortixNoInstructions": "My Kortix は組み込みのため、ここで編集する指示はありません。作業方法を変えるには、実行するエージェントを変更してください。",
       "composerLabel": "Ask My Kortix",
       "composerPlaceholder": "My Kortix に、エージェントの作成や許可する操作の変更を依頼",
@@ -25770,7 +25795,8 @@
       "tabCapabilities": "機能",
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "このエージェントが作業するチャンネル。engineeringやsalesなどの識別子を指定します。空欄の場合はワークスペース全体です。",
-      "spacePlaceholder": "例: engineering"
+      "spacePlaceholder": "例: engineering",
+      "railAbilities": "機能"
     },
     "myKortix": {
       "allowed": "許可",
@@ -26877,7 +26903,7 @@
   },
   "connectorPolicySets": {
     "rulesFor": "ルールの対象",
-    "baseRules": "基本ルール",
+    "baseRules": "既定のルール",
     "edit": "ルールセットを編集",
     "delete": "ルールセットを削除",
     "deleteInUse": "{agents} が使用中です。先にそのエージェントに別のルールセットを割り当ててください。",
@@ -26942,7 +26968,7 @@
   "agentCapabilities": {
     "skillsTitle": "スキル",
     "skillsDescription": "このエージェントが読み込めるスキル。組み込みスキルは Kortix に含まれています。",
-    "toolsTitle": "ツール",
+    "toolsTitle": "サンドボックスツール",
     "toolsDescription": "このエージェントが呼び出せるツール。オフのツールはモデルに提示されません。",
     "extensionsTitle": "拡張機能",
     "extensionsDescription": "このエージェントのすべてのセッションで動くコード。",
@@ -29241,6 +29267,7 @@
     "sortActivity": "最近のアクティビティ",
     "sortName": "名前",
     "sortCreated": "作成日",
+    "scopeAll": "すべて",
     "yourSpaces": "自分のスペース",
     "sharedWithYou": "共有されたスペース",
     "sharedShort": "共有",
@@ -29604,14 +29631,14 @@
     "botLoadFailed": "このボットを読み込めませんでした",
     "botLoadFailedDescription": "ボットはバックグラウンドで動き続けます。",
     "notFoundTitle": "このボットはありません",
-    "notFoundDescription": "誰かがアーカイブしたか、使用する権限がありません。",
+    "notFoundDescription": "削除されたか、使用する権限がありません。",
     "backToBots": "ボット一覧に戻る",
     "tryAgain": "再試行",
     "archivedGroup": "アーカイブ済み",
     "needsYouCount": "{count, plural, other {#件の対応待ち}}",
     "status": {
       "working": "作業中",
-      "waiting": "あなたを待っています",
+      "waiting": "対応待ち",
       "archived": "アーカイブ済み"
     },
     "create": {
@@ -29658,10 +29685,8 @@
       "placeholder": "{name} にメッセージ",
       "openFailed": "チャットを開けませんでした",
       "openFailedDescription": "ボットの作業とメモリは保持されます。",
-      "archivedTitle": "このボットはアーカイブされています",
-      "archivedDescription": "再びチャットするには設定でアーカイブを解除してください。",
       "startFailed": "ボットを起動できませんでした",
-      "viewWork": "作業を見る",
+      "viewWork": "タスクを見る",
       "newMessages": "新しいメッセージ",
       "earlier": "以前のメッセージを表示",
       "today": "今日 {time}",
@@ -29689,20 +29714,18 @@
       "replyFailed": "返信に失敗しました。",
       "notSent": "未送信",
       "retry": "再送信",
-      "archivedLine": "このボットはアーカイブされています。",
+      "reattachToRetry": "再送信するにはファイルをもう一度添付してください",
       "noAccessLine": "このボットとはもうチャットできません。",
-      "unarchive": "アーカイブを解除",
-      "unarchiveFailed": "ボットのアーカイブを解除できませんでした",
-      "rememberThis": "これを覚える",
-      "rememberedShared": "共有メモリーに保存しました。{name}を使う全員に表示されます。",
-      "rememberedMine": "あなたのメモリーに保存しました。あなただけに表示されます。",
-      "rememberFailed": "メモリに保存できませんでした",
       "sendFailed": "メッセージを送信できませんでした",
       "reply": "返信",
       "replyingTo": "{name} に返信",
       "replyingToYourself": "自分に返信",
       "cancelReply": "返信をキャンセル",
-      "earlierFailed": "以前のメッセージを読み込めませんでした。"
+      "earlierFailed": "以前のメッセージを読み込めませんでした。",
+      "dismissFailed": "質問を閉じられませんでした。もう一度お試しください。",
+      "waitsElsewhere": "{count, plural, other {#件のリクエストがこのチャットの外で待っています}}",
+      "openAsk": "開く",
+      "votedWaiting": "{count, plural, other {#件の質問に投票済み · 他のメンバーを待っています}}"
     },
     "panel": {
       "label": "{name} の詳細",
@@ -29718,7 +29741,7 @@
     },
     "tabs": {
       "needsYou": "対応待ち",
-      "work": "作業",
+      "work": "タスク",
       "settings": "設定",
       "media": "メディア",
       "apps": "アプリ"
@@ -29856,7 +29879,6 @@
       "loadFailed": "ボットを読み込めませんでした",
       "archived": "アーカイブ済み",
       "allBots": "すべてのボット",
-      "moreOptions": "その他のオプション",
       "showArchived": "アーカイブ済みを表示"
     },
     "home": {
@@ -29880,10 +29902,10 @@
       "textFromPhone": "スマホからメッセージ"
     },
     "work": {
-      "emptyTitle": "まだ作業はありません",
-      "emptyDescription": "{name} が作業を始めると、実行がここに表示されます。",
-      "loadFailed": "作業を読み込めませんでした",
-      "untitled": "無題の実行",
+      "emptyTitle": "タスクはまだありません",
+      "emptyDescription": "{name} がタスクを始めると、ここに表示されます。",
+      "loadFailed": "タスクを読み込めませんでした",
+      "untitled": "無題のタスク",
       "group": {
         "running": "実行中",
         "needs": "対応が必要",
@@ -29935,6 +29957,7 @@
       "navApps": "アプリ",
       "navMemory": "メモリ",
       "instructions": "指示",
+      "instructionsUnavailable": "指示ファイルを読み込めませんでした。しばらくしてからもう一度お試しください。",
       "editName": "名前を変更",
       "editDescription": "説明を編集",
       "addDescription": "説明を追加",
@@ -30135,13 +30158,379 @@
   },
   "signupTrial": {
     "startedTitle": "無料トライアルが始まりました",
-    "startedDescription": "Kortix との最初のチャットを開いています。",
+    "startedDescription": "ワークスペースの準備ができました。最初のプロンプトを入力してください。",
     "pendingTitle": "トライアルを準備しています",
-    "pendingDescription": "1分ほどかかることがあります。もう一度試して最初のチャットを開いてください。",
+    "pendingDescription": "1分ほどかかる場合があります。もう一度お試しください。",
     "canceledTitle": "トライアルは開始されていません",
     "canceledDescription": "請求は発生していません。準備ができたら 7 日間の無料トライアルを開始してください。",
     "startAction": "無料トライアルを開始",
     "retryAction": "再試行",
-    "onboardingFailed": "最初のチャットを開けませんでした。サイドバーから開始してください。"
+    "offerTitle": "{days} 日間の無料トライアルを開始",
+    "offerDescription": "{credits} クレジットとマネージドモデルを利用できます。カードが必要です。本日の請求はなく、{days} 日後からキャンセルするまで月額 {price} です。",
+    "offerFailed": "トライアルの決済ページを開けませんでした。もう一度お試しください。",
+    "setupTitle": "ワークスペースを準備しています",
+    "setupDescription": "7日間の無料トライアルが始まりました。数秒で完了します。",
+    "setupFailedTitle": "ワークスペースの準備がまだ完了していません",
+    "setupFailedDescription": "トライアルは有効で、失われたものはありません。もう一度試して設定を完了してください。"
+  },
+  "connectorRulesDraft": {
+    "unsaved": "未保存",
+    "changedCount": "{count, plural, other {# 件のツールを変更}}",
+    "saved": "{count, plural, other {# 件のルールを保存しました。}}",
+    "switchTitle": "{count, plural, other {未保存の変更 # 件を破棄しますか？}}",
+    "switchBody": "別のルールセットを開きます。ここでの変更を残すには先に保存してください。",
+    "discardAndSwitch": "破棄して切り替え",
+    "filterLabel": "表示",
+    "filterAll": "すべて",
+    "filterAsk": "確認 · {count}",
+    "filterBlock": "ブロック · {count}",
+    "filterSet": "ここで設定"
+  },
+  "connectorTable": {
+    "label": "コネクタ",
+    "connector": "コネクタ",
+    "accounts": "アカウント",
+    "tools": "ツール",
+    "agents": "アクセスできるエージェント",
+    "status": "状態",
+    "builtIn": "組み込み",
+    "runsAsCaller": "呼び出し元として実行",
+    "accountCount": "{count, plural, other {# 件のアカウント}}",
+    "toolCount": "{count, plural, other {# 個のツール}}",
+    "none": "なし",
+    "everyAgent": "すべてのエージェント",
+    "ready": "準備完了",
+    "addConnector": "コネクタを追加",
+    "addConnectorDescription": "Kortix が接続できるアプリを検索するか、URL で独自のものを接続します。",
+    "otherWays": "ほかの方法",
+    "workspaceRules": "ワークスペースのルール",
+    "addConnectorFor": "{agent} にコネクタを追加",
+    "addConnectorForDescription": "アプリを接続します。{agent} のコネクタにオンの状態で戻り、保存できます。"
+  },
+  "kortixTopics": {
+    "sessions": "セッションとチャット",
+    "agents": "エージェントとスキル",
+    "automations": "トリガーと自動化",
+    "memory": "目標とメモリ",
+    "files": "ファイルとコード",
+    "connectors": "コネクタとアカウント",
+    "channels": "チャンネル",
+    "apps": "アプリとサンドボックス",
+    "models": "モデル",
+    "secrets": "シークレットとキー",
+    "people": "メンバーとアクセス",
+    "billing": "請求",
+    "workspace": "ワークスペース設定",
+    "audit": "監査とキャプチャ",
+    "other": "その他",
+    "general": "一般"
+  },
+  "agentRole": {
+    "title": "Kortix",
+    "description": "{agent} が Kortix でできること。ロールが上限で、ルールが実行・事前確認・ブロックを決めます。",
+    "role": "ロール",
+    "roleHelp": "人と同じく、到達できる上限です。エージェントの既定: エージェントが持てるすべての操作。ロール外の操作は下のルールでロックされます。",
+    "roleHidden": "管理者に表示",
+    "noIdentity": "Kortix はこのエージェントの ID を最初のセッションで作成します。",
+    "defaultRole": "エージェントの既定",
+    "roleSaved": "{agent} のロールを保存しました。",
+    "roleFailed": "ロールを保存できませんでした。",
+    "legacyTitle": "kortix.yaml の制限",
+    "legacyDescription": "{count, plural, other {kortix.yaml はこのエージェントに # 件の Kortix アクションを許可しています。}} リストのアクションは実行され、それ以外はすべてブロックされます。",
+    "legacyListLabel": "リストのアクション",
+    "legacyListHelp": "Kortix はすべての呼び出しとすべての git push でこのリストを適用します。ロールやルールが許可していても、リストにない操作は拒否されます。kortix.yaml で変更してください。",
+    "kortixOff": "{agent} の Kortix はオフです。上でオンにすると、できることを設定できます。",
+    "limitedNote": "kortix.yaml で制限",
+    "dialogTitle": "{agent} のロール",
+    "dialogDescription": "このエージェントが到達できる上限です。各コネクタのルールが、実行するもの、先に確認するもの、ブロックするものを決めます。",
+    "cancel": "キャンセル",
+    "save": "保存",
+    "changeRole": "ロールを変更",
+    "openAgent": "エージェントを開く",
+    "agentKind": "エージェント",
+    "filterAgents": "エージェント",
+    "sectionTitle": "Kortix",
+    "kortixOn": "オン",
+    "kortixOffShort": "オフ",
+    "builtInAgentsIntro": "すべてのエージェントがこのコネクタを持っています。ここで各エージェントのルールを選びます。Kortix API のオン・オフは各エージェントのコネクタページで切り替えます。",
+    "kortixApi": "Kortix API",
+    "kortixApiHelp": "オフ: {agent} は CLI、MCP、API のいずれでも Kortix を使えません。",
+    "rulesTitle": "ルール",
+    "rulesDescription": "トピックごとまたはアクションごとに、許可・確認・ブロック。既定と表示されたツールはワークスペースの Kortix ルールに従います。読み取りは実行され、ワークスペースを管理する書き込みは確認を求めます。キーの作成など人だけが行えるアクションは常に確認を求めます。",
+    "configureSelf": "自身を設定",
+    "configureOthers": "他のエージェントを設定",
+    "configureAgent": "{agent} を設定",
+    "callOthers": "他のエージェントを呼び出す",
+    "callAgent": "{agent} を呼び出す",
+    "addAgent": "エージェントを追加",
+    "boundaryUnsaved": "未保存",
+    "agentsTitle": "他のエージェント",
+    "agentsDescription": "{agent} が各エージェントについて変更できること、呼び出せるエージェント。個別のエージェントの行が「その他すべてのエージェント」より優先されます。",
+    "columnAgent": "エージェント",
+    "columnConfigure": "設定",
+    "columnCall": "呼び出し",
+    "thisAgent": "このエージェント",
+    "callSelfAlways": "常に",
+    "everyOtherAgent": "その他すべてのエージェント",
+    "everyOtherAgentHelp": "人が関与しない実行は、「許可」または「確認」に設定されたエージェントのみを呼び出します。"
+  },
+  "agentAccess": {
+    "agentTitle": "コネクタ",
+    "agentDescription": "{agent} が使うもの: コネクタごとのオン/オフ、呼び出しを実行するアカウント、従うルール。保存するとすべての変更をまとめて適用します。",
+    "agentEmpty": "このワークスペースにはまだコネクタがありません。追加してください。",
+    "builtInDescription": "すべてのエージェントがこのコネクタを持っています。呼び出しはエージェント自身として実行されます。エージェントごとにルールを選びます。",
+    "connectorDescription": "このコネクタを使うエージェント: それぞれが実行に使うアカウントと、各アカウントのルール。",
+    "loadFailed": "アクセスを読み込めませんでした。",
+    "retry": "再試行",
+    "baseRules": "既定のルール",
+    "problem_no_account": "アカウントなし",
+    "problem_ask_each_time": "アカウントを確認",
+    "problem_rule_set_missing": "ルールセットがありません",
+    "builtIn": "組み込み",
+    "runsAs": "実行アカウント",
+    "default": "既定",
+    "rules": "ルール",
+    "saveFailed": "アクセスを保存できませんでした。",
+    "makeDefault": "{account} を既定にする",
+    "rulesFor": "{account} のルール",
+    "removeAccount": "{account} を削除",
+    "addAccount": "アカウントを追加",
+    "kortixApi": "Kortix API",
+    "accountCount": "{count, plural, other {# 件のアカウント}}",
+    "noAccountYet": "アカウントはまだありません",
+    "addAccountFirst": "アカウントを追加",
+    "columnConnector": "コネクタ",
+    "columnAgent": "エージェント",
+    "columnAccess": "アクセス",
+    "itself": "自身",
+    "alwaysOn": "常にオン",
+    "accessTo": "{name} へのアクセス",
+    "addAccountTo": "{connector} にアカウントを追加",
+    "noAgents": "このワークスペースにはまだエージェントがいません。",
+    "forAgentReady": "{agent} 用に追加しました。戻ってオンにしてください。",
+    "forAgentNeedsAccount": "{agent} 用に追加しました。アカウントを追加してから戻ってオンにしてください。",
+    "backToAgent": "{agent} に戻る",
+    "newAccount": "新しいアカウント…",
+    "ownRules": "独自のルール",
+    "accountShared": "共有",
+    "accountPrivate": "個人",
+    "setDefault": "既定にする",
+    "accountAccess": "{account}: エージェントが使用可能"
+  },
+  "agentConnections": {
+    "title": "コネクタ",
+    "description": "{agent} が使うアカウント。各アカウントはルールに従います：コネクタの既定ルール、読み取りアクセス、フルアクセス、または独自ルール。ワークスペースのルールが常に優先されます。",
+    "addConnection": "アカウントを追加",
+    "addTitle": "{agent} にアカウントを付与",
+    "addDescription": "ワークスペースにあるアカウントを付与するか、新しいアカウントを接続します。",
+    "searchPlaceholder": "アカウントとアプリを検索",
+    "noSpareAccounts": "{agent} はこのワークスペースのすべてのアカウントをすでに持っています。",
+    "connectNew": "新しいアカウントを接続",
+    "connectNewHint": "ワークスペースにあるアプリにサインインするか、別のアプリを追加します。",
+    "browseApps": "すべてのアプリを見る…",
+    "readAccess": "読み取りアクセス",
+    "fullAccess": "フルアクセス",
+    "customize": "カスタマイズ…",
+    "giveReadAccess": "{account} に読み取りアクセスを付与",
+    "moreLevels": "{account} のその他のアクセスレベル",
+    "accessFor": "{account} へのアクセス: {level}",
+    "moreFor": "{account} のその他",
+    "makeDefault": "デフォルトにする",
+    "default": "デフォルト",
+    "openConnector": "{connector} を開く",
+    "kortixSettings": "Kortix のスイッチとロール",
+    "removeAccess": "アクセスを削除",
+    "builtIn": "組み込み",
+    "alwaysOn": "常にオン",
+    "runsAs": "{agent} として実行",
+    "reachShared": "共有",
+    "reachPrivate": "非公開",
+    "emptyTitle": "{agent} にはまだアカウントがありません",
+    "emptyDescription": "接続を追加して、アプリで作業できるようにします。",
+    "loadFailed": "接続を読み込めませんでした",
+    "saveFailed": "アクセスを保存できませんでした",
+    "given": "{agent} が {account} を使えるようになりました",
+    "levelSaved": "{account} へのアクセスを保存しました",
+    "removed": "{account} へのアクセスを削除しました",
+    "customizeTitle": "{agent} が {account}（{connector}）で実行できるツール",
+    "customizeDescription": "ツールごとに許可・確認・ブロック。既定と表示されたツールはコネクタの既定ルールに従います。ワークスペースのルールが常に優先されます。",
+    "cancel": "キャンセル",
+    "connectTitle": "{connector} を接続",
+    "whoMayUse": "このアカウントを使える人",
+    "reachAgent": "{agent} とあなただけ",
+    "reachEveryone": "{workspace} の全員",
+    "reachEveryoneShort": "ワークスペースの全員",
+    "continueTo": "{connector} に進む",
+    "connectorAgentsBuiltIn": "すべてのエージェントが {connector} を持っています。ロールとルールは各エージェントのページにあります。",
+    "giveAgentTitle": "エージェントに {connector} へのアクセスを付与",
+    "noAgentsTitle": "{connector} を使うエージェントはまだいません",
+    "noAgentsDescription": "エージェントにアカウントを付与すると、このコネクタで作業できます。",
+    "customizeTitleOne": "{agent} が {connector} で実行できるツール",
+    "saveRules": "ルールを保存",
+    "ownRules": "独自ルール",
+    "accessLabel": "{agent} のアクセス",
+    "accessHelp": "エージェントのコネクタページで変更したり、ツールごとに許可・確認・ブロックを設定したりできます。",
+    "connectDescription": "アプリのアカウントをワークスペースに追加し、{agent} に付与します。",
+    "levelDefaultHelp": "コネクタのルール。すべてのエージェントで共通です。",
+    "levelReadHelp": "読み取りは実行されます。それ以外はまず人に確認します。",
+    "levelFullHelp": "すべてのツールが実行されます。",
+    "levelCustomHelp": "ツールごとに許可・確認・ブロック。このエージェントとこのアカウントのみ。",
+    "giveAccess": "アクセスを付与",
+    "connectorAccessDescription": "{connector} の各アカウントを使える人と、各エージェントがそのアカウントでできること。",
+    "accountNoAgents": "このアカウントを使うエージェントはまだいません",
+    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。"
+  },
+  "agentChannels": {
+    "title": "チャネル",
+    "description": "{agent} への連絡先：電話番号、メール受信箱、チャットスレッド。変更できるのは人、または {agent} の設定を許可されたエージェントだけです。",
+    "manage": "チャネルを管理",
+    "empty": "{agent} として応答するチャネルはまだありません。",
+    "phoneNumbers": "電話番号",
+    "emailInboxes": "メール受信箱",
+    "chatThreads": "チャットスレッド"
+  },
+  "bots": {
+    "nav": {
+      "title": "ボット",
+      "you": "あなた: {text}",
+      "unread": "未読",
+      "working": "作業中",
+      "needsYou": "対応待ち",
+      "resolvedToday": "今日解決済み",
+      "sessions": "タスク",
+      "workingFor": "作業中 · {duration}",
+      "minutes": "{minutes}分",
+      "hours": "{hours}時間{minutes}分",
+      "done": "完了",
+      "failed": "失敗",
+      "progress": "{total}件中{done}件",
+      "showAll": "すべて表示 ({count})",
+      "showLess": "表示を減らす",
+      "untitledTask": "無題のタスク",
+      "loadFailed": "読み込めませんでした",
+      "partial": "一部の項目を読み込めませんでした"
+    },
+    "home": {
+      "title": "すべてのボット",
+      "tabs": "ボットのグループ",
+      "personal": "個人",
+      "team": "チーム",
+      "createBot": "新しいボット",
+      "needsYou": "対応待ち",
+      "sessions": "タスク",
+      "emptyPersonalTitle": "個人用ボットはまだありません",
+      "emptyPersonalDescription": "自分だけが使えるボットを作成します。",
+      "emptyTeamTitle": "チームのボットはまだありません",
+      "emptyTeamDescription": "ワークスペースで共有されたボットがここに表示されます。",
+      "activityLoadFailed": "対応待ちとタスクを読み込めませんでした"
+    },
+    "create": {
+      "nameTaken": "別のボットかエージェントがこの名前を使っています。別の名前にしてください。",
+      "personal": "自分のみ",
+      "team": "ワークスペースの全員"
+    },
+    "page": {
+      "needsYou": {
+        "label": "対応待ち",
+        "loadFailed": "「対応待ち」を読み込めませんでした",
+        "empty": "対応待ちはありません",
+        "kind": {
+          "question": "質問",
+          "permission": "権限",
+          "approval": "承認",
+          "access": "アクセス",
+          "review": "レビュー",
+          "change_request": "変更リクエスト",
+          "goal": "目標"
+        }
+      },
+      "files": {
+        "tab": "フォルダー",
+        "label": "ボットのファイル",
+        "off": "{name} のフォルダーはオフです。設定でオンにしてください。",
+        "loadFailed": "ファイルを読み込めませんでした",
+        "empty": "{name} はまだファイルを保存していません。",
+        "open": "ファイルで開く",
+        "openAll": "{count} 件すべてをファイルで開く"
+      }
+    },
+    "modal": {
+      "saveFailed": "ボットを保存できませんでした",
+      "color": "色",
+      "colorHint": "ピッカーや一覧での色です。",
+      "colorNone": "色なし",
+      "colorCustom": "カスタムカラー",
+      "colors": {
+        "blue": "青",
+        "green": "緑",
+        "yellow": "黄",
+        "orange": "オレンジ",
+        "red": "赤",
+        "purple": "紫"
+      },
+      "model": "モデル",
+      "modelDefault": "ワークスペースの既定",
+      "modelDefaultHint": "ワークスペースの既定に従います",
+      "modelPinned": "このボットに固定",
+      "modelUseDefault": "既定を使う",
+      "builtinNote": "{name} の指示とモデルは Kortix が管理します。",
+      "nav": {
+        "access": "アクセス",
+        "capabilities": "機能"
+      },
+      "subtitle": {
+        "access": "{name} を使える人。チャットは一人ずつ別です。",
+        "apps": "{name} がすべてのセッションで使えるアプリ。",
+        "capabilities": "{name} がアプリ以外に使えるもの。それぞれワークスペースの設定も必要です。"
+      },
+      "advanced": {
+        "title": "エージェントのすべての設定",
+        "hint": "{name} のスキル、ツール、シークレット、トリガー。",
+        "open": "開く"
+      },
+      "access": {
+        "personalTitle": "個人用",
+        "personalHint": "{name} はワークスペースに共有されていません。アクセスを許可された人だけが、それぞれ自分のチャットで使えます。",
+        "shareWithWorkspace": "ワークスペースと共有",
+        "shareTitle": "{name} をワークスペースと共有しますか？",
+        "shareDescription": "ワークスペースの全員が {name} をそれぞれのチャットで使えます。チームのボットになります。",
+        "share": "共有",
+        "shared": "{name} はチームのボットになりました",
+        "shareFailed": "ボットを共有できませんでした",
+        "teamTitle": "チームのボット",
+        "teamHint": "{name} へのアクセス権がある人は、それぞれのチャットで使えます。",
+        "ownedHint": "{name} の所有者はあなたです。{name} へのアクセス権がある人は、それぞれのチャットで使えます。",
+        "manage": "アクセスを管理"
+      },
+      "drive": {
+        "folder": "専用フォルダー",
+        "folderHint": "ファイルとメモの場所。セッションからは /drives/agent に見えます。",
+        "pathHint": "Drive 内のフォルダーの場所",
+        "open": "フォルダーを開く",
+        "failed": "フォルダーの設定を変更できませんでした"
+      },
+      "capabilities": {
+        "noneAvailable": "このワークスペースでオンの機能はありません。ワークスペースの設定でオンにしてください。",
+        "failed": "機能を変更できませんでした",
+        "followsWorkspace": "ここでスイッチを変えるまで、ワークスペースの設定に従います。",
+        "vault": {
+          "title": "Vault",
+          "hint": "自分のパスワードとキーを保管して使います。"
+        },
+        "payments": {
+          "title": "支払い",
+          "hint": "共有されたカードで支払います。"
+        },
+        "browser": {
+          "title": "ブラウザー",
+          "hint": "クラウドブラウザーでサインインして作業します。"
+        }
+      },
+      "apps": {
+        "readOnly": "ボットのアプリを変更できるのは、エージェントを編集できる人だけです。",
+        "allNote": "後で接続したアプリも {name} でオンになります。",
+        "listNote": "後で接続したアプリは、オンにするまで {name} ではオフのままです。"
+      }
+    }
   }
 }

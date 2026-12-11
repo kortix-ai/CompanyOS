@@ -112,7 +112,7 @@ export function ShareRoleMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className={TRAILING_BUTTON} disabled={disabled}>
+        <Button variant="ghost" className={TRAILING_BUTTON} disabled={disabled}>
           {label}
           <CaretDownIcon className="size-3 shrink-0" />
         </Button>
@@ -161,7 +161,7 @@ export function ShareGeneralAccess<T extends string>({
         {disabled ? null : (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className={TRAILING_BUTTON}>
+              <Button variant="ghost" className={TRAILING_BUTTON}>
                 {changeLabel}
                 <CaretDownIcon className="size-3 shrink-0" />
               </Button>
@@ -187,7 +187,7 @@ export function ShareLinkField({ link, copyLabel, onCopy }: { link: string; copy
   return (
     <div className="bg-muted/50 border-border flex h-10 items-center gap-2 rounded-md border p-1 pl-3">
       <span className="text-muted-foreground min-w-0 flex-1 truncate text-sm">{link}</span>
-      <Button type="button" size="sm" variant="outline" className="bg-background h-full shrink-0 gap-1.5" onClick={onCopy}>
+      <Button type="button" variant="outline" className="bg-background h-full shrink-0 gap-1.5" onClick={onCopy}>
         <Copy className="size-3.5 shrink-0" />
         {copyLabel}
       </Button>
@@ -340,9 +340,9 @@ export function ShareAddField({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon-xs"
+                    size="icon"
                     aria-label={removeLabel}
-                    className="text-muted-foreground hover:text-foreground size-6 shrink-0"
+                    className="text-muted-foreground hover:text-foreground shrink-0"
                     onClick={(event) => {
                       event.stopPropagation();
                       setStaged((current) => current.filter((other) => other.id !== candidate.id));

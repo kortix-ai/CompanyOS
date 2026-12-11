@@ -2164,6 +2164,20 @@
       "when": 1796669554000,
       "tag": "20261207185234_session_reached_by_others",
       "breakpoints": true
+    },
+    {
+      "idx": 309,
+      "version": "7",
+      "when": 1796674358694,
+      "tag": "20261207201238_agent_connector_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 310,
+      "version": "7",
+      "when": 1796895810801,
+      "tag": "20261210094330_agent_bots",
+      "breakpoints": true
     }
   ]
 }

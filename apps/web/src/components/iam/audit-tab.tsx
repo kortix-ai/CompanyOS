@@ -396,7 +396,7 @@ export function AuditTab({
           title={tI18nComplete.raw('text73a3f2fca157')}
           description={(query.error as Error)?.message}
           action={
-            <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+            <Button variant="outline" onClick={() => query.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -662,7 +662,7 @@ function FilterMenu({
         <DropdownMenuTrigger asChild>
           <Button
             variant={active ? 'secondary' : 'outline'}
-            size="icon-md"
+            size="icon"
             aria-label={tI18nComplete.raw('text638e249f4a15')}
           >
             <FunnelIcon />
@@ -981,7 +981,7 @@ function EventCard({
         </div>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           onClick={onClose}
           aria-label={tI18nComplete.raw('text7d9eb7acb13e')}
           className="-mt-1 -mr-1"
@@ -1045,7 +1045,6 @@ function EventCard({
       <div className="space-y-2">
         <Button
           variant="ghost"
-          size="sm"
           className="text-muted-foreground -ml-2"
           aria-expanded={showRaw}
           onClick={() => setShowRaw((value) => !value)}

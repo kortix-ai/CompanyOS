@@ -124,7 +124,6 @@ function AddAdmin() {
                         <Badge variant="secondary">{t.raw('textc1c224b03cd9')}</Badge>
                       ) : (
                         <Button
-                          size="xs"
                           variant="outline"
                           disabled={grant.isPending}
                           onClick={() => setGranting(user)}
@@ -222,7 +221,7 @@ function AdminsTable({ admins, canManage, busy }: { admins: AdminInstanceAdmin[]
                   </TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     {removable ? (
-                      <Button size="xs" variant="outline" onClick={() => setRemoving(admin)}>
+                      <Button variant="outline" onClick={() => setRemoving(admin)}>
                         {t.raw('textc3812fc4acb8')}
                       </Button>
                     ) : null}

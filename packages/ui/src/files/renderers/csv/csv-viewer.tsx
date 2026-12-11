@@ -321,7 +321,7 @@ function CsvSearchPopover({
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             className="transition-transform active:scale-[0.96]"
             aria-label={tI18nComplete.raw('textca3ff6018449')}
             disabled={controlsDisabled}
@@ -371,7 +371,7 @@ function CsvSearchPopover({
               <Button
                 type="button"
                 variant="outline"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 aria-label={tI18nComplete.raw('text965bc32426d7')}
                 disabled={isSearching || searchResults.length === 0}
@@ -382,7 +382,7 @@ function CsvSearchPopover({
               <Button
                 type="button"
                 variant="outline"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 aria-label={tI18nComplete.raw('textbf56a193cb9f')}
                 disabled={isSearching || searchResults.length === 0}
@@ -393,7 +393,7 @@ function CsvSearchPopover({
             </div>
           </div>
           <div className="flex justify-end">
-            <Button type="button" variant="outline" size="sm" onClick={clearSearch}>
+            <Button type="button" variant="outline" onClick={clearSearch}>
               {tI18nComplete.raw('text83b12c2216ef')}
             </Button>
           </div>
@@ -600,7 +600,7 @@ export function CsvViewer({
                 <ToolbarTooltip label={tI18nComplete.raw('textbc7b631a689b')}>
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     className="transition-transform active:scale-[0.96]"
                     aria-label={tI18nComplete.raw('textbc7b631a689b')}
                     disabled={zoom <= ZOOM_OPTIONS[0]}
@@ -614,7 +614,7 @@ export function CsvViewer({
                   onValueChange={(value) => setZoom(Number(value) as (typeof ZOOM_OPTIONS)[number])}
                 >
                   <SelectTrigger
-                    size="sm"
+                    size="md"
                     className="w-[84px] min-w-[84px] tabular-nums"
                     aria-label={tI18nComplete.raw('text3926ced4e6c4')}
                   >
@@ -631,7 +631,7 @@ export function CsvViewer({
                 <ToolbarTooltip label={tI18nComplete.raw('text0e47f09a748f')}>
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     className="transition-transform active:scale-[0.96]"
                     aria-label={tI18nComplete.raw('text0e47f09a748f')}
                     disabled={zoom >= ZOOM_OPTIONS[ZOOM_OPTIONS.length - 1]}

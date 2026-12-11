@@ -1416,6 +1416,10 @@
           "name": "Ciclo di vita delle richieste di modifica",
           "description": "Kortix rifiuta una richiesta di modifica di un agente quando il suo kortix.yaml non è valido o il suo branch è in conflitto con il branch di base. Una sessione dell'agente mantiene una sola richiesta di modifica aperta: aprirla di nuovo la aggiorna, e Kortix la chiude dopo 7 giorni senza attività. Kortix la attiva, uno spazio di lavoro alla volta."
         },
+        "path_access": {
+          "name": "Accesso stile Drive",
+          "description": "Persone, team e agenti ottengono lettura, scrittura o gestione su singoli file e cartelle della configurazione e dei File di questo workspace, come in Google Drive. Richiede il volume di configurazione. Kortix lo attiva, un workspace alla volta."
+        },
         "agent_rail": {
           "name": "Barra degli agenti",
           "description": "Su desktop, la barra elenca il workspace, My Kortix e gli agenti principali, le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e Personalizza. Un agente apre la propria barra laterale: Nuova sessione, subito sotto le sue impostazioni (Istruzioni, Trigger, Connettori, Skill, Altro) e le sue sessioni."
@@ -2655,7 +2659,6 @@
     "submitEdit": "Invia",
     "collapseQueue": "Comprimi i messaggi in attesa",
     "expandQueue": "Espandi i messaggi in attesa",
-    "myKortixRoutes": "Affida ogni attività all’agente giusto",
     "chatInputReset": "Reset",
     "queuedDisconnected": "Questa sessione ha perso la connessione a Kortix. Avvia una nuova sessione per continuare."
   },
@@ -3015,6 +3018,15 @@
     },
     "pricing": {
       "plans": {
+        "trial": {
+          "name": "Prova gratuita",
+          "note": "Prova Kortix per 7 giorni. È richiesta una carta.",
+          "unit": "per 7 giorni",
+          "f1": "500 crediti per 7 giorni",
+          "f2": "Nessun addebito oggi. Poi 50 $ al mese con Credits",
+          "f3": "Annulla in Fatturazione prima del giorno 7 e non paghi nulla",
+          "f4": "Modelli gestiti inclusi"
+        },
         "free": {
           "name": "Free",
           "note": "Inizia con veri crediti sandbox.",
@@ -3027,14 +3039,13 @@
           "name": "Crediti",
           "note": "Da 50 $ al mese. Scegli i crediti di cui il tuo team ha bisogno.",
           "unit": "/ mese e oltre",
-          "f1": "Tutto ciò che è in Free",
-          "f2": "Modelli gestiti: DeepSeek, GLM. Zero conservazione dei dati",
-          "f3": "Membri illimitati, un unico pool di crediti condiviso",
-          "f4": "I crediti non usati si trasferiscono di un mese",
-          "f5": "Passa a un livello più alto quando vuoi. I nuovi crediti arrivano subito",
-          "f6": "Limiti di frequenza dei modelli più alti",
-          "f7": "Assistenza via email",
-          "f8": "Fino al 30% di crediti bonus sui livelli più alti"
+          "f1": "Modelli gestiti: DeepSeek, GLM. Zero conservazione dei dati",
+          "f2": "Membri illimitati, un unico pool di crediti condiviso",
+          "f3": "I crediti non usati si trasferiscono di un mese",
+          "f4": "Passa a un livello più alto quando vuoi. I nuovi crediti arrivano subito",
+          "f5": "Limiti di frequenza dei modelli più alti",
+          "f6": "Assistenza via email",
+          "f7": "Fino al 30% di crediti bonus sui livelli più alti"
         },
         "enterprise": {
           "name": "Enterprise",
@@ -3050,8 +3061,8 @@
       },
       "faq": {
         "free": {
-          "question": "Cosa include Free?",
-          "answer": "Free include {freeCredits} crediti al mese nel tuo primo workspace, tutte le funzionalità e nessuna carta. Gli altri workspace partono con 0 crediti e possono aggiungere crediti o scegliere un piano. Usa la tua chiave API o il tuo abbonamento ChatGPT per i modelli. I modelli gestiti da Kortix richiedono Credits."
+          "question": "Come funziona la prova gratuita?",
+          "answer": "Un nuovo workspace parte con una prova gratuita di {trialDays} giorni: {trialCredits} crediti e i modelli gestiti. È richiesta una carta e non viene addebitato nulla fino alla fine della prova. Poi diventa il piano Credits a {minUsd} al mese finché non lo annulli in Fatturazione. Un workspace già su Free mantiene i suoi {freeCredits} crediti mensili. Puoi usare in qualsiasi momento la tua chiave API o il tuo abbonamento ChatGPT per i modelli."
         },
         "credit": {
           "question": "Cosa si può comprare con un credito?",
@@ -3104,7 +3115,7 @@
         "b1": "{credits} crediti gratuiti ogni mese",
         "b2": "Nessuna carta di credito",
         "b3": "Membri illimitati, un unico pool di crediti",
-        "cta": "Inizia gratis"
+        "cta": "Registrati"
       },
       "hours": {
         "eyebrow": "Ore di agente",
@@ -3207,7 +3218,8 @@
     "freeGrant": {
       "elsewhere": "Questo workspace non ha crediti gratuiti. I tuoi crediti gratuiti mensili sono in {workspace}.",
       "firstOnly": "Questo workspace non ha crediti gratuiti. Solo il tuo primo workspace riceve i crediti gratuiti mensili.",
-      "action": "Aggiungi crediti o scegli un piano per avviare sessioni qui."
+      "action": "Aggiungi crediti o scegli un piano per avviare sessioni qui.",
+      "here": "Questo workspace non ha crediti gratuiti."
     },
     "costs": {
       "billedElsewhere": "{amount} crediti di questo costo sono stati addebitati al workspace da cui è stato spostato.",
@@ -4154,7 +4166,7 @@
     },
     "finish": {
       "title": "Crea il tuo account",
-      "description": "Inizia con 500 crediti sul tuo primo workspace."
+      "description": "Inizia una prova gratuita di 7 giorni con 500 crediti. È richiesta una carta."
     },
     "art": {
       "workspace": "Il tuo workspace",
@@ -14286,7 +14298,6 @@
       "text655d15facaf2": "Ogni membro del workspace può aprire queste sessioni.",
       "text6562d4f7e6fb": "Il ruolo base del workspace. Nessun accesso implicito — vede solo ciò a cui è stato aggiunto, direttamente o tramite un gruppo.",
       "text6568e46c8eb2": "Illustrazione. Acme è un segnaposto, non un cliente.",
-      "text656db1b39511": "Inizia gratis, collega uno strumento e guarda il primo gate di approvazione fermare un agente durante l’esecuzione. Se preferisci che tutto resti nel tuo ambiente, eseguilo in self-hosting.",
       "text65716e73a7c3": "Configura prima SAML SSO",
       "text65837ce7a4be": "Errore di analisi",
       "text6588df7e32c9": "Seleziona almeno un accesso da approvare. Una connessione senza accessi non può fare nulla e modificarla in seguito richiede una nuova richiesta.",
@@ -20812,7 +20823,6 @@
       "text146aaf3c71fa": "Mantiene abilitati SSO, SCIM, RBAC e audit per un workspace Enterprise firmato che è anche fatturato tramite un piano a pagamento, così la riconciliazione di Stripe non può rimuoverli.",
       "text517105fd13ce": "I crediti finanziano il calcolo sandbox: anche una prova BYOK richiede saldo nel portafoglio per eseguire le sessioni. Il credito di benvenuto gratuito è di 2 $.",
       "text2f1d17f50af8": "Enterprise sblocca SAML SSO, sincronizzazione directory SCIM, RBAC e accesso all'audit per questo workspace. Il piano fatturato non cambia.",
-      "text1554fd387f25": "Free costa 0 $: 500 crediti al mese sul tuo primo workspace e tutte le funzioni, con la tua chiave o il tuo abbonamento ChatGPT per i modelli. I modelli gestiti da Kortix richiedono un piano a pagamento. I piani a pagamento sono crediti: scegli un importo mensile, i membri sono gratuiti e illimitati e un unico pool copre tutto il workspace. Con il self-hosting gestisci tu l’infrastruttura e paghi il tuo calcolo e i tuoi modelli.",
       "text5dffd4db88c5": "Il tuo piano, i tuoi crediti e la fatturazione per questo workspace.",
       "text49fd64c206dd": "Il tuo piano è attivo. I crediti sono pronti.",
       "textad828837ddd8": "membri membro accesso allo spazio di lavoro collaboratori persone compagni di team elenco chi può vedere autorizzazioni concedi condividi",
@@ -21130,7 +21140,7 @@
       "textd529a06f471c": "Resend creerà questo prefisso quando disponibile, ad esempio",
       "text51cfb12fffdd": "Email in arrivo ricevuta",
       "text7c0a91e5b3d2": "Strumenti non classificati",
-      "text9d2b6f0c41ae": "Strumenti e regole",
+      "text9d2b6f0c41ae": "Regole",
       "openThreadAction": "Apri thread",
       "untitledThread": "Thread senza titolo",
       "text314ae71b8c8d": "Artefatti",
@@ -21525,7 +21535,6 @@
       "text83ad857cdb64": "Privata per impostazione predefinita. Il proprietario la rende accessibile.",
       "textffd9b2a19e9a": "Lavoraci insieme",
       "textcc4202ce63fc": "Chiunque abbia accesso la legge e la continua.",
-      "textffbda9db2206": "Inizia gratuitamente",
       "text9ef9267ca343": "Domande del team.",
       "texta31c526d967c": "Regola Gmail: Chiedi",
       "text6b7396fbb5d0": "Link pubblico: sola lettura, nessun accesso.",
@@ -21802,7 +21811,12 @@
       "triggerDueNow": "In scadenza ora",
       "textdc20b3d5d2cd": "Libreria",
       "text2b938243440a": "Workspace · DPA",
-      "connectorEventsTab": "Eventi"
+      "connectorEventsTab": "Eventi",
+      "text1fcd222d44e6": "Persone e agenti con accesso a questo workspace.",
+      "textae145ed161d9": "API di Kortix",
+      "text5e2b8e96503d": "Registrati",
+      "text13264d868d92": "Registrati, collega uno strumento e guarda il primo controllo di approvazione fermare un agente a metà esecuzione. Ospitalo tu se preferisci che tutto resti nel tuo ambiente.",
+      "text78b4910d7a6a": "Un nuovo workspace parte con una prova gratuita di 7 giorni: 500 crediti e i modelli gestiti. È richiesta una carta e non viene addebitato nulla fino alla fine della prova. Poi la prova diventa il piano Credits finché non la annulli. I piani a pagamento sono crediti: scegli un importo mensile, i membri sono gratuiti e illimitati e un unico pool copre tutto il workspace. Con il self-hosting gestisci tu l'infrastruttura e paghi calcolo e modelli."
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -22636,7 +22650,8 @@
     "secretsEmptyDescription": "I segreti aggiunti al workspace appaiono qui per questo agente.",
     "connectorsSearch": "Search connectors",
     "sandboxSecretsEmptyTitle": "Nessun secret della sandbox",
-    "sandboxSecretsEmptyDescription": "Un agente riceve variabili d’ambiente e secret applicati in rete. Gli accessi ai modelli e le credenziali dei connettori restano in Kortix: Modelli e Connettori decidono chi li usa."
+    "sandboxSecretsEmptyDescription": "Un agente riceve variabili d’ambiente e secret applicati in rete. Gli accessi ai modelli e le credenziali dei connettori restano in Kortix: Modelli e Connettori decidono chi li usa.",
+    "builtIn": "Integrato"
   },
   "connectorsAppReturn": {
     "done": "Fatto. Torna all’app Kortix"
@@ -22928,7 +22943,7 @@
     "toolsSummaryAsk": "{count} chiedono prima",
     "toolsSummaryRun": "{count} eseguono",
     "toolsOnlyChanged": "Solo modificati",
-    "toolsNoneChangedSet": "Questo set di regole non modifica ancora nessuno strumento. Gli strumenti su Eredita seguono le regole di base.",
+    "toolsNoneChangedSet": "Questo set di regole non modifica ancora nessuno strumento. Ogni strumento segue le regole di base.",
     "toolsNoneChangedBase": "Nessuno strumento ha ancora una regola propria. Ogni strumento segue il comportamento predefinito del connettore.",
     "toolsChanged": "Modificato",
     "statusNeedsAccount": "Serve un account",
@@ -23180,7 +23195,18 @@
     "browserAccountsSettingsDescription": "Le modifiche si applicano alla prossima apertura del browser dell’account.",
     "browserAccountsIdentityWarning": "{site} potrebbe chiedere di accedere di nuovo: un nuovo paese, sistema operativo o rete dà a questo account un altro indirizzo o un’altra macchina.",
     "browserAccountsSave": "Salva",
-    "browserAccountsSettingsSaved": "Impostazioni salvate. Si applicano alla prossima apertura del browser."
+    "browserAccountsSettingsSaved": "Impostazioni salvate. Si applicano alla prossima apertura del browser.",
+    "toolsGroupAsk": "{count} chiedono",
+    "toolsGroupBlocked": "{count} bloccate",
+    "toolsGroupControl": "Regola per ogni azione in {group}",
+    "turnOn": "Attiva",
+    "turnOnNamed": "Attiva {name} per {agent}",
+    "onForAgent": "Attivo",
+    "toolsNotInRole": "Fuori dal suo ruolo ({role})",
+    "toolsAgentSharedSet": "{agent} usa il set di regole \"{set}\". Le modifiche valgono per ogni agente che lo usa.",
+    "toolsSummaryOutsideRole": "{count} fuori dal suo ruolo",
+    "toolsGroupOutsideRole": "{count} fuori dal suo ruolo",
+    "toolsNotInRoleShort": "Fuori dal ruolo"
   },
   "connectMcp": {
     "title": "Collega Kortix tramite MCP",
@@ -23881,7 +23907,7 @@
     "viewFolderAccess": "Vedi accesso",
     "myDrive": "My drive",
     "allFiles": "All files",
-    "drivesSection": "Drive",
+    "users": "Utenti",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",
     "adminSection": "Admin",
@@ -25667,7 +25693,6 @@
       "askToEdit": "Chiedi a My Kortix di modificare",
       "fullScreen": "Full screen",
       "exitFullScreen": "Exit full screen",
-      "myKortixPromise": "L’unico agente con cui parli. Affida ogni attività all’agente adatto e la esegue con i tuoi permessi.",
       "myKortixNoInstructions": "My Kortix è integrato e non ha istruzioni modificabili qui. Per cambiare il lavoro, modifica gli agenti che esegue.",
       "composerLabel": "Ask My Kortix",
       "composerPlaceholder": "Chiedi a My Kortix di creare un agente o di cambiare cosa può fare",
@@ -25770,7 +25795,8 @@
       "tabCapabilities": "Capacità",
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "Il canale in cui lavora questo agente: un identificatore come engineering o sales. Vuoto: intero workspace.",
-      "spacePlaceholder": "ad es. engineering"
+      "spacePlaceholder": "ad es. engineering",
+      "railAbilities": "Capacità"
     },
     "myKortix": {
       "allowed": "Consentito",
@@ -26877,7 +26903,7 @@
   },
   "connectorPolicySets": {
     "rulesFor": "Regole per",
-    "baseRules": "Regole di base",
+    "baseRules": "Regole predefinite",
     "edit": "Modifica set di regole",
     "delete": "Elimina set di regole",
     "deleteInUse": "Usato da {agents}. Assegna prima a questi agenti un altro set di regole.",
@@ -26942,7 +26968,7 @@
   "agentCapabilities": {
     "skillsTitle": "Skill",
     "skillsDescription": "Ogni skill che questo agente può caricare. Gli skill integrati sono forniti da Kortix.",
-    "toolsTitle": "Strumenti",
+    "toolsTitle": "Strumenti della sandbox",
     "toolsDescription": "Ogni strumento che questo agente può chiamare. Uno strumento disattivato non viene offerto al modello.",
     "extensionsTitle": "Estensioni",
     "extensionsDescription": "Codice che viene eseguito in ogni sessione di questo agente.",
@@ -29241,6 +29267,7 @@
     "sortActivity": "Ultima attività",
     "sortName": "Nome",
     "sortCreated": "Data di creazione",
+    "scopeAll": "Tutti",
     "yourSpaces": "I tuoi spazi",
     "sharedWithYou": "Condivisi con te",
     "sharedShort": "Condiviso",
@@ -29604,14 +29631,14 @@
     "botLoadFailed": "Impossibile caricare questo bot",
     "botLoadFailedDescription": "Il bot continua a lavorare in background.",
     "notFoundTitle": "Questo bot non esiste più",
-    "notFoundDescription": "Qualcuno l’ha archiviato, oppure non puoi usarlo.",
+    "notFoundDescription": "È stato rimosso, oppure non puoi usarlo.",
     "backToBots": "Torna ai bot",
     "tryAgain": "Riprova",
     "archivedGroup": "Archiviati",
     "needsYouCount": "{count, plural, one {# elemento ha bisogno di te} other {# elementi hanno bisogno di te}}",
     "status": {
       "working": "Al lavoro",
-      "waiting": "Ti aspetta",
+      "waiting": "Ha bisogno di te",
       "archived": "Archiviato"
     },
     "create": {
@@ -29658,10 +29685,8 @@
       "placeholder": "Messaggio a {name}",
       "openFailed": "Impossibile aprire la chat",
       "openFailedDescription": "Il bot conserva il suo lavoro e la sua memoria.",
-      "archivedTitle": "Questo bot è archiviato",
-      "archivedDescription": "Ripristinalo nelle Impostazioni per chattare di nuovo.",
       "startFailed": "Impossibile avviare il bot",
-      "viewWork": "Vedi il lavoro",
+      "viewWork": "Vedi attività",
       "newMessages": "Nuovi messaggi",
       "earlier": "Mostra messaggi precedenti",
       "today": "Oggi {time}",
@@ -29689,20 +29714,18 @@
       "replyFailed": "Risposta non riuscita.",
       "notSent": "Non inviato",
       "retry": "Riprova",
-      "archivedLine": "Questo bot è archiviato.",
+      "reattachToRetry": "Allega di nuovo il file per riprovare",
       "noAccessLine": "Non puoi più chattare con questo bot.",
-      "unarchive": "Ripristina",
-      "unarchiveFailed": "Impossibile ripristinare il bot",
-      "rememberThis": "Ricorda questo",
-      "rememberedShared": "Salvato nella memoria condivisa. Chi usa {name} lo vede.",
-      "rememberedMine": "Salvato nella tua memoria. Lo vedi solo tu.",
-      "rememberFailed": "Impossibile salvare in memoria",
       "sendFailed": "Impossibile inviare il messaggio",
       "reply": "Rispondi",
       "replyingTo": "Risposta a {name}",
       "replyingToYourself": "Risposta a te stesso",
       "cancelReply": "Annulla risposta",
-      "earlierFailed": "Impossibile caricare i messaggi precedenti."
+      "earlierFailed": "Impossibile caricare i messaggi precedenti.",
+      "dismissFailed": "Impossibile ignorare la domanda. Riprova.",
+      "waitsElsewhere": "{count, plural, one {# richiesta attende fuori da questa chat} other {# richieste attendono fuori da questa chat}}",
+      "openAsk": "Apri",
+      "votedWaiting": "{count, plural, one {Hai votato # domanda · in attesa degli altri} other {Hai votato # domande · in attesa degli altri}}"
     },
     "panel": {
       "label": "Dettagli di {name}",
@@ -29718,7 +29741,7 @@
     },
     "tabs": {
       "needsYou": "Per te",
-      "work": "Lavoro",
+      "work": "Attività",
       "settings": "Impostazioni",
       "media": "Media",
       "apps": "App"
@@ -29856,7 +29879,6 @@
       "loadFailed": "Impossibile caricare i bot",
       "archived": "Archiviati",
       "allBots": "Tutti i bot",
-      "moreOptions": "Altre opzioni",
       "showArchived": "Mostra archiviati"
     },
     "home": {
@@ -29880,10 +29902,10 @@
       "textFromPhone": "Scrivi dal telefono"
     },
     "work": {
-      "emptyTitle": "Ancora nessun lavoro",
-      "emptyDescription": "Le esecuzioni compaiono qui quando {name} inizia a lavorare.",
-      "loadFailed": "Il lavoro non è stato caricato",
-      "untitled": "Esecuzione senza titolo",
+      "emptyTitle": "Ancora nessuna attività",
+      "emptyDescription": "Le attività compaiono qui quando {name} ne avvia una.",
+      "loadFailed": "Impossibile caricare le attività",
+      "untitled": "Attività senza titolo",
       "group": {
         "running": "In corso",
         "needs": "Richiede te",
@@ -29935,6 +29957,7 @@
       "navApps": "App",
       "navMemory": "Memoria",
       "instructions": "Istruzioni",
+      "instructionsUnavailable": "Impossibile leggere il file delle istruzioni. Riprova più tardi.",
       "editName": "Rinomina",
       "editDescription": "Modifica descrizione",
       "addDescription": "Aggiungi una descrizione",
@@ -30135,13 +30158,379 @@
   },
   "signupTrial": {
     "startedTitle": "La tua prova gratuita è iniziata",
-    "startedDescription": "Apertura della tua prima chat con Kortix.",
+    "startedDescription": "Il tuo workspace è pronto. Scrivi il tuo primo prompt.",
     "pendingTitle": "La tua prova è ancora in configurazione",
-    "pendingDescription": "Può richiedere un minuto. Riprova per aprire la tua prima chat.",
+    "pendingDescription": "Può richiedere un minuto. Riprova.",
     "canceledTitle": "La tua prova non è iniziata",
     "canceledDescription": "Non è stato addebitato nulla. Avvia la prova gratuita di 7 giorni quando vuoi.",
     "startAction": "Inizia la prova gratuita",
     "retryAction": "Riprova",
-    "onboardingFailed": "Impossibile aprire la tua prima chat. Avviane una dalla barra laterale."
+    "offerTitle": "Inizia la tua prova gratuita di {days} giorni",
+    "offerDescription": "Ottieni {credits} crediti e i modelli gestiti. È richiesta una carta. Nessun addebito oggi; dopo {days} giorni, {price} al mese finché non annulli.",
+    "offerFailed": "Impossibile aprire il pagamento della prova. Riprova.",
+    "setupTitle": "Configurazione del tuo workspace",
+    "setupDescription": "La tua prova di 7 giorni è iniziata. Ci vogliono pochi secondi.",
+    "setupFailedTitle": "Il tuo workspace non è ancora pronto",
+    "setupFailedDescription": "La tua prova è attiva e non hai perso nulla. Riprova per completare la configurazione."
+  },
+  "connectorRulesDraft": {
+    "unsaved": "Non salvato",
+    "changedCount": "{count, plural, one {# strumento modificato} other {# strumenti modificati}}",
+    "saved": "{count, plural, one {Regola salvata.} other {# regole salvate.}}",
+    "switchTitle": "{count, plural, one {Scartare # modifica non salvata?} other {Scartare # modifiche non salvate?}}",
+    "switchBody": "Si apre un altro set di regole. Salva prima per mantenere le modifiche fatte qui.",
+    "discardAndSwitch": "Scarta e cambia",
+    "filterLabel": "Mostra",
+    "filterAll": "Tutti",
+    "filterAsk": "Chiedi · {count}",
+    "filterBlock": "Bloccati · {count}",
+    "filterSet": "Impostati qui"
+  },
+  "connectorTable": {
+    "label": "Connettori",
+    "connector": "Connettore",
+    "accounts": "Account",
+    "tools": "Strumenti",
+    "agents": "Agenti con accesso",
+    "status": "Stato",
+    "builtIn": "Integrato",
+    "runsAsCaller": "Eseguito come chi chiama",
+    "accountCount": "{count, plural, one {# account} other {# account}}",
+    "toolCount": "{count, plural, one {# strumento} other {# strumenti}}",
+    "none": "Nessuno",
+    "everyAgent": "Tutti gli agenti",
+    "ready": "Pronto",
+    "addConnector": "Aggiungi connettore",
+    "addConnectorDescription": "Cerca tra le app che Kortix collega, o collega la tua tramite URL.",
+    "otherWays": "Altri modi",
+    "workspaceRules": "Regole del workspace",
+    "addConnectorFor": "Aggiungi un connettore per {agent}",
+    "addConnectorForDescription": "Collega un'app. Torna nei connettori di {agent}, attiva e pronta da salvare."
+  },
+  "kortixTopics": {
+    "sessions": "Sessioni e chat",
+    "agents": "Agenti e skill",
+    "automations": "Trigger e automazioni",
+    "memory": "Obiettivi e memoria",
+    "files": "File e codice",
+    "connectors": "Connettori e account",
+    "channels": "Canali",
+    "apps": "App e sandbox",
+    "models": "Modelli",
+    "secrets": "Segreti e chiavi",
+    "people": "Membri e accesso",
+    "billing": "Fatturazione",
+    "workspace": "Impostazioni del workspace",
+    "audit": "Audit e capture",
+    "other": "Altro",
+    "general": "Generale"
+  },
+  "agentRole": {
+    "title": "Kortix",
+    "description": "Cosa può fare {agent} in Kortix. Il suo ruolo è il massimo che raggiunge; le sue regole decidono cosa gira, cosa ti chiede prima e cosa è bloccato.",
+    "role": "Ruolo",
+    "roleHelp": "Il massimo che raggiunge, come per una persona. Predefinito per agenti: ogni azione che un agente può avere. Le azioni fuori dal ruolo sono bloccate sotto.",
+    "roleHidden": "Visibile agli amministratori",
+    "noIdentity": "Kortix crea l'identità di questo agente alla sua prima sessione.",
+    "defaultRole": "Predefinito per gli agenti",
+    "roleSaved": "Ruolo di {agent} salvato.",
+    "roleFailed": "Impossibile salvare il ruolo.",
+    "legacyTitle": "Limite in kortix.yaml",
+    "legacyDescription": "{count, plural, one {kortix.yaml consente a questo agente # azione Kortix.} other {kortix.yaml consente a questo agente # azioni Kortix.}} Le azioni elencate vengono eseguite. Tutte le altre sono bloccate.",
+    "legacyListLabel": "Azioni elencate",
+    "legacyListHelp": "Kortix applica questo elenco a ogni chiamata e a ogni git push: un'azione fuori elenco viene rifiutata, qualunque cosa consentano il ruolo e le regole. Modificalo in kortix.yaml.",
+    "kortixOff": "Kortix è disattivato per {agent}. Attivalo sopra per decidere cosa può fare.",
+    "limitedNote": "Limitato da kortix.yaml",
+    "dialogTitle": "Ruolo di {agent}",
+    "dialogDescription": "Il massimo che questo agente può raggiungere. Le sue regole su ogni connettore decidono cosa viene eseguito, cosa chiede prima e cosa viene bloccato.",
+    "cancel": "Annulla",
+    "save": "Salva",
+    "changeRole": "Cambia ruolo",
+    "openAgent": "Apri agente",
+    "agentKind": "Agente",
+    "filterAgents": "Agenti",
+    "sectionTitle": "Kortix",
+    "kortixOn": "Attivo",
+    "kortixOffShort": "Disattivo",
+    "builtInAgentsIntro": "Ogni agente ha questo connettore. Scegli qui le regole di ogni agente. Attiva o disattiva l'API Kortix nella pagina Connettori di ogni agente.",
+    "kortixApi": "API Kortix",
+    "kortixApiHelp": "Disattivato: {agent} non può usare Kortix in alcun modo, né via CLI, MCP o API.",
+    "rulesTitle": "Regole",
+    "rulesDescription": "Per argomento o per azione: Consenti, Chiedi o Blocca. Uno strumento contrassegnato come Predefinito segue le regole Kortix del workspace: le letture vengono eseguite, le scritture che amministrano il workspace chiedono. Le azioni riservate alle persone, come creare chiavi, chiedono sempre.",
+    "configureSelf": "Configurare sé stesso",
+    "configureOthers": "Configurare altri agenti",
+    "configureAgent": "Configurare {agent}",
+    "callOthers": "Chiamare altri agenti",
+    "callAgent": "Chiamare {agent}",
+    "addAgent": "Aggiungi un agente",
+    "boundaryUnsaved": "Non salvato",
+    "agentsTitle": "Altri agenti",
+    "agentsDescription": "Cosa può modificare {agent} di ogni agente e quali agenti può chiamare. La riga di un agente decide prima di «Ogni altro agente».",
+    "columnAgent": "Agente",
+    "columnConfigure": "Configurare",
+    "columnCall": "Chiamare",
+    "thisAgent": "questo agente",
+    "callSelfAlways": "Sempre",
+    "everyOtherAgent": "Ogni altro agente",
+    "everyOtherAgentHelp": "Un’esecuzione senza una persona dietro chiama solo agenti impostati su Consenti o Chiedi."
+  },
+  "agentAccess": {
+    "agentTitle": "Connettori",
+    "agentDescription": "Con cosa lavora {agent}: ogni connettore attivo o no, l'account con cui girano le sue chiamate e le regole che seguono. Salva applica tutte le modifiche insieme.",
+    "agentEmpty": "Questo workspace non ha ancora connettori. Aggiungine uno.",
+    "builtInDescription": "Ogni agente ha questo connettore. Le sue chiamate vengono eseguite come l'agente stesso. Scegli le regole di ogni agente.",
+    "connectorDescription": "Gli agenti che lavorano con questo connettore: gli account con cui viene eseguito ciascuno e le regole di ogni account.",
+    "loadFailed": "Impossibile caricare l'accesso.",
+    "retry": "Riprova",
+    "baseRules": "Regole predefinite",
+    "problem_no_account": "Nessun account",
+    "problem_ask_each_time": "Chiede quale account",
+    "problem_rule_set_missing": "Set di regole mancante",
+    "builtIn": "Integrato",
+    "runsAs": "Eseguito come",
+    "default": "predefinito",
+    "rules": "Regole",
+    "saveFailed": "Impossibile salvare l'accesso.",
+    "makeDefault": "Imposta {account} come predefinito",
+    "rulesFor": "Regole per {account}",
+    "removeAccount": "Rimuovi {account}",
+    "addAccount": "Aggiungi account",
+    "kortixApi": "API Kortix",
+    "accountCount": "{count, plural, one {# account} other {# account}}",
+    "noAccountYet": "Ancora nessun account",
+    "addAccountFirst": "Aggiungi un account",
+    "columnConnector": "Connettore",
+    "columnAgent": "Agente",
+    "columnAccess": "Accesso",
+    "itself": "sé stesso",
+    "alwaysOn": "Sempre attivo",
+    "accessTo": "Accesso a {name}",
+    "addAccountTo": "Aggiungi un account a {connector}",
+    "noAgents": "Questo workspace non ha ancora agenti.",
+    "forAgentReady": "Aggiunto per {agent}. Torna indietro per attivarlo.",
+    "forAgentNeedsAccount": "Aggiunto per {agent}. Aggiungi un account, poi torna indietro per attivarlo.",
+    "backToAgent": "Torna a {agent}",
+    "newAccount": "Nuovo account…",
+    "ownRules": "Regole proprie",
+    "accountShared": "Condiviso",
+    "accountPrivate": "Privato",
+    "setDefault": "Imposta predefinito",
+    "accountAccess": "{account}: l'agente può usarlo"
+  },
+  "agentConnections": {
+    "title": "Connettori",
+    "description": "Gli account con cui lavora {agent}. Ognuno segue le sue regole: le regole predefinite del connettore, accesso in lettura, accesso completo o le proprie. Una regola del workspace vince sempre.",
+    "addConnection": "Aggiungi account",
+    "addTitle": "Dai un account a {agent}",
+    "addDescription": "Condividi un account dello spazio di lavoro o collegane uno nuovo.",
+    "searchPlaceholder": "Cerca account e app",
+    "noSpareAccounts": "{agent} ha già tutti gli account di questo spazio di lavoro.",
+    "connectNew": "Collega un nuovo account",
+    "connectNewHint": "Accedi a un'app dello spazio di lavoro o aggiungine un'altra.",
+    "browseApps": "Sfoglia tutte le app…",
+    "readAccess": "Accesso in lettura",
+    "fullAccess": "Accesso completo",
+    "customize": "Personalizza…",
+    "giveReadAccess": "Dai accesso in lettura a {account}",
+    "moreLevels": "Altri livelli di accesso per {account}",
+    "accessFor": "Accesso a {account}: {level}",
+    "moreFor": "Altro per {account}",
+    "makeDefault": "Imposta come predefinito",
+    "default": "predefinito",
+    "openConnector": "Apri {connector}",
+    "kortixSettings": "Interruttore e ruolo Kortix",
+    "removeAccess": "Rimuovi accesso",
+    "builtIn": "Integrato",
+    "alwaysOn": "Sempre attivo",
+    "runsAs": "Viene eseguito come {agent}",
+    "reachShared": "Condiviso",
+    "reachPrivate": "Privato",
+    "emptyTitle": "{agent} non ha ancora account",
+    "emptyDescription": "Aggiungi una connessione perché lavori nelle tue app.",
+    "loadFailed": "Impossibile caricare le connessioni",
+    "saveFailed": "Impossibile salvare l'accesso",
+    "given": "{agent} ora può usare {account}",
+    "levelSaved": "Accesso a {account} salvato",
+    "removed": "Accesso a {account} rimosso",
+    "customizeTitle": "Strumenti che {agent} può eseguire su {account} ({connector})",
+    "customizeDescription": "Consenti, Chiedi o Blocca per strumento. Uno strumento contrassegnato come Predefinito segue le regole predefinite del connettore. Una regola del workspace vince sempre.",
+    "cancel": "Annulla",
+    "connectTitle": "Collega {connector}",
+    "whoMayUse": "Chi può usare questo account",
+    "reachAgent": "Solo {agent} e tu",
+    "reachEveryone": "Tutti in {workspace}",
+    "reachEveryoneShort": "Tutti nello spazio di lavoro",
+    "continueTo": "Continua su {connector}",
+    "connectorAgentsBuiltIn": "Ogni agente ha {connector}. Il suo ruolo e le sue regole sono nella sua pagina.",
+    "giveAgentTitle": "Dai a un agente accesso a {connector}",
+    "noAgentsTitle": "Nessun agente usa ancora {connector}",
+    "noAgentsDescription": "Dai un account a un agente per farlo lavorare tramite questo connettore.",
+    "customizeTitleOne": "Strumenti che {agent} può eseguire su {connector}",
+    "saveRules": "Salva regole",
+    "ownRules": "Regole proprie",
+    "accessLabel": "Accesso di {agent}",
+    "accessHelp": "Puoi cambiarlo, o impostare Consenti, Chiedi o Blocca per strumento, nella pagina Connettori dell'agente.",
+    "connectDescription": "Aggiunge un account dell'app al workspace e lo dà a {agent}.",
+    "levelDefaultHelp": "Le regole del connettore, uguali per ogni agente.",
+    "levelReadHelp": "Le letture vengono eseguite. Tutto il resto chiede prima a una persona.",
+    "levelFullHelp": "Ogni strumento viene eseguito.",
+    "levelCustomHelp": "Consenti, Chiedi o Blocca per strumento, solo per questo agente e questo account.",
+    "giveAccess": "Dai accesso",
+    "connectorAccessDescription": "Chi può usare ogni account {connector} e cosa può farci ogni agente.",
+    "accountNoAgents": "Nessun agente usa ancora questo account",
+    "giveAgentNoneAccount": "Ogni agente usa già {account}."
+  },
+  "agentChannels": {
+    "title": "Canali",
+    "description": "Dove le persone raggiungono {agent}: numeri di telefono, caselle email e thread di chat. Solo una persona, o un agente autorizzato a configurare {agent}, li modifica.",
+    "manage": "Gestisci canali",
+    "empty": "Nessun canale risponde ancora come {agent}.",
+    "phoneNumbers": "Numeri di telefono",
+    "emailInboxes": "Caselle email",
+    "chatThreads": "Thread di chat"
+  },
+  "bots": {
+    "nav": {
+      "title": "Bot",
+      "you": "Tu: {text}",
+      "unread": "Non letto",
+      "working": "Al lavoro",
+      "needsYou": "Ha bisogno di te",
+      "resolvedToday": "Risolti oggi",
+      "sessions": "Attività",
+      "workingFor": "Al lavoro · {duration}",
+      "minutes": "{minutes} min",
+      "hours": "{hours} h {minutes} min",
+      "done": "Fatto",
+      "failed": "Non riuscito",
+      "progress": "{done} di {total}",
+      "showAll": "Mostra tutti ({count})",
+      "showLess": "Mostra meno",
+      "untitledTask": "Attività senza titolo",
+      "loadFailed": "Impossibile caricare",
+      "partial": "Alcuni elementi non sono stati caricati"
+    },
+    "home": {
+      "title": "Tutti i bot",
+      "tabs": "Gruppi di bot",
+      "personal": "Personali",
+      "team": "Team",
+      "createBot": "Nuovo bot",
+      "needsYou": "Ha bisogno di te",
+      "sessions": "Attività",
+      "emptyPersonalTitle": "Ancora nessun bot personale",
+      "emptyPersonalDescription": "Crea un bot che puoi usare solo tu.",
+      "emptyTeamTitle": "Ancora nessun bot del team",
+      "emptyTeamDescription": "Qui compaiono i bot condivisi con il workspace.",
+      "activityLoadFailed": "Impossibile caricare Ha bisogno di te e Attività"
+    },
+    "create": {
+      "nameTaken": "Un altro bot o agente ha già questo nome. Scegline un altro.",
+      "personal": "Solo tu",
+      "team": "Tutti nel workspace"
+    },
+    "page": {
+      "needsYou": {
+        "label": "Ti aspetta",
+        "loadFailed": "«Ti aspetta» non è stato caricato",
+        "empty": "Niente ti aspetta",
+        "kind": {
+          "question": "Domanda",
+          "permission": "Permesso",
+          "approval": "Approvazione",
+          "access": "Accesso",
+          "review": "Revisione",
+          "change_request": "Richiesta di modifica",
+          "goal": "Obiettivo"
+        }
+      },
+      "files": {
+        "tab": "Cartella",
+        "label": "File del bot",
+        "off": "La cartella di {name} è disattivata. Attivala nelle sue impostazioni.",
+        "loadFailed": "I file non sono stati caricati",
+        "empty": "{name} non ha ancora salvato alcun file.",
+        "open": "Apri in File",
+        "openAll": "Apri tutti i {count} in File"
+      }
+    },
+    "modal": {
+      "saveFailed": "Impossibile salvare il bot",
+      "color": "Colore",
+      "colorHint": "Il suo colore nei selettori e negli elenchi.",
+      "colorNone": "Nessun colore",
+      "colorCustom": "Colore personalizzato",
+      "colors": {
+        "blue": "Blu",
+        "green": "Verde",
+        "yellow": "Giallo",
+        "orange": "Arancione",
+        "red": "Rosso",
+        "purple": "Viola"
+      },
+      "model": "Modello",
+      "modelDefault": "Predefinito del workspace",
+      "modelDefaultHint": "Segue il predefinito del workspace",
+      "modelPinned": "Fissato per questo bot",
+      "modelUseDefault": "Usa predefinito",
+      "builtinNote": "Kortix gestisce le istruzioni e il modello di {name}.",
+      "nav": {
+        "access": "Accesso",
+        "capabilities": "Capacità"
+      },
+      "subtitle": {
+        "access": "Chi può usare {name}. Ogni persona ha la propria chat.",
+        "apps": "Le app che {name} può usare in ogni sessione.",
+        "capabilities": "Ciò che {name} può usare oltre alle app. Ognuna richiede anche la sua impostazione del workspace."
+      },
+      "advanced": {
+        "title": "Tutte le impostazioni dell’agente",
+        "hint": "Skill, strumenti, segreti e trigger di {name}.",
+        "open": "Apri"
+      },
+      "access": {
+        "personalTitle": "Personale",
+        "personalHint": "{name} non è condiviso con lo spazio di lavoro. Solo le persone autorizzate possono usarlo, ognuna nella propria chat.",
+        "shareWithWorkspace": "Condividi con il workspace",
+        "shareTitle": "Condividere {name} con il workspace?",
+        "shareDescription": "Tutti nel workspace possono usare {name}, ognuno nella propria chat. Diventa un bot del team.",
+        "share": "Condividi",
+        "shared": "{name} ora è un bot del team",
+        "shareFailed": "Impossibile condividere il bot",
+        "teamTitle": "Bot del team",
+        "teamHint": "Chi ha accesso a {name} può usarlo, ognuno nella propria chat.",
+        "ownedHint": "{name} è tuo. Chi ha accesso a {name} può usarlo, ognuno nella propria chat.",
+        "manage": "Gestisci accesso"
+      },
+      "drive": {
+        "folder": "Cartella propria",
+        "folderHint": "I suoi file e appunti. Le sue sessioni la vedono in /drives/agent.",
+        "pathHint": "Dove si trova la cartella in Drive",
+        "open": "Apri cartella",
+        "failed": "Impossibile modificare l’impostazione della cartella"
+      },
+      "capabilities": {
+        "noneAvailable": "Nessuna capacità è attiva in questo workspace. Attivale nelle impostazioni del workspace.",
+        "failed": "Impossibile modificare le capacità",
+        "followsWorkspace": "Segue le impostazioni del workspace finché non cambi un interruttore qui.",
+        "vault": {
+          "title": "Cassaforte",
+          "hint": "Conserva e usa le proprie password e chiavi."
+        },
+        "payments": {
+          "title": "Pagamenti",
+          "hint": "Paga con una carta che qualcuno ha condiviso con lui."
+        },
+        "browser": {
+          "title": "Browser",
+          "hint": "Accede e lavora in un browser cloud."
+        }
+      },
+      "apps": {
+        "readOnly": "Solo chi può modificare gli agenti cambia le app di un bot.",
+        "allNote": "Le app collegate in seguito sono attive anche per {name}.",
+        "listNote": "Le app collegate in seguito restano disattivate per {name} finché non le attivi."
+      }
+    }
   }
 }

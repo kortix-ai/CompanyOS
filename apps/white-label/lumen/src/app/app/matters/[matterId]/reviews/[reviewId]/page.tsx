@@ -223,8 +223,8 @@ function CellPanel({ view, k, onClose, onMove }: { view: View; k: string; onClos
         >
           <Textarea aria-label="Value" value={editing} onChange={(e) => setEditing(e.target.value)} className="min-h-20 text-sm" autoFocus />
           <div className="flex gap-2">
-            <Button size="sm" type="submit" disabled={!editing.trim()}>Save</Button>
-            <Button size="sm" type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+            <Button type="submit" disabled={!editing.trim()}>Save</Button>
+            <Button type="button" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
           </div>
         </form>
       ) : (
@@ -237,23 +237,23 @@ function CellPanel({ view, k, onClose, onMove }: { view: View; k: string; onClos
         <div className="rounded-lg border border-brand/30 bg-brand/5 p-2.5 text-xs">
           <p className="font-medium">A newer AI answer differs</p>
           <p className="mt-1 text-muted-foreground">{valueText(cell.aiValue, col.format as CellFormat)}</p>
-          <Button size="sm" variant="outline" className="mt-2 h-7" onClick={() => act('accept_ai')}>Use the newer answer</Button>
+          <Button variant="outline" className="mt-2 h-7" onClick={() => act('accept_ai')}>Use the newer answer</Button>
         </div>
       )}
       {cell?.note && <p className="text-xs leading-relaxed text-muted-foreground">{cell.note}</p>}
       {done && editing === null && (
         <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" variant={cell.reviewStatus === 'verified' ? 'default' : 'outline'} className="h-7" onClick={() => act(cell.reviewStatus === 'verified' ? 'clear' : 'verify')}>
+          <Button variant={cell.reviewStatus === 'verified' ? 'default' : 'outline'} className="h-7" onClick={() => act(cell.reviewStatus === 'verified' ? 'clear' : 'verify')}>
             <CheckCircleIcon className="size-4" /> {cell.reviewStatus === 'verified' ? 'Verified' : 'Verify'}
           </Button>
-          <Button size="sm" variant={cell.reviewStatus === 'flagged' ? 'default' : 'outline'} className="h-7" onClick={() => act(cell.reviewStatus === 'flagged' ? 'clear' : 'flag')}>
+          <Button variant={cell.reviewStatus === 'flagged' ? 'default' : 'outline'} className="h-7" onClick={() => act(cell.reviewStatus === 'flagged' ? 'clear' : 'flag')}>
             <FlagIcon className="size-4" /> {cell.reviewStatus === 'flagged' ? 'Flagged' : 'Flag'}
           </Button>
-          <Button size="sm" variant="outline" className="h-7" onClick={startEdit}>
+          <Button variant="outline" className="h-7" onClick={startEdit}>
             <PencilSimpleIcon className="size-4" /> Edit
           </Button>
           {cell.edited && (
-            <Button size="sm" variant="ghost" className="h-7" onClick={() => act('revert')}>Back to the AI answer</Button>
+            <Button variant="ghost" className="h-7" onClick={() => act('revert')}>Back to the AI answer</Button>
           )}
         </div>
       )}
@@ -313,7 +313,7 @@ function ColumnEditor({ view, columnKey, onClose }: { view: View; columnKey: str
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <Label htmlFor="col-prompt">Question</Label>
-              <Button type="button" size="sm" variant="ghost" className="h-7 text-muted-foreground" onClick={() => setPrompt(promptFor(label, format))}>
+              <Button type="button" variant="ghost" className="h-7 text-muted-foreground" onClick={() => setPrompt(promptFor(label, format))}>
                 <MagicWandIcon className="size-4" /> Write it for me
               </Button>
             </div>
@@ -447,12 +447,12 @@ export default function ReviewPage() {
         <span className="text-xs text-muted-foreground">
           {view.documents.length} documents × {view.columns.length} columns · {verified} verified · {flagged} flagged
         </span>
-        <Button size="sm" variant="outline" disabled={!!live} onClick={() => setAdding(true)}>
+        <Button variant="outline" disabled={!!live} onClick={() => setAdding(true)}>
           <PlusIcon className="size-4" /> Add column
         </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" variant="outline" disabled={!latest} data-testid="export">
+            <Button variant="outline" disabled={!latest} data-testid="export">
               <DownloadSimpleIcon className="size-4" /> Export <CaretDownIcon className="size-3" />
             </Button>
           </DropdownMenuTrigger>
@@ -477,7 +477,7 @@ export default function ReviewPage() {
           <span className="font-mono text-xs tabular-nums" data-testid="cell-counter">{filled} / {scope.length} cells</span>
           <span className="text-xs text-muted-foreground"><Elapsed from={live.startedAt} to={live.finishedAt} /></span>
           <Link href={`${base}/runs/${live._id}`} className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Run details</Link>
-          <Button size="sm" variant="ghost" className="h-7" onClick={() => cancel({ runId: live._id }).catch((e) => errorToast('Could not cancel', { description: errorText(e) }))}>
+          <Button variant="ghost" className="h-7" onClick={() => cancel({ runId: live._id }).catch((e) => errorToast('Could not cancel', { description: errorText(e) }))}>
             <StopIcon className="size-4" /> Cancel
           </Button>
         </div>

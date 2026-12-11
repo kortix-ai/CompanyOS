@@ -32,7 +32,8 @@ export const DocPageLines = Extension.create<{ title: string; body: string }>({
   name: 'docPageLines',
   // Ahead of the default Enter (split block).
   priority: 200,
-  addOptions: () => ({ title: 'Title', body: 'Start typing' }),
+  // The editor passes both, translated (doc-editor.tsx); empty here so no English default leaks.
+  addOptions: () => ({ title: '', body: '' }),
   addKeyboardShortcuts() {
     return {
       // Tab in the title goes to the first line under it, as a form moves to its next field. Out of

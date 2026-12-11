@@ -87,7 +87,6 @@ export function JumpPopover({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          size="sm"
           className="gap-2 tabular-nums"
           disabled={!bounds}
           aria-label={t('jump.label')}
@@ -119,7 +118,7 @@ export function JumpPopover({
             }}
             className="font-mono"
           />
-          <Button size="sm" onClick={go}>
+          <Button onClick={go}>
             {t('jump.go')}
           </Button>
         </div>

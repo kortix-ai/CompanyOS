@@ -293,7 +293,7 @@ export function SessionAccessNotice({
       <div className="border-border flex flex-wrap items-center gap-2 border-t py-2 pr-2 pl-4">
         <p className="text-muted-foreground min-w-0 flex-1 text-xs text-pretty">{t('onlyThis')}</p>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onDecide(ask, 'deny')}>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => onDecide(ask, 'deny')}>
             {deciding?.askId === ask.id && deciding.decision === 'deny' ? (
               <Loading className="size-4 shrink-0" />
             ) : null}
@@ -301,7 +301,6 @@ export function SessionAccessNotice({
           </Button>
           <Button
             type="button"
-            size="sm"
             className={NEEDS_INPUT_PRIMARY_BUTTON}
             disabled={busy}
             onClick={() => onDecide(ask, 'allow')}

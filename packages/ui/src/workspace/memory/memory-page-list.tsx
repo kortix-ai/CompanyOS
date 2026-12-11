@@ -155,7 +155,7 @@ export function MemoryPageList({
           <MagnifyingGlassIcon />
         </InputGroupSearchIcon>
         <InputGroupSearchInput
-          size="xs"
+          size="sm"
           autoFocus
           placeholder={t('search')}
           aria-label={t('search')}
@@ -177,7 +177,7 @@ export function MemoryPageList({
       <p className="text-muted-foreground text-xs tabular-nums">{t('pageCount', { count: pages.length })}</p>
       <Button
         variant="ghost"
-        size="icon-xs"
+        size="icon"
         aria-label={t('search')}
         className="text-muted-foreground hover:text-foreground"
         onClick={() => setSearchOpen(true)}
@@ -275,8 +275,7 @@ function MemoryPageGroup({
       <DisclosureTrigger>
         <Button
           variant="ghost"
-          size="sm"
-          className="text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-ring duration-fast h-8 w-full justify-between gap-2 px-2 text-left text-xs font-normal transition-colors focus-visible:ring-2 has-[>svg]:px-2"
+          className="text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-ring duration-fast w-full justify-between gap-2 px-2 text-left text-xs font-normal transition-colors focus-visible:ring-2 has-[>svg]:px-2"
         >
           <span className="min-w-0 truncate">{label}</span>
           <CaretRightIcon
@@ -336,7 +335,7 @@ function SearchResults({
         size="sm"
         title={t('searchError')}
         action={
-          <Button variant="outline" size="sm" onClick={() => search.refetch()}>
+          <Button variant="outline" onClick={() => search.refetch()}>
             {t('retry')}
           </Button>
         }

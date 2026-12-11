@@ -48,7 +48,7 @@ export function TurnSourcesButton({ turnId, sources }: { turnId: string; sources
     return (
       <Popover>
         <PopoverTrigger asChild>
-          <Button variant="ghost" size="xs" className={BUTTON}>
+          <Button variant="ghost" className={BUTTON}>
             {face}
           </Button>
         </PopoverTrigger>
@@ -65,7 +65,6 @@ export function TurnSourcesButton({ turnId, sources }: { turnId: string; sources
   return (
     <Button
       variant="ghost"
-      size="xs"
       aria-pressed={open}
       data-testid="turn-sources"
       onClick={() => (open ? panel.closeDetail() : panel.openDetail(sourcesDetail(key, t('sourcesTitle'), sources)))}

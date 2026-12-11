@@ -103,6 +103,91 @@ const PROVIDER_ICON_MAP: Record<string, { icon: string; fallback: string }> = {
 const CATALOG_PROVIDER_IDS = new Set(CATALOG_PROVIDER_ENV.map((provider) => provider.id));
 
 /**
+ * Provider id → the official colour logo, served by apps/web at
+ * `/provider-icons/color/<file>.svg` (from `@lobehub/icons-static-svg` 1.107.0, MIT).
+ * Only a provider whose brand has a colour mark is here: OpenAI, Anthropic, xAI,
+ * Vercel, Groq and the rest publish a one-colour mark and keep it.
+ */
+export const PROVIDER_COLOR_ICON: Record<string, string> = {
+  'aihubmix': 'aihubmix',
+  'alibaba': 'alibaba',
+  'alibaba-cn': 'alibaba',
+  'alibaba-coding-plan': 'alibaba',
+  'alibaba-coding-plan-cn': 'alibaba',
+  'alibaba-token-plan': 'alibaba',
+  'alibaba-token-plan-cn': 'alibaba',
+  'amazon-bedrock': 'bedrock',
+  'arcee': 'arcee',
+  'azure': 'azure',
+  'azure-cognitive-services': 'azure',
+  'bedrock': 'bedrock',
+  'cerebras': 'cerebras',
+  'claude-agent': 'claude',
+  'cloudflare': 'workersai',
+  'cloudflare-ai-gateway': 'cloudflare',
+  'cloudflare-workers-ai': 'workersai',
+  'cohere': 'cohere',
+  'cohere-platform': 'cohere',
+  'crusoe': 'crusoe',
+  'deepinfra': 'deepinfra',
+  'deepseek': 'deepseek',
+  'empiriolabs': 'empiriolabs',
+  'firepass': 'fireworks',
+  'fireworks': 'fireworks',
+  'fireworks-ai': 'fireworks',
+  'google': 'gemini',
+  'google-vertex': 'vertexai',
+  'greenpt': 'greenpt',
+  'huggingface': 'huggingface',
+  'inceptron': 'inceptron',
+  'kimi-code-plan-cn': 'kimi',
+  'kimi-code-plan-global': 'kimi',
+  'kimi-for-coding': 'kimi',
+  'llama': 'meta',
+  'longcat': 'longcat',
+  'meta': 'meta',
+  'minimax': 'minimax',
+  'minimax-cn': 'minimax',
+  'minimax-cn-coding-plan': 'minimax',
+  'minimax-coding-plan': 'minimax',
+  'mistral': 'mistral',
+  'modelscope': 'modelscope',
+  'morph': 'morph',
+  'novita-ai': 'novita',
+  'nvidia': 'nvidia',
+  'perplexity': 'perplexity',
+  'perplexity-agent': 'perplexity',
+  'poe': 'poe',
+  'poolside': 'poolside',
+  'qiniu-ai': 'qiniu',
+  'sakana': 'sakana',
+  'sambanova': 'sambanova',
+  'sensenova': 'sensenova',
+  'siliconflow': 'siliconcloud',
+  'siliconflow-cn': 'siliconcloud',
+  'stepfun': 'stepfun',
+  'stepfun-ai': 'stepfun',
+  'stepfun-ai-step-plan': 'stepfun',
+  'stepfun-step-plan': 'stepfun',
+  'submodel': 'submodel',
+  'tencent-coding-plan': 'tencent',
+  'tencent-token-plan': 'tencent',
+  'togetherai': 'together',
+  'upstage': 'upstage',
+  'venice': 'venice',
+  'volcengine': 'volcengine',
+  'volcengine-coding-plan': 'volcengine',
+  'wandb': 'wandb',
+  'zhipuai': 'zhipu',
+  'zhipuai-coding-plan': 'zhipu',
+};
+
+/** True when `src` is a colour logo: it keeps its colours in both themes (no `dark:invert`). */
+export function isColorProviderIcon(src: string | undefined): boolean {
+  return !!src && src.includes('/provider-icons/color/');
+}
+
+/**
  * Resolve a provider id to its logo, or `undefined` when there is none (the
  * caller falls back to monochrome initials). Keyed on the VERBATIM models.dev
  * provider ids so live-catalog entries resolve — see the icon-map notes above
@@ -116,6 +201,9 @@ export function providerIconSrc(providerID: string, baseUrl?: string): string | 
   // Drawn in code (ProviderLogo), never fetched: models.dev has no Platinum logo
   // and answers with its generic sparkles mark.
   if (providerID === 'platinum') return undefined;
+  // The host serves the colour logos with its own copies; models.dev has only one-colour marks.
+  const color = PROVIDER_COLOR_ICON[providerID];
+  if (color && baseUrl !== undefined) return `${baseUrl}/color/${color}.svg`;
   const icon = PROVIDER_ICON_MAP[providerID]?.icon;
   if (icon) return baseUrl === undefined ? `https://models.dev/logos/${icon}.svg` : `${baseUrl}/${icon}.svg`;
   if (CATALOG_PROVIDER_IDS.has(providerID)) return `https://models.dev/logos/${providerID}.svg`;
@@ -257,7 +345,7 @@ export function ProviderLogo({
             // Inline, the mark IS the box: a caller that sizes the box sizes
             // the logo, so every provider matches a star or a Kortix mark.
             size === 'xs' && 'size-full',
-            !light && 'dark:invert',
+            !light && !isColorProviderIcon(src) && 'dark:invert',
           )}
         />
       ) : (

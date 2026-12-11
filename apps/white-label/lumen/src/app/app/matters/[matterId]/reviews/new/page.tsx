@@ -59,10 +59,10 @@ export default function NewReviewPage() {
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-medium">Columns</h2>
               <div className="flex gap-1">
-                <Button type="button" size="sm" variant="ghost" onClick={() => { setColumns(PRESET_COLUMNS.map((c) => ({ ...c }))); setTitle('Commercial contract basics'); }}>
+                <Button type="button" variant="ghost" onClick={() => { setColumns(PRESET_COLUMNS.map((c) => ({ ...c }))); setTitle('Commercial contract basics'); }}>
                   Commercial preset
                 </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => setColumns([blankColumn(new Set())])}>
+                <Button type="button" variant="ghost" onClick={() => setColumns([blankColumn(new Set())])}>
                   Start blank
                 </Button>
               </div>

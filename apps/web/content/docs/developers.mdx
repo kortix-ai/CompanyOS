@@ -1035,6 +1035,7 @@ Each row still validates. `kortix validate --fix` writes the replacement with th
 | `agent-mode-primary` | `mode: primary` | `primary: true` |
 | `agent-mode` | Any other agent `mode` | Delete the line; every agent can be started. |
 | `agent-hidden` | An agent’s `hidden` | Delete the line; only `primary: true` shows an agent up front. |
+| `agent-subagents` | An agent's `subagents` list | Delete the line; an agent may call any agent. A person limits which ones under Call other agents on the agent's Kortix page. |
 | `agent-disable` | `disable: true` | `enabled: false` |
 | `agent-env` | An agent's `env` | `secrets` |
 | `agent-kortix-cli` | `kortix_cli` | `kortix_permissions` |
@@ -1131,7 +1132,6 @@ agents:
         "git push *": ask
     tools: "*"
     skills: [refund-policy, kortix-cli]
-    subagents: [researcher]
     commands: "*"
     extensions: [web-access]
     connectors: [helpdesk]
@@ -1181,8 +1181,8 @@ export default {
 ✓  kortix.yaml is valid
 
 What each agent enables:
-  support  skills=[refund-policy, kortix-cli]  subagents=[researcher]  commands=[all]  extensions=[web-access]  connectors=[helpdesk]  secrets=[HELPDESK_TOKEN]
-  researcher  skills=[none (default-deny)]  subagents=[none (default-deny)]  commands=[none (default-deny)]  extensions=[none (default-deny)]  connectors=[helpdesk]  secrets=[none (default-deny)]
+  support  skills=[refund-policy, kortix-cli]  commands=[all]  extensions=[web-access]  connectors=[helpdesk]  secrets=[HELPDESK_TOKEN]
+  researcher  skills=[none (default-deny)]  commands=[none (default-deny)]  extensions=[none (default-deny)]  connectors=[helpdesk]  secrets=[none (default-deny)]
 ```
 
 ### Registries and grants
@@ -1198,13 +1198,12 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `connectors`: apps and APIs | `connectors`, `policy_sets` |
 | `env`: secret names | `secrets` |
 | `apps`: Apps | `apps` |
-| `agents`: other agents | `subagents` |
 
 - **A grant** is `"*"` (every name), `none` (or `""`), or a list of names. Quote the `*`: a bare `*` is a YAML alias, and `kortix validate` prints the quoted line. `all` is the accepted alias of `"*"`, and a list that contains `"*"` is every name too.
-- **Omitted means none.** An omitted `skills`, `subagents`, `commands`, `extensions`, `connectors`, `secrets`, `apps` or `kortix_permissions` grants nothing.
+- **Omitted means none.** An omitted `skills`, `commands`, `extensions`, `connectors`, `secrets`, `apps` or `kortix_permissions` grants nothing.
 - **Three keys are open by default:** `tools` is `"*"` (`kortix validate` warns when an agent omits it), `permission` is `allow`, and `codemode` is `on`.
 - **No session gets a checkout.** `/workspace` starts empty. An agent that reads or changes the repository runs `kortix workspaces clone`, and needs `project.gitops.read` in `kortix_permissions`.
-- **Names must exist.** A listed skill, command, extension, subagent or tool that is not registered or built in is an error.
+- **Names must exist.** A listed skill, command, extension or tool that is not registered or built in is an error.
 - **`secrets` reaches the sandbox.** A granted secret is an environment variable or a network-enforced secret in the agent's sandbox. A network-enforced secret reaches an agent whose `secrets` list names it; `secrets: all` withholds it. My Kortix is the exception: it receives every secret its person can use, network-enforced ones included. Model logins, connector and git credentials stay with Kortix services: the agent's model and connector settings decide their use.
 - **Built in, with no entry.** The Kortix skills: `kortix-cli`, `kortix-memory` and the other `kortix-*` skills. The Kortix tools: `web_search`, `image_search`, `image_gen`, `scrape_webpage`, `show`. See [Kortix tools](/docs/developers#kortix-tools). The built-in tools: `bash`, `read`, `write`, `edit`, `glob`, `grep`, `question`, `task`. An agent loads a Kortix skill only when its `skills` grant names it or is `"*"`.
 - **My Kortix runs only when the file turns it on.** `builtin_agents: { my_kortix: true }` turns it on, and the starter sets it. No key, `false`, or a file Kortix cannot read leaves it off. With it off, a request for the agent `mykortix` returns `409 builtin_agent_disabled`.
@@ -1227,7 +1226,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `project` | map | — | `name`: the project's name. A push that changes it renames the project, and a rename in Kortix commits it here. `description`: text for people who read the repository. |
 | `env` | map | — | The secret names the project expects. Values live in Secrets, never in this file. See [env keys](#env-keys). |
 | `environments` | map | — | The machines agents work on: name → image, size, network, repos, setup. An agent picks one with `environment`. See [environments keys](#environments-keys). |
-| `default_environment` | string | — | The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. |
+| `default_environment` | string | — | The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`. |
 | `triggers` | list | — | Schedules, webhooks and App events that start agent work. See [triggers keys](#triggers-keys) and [Triggers](/docs/guide#triggers). |
 | `connectors` | list | — | Apps and APIs agents can call. See [connectors keys](#connectors-keys) and [Connectors](/docs/guide#connectors). |
 | `apps` | map | — | App slug → App block. See [apps keys](#apps-keys). |
@@ -1257,7 +1256,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `steps` | integer, 1 or more | no limit | Model requests in one run. The request that reaches the limit gets no tools, so the model answers. |
 | `color` | string or `primary`, `secondary`, `accent`, `success`, `warning`, `error`, `info` | — | Accepted. Sessions do not use it. |
 | `options` | map | — | Accepted. Sessions do not use it. |
-| `permission` | `ask`, `allow`, `deny` or map | `allow` | Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`"*"` and `all` also mean `allow`). `skill` and `task` belong to `skills` and `subagents`. See [Permission rules](#permission-rules). |
+| `permission` | `ask`, `allow`, `deny` or map | `allow` | Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`"*"` and `all` also mean `allow`). `skill` belongs to `skills`; `task` is an error: which agents an agent calls is a rule on its Kortix page. See [Permission rules](#permission-rules). |
 | `prompt` | string | — | The system prompt. Set `prompt` or `prompt_file`, not both. Not with `run`. |
 | `prompt_file` | string | — | A repository path to a `.md` file. The file is the system prompt. A leading `---` frontmatter block is dropped, so an agent file another tool reads (`.claude/agents/<name>.md`) works as is. |
 | `run` | string | — | A program agent: the shell command (`bash -c`) each turn runs instead of a model, once, in the session's sandbox. It runs in the first `repos` path of the agent's environment (else `/workspace`), after its `setup` is done, with the agent's secrets, `KORTIX_TOKEN` and `KORTIX_API_URL` (pass them to `createKortix` from `@kortix/sdk` to act as the agent). Input: the message on stdin, and `{ version, session_id, agent, prompt }` as JSON in the file `$KORTIX_EVENT_PATH`. A trigger that omits `prompt` sends its whole payload as JSON, with its `run.payload` merged in. Reply: stdout, rendered as Markdown (first 256 KiB). A non-zero exit fails the turn with the end of stderr, and the run is not retried. A run past `timeout` (default `30m`) is stopped. Stop ends the command's process group. Excludes `model`, `prompt` and `prompt_file`; model keys have no effect. Needs the `program_agents` feature. |
@@ -1267,7 +1266,6 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `context` | `record`, `summary` | `record` | What happens when the session's context fills. `record`: the agent continues at once in a fresh context and searches the session's full record, word for word, when it needs a detail; nothing is summarized. `summary`: a model call writes a summary of the conversation and the agent continues from it. |
 | `tools` | grant | `"*"` | The tools the agent may call: built-in tools, Kortix tools and registered tools. `"*"` (quoted; `all` is its alias) is every tool, `none` is none. A list allows only those. `{ exclude: [bash] }` allows every tool but those. |
 | `skills` | grant or map | — | Registered skills and Kortix skills the agent may load. `{ exclude: [...] }` grants every one but those. "*" (every name; alias `all`), "none" (default), a list of names, or `{ exclude: [names] }` for every name but those. |
-| `subagents` | grant | `none` | Agents this agent may start with the `agent` tool (alias `task`): declared, enabled, and not itself. A subagent cannot start another subagent. |
 | `commands` | grant | `none` | Registered commands the agent runs. |
 | `extensions` | grant or map | — | Registered extensions that a session of the agent loads. `{ exclude: [...] }` grants every one but those. "*" (every name; alias `all`), "none" (default), a list of names, or `{ exclude: [names] }` for every name but those. |
 | `connectors` | grant | `none` | Connector slugs the agent may call. |
@@ -1474,7 +1472,7 @@ permission:
 - **A line that does not parse** (an open quote or bracket) asks when the first word of a restricted glob appears in the line. Otherwise `"*"` decides.
 - **Path globs** match the file, relative to `/workspace`. A path outside `/workspace` also answers to `external_directory`. A path rule does not govern `bash`.
 - **Precedence.** The most specific matching rule wins, whatever the key order. The longest pattern is the most specific.
-- `permission.skill` and `permission.task` are errors. Use `skills` and `subagents`.
+- `permission.skill` and `permission.task` are errors. Use `skills`; which agents an agent calls is a [rule on its Kortix page](/docs/developers#what-an-agent-may-do-to-other-agents).
 
 ### Connector rules and approvals
 
@@ -1541,6 +1539,23 @@ A session picks its image in this order:
 - `default` is reserved: the Kortix image with open internet. `environment: default` pins an agent to it.
 - An agent may name a sandbox template made in the dashboard: `kortix validate` warns, because the file cannot see it.
 - Changing `environments`, `default_environment` or an agent's `environment` needs `workspace.sandbox.write`, by change request and by the agent editor alike.
+
+#### Resize a session's computer
+
+An environment sets the size every session starts at. One session can get another size while it runs, for a build or a test that needs more memory:
+
+```bash
+kortix sessions resize <session-id> --memory 16 --cpu 8   # inside a session, the ID defaults to that session
+```
+
+The API call is `POST /v1/workspaces/:id/sessions/:sessionId/resize` with `{ "cpu": 8, "memory": 16, "disk": 40 }` (memory and disk in GB, at least one field). The SDK verb is `kortix.session(workspaceId, sessionId).resize({ memory: 16 })`.
+
+- A running computer restarts at the new size: `202 { size, restarting: true }`. The files in `/workspace` and the drives are kept. Running processes stop. A turn that was running gets one message after the restart, and the agent continues the task.
+- A session with no computer keeps the size for its next one: `200 { size, restarted: false }`. The same size answers `200` and restarts nothing.
+- The disk only grows (`400 disk_shrink_unsupported`). A computer is at most 16 vCPU, 32 GB memory and 100 GB disk (`400 session_size_over_max`).
+- A person with write access to the session (its owner or a workspace manager) resizes it up to that maximum.
+- The agent inside a session resizes only its own session (`403 session_token_other_session`), up to 8 vCPU, 16 GB and 100 GB, or the default environment's size when that is larger (`403 session_size_over_cap`). Past that, a person resizes it.
+- Billing follows the size: the compute after the restart is billed at the new size.
 
 #### Network
 
@@ -1615,7 +1630,27 @@ triggers:
 4. Imports nest up to 8 levels and 200 files. A cycle is an error. A file reached twice merges once.
 5. One name, one file. A trigger slug, connector slug, agent name, App slug, skill, tool, command or extension declared in two files is an error that names both files.
 6. Entries merge in order: the importing file first, then its imports as listed.
-7. A Kortix edit to an entry rewrites the file that declares it. A new entry goes to `kortix.yaml`.
+7. A Kortix edit to an entry rewrites the file that declares it. A new entry goes to `kortix.yaml`. A string of more than one line, such as a prompt, is saved as a literal block (`prompt: |`): each line as typed, no line folded.
+8. One file per agent: a file at `agents/<name>.yaml` (or `.yml`), beside `kortix.yaml`, holds one agent keyed `<name>` and no other key. The file is the whole agent, its prompt and its permission lines included. A file that breaks this rule gets a warning that names the file and the fix. Agents in `kortix.yaml` stay valid.
+
+```yaml
+# kortix.yaml
+default_agent: reviewer
+imports:
+  - agents/
+```
+
+```yaml
+# agents/reviewer.yaml
+agents:
+  reviewer:
+    prompt: |
+      You review pull requests.
+
+      Comment on each problem you find.
+    kortix_permissions: [workspace.gitops.read]
+    tools: "*"
+```
 
 A broken import fails the whole manifest:
 
@@ -1641,13 +1676,13 @@ Kortix maintains five tools. Every workspace registers all five with no entry. E
 
 - **See what a session gets:** run `kortix tools ls`. It reads `./kortix.yaml` and its imports. With no local `kortix.yaml` (a session with no checkout), or with `--workspace <id>` or `--ref <branch>`, it reads them from the workspace repository, as `kortix files cat kortix.yaml` does. `--json` names the `source`: `local` or `workspace`.
 - **Own a Kortix tool:** `kortix tools eject <name>` writes the source the sandbox runs to `tools/<name>.ts` and points the tool at it. The copy imports only `node:*` modules. `web_search`, `image_search`, and `scrape_webpage` call the Kortix API with `KORTIX_API_URL` and `KORTIX_TOKEN` from `context.env`. `image_gen` calls the Kortix LLM gateway with `KORTIX_LLM_BASE_URL` and `KORTIX_TOKEN`. `show` works on files in the workspace checkout.
-- **With the EU data boundary on:** `web_search` runs on Staan, in the EU: at most 10 results, no short answer and no images. `scrape_webpage` reads HTML and text pages from the Kortix API, in the EU, without running JavaScript. `image_search` answers `403` `data_boundary`. Until January 13, 2027, `web_search` answers `403` `data_boundary` too.
-- **`memory` is not a Kortix tool.** A `kortix.yaml` that names `memory` in an agent's `tools` gets a warning and the name does nothing; `kortix validate --fix` deletes it. A workspace that registers its own `tools.memory` module keeps it. Agents edit `memory/` with `read`, `write` and `edit`. My Kortix remembers each person with [`kortix_memory`](#my-kortix-memory).
+- **With the EU data boundary on:** `web_search` and `image_search` answer `403` `data_boundary`: no search service in the EU is set up yet. `scrape_webpage` reads HTML and text pages from the Kortix API, in the EU, without running JavaScript.
+- **`memory` is not a Kortix tool.** A `kortix.yaml` that names `memory` in an agent's `tools` gets a warning and the name does nothing; `kortix validate --fix` deletes it. A workspace that registers its own `tools.memory` module keeps it. Agents edit `memory/` with `read`, `write` and `edit`. My Kortix remembers each person with [`kortix memory.me.agent.*`](#my-kortix-memory).
 - **`context.turnId`** is optional in the `context` that a tool's `execute(args, context)` receives. It is the turn the call belongs to, the same for every call of one turn, including calls from a `codemode` script or a subagent. `context.signal` can differ per call. Key a per-turn limit on `turnId`.
 
-### My Kortix tools
+### Platform tools
 
-My Kortix, the built-in agent, has nine more tools. Eight run the in-sandbox `kortix` CLI with `--json`; `kortix_memory` calls the API. Each returns one JSON object: a `card` the web app shows in the session, `data` for the model, and an `error` when Kortix refused or the command failed. The contract is `@kortix/api-contract/kortix-tool-card`. The tools load only when a compiled config names them in `kortix_tools`. The platform's My Kortix config names them; a workspace's own agents do not get them.
+My Kortix and every other agent reach the platform with the in-sandbox `kortix` CLI through `bash`. Eight platform tools wrap that CLI for a compiled config that names them in `kortix_tools`; no built-in agent does. Each runs the CLI with `--json` and returns one JSON object: a `card` the web app shows in the session, `data` for the model, and an `error` when Kortix refused or the command failed. The contract is `@kortix/api-contract/kortix-tool-card`.
 
 | Tool | Actions | CLI it runs |
 | --- | --- | --- |
@@ -1659,7 +1694,6 @@ My Kortix, the built-in agent, has nine more tools. Eight run the in-sandbox `ko
 | `kortix_access` | `me`, `who_can_grant` | `kortix whoami`, `kortix access ls` |
 | `kortix_usage` | `summary`, `top_sessions` | `kortix billing costs` |
 | `kortix_change_requests` | `list`, `get`, `merge`, `close` | `kortix cr ls --limit --cursor`, `cr show`, `cr diff`, `cr merge`, `cr close` |
-| `kortix_memory` | `list`, `view`, `save`, `delete` | No CLI: `/v1/workspaces/:id/memory/me/agent/mykortix`. See [My Kortix memory](#my-kortix-memory). |
 
 - **`kortix_schedules`.** `follow_up`, `wake_on`, `list`, `create`, `pause`, `resume`, `remove` and `run_now` change runtime rows that apply at once, with no change to the workspace files. `automate` writes a standing trigger to `kortix.yaml` on the default branch, for a schedule, a webhook, a connector event or an App event. `test` runs it with a sample payload and fires nothing. `run_now` waits up to 2.5 minutes for the run it starts and returns the outcome and what the run's session answered. With `ids` (up to 8), it starts every run first and waits for all of them in one window. `runs` lists the recent runs, with the last answer of the three newest.
 - **`kortix_change_requests` `list`** returns one page, newest first: `limit` (default 50, at most 100) and `cursor`. `data` has `count`, `truncated` and `next_cursor`; pass `next_cursor` back as `cursor` for the next page. A page also stops before its rows pass 36 KB, so the output is always whole JSON.
@@ -1672,11 +1706,11 @@ My Kortix, the built-in agent, has nine more tools. Eight run the in-sandbox `ko
 
 #### My Kortix memory
 
-`kortix_memory` is what My Kortix remembers about the person it talks to, across every session with them in the workspace. It is on by default for My Kortix only: a workspace's own agents never get it.
+What My Kortix remembers about the person it talks to, across every session with them in the workspace. Only My Kortix may use it: the API refuses another agent's session (`403 my_kortix_only`).
 
 - **Storage.** One Markdown file per fact in the person's own folder, `/Users/<person>/Memory/mykortix/<name>.md`. Nothing is stored anywhere else. There is no screen for it: the person asks My Kortix what it remembers, to change a page, or to forget one. Another member never sees them.
 - **A page.** Front-matter `name` (a lower-case slug, at most 64 characters), `description` (one line, at most 200 characters, read to decide relevance) and `type`, then `# Title` and the fact (at most 16,384 bytes). Types: `user` (who they are), `feedback` (how they want the work done), `project` (what they work on), `reference` (where something is). A `feedback` or `project` page ends with **Why:** and **How to apply:** lines. `[[other-name]]` links a related page. A file the person writes in the folder without `name` is named after its file.
-- **Actions.** `list` (the index), `view` (`name`), `save` (`name`, `type`, `description`, `body`, optional `title`), `delete` (`name`). `save` replaces the page with that name or creates it, so one fact is never saved twice. A name that is not a slug is refused before any request. A key or a password is refused (`422 secret_detected`). At most 200 pages per person (`409 memory_full`). The card says `Remembered: …`, `Updated: …` or `Forgot: …`.
+- **Commands.** My Kortix runs them in `bash`: `kortix memory.me.agent.get --agent mykortix` (the index), `kortix memory.me.agent.pages.get --agent mykortix --name <name>`, `kortix memory.me.agent.pages.set --agent mykortix --name <name> --body -` (JSON `type`, `description`, `body`, optional `title`), `kortix memory.me.agent.pages.delete --agent mykortix --name <name>`. They call `/v1/workspaces/:id/memory/me/agent/mykortix[/pages/:name]`. `set` replaces the page with that name or creates it, so one fact is never saved twice. A name that is not a slug is refused (`400 invalid_input`). A key or a password is refused (`422 secret_detected`). At most 200 pages per person (`409 memory_full`).
 - **Recall.** Every My Kortix turn starts with the index of the session owner's pages, one `- [Title](name.md) — description` line each, at most 8,000 characters, appended to the turn's system prompt. It needs Drive, not channels. Another member who prompts the session gets no index.
 - **No Drive.** On a deployment without Drive storage, every action answers `403 feature_disabled`, and the tool says: "Memory lives in Files, and Files is off in this workspace. Ask a workspace admin to turn Files on."
 - **API.** `GET /v1/workspaces/:id/memory/me/agent/mykortix` (the index), `GET`, `PUT` and `DELETE …/pages/:name`. The caller is the person with their login, or their My Kortix session with its session token (the token's `on_behalf_of` person). Any other session token gets `403 my_kortix_only`. The shapes are `MyKortixMemory*` in `@kortix/api-contract/memory`.
@@ -1817,6 +1851,7 @@ A session shapes each child to its job in the call. Nothing is saved to the work
 - **Model.** A `provider/model` ref. A gateway model is `kortix/<id>`; a Claude subscription model is `claude-agent/<id>`. My Kortix lists the workspace's models with `kortix_agents` `models`: each row has the exact `id`, the name, `fast` (from the model name), `reasoning` and `images` when they apply, and the context size. Another agent reads the same catalog with `kortix models ls --json`, by wire id: prefix a gateway id with `kortix/`. With no `model`, the child runs on its agent's model, else on the caller's. Use a fast model for bulk and parallel work and the strongest reasoning model for synthesis and judgment.
 - **Tools.** `tools` is a list of tool names. The child keeps only the names its agent has: a name it lacks is dropped, never added. When the caller's own tools are narrowed, the child also gets only names the caller has (`childToolAllowlist`). No `tools`: the child keeps its agent's tools, inside the caller's when those are narrowed. A read-only researcher gets `["read", "grep", "glob"]`, without `edit`, `write` or `bash`.
 - **Access.** A child that names no workspace agent (an inline agent, `general`, `explore`, a fork) runs as its caller's own agent, My Kortix included. Its grant, connectors, secrets, computer type and originating channel are the caller's, never another agent's: a colleague of a session Slack started reads and posts in that Slack thread. An inline agent's `instructions` are its whole system prompt, in place of its agent's (at most 4,096 characters in a separate session). A child of My Kortix has My Kortix's access: no project connector, secret or checkout. Work that needs one goes to the workspace agent that has it, by `subagent_type`, or to a colleague that lists exactly what it needs: `agent: { instructions, connectors: ["gmail"], secrets: ["STRIPE_KEY"] }`. A person allows that exact list first. Until then the create answers 409 `COLLEAGUE_ACCESS_APPROVAL_REQUIRED`, starts nothing, and an ask of kind `access` waits in the chat and in Review (`GET /workspaces/:id/asks`, decided with `POST …/asks/access:<id>/answer` `{ decision: "allow" | "deny" }`). Only a person decides it: the session's own token gets 403 `ASK_REQUIRES_HUMAN`. My Kortix hears the decision as a new message; after an allow, its next start with the same list uses the allow once, and that colleague holds the list on every turn and as env vars. A member allows only connectors and secrets some enabled agent already has; anything else needs a workspace manager (403 `COLLEAGUE_ACCESS_NEEDS_MANAGER`).
+- **Whom it may call.** `subagent_type` names any agent of the workspace. Another agent runs in its own session, with its own config and access; the caller's box holds only its own agent's config. Whether the caller may call it is the [agent boundary](/docs/developers#what-an-agent-may-do-to-other-agents): a refusal is `403 agent_boundary`, and the `agent` tool, the CLI and the API answer the same.
 - **Extensions.** The inline spec has no extensions option. A child has the extensions that its agent's grant gives it.
 - **A new tool or extension** is a change to the workspace files: `tools/<name>.ts`, or `extensions/<name>.ts` or a pinned npm package, registered in `kortix.yaml` (see [tools entries](#tools-entries) and [extensions entries](#extensions-entries)). An agent with the repository writes it and opens a change request. After the merge, every agent whose grant lists it can use it. My Kortix has no checkout: it hands this work to such an agent.
 
@@ -1828,7 +1863,7 @@ A session shapes each child to its job in the call. Nothing is saved to the work
 - **Input.** `{ to, message, summary?, notify_when_idle?, type?, approve?, project_id? }` (`PeerMessageSendBody`). `summary` is the one-line preview. `project_id` resolves `to` in another workspace.
 - **Delivery.** The receiver reads the message at its next step during a turn. An idle receiver starts a new turn with it. The text starts with a header such as `[message from reviewer · session 3f2a1b9c · #m_7Kq2]` and ends with a note that it comes from another session. `peerMessagePromptText` and `parsePeerMessagePrompt` in `@kortix/shared` write and read that text. The web app shows it as one **Message from @reviewer** line, not as a turn the person typed.
 - **No authority.** A message from another session is a request, never an approval. It cannot answer a permission prompt or a question for the person, and it cannot change settings.
-- **Who may send.** A session may message a session only when its person may prompt that session. A refusal is a result, never a silent drop.
+- **Who may send.** A session may message a session only when its person may prompt that session, and its agent may call that session's agent ([agent boundary](/docs/developers#what-an-agent-may-do-to-other-agents)); `parent` is always allowed. A refusal is a result, never a silent drop.
 - **Results.** `delivered`, `held` (waits for the receiver's person), `refused` (the receiver refuses messages, or the sender may not prompt it), `denied` (the person declined a held message), `expired` (nobody approved a held message in 5 minutes), `dropped` (the same text to the same session within 60 s). Each result carries a `note`, for example `Not sent: reviewer refuses messages.`
 - **Idle notice.** `notify_when_idle: true` sends one notice back to the sender when the receiver's turn ends. When the receiver is already idle, the notice comes at once. A watch lapses after 12 hours.
 - **`list_agents`.** `scope: "mine"` (default) lists the parent, the children, the lead and the teammates. `scope: "project"` lists every live session of the workspace. Another workspace needs an explicit `project_id`. Each row (`ReachableAgent`) has `handle`, `session_id`, `short_id`, `relation` (`self`, `parent`, `child`, `lead`, `teammate`, `session`), `state`, `inbound` and `can_receive`.
@@ -2519,6 +2554,7 @@ The commands below are `kortix sessions <subcommand>`. `kortix sessions --help` 
 | `stop <session_id>` | Stop the sandbox. The files in `/workspace` and `/drives` are kept. |
 | `start <session_id>` | Wake the session. `--wait` blocks until it is ready. |
 | `restart <session_id>` | Stop and start the sandbox. When the session has no sandbox, boot a new one from the session's branch. |
+| `resize [<session_id>] --memory <gb> --cpu <n> --disk <gb>` | Give the session's computer another size. A running computer restarts at it; `/workspace` is kept. Without an ID inside a session, it resizes that session. See [Resize a session's computer](#resize-a-sessions-computer). |
 | `recover <session_id>` | Continue a lost session in a new sandbox, from the session's branch and its saved conversation. `start` prints this command when the sandbox is lost. |
 | `reload <session_id>` | Pull the repository and load the base branch's agent config into the running sandbox. It refuses during a turn unless you pass `--force`. `--status` only reports whether the session is behind. |
 | `model <session_id> <model-id>` | Change the model. A running sandbox restarts its agent runtime, which ends the current turn. |
@@ -2802,6 +2838,39 @@ authorization engine.
    whatever its grant: `403 agent_human_only_action`.
 5. **Support access.** A Kortix operator acting as your workspace never writes
    IAM and never deletes the workspace.
+6. **Agent boundary.** An agent changes its own config and calls other agents
+   only as its Kortix page allows: `403 agent_boundary`. See
+   [What an agent may do to other agents](/docs/developers#what-an-agent-may-do-to-other-agents).
+
+#### What an agent may do to other agents
+
+Each agent is its own actor. A person sets what it may do to other agents on
+the agent's Kortix page (Agents → the agent → Kortix). The API, the CLI, the
+`kortix` connector, the `agent` tool, `git push` and change-request merges
+read the same rules. A refusal is `403` with `code: "agent_boundary"`.
+
+| Setting | Rule key | Default | Covers |
+| --- | --- | --- | --- |
+| Configure itself | `@self` | Allow | Its own config, scope, triggers, granted secrets, and skills only it holds |
+| Configure other agents | `@agents`, `@agents.<name>` | Block | Another agent's config, scope, triggers and secret grants; a skill, tool, extension or command another agent also holds; the default agent; any commit to the default branch; any write to the config head |
+| Call other agents | `@call`, `@call.<name>` | Allow, or Block for a session with no person behind it | Start, prompt, wake, restart or switch a session of another agent; fire its trigger; emit an event; start a goal or an eval job that runs it |
+
+- Each setting is Allow, Ask (a person approves the one call) or Block. A
+  rule for one agent by name decides before the rule for every agent.
+- An agent always calls itself. A called agent runs with its own access,
+  never its caller's.
+- With a person behind the session, that person's own right to run the
+  called agent also applies: `403 agent_not_accessible`.
+- A session with no person behind it (a trigger run) calls another agent only
+  where a person set Allow or Ask for it.
+- A `kortix.` rule in kortix.yaml `policies:` (`kortix.@call: block`) only
+  tightens: an agent may edit kortix.yaml, so the file never loosens these.
+- A change request that changes another agent's config, or config no agent
+  owns (the root `AGENTS.md` or `CLAUDE.md`, the fixed config folders, a file
+  the manifest references, a local tool's code), is merged by a person, or by
+  an agent allowed to configure other agents.
+- `agents.<name>.subagents` in kortix.yaml is deprecated and grants nothing.
+  `kortix validate --fix` deletes it.
 
 `POST /v1/accounts/tokens` is deprecated for new automation keys. It stays
 for the CLI login and for CLIs released before workspace keys. Mint automation

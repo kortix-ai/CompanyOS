@@ -138,7 +138,7 @@ function ViewAll({ href }: { href: string | null }) {
   if (!href) return null;
   return (
     <div className="flex justify-end">
-      <Button asChild size="sm" variant="ghost">
+      <Button asChild variant="ghost">
         <Link href={href}>{t('viewAll')}</Link>
       </Button>
     </div>
@@ -188,7 +188,7 @@ function Failed({ onRetry }: { onRetry: () => void }) {
       size="sm"
       title={t('loadError')}
       action={
-        <Button size="sm" variant="outline" onClick={onRetry}>
+        <Button variant="outline" onClick={onRetry}>
           {t('retry')}
         </Button>
       }
@@ -428,7 +428,7 @@ export function ArtifactTab({ projectId, artifactId, missingAction }: { projectI
       <div className="border-border flex shrink-0 items-center gap-2 border-b px-5 py-1.5">
         <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{artifact.data.title}</span>
         {href ? (
-          <Button asChild size="sm" variant="ghost">
+          <Button asChild variant="ghost">
             <Link href={`${href}/${artifact.data.artifact_id}`}>
               <ArrowSquareOutIcon />
               {t('openArtifact')}
@@ -494,7 +494,7 @@ function LinkTab({ tab }: { tab: SpaceTab }) {
         description={<span className="font-mono wrap-anywhere">{url}</span>}
         action={
           safe ? (
-            <Button asChild size="sm" variant="outline">
+            <Button asChild variant="outline">
               <a href={url} target="_blank" rel="noopener noreferrer">
                 <ArrowSquareOutIcon />
                 {t('openLink', { host: hostOf(url) })}

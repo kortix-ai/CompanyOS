@@ -379,7 +379,6 @@ export function Composer({ text }: { text: string }) {
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 className="text-muted-foreground rounded-lg"
               >
                 <span className="max-w-30 truncate">Sonnet 5.5</span>
@@ -388,7 +387,6 @@ export function Composer({ text }: { text: string }) {
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 className="text-muted-foreground gap-1.5 rounded-lg"
               >
                 <GaugeIcon className="size-4 shrink-0" />
@@ -398,7 +396,7 @@ export function Composer({ text }: { text: string }) {
             </div>
             <Button
               type="button"
-              size="icon-sm"
+              size="icon"
               aria-label="Send message"
               disabled={!text}
               className="duration-slow shrink-0 rounded-full p-0 transition-[color,background-color,opacity,scale] ease-out active:scale-[0.96]"
@@ -413,16 +411,15 @@ export function Composer({ text }: { text: string }) {
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label="Attach files"
-            className="text-muted-foreground rounded-lg"
+            className="text-muted-foreground"
           >
             <PaperclipIcon className="size-4 shrink-0" />
           </Button>
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             className="text-muted-foreground rounded-lg"
           >
             <span className="max-w-[100px] truncate">Kortix</span>
@@ -561,7 +558,6 @@ export function HeaderTools({ sharing }: { sharing: boolean }) {
       ))}
       <Button
         variant="ghost"
-        size="xs"
         aria-pressed={open === 'share'}
         onClick={() => toggle('share')}
         className="aria-pressed:bg-active cursor-pointer rounded-md active:scale-[0.96]"

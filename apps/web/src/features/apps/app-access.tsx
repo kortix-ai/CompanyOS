@@ -63,14 +63,14 @@ export function AppAccessModal({
                 title={tI18nComplete.raw('textac7f89823c42')}
                 description={(access.policy.error as Error).message}
                 action={
-                  <Button size="sm" variant="outline" onClick={() => access.policy.refetch()}>
+                  <Button variant="outline" onClick={() => access.policy.refetch()}>
                     {tI18nComplete.raw('text942087cc2d41')}
                   </Button>
                 }
               />
             </ModalBody>
             <ModalFooter>
-              <Button variant="outline-ghost" size="sm" onClick={() => onOpenChange(false)}>
+              <Button variant="outline" onClick={() => onOpenChange(false)}>
                 {tI18nComplete.raw('text7d9eb7acb13e')}
               </Button>
             </ModalFooter>
@@ -222,11 +222,10 @@ function AppAccessForm({
         </div>
       </ModalBody>
       <ModalFooter className="sm:justify-between">
-        <Button variant="outline-ghost" size="sm" onClick={onSaved} disabled={update.isPending}>
+        <Button variant="outline" onClick={onSaved} disabled={update.isPending}>
           {tI18nComplete.raw('text19766ed6ccb2')}
         </Button>
         <Button
-          size="sm"
           onClick={save}
           disabled={update.isPending || incomplete || passwordMissing}
         >

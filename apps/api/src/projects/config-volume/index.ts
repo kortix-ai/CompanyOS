@@ -311,7 +311,7 @@ export async function findConfigVolume(projectId: string): Promise<ConfigVolume 
 }
 
 /** True when the volume holds no version beyond its creation. False when that cannot be read: keep the volume. */
-async function holdsNoVersion(volume: DriveVolume): Promise<boolean> {
+export async function holdsNoVersion(volume: DriveVolume): Promise<boolean> {
   return listVolumeCommits(volume, 2).then(
     (commits) => commits.length <= 1,
     () => false,

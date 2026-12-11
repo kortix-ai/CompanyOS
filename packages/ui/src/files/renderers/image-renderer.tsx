@@ -62,7 +62,7 @@ interface ImageRendererProps {
 function InfoTrigger({ pressed, label, ...props }: { pressed: boolean; label: string } & React.ComponentProps<typeof Button>) {
   return (
     <DisclosureTrigger>
-      <Button {...props} variant="secondary" size="icon-sm" aria-label={label} aria-pressed={pressed} data-image-info="">
+      <Button {...props} variant="secondary" size="icon" aria-label={label} aria-pressed={pressed} data-image-info="">
         <IconInfo className="size-4" weight={pressed ? 'fill' : 'regular'} />
       </Button>
     </DisclosureTrigger>
@@ -351,7 +351,7 @@ export function ImageRenderer({
             <Hint label={zoomOutLabel} side="bottom">
               <Button
                 variant="secondary"
-                size="icon-sm"
+                size="icon"
                 onClick={handleZoomOut}
                 disabled={zoom <= MIN_ZOOM}
                 aria-label={zoomOutLabel}
@@ -362,7 +362,6 @@ export function ImageRenderer({
             <Hint label={tHardcodedUi.raw('i18nComplete.textce89ae822e8b')} side="bottom">
               <Button
                 variant="secondary"
-                size="sm"
                 className="min-w-14 tabular-nums"
                 onClick={handleResetZoom}
                 aria-label={tHardcodedUi.raw('i18nComplete.textce89ae822e8b')}
@@ -373,7 +372,7 @@ export function ImageRenderer({
             <Hint label={zoomInLabel} side="bottom">
               <Button
                 variant="secondary"
-                size="icon-sm"
+                size="icon"
                 onClick={handleZoomIn}
                 disabled={zoom >= MAX_ZOOM}
                 aria-label={zoomInLabel}
@@ -384,7 +383,7 @@ export function ImageRenderer({
             <Hint label={tHardcodedUi.raw('i18nComplete.textc3613b1704f5')} side="bottom">
               <Button
                 variant="secondary"
-                size="icon-sm"
+                size="icon"
                 onClick={handleRotate}
                 aria-label={tHardcodedUi.raw('i18nComplete.text9dc6b57eecba')}
               >
@@ -409,7 +408,7 @@ export function ImageRenderer({
                   <Hint key={value} label={`${label} background`} side="bottom">
                     <Button
                       variant="secondary"
-                      size="icon-sm"
+                      size="icon"
                                             onClick={() => setBackdrop(value)}
                       aria-label={`${label} background`}
                       aria-pressed={backdrop === value}
@@ -478,7 +477,7 @@ export function ImageRenderer({
                 )}
               </p>
             </div>
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={handleRetry}>
+            <Button variant="outline" className="gap-1.5" onClick={handleRetry}>
               <RotateCw className="size-4" />
               {tHardcodedUi.raw('i18nComplete.textd8b8392e2c54')}
             </Button>

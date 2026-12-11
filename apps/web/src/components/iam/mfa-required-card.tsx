@@ -221,15 +221,13 @@ export function MfaRequiredCard({ accountId, canManage }: MfaRequiredCardProps) 
 
           <ModalFooter className="sm:justify-between">
             <Button
-              variant="outline-ghost"
-              size="sm"
+              variant="outline"
               onClick={() => setConfirmOpen(false)}
               disabled={flipMutation.isPending}
             >
               {tI18nComplete.raw('text19766ed6ccb2')}
             </Button>
             <Button
-              size="sm"
               onClick={() => flipMutation.mutate(true)}
               disabled={flipMutation.isPending || previewQuery.data?.will_lock_out_account === true}
               className="gap-1.5"

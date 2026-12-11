@@ -31,6 +31,7 @@ import { useColorScheme } from 'nativewind';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { NativeSheetScreenInsets } from '@/components/kortix/native-sheet';
 import { SettingsHeader } from '@/components/kortix/settings-list';
 import { useProjectRoute } from '@/components/session/ProjectRoutes';
 import { AccountPage } from '@/components/settings/AccountPage';
@@ -70,7 +71,9 @@ export function SettingsSheetLayout() {
   }, [viewKey, viewKeyAtMount, close]);
 
   // An iOS page sheet starts below the status bar: its pages take no top
-  // inset. Android shows the sheet full screen, so the insets stay.
+  // inset. Android shows the sheet full screen, so the insets stay. A sheet
+  // opened from a page here still sizes itself from the screen's insets
+  // (`NativeSheetScreenInsets`), not this top 0.
   const insets = useSafeAreaInsets();
   const sheetInsets = React.useMemo(
     () => (Platform.OS === 'ios' ? { ...insets, top: 0 } : insets),
@@ -82,6 +85,7 @@ export function SettingsSheetLayout() {
 
   return (
     <SettingsSheetContext.Provider value={value}>
+      <NativeSheetScreenInsets.Provider value={insets}>
       <SafeAreaInsetsContext.Provider value={sheetInsets}>
         {/* The sheet is a native modal: it draws above the app root, where the
             root BottomSheetModalProvider portals its sheets. Its own provider
@@ -133,6 +137,7 @@ export function SettingsSheetLayout() {
           </BottomSheetModalProvider>
         </GestureHandlerRootView>
       </SafeAreaInsetsContext.Provider>
+      </NativeSheetScreenInsets.Provider>
     </SettingsSheetContext.Provider>
   );
 }

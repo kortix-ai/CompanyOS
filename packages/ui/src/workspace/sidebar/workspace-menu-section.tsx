@@ -90,7 +90,7 @@ export function WorkspaceMenuSection({
             <MagnifyingGlassIcon />
           </InputGroupSearchIcon>
           <InputGroupSearchInput
-            size="xs"
+            size="sm"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('find')}
@@ -207,7 +207,7 @@ export function WorkspaceMenuSection({
         {directory.failedAccountIds.length > 0 ? (
           <div className="text-muted-foreground flex w-full items-center gap-2 px-2.5 text-xs">
             <span className="min-w-0 flex-1 truncate">{t('loadError')}</span>
-            <Button type="button" variant="ghost" size="sm" onClick={directory.retryFailed} className="shrink-0">
+            <Button type="button" variant="ghost" onClick={directory.retryFailed} className="shrink-0">
               {t('retry')}
             </Button>
           </div>

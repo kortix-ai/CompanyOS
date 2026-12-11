@@ -76,7 +76,7 @@ export function ConnectorModal({
                 <ModalClose asChild>
                   <Button
                     variant="secondary"
-                    size="icon-sm"
+                    size="icon"
                     className="shrink-0"
                     aria-label={tI18nComplete.raw('text7d9eb7acb13e')}
                   >

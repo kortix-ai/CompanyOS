@@ -326,7 +326,7 @@ export function ModelPickerPanel({
 function ConnectPlan({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <div className="flex justify-center px-3 py-6">
-      <Button type="button" size="sm" variant="outline" onClick={onClick}>
+      <Button type="button" variant="outline" onClick={onClick}>
         {label}
       </Button>
     </div>
@@ -430,7 +430,7 @@ function PickerRow({
       </button>
 
       {shortcut ? (
-        <Kbd className="bg-muted h-5 w-auto min-w-7 shrink-0 tabular-nums">
+        <Kbd className="min-w-7 shrink-0 tabular-nums">
           {MOD}
           {shortcut}
         </Kbd>

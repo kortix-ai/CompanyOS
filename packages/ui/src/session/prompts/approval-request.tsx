@@ -952,12 +952,12 @@ export function ApprovalAgentContext({
   const trigger = (
     <>
       {/* The hover card opens on pointer hover and on keyboard focus. */}
-      <HoverCard openDelay={150}>
+      <HoverCard>
         <HoverCardTrigger asChild>
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             className="text-muted-foreground shrink-0"
             aria-label={t('aboutDescription')}
             aria-describedby={noteId}
@@ -1125,7 +1125,7 @@ export function ApprovalDecisionActions({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const [note, setNote] = useState('');
-  const size = dense ? 'sm' : 'default';
+  const size = dense ? 'default' : 'lg';
   const decide = (decision: ApprovalDecisionValue) =>
     onDecision(decision, note.trim() || undefined);
 

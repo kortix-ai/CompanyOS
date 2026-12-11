@@ -185,7 +185,6 @@ export function SessionOverridesControlContent({
             type="button"
             disabled={controlsDisabled || saveDisabled}
             onClick={onSave}
-            size="sm"
           >
             {saving ? <Loading className="size-3.5 shrink-0" /> : null}
             {saving ? tPooled('saving') : tPooled('saveChanges')}

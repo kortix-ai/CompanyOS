@@ -718,7 +718,7 @@ function LogSessionBlock({
           <span className="text-muted-foreground text-xs">{t('sessionColumn')}</span>
           <span className="text-foreground truncate text-sm font-medium">{title}</span>
         </div>
-        <Button asChild size="sm" variant="secondary" className="shrink-0 gap-1.5">
+        <Button asChild variant="secondary" className="shrink-0 gap-1.5">
           <Link href={href}>
             {row.message_id || row.turn_id ? t('openMessage') : t('openInSession')}
             <ArrowSquareOutIcon className="size-3.5" />
@@ -735,9 +735,8 @@ function LogSessionBlock({
         <p className="text-muted-foreground text-xs">{t('byTimeHint')}</p>
       ) : null}
       <Button
-        size="sm"
         variant="ghost"
-        className="text-muted-foreground -ml-2 h-7 self-start gap-1.5"
+        className="text-muted-foreground -ml-2 self-start gap-1.5"
         onClick={() => onFilterSession(row.session_id!, row.session_title ?? null)}
       >
         <FunnelSimpleIcon className="size-3.5" />
@@ -1160,7 +1159,7 @@ function LogFilterMenu({
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="h-8 shrink-0 gap-1.5" data-slot="log-filter-menu">
+        <Button variant="outline" className="shrink-0 gap-1.5" data-slot="log-filter-menu">
           <FunnelSimpleIcon className="size-3.5" />
           {t('filter')}
           {active > 0 ? <CountBadge count={active} /> : null}
@@ -1266,8 +1265,7 @@ function LogFilterChips({
         <Button
           key={chip.key}
           variant="secondary"
-          size="sm"
-          className="h-7 max-w-80 gap-1.5"
+          className="max-w-80 gap-1.5"
           onClick={() => onChange(chip.clear)}
           aria-label={`${chip.label} ×`}
         >
@@ -1276,7 +1274,7 @@ function LogFilterChips({
         </Button>
       ))}
       {chips.length > 1 ? (
-        <Button variant="ghost" size="sm" className="text-muted-foreground h-7" onClick={onClear}>
+        <Button variant="ghost" className="text-muted-foreground" onClick={onClear}>
           {t('clearFilters')}
         </Button>
       ) : null}
@@ -1436,8 +1434,8 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
                   setFocused(0);
                 }}
               >
-                {/* h-8: the same height as the search field beside it (size xs). */}
-                <TabsList size="xs" aria-label={tI18nComplete.raw('text2dda16fbd512')} className="h-8">
+                {/* `sm` (29px): the height of the search field (`xs`) and the buttons (`sm`) beside it. */}
+                <TabsList size="sm" aria-label={tI18nComplete.raw('text2dda16fbd512')}>
                   {filters.map((f) => (
                     <TabsTrigger key={f.key} value={f.key} className="gap-1.5">
                       {f.label}
@@ -1467,15 +1465,14 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
                   setQuery(e.target.value);
                   setFocused(0);
                 }}
-                size="xs"
+                size="sm"
               />
               <InputGroupSearchClear onClick={() => setQuery('')} />
             </InputGroupSearch>
             {range ? (
               <Button
                 variant="secondary"
-                size="sm"
-                className="h-8 shrink-0 gap-1.5 tabular-nums"
+                className="shrink-0 gap-1.5 tabular-nums"
                 onClick={() => setRange(null)}
                 aria-label={`${fmtRange(range)} ×`}
               >
@@ -1559,7 +1556,6 @@ export function GatewayLogs({ projectId }: { projectId: string }) {
                   <div className="flex justify-center px-4 py-3">
                     <Button
                       variant="outline"
-                      size="sm"
                       className="gap-1.5"
                       disabled={isFetchingNextPage}
                       onClick={() => void fetchNextPage()}

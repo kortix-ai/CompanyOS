@@ -213,7 +213,7 @@ export function CostSpendCard({
         </p>
         {drawsChart && (hasModels || hasMembers) ? (
           <Tabs value={activeView} onValueChange={(next) => setView(next as ChartView)}>
-            <TabsList type="secondary" size="xs" aria-label={tCosts('chartView')}>
+            <TabsList type="secondary" size="sm" aria-label={tCosts('chartView')}>
               <TabsTrigger value="total">{tI18nComplete.raw('textc9b3c38247f7')}</TabsTrigger>
               {hasModels ? (
                 <TabsTrigger value="models">{tI18nComplete.raw('textd17d2d78d76e')}</TabsTrigger>

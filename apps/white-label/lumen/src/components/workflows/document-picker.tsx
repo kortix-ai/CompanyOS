@@ -24,7 +24,7 @@ export function DocumentPicker({ docs, loading, value, onChange }: {
         <span>
           {value.length} of {docs.length} selected
         </span>
-        <Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-xs" onClick={() => onChange(all ? [] : docs.map((d) => d._id))}>
+        <Button type="button" variant="ghost" className="h-6 px-1.5 text-xs" onClick={() => onChange(all ? [] : docs.map((d) => d._id))}>
           {all ? 'None' : 'All'}
         </Button>
       </div>

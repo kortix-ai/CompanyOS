@@ -497,7 +497,6 @@ export function SheetEditor({
           title={t('loadError')}
           action={
             <Button
-              size="sm"
               variant="outline"
               onClick={() => {
                 setLoadError(false);
@@ -528,10 +527,10 @@ export function SheetEditor({
             <AlertTitle>{t('conflictTitle')}</AlertTitle>
             <AlertDescription>{t('conflict')}</AlertDescription>
             <AlertActions>
-              <Button size="xs" variant="outline" onClick={keepMine}>
+              <Button variant="outline" onClick={keepMine}>
                 {t('conflictKeepMine')}
               </Button>
-              <Button size="xs" variant="outline" onClick={() => setConfirmReload(true)}>
+              <Button variant="outline" onClick={() => setConfirmReload(true)}>
                 {t('conflictReload')}
               </Button>
             </AlertActions>
@@ -575,7 +574,6 @@ export function SheetEditor({
                   title={t('loadError')}
                   action={
                     <Button
-                      size="sm"
                       variant="outline"
                       onClick={() => {
                         setLoadError(false);

@@ -175,7 +175,7 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
         title={t.raw('loadErrorTitle')}
         description={statusQuery.error instanceof Error ? statusQuery.error.message : undefined}
         action={
-          <Button variant="outline" size="sm" onClick={() => statusQuery.refetch()}>
+          <Button variant="outline" onClick={() => statusQuery.refetch()}>
             {t.raw('retry')}
           </Button>
         }
@@ -238,7 +238,6 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
                   {blocker.id === 'sandbox' && sessionsToDelete > 0 ? (
                     <Button
                       variant="outline"
-                      size="sm"
                       className="shrink-0"
                       onClick={() => {
                         setDeleteError(null);
@@ -249,7 +248,7 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
                     </Button>
                   ) : null}
                   {blocker.id === 'files_region' ? (
-                    <Button variant="outline" size="sm" className="shrink-0" asChild>
+                    <Button variant="outline" className="shrink-0" asChild>
                       <a href={moveFilesEmail(accountId)}>{t.raw('contactAction')}</a>
                     </Button>
                   ) : null}
@@ -365,7 +364,7 @@ function MigrateWorkspaceAction({ workspaceId }: { workspaceId: string }) {
   if (!project || !canWrite || !accountAdmin || detail.data?.git_connection?.managed !== true) return null;
   return (
     <>
-      <Button variant="outline" size="sm" className="shrink-0" onClick={() => setOpen(true)} data-testid="data-boundary-migrate-git">
+      <Button variant="outline" className="shrink-0" onClick={() => setOpen(true)} data-testid="data-boundary-migrate-git">
         {t('migrateAction')}
       </Button>
       <MigrateGitDialog project={project} open={open} onOpenChange={setOpen} />

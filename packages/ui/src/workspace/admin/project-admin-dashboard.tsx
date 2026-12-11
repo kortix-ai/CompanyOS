@@ -497,7 +497,7 @@ function AdminAccessDenied({ projectId }: { projectId: string }) {
           </>
         }
         action={
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="outline">
             <Link href={`/workspaces/${projectId}`}>{tI18nComplete.raw('text37737d817d12')}</Link>
           </Button>
         }
@@ -515,7 +515,7 @@ function AdminAccessCheckFailed({ onRetry }: { onRetry: () => void }) {
         title={tI18nComplete.raw('text9eebeabf6094')}
         description={tI18nComplete.raw('texta0c2cc1374d9')}
         action={
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          <Button variant="outline" onClick={onRetry}>
             {tI18nComplete.raw('textd8b8392e2c54')}
           </Button>
         }

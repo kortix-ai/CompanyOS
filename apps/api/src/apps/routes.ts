@@ -117,10 +117,15 @@ const DisplaySchema = z.object({
   space: z.string().regex(SPACE_SLUG_RE, 'a space slug').nullable().optional(),
   agent: z.string().regex(BINDING_AGENT_RE, 'an agent name').nullable().optional(),
 }).strict();
-/** An external App's site: https only, no credentials in the URL. */
+/** An external App's site: https only, no credentials in the URL. The refine
+ *  runs after a failed .url() check too, so it must not throw. */
 const ExternalUrlSchema = z.string().url().max(2048).refine((value) => {
-  const url = new URL(value);
-  return url.protocol === 'https:' && !url.username && !url.password;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
 }, 'an https URL without credentials');
 
 /** The create/PATCH warning for a site that refuses to be framed. */

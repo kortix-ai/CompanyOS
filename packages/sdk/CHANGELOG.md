@@ -5,6 +5,27 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (Bots v1: Bots = Agents; flag `kortix_bot`)
+- `markBotRead`, `listAllBotRuns` and `getNeedsYou`, on the client
+  `kortix.workspace(id).bots.{read, allRuns}` and `kortix.workspace(id).needsYou({ bot })`, with the
+  types `NeedsYouItem`, `NeedsYouKind`, `NeedsYouResponse`, `NeedsYouOptions`, `BotCapability`,
+  `BotLastMessage` and the constant `BOT_CAPABILITIES`.
+- `Bot` gains the optional v1 fields (`color`, `builtin`, `personal`, `last_message`, `unread`,
+  `needs_you_count`, `working_count`, `sessions_count`, `drive_enabled`, `drive_path`,
+  `capabilities`, `capabilities_limited`, `model`). `BotCreateInput` takes `color` and `model`;
+  `BotUpdateInput` also takes `drive_enabled` and `capabilities`.
+- React: `useMarkBotRead(workspaceId)` (optimistic, rolls back on a refusal),
+  `useAllBotRuns(workspaceId)` (5 s while a run runs, else 60 s) and
+  `useNeedsYou(workspaceId, { bot })` (15 s).
+
+### Deprecated (Bots v1; non-breaking)
+- The v0 Bot routes with no v1 equivalent answer `410 bot_route_retired`: `archiveBot`,
+  `unarchiveBot`, `listBotInbox`, `resolveBotInboxItem`, `listBotChannels`, `addBotChannel`,
+  `removeBotChannel`, `listBotMembers`, `addBotMember`, `removeBotMember`,
+  `createBotImessagePairing`, `listBotImessageHandles`, `removeBotImessageHandle` and their hooks,
+  plus `useAddBotMemoryNote` (a v1 Bot keeps its memory in its Drive folder). Each stays exported,
+  unchanged, permanently.
+
 ### Added (the git export of the config, Config Volume Plan P7.2)
 - `getConfigExport`, `runConfigExport` and `setConfigExportPaused`, on the client
   `kortix.workspace(id).config.{export, exportNow, setExportPaused}`, and the hook

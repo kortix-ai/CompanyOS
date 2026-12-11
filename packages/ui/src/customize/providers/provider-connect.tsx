@@ -334,7 +334,7 @@ export function ProviderConnectView({
 
       {hiddenCount > 0 && onLoadMore ? (
         <div className="flex items-center gap-2 px-1" data-provider-load-more="">
-          <Button variant="ghost" size="sm" onClick={onLoadMore}>
+          <Button variant="ghost" onClick={onLoadMore}>
             {t('showMore')}
           </Button>
           <span className="text-muted-foreground text-xs tabular-nums">
@@ -568,7 +568,7 @@ export function ProviderConnect({
         size="sm"
         title={tPooled('loadError')}
         action={
-          <Button size="sm" variant="secondary" disabled={pooled.isFetching} onClick={pooled.refetch}>
+          <Button variant="secondary" disabled={pooled.isFetching} onClick={pooled.refetch}>
             {common('retry')}
           </Button>
         }

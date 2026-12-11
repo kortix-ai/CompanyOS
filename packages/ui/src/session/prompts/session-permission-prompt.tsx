@@ -154,7 +154,7 @@ function DecisionButton({
   ...props
 }: ComponentProps<typeof Button> & { pending: boolean }) {
   return (
-    <Button size="sm" {...props}>
+    <Button {...props}>
       <PendingLabel pending={pending}>{children}</PendingLabel>
     </Button>
   );
@@ -303,7 +303,7 @@ export function SessionPermissionPrompt({
         <span className="text-muted-foreground flex-1 text-xs">
           {tI18nComplete.raw('text60d3eb13fad7')}
         </span>
-        <Button size="xs" variant="ghost" onClick={() => void turnOffAutoApprove()}>
+        <Button variant="ghost" onClick={() => void turnOffAutoApprove()}>
           {tI18nComplete.raw('text06f0e210b27d')}
         </Button>
       </div>

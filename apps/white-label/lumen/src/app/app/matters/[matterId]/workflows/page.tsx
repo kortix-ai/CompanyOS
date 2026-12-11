@@ -296,7 +296,7 @@ export default function WorkflowsPage() {
             <h2 className="text-sm font-medium">The firm’s workflows</h2>
             <p className="text-xs text-muted-foreground">Written by your colleagues and you. Shared ones are open to everyone at the firm.</p>
           </div>
-          <Button asChild size="sm" variant="ghost">
+          <Button asChild variant="ghost">
             <Link href="/app/workflows?new=1">
               <PlusIcon className="size-4" /> New workflow
             </Link>
@@ -313,7 +313,7 @@ export default function WorkflowsPage() {
                   {w.description ? ` · ${w.description}` : ''}
                 </span>
               </span>
-              <Button size="sm" variant="outline" disabled={w.type === 'tabular' && ready.length === 0} onClick={() => setUsing(w)}>
+              <Button variant="outline" disabled={w.type === 'tabular' && ready.length === 0} onClick={() => setUsing(w)}>
                 Use
               </Button>
             </li>

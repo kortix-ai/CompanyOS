@@ -202,7 +202,7 @@ export function MermaidDiagram({ source, fileName, onShowSource, className }: Me
           {message}
         </pre>
         {onShowSource && (
-          <Button variant="outline" size="sm" className="gap-1.5" onClick={onShowSource}>
+          <Button variant="outline" className="gap-1.5" onClick={onShowSource}>
             <Code className="size-3.5" />
             {t.raw('text6ee818aa2de3')}
           </Button>
@@ -230,7 +230,7 @@ export function MermaidDiagram({ source, fileName, onShowSource, className }: Me
           >
             <Button
               variant="outline"
-              size="icon-sm"
+              size="icon"
               onClick={copySource}
               aria-label={t.raw('text9ea1fed5d2c1')}
             >
@@ -240,7 +240,7 @@ export function MermaidDiagram({ source, fileName, onShowSource, className }: Me
           <Hint label={t.raw('text91aec62280a3')} side="bottom">
             <Button
               variant="outline"
-              size="icon-sm"
+              size="icon"
               onClick={downloadSvg}
               aria-label={t.raw('text91aec62280a3')}
             >

@@ -83,7 +83,7 @@ export function QuoteList({ quotes, labels, onRemove, defaultCollapsed = false }
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           className={cn(!collapsed ? 'rotate-180' : 'rotate-0')}
           aria-label={collapsed ? labels.expand : labels.collapse}
           aria-expanded={!collapsed}
@@ -107,7 +107,7 @@ export function QuoteList({ quotes, labels, onRemove, defaultCollapsed = false }
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
+                  size="icon"
                   aria-label={labels.remove}
                   onClick={(event) =>
                     quoteListRemove(

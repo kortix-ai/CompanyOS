@@ -407,15 +407,13 @@ export function ChatGptSubscriptionConnect({
 
       <div className="mt-3 flex flex-wrap gap-2">
         {waiting ? (
-          <Button type="button" size="sm" variant="outline" className="px-4" onClick={reset}>
+          <Button type="button" variant="outline" onClick={reset}>
             {tHardcodedUi.raw('i18nComplete.text19766ed6ccb2')}
           </Button>
         ) : action === 'disconnect' ? (
           <Button
             type="button"
-            size="sm"
             variant="outline"
-            className="px-4"
             disabled={disconnect.isPending}
             onClick={() => disconnect.mutate()}
           >
@@ -426,9 +424,7 @@ export function ChatGptSubscriptionConnect({
         ) : (
           <Button
             type="button"
-            size="sm"
             variant="outline"
-            className="px-4"
             onClick={handleConnect}
           >
             {action === 'reconnect' ? copy.reconnect : copy.connect}

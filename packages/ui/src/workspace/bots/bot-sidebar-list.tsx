@@ -2,22 +2,14 @@
 
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, usePrefetchBot } from '@kortix/sdk/react';
-import { DotsThreeIcon, MagnifyingGlassIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
+import { MagnifyingGlassIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { create } from 'zustand';
 
 import { useTranslations } from '../../i18n';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../../primitives/dropdown-menu';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
@@ -25,21 +17,14 @@ import Loading from '../../primitives/loading';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
+import { botMatches } from './bot-nav-model';
+import { BotNeedsYouSection } from './bot-needs-you-section';
+import { BotSessionsSection } from './bot-sessions-section';
 import { BotMarkTile, BotRowState, useBotRowPreview } from './bot-status';
 import { CreateBotDialog } from './create-bot-dialog';
 
 /** Above this many Bots the list gets a search field (the rail panel lists' threshold). */
 const SEARCH_THRESHOLD = 10;
-
-/**
- * "Show archived" from the title row's ⋯ menu. The title row and the list are
- * separate trees (the sidebar header and its content), so they share it here.
- * In memory: a reload starts with the archived Bots hidden again.
- */
-const useShowArchivedBots = create<{ shown: boolean; setShown: (shown: boolean) => void }>((set) => ({
-  shown: false,
-  setShown: (shown) => set({ shown }),
-}));
 
 /** The Bot a `/bot/<botId>` route opens, or null on any other route. */
 export function botIdFromPath(projectId: string, pathname: string | null | undefined): string | null {
@@ -79,48 +64,42 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   next?.focus();
 }
 
-/** The order of every Bot list: open items first (most first), then the latest activity. */
-export function sortBots(bots: readonly Bot[]): Bot[] {
-  return [...bots].sort(
-    (a, b) => b.open_inbox_count - a.open_inbox_count || b.updated_at.localeCompare(a.updated_at),
-  );
-}
-
 /**
- * The Bots list, one two-line row per Bot: its mark, its name, one muted line
- * under it (the live state, else the description), and a fixed trailing lane
- * with the open-item count or the live dot. Archived Bots (only a person who
- * can configure them gets them) follow the rest, in meta ink, when "Show
- * archived" is on in the title row's ⋯ menu, or when a search matches them.
- * No group title: the muted row says it. Above 10 Bots a search field sits on top.
+ * The Bots column, in three parts that scroll together:
  *
- * One list, two hosts: the sidebar panel beside the rail, and the Bots page's
- * own column where the rail is off. It reads the same `useBots` cache entry
- * as the page and the rail. ArrowUp and ArrowDown move between the rows.
+ * 1. The Bots, one two-line row each in the API's order (My Kortix first):
+ *    the mark, the name, one muted line (the last message, else the
+ *    description), and a fixed trailing lane (the needs-you count, else the
+ *    unread dot, else the live dot). Above 10 Bots a search field sits on top.
+ * 2. "Needs you N" across every Bot (`BotNeedsYouSection`).
+ * 3. "Sessions": the working sessions grouped by Bot (`BotSessionsSection`).
+ *
+ * One column, two hosts: the sidebar panel beside the rail, and the Bots
+ * page's own column under the agent rail. The plain sidebar draws the same
+ * rows, one line each (`BotSidebarRow compact`, project-bots-nav.tsx). It reads the same `useBots` cache
+ * entry as the page and the rail. ArrowUp and ArrowDown move between the Bot rows.
  */
 export function BotSidebarList({ projectId }: { projectId: string }) {
   const t = useTranslations('botPage');
   const flag = useFeatureFlag(projectId, 'kortix_bot');
+  // The same cache entry as the rail and the Bots page (`archived: true`); v1 has no archived Bots, so none are drawn.
   const bots = useBots(flag.enabled ? projectId : null, { archived: true });
   const pathname = useUiPathname();
   const openBotId = botIdFromPath(projectId, pathname);
   const [query, setQuery] = useState('');
-  const showArchived = useShowArchivedBots((state) => state.shown);
 
-  const all = bots.data ?? [];
+  const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
   const needle = query.trim().toLowerCase();
-  const matches = (bot: Bot) => !needle || bot.name.toLowerCase().includes(needle);
-  const active = sortBots(all.filter((bot) => !bot.archived_at));
-  const archived = sortBots(all.filter((bot) => !!bot.archived_at));
-  const shownActive = active.filter(matches);
-  // A search reaches into the archived group: its matches show with the toggle off.
-  // The open Bot shows too, so the row that marks the page never disappears.
-  const shownArchived = archived.filter(
-    (bot) => (needle ? matches(bot) : showArchived || bot.bot_id === openBotId),
-  );
+  const shown = all.filter((bot) => botMatches(bot, needle));
+
+  // A row click never marks a Bot read: a Cmd/Ctrl-click opens it in a background tab nobody reads yet.
+  // The open Bot's chat marks itself read while it is visible (`BotView`).
+
+  // The flag answered no: nothing to list (a spinner here would never stop).
+  if (!flag.isLoading && !flag.enabled) return null;
 
   let body;
-  if (!flag.enabled || bots.isLoading) {
+  if (flag.isLoading || bots.isLoading) {
     body = (
       <li aria-busy className="flex h-8 items-center px-2">
         <Loading className="size-4" />
@@ -130,42 +109,37 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
     body = (
       <li className="text-muted-foreground flex items-center gap-2 px-2 py-1.5 text-sm">
         <span className="truncate">{t('sidebar.loadFailed')}</span>
-        <button
-          type="button"
-          onClick={() => void bots.refetch()}
-          className="text-foreground focus-visible:ring-ring shrink-0 rounded-sm outline-none hover:underline focus-visible:ring-2"
-        >
+        <Button variant="ghost" className="shrink-0" onClick={() => void bots.refetch()}>
           {t('tryAgain')}
-        </button>
+        </Button>
       </li>
     );
-  } else if (active.length === 0 && shownArchived.length === 0 && !needle) {
+  } else if (all.length === 0) {
     body = <li className="text-muted-foreground px-2 py-1.5 text-sm">{t('sidebar.empty')}</li>;
-  } else if (shownActive.length + shownArchived.length === 0) {
+  } else if (shown.length === 0) {
     body = <li className="text-muted-foreground px-2 py-1.5 text-sm">{t('sidebar.noMatch')}</li>;
   } else {
-    body = (
-      <>
-        {shownActive.map((bot) => (
-          <BotSidebarRow key={bot.bot_id} projectId={projectId} bot={bot} open={bot.bot_id === openBotId} />
-        ))}
-        {shownArchived.map((bot) => (
-          <BotSidebarRow key={bot.bot_id} projectId={projectId} bot={bot} open={bot.bot_id === openBotId} />
-        ))}
-      </>
-    );
+    body = shown.map((bot) => (
+      <BotSidebarRow
+        key={bot.bot_id}
+        projectId={projectId}
+        bot={bot}
+        open={bot.bot_id === openBotId}
+      />
+    ));
   }
 
+  const ready = flag.enabled && !bots.isLoading && !bots.isError;
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
-      {active.length > SEARCH_THRESHOLD ? (
+      {all.length > SEARCH_THRESHOLD ? (
         <div className="px-2">
           <InputGroupSearch>
             <InputGroupSearchIcon>
               <MagnifyingGlassIcon />
             </InputGroupSearchIcon>
             <InputGroupSearchInput
-              size="xs"
+              size="sm"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t('sidebar.search')}
@@ -175,9 +149,13 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
         </div>
       ) : null}
       <FadedScrollArea fadeColor="from-sidebar" rootClassName="min-h-0 flex-1" className="h-full min-h-0">
-        <SidebarMenu aria-label={t('title')} className="gap-0.5" onKeyDown={moveBetweenRows}>
-          {body}
-        </SidebarMenu>
+        <div className="flex flex-col gap-4 pb-4">
+          <SidebarMenu aria-label={t('title')} className="gap-0.5" onKeyDown={moveBetweenRows}>
+            {body}
+          </SidebarMenu>
+          {ready ? <BotNeedsYouSection projectId={projectId} bots={all} /> : null}
+          {ready ? <BotSessionsSection projectId={projectId} bots={all} /> : null}
+        </div>
       </FadedScrollArea>
     </div>
   );
@@ -186,24 +164,41 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
 /**
  * One Bot on two lines: the 32px mark, the name in title ink over one muted
  * line, and a fixed trailing lane so every name ends on one x. Every row has
- * the same 48px height whether or not it has a second line, so rows never
- * change rhythm; a name alone sits centred on the mark. The open row is the
- * soft `bg-active` fill. The mark's left edge is the row's `pl-2`, the same
- * x as the panel title above it.
+ * the same height whether or not it has a second line, so rows never change
+ * rhythm; a name alone sits centred on the mark. The open row is the soft
+ * `bg-active` fill. The mark's left edge is the row's `pl-2`, the same x as
+ * the panel title above it.
+ *
+ * `compact`: one line in the main sidebar's nav rhythm (the plain sidebar's
+ * Bots section): the 18px mark on the nav icons' lane, the name, the same
+ * trailing lane. No second line.
  */
-function BotSidebarRow({ projectId, bot, open }: { projectId: string; bot: Bot; open: boolean }) {
+export function BotSidebarRow({
+  projectId,
+  bot,
+  open,
+  compact = false,
+}: {
+  projectId: string;
+  bot: Bot;
+  open: boolean;
+  compact?: boolean;
+}) {
   const sidebar = useOptionalSidebar();
   const preview = useBotRowPreview(bot);
   const intent = useBotOpenIntent(projectId, bot.bot_id);
   const href = uiRoutes().bots?.(projectId, bot.bot_id);
   if (!href) return null;
-  const archived = !!bot.archived_at;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         asChild
         isActive={open}
-        className="text-sidebar-foreground h-13 gap-3 rounded-lg px-2 [&_[data-slot=agent-mark]>svg]:size-auto!"
+        tooltip={compact ? bot.name : undefined}
+        className={cn(
+          'text-sidebar-foreground [&_[data-slot=agent-mark]>svg]:size-auto!',
+          compact ? 'gap-2' : 'h-13 gap-3 rounded-lg px-2',
+        )}
       >
         <HoverPrefetchLink
           {...intent}
@@ -215,23 +210,21 @@ function BotSidebarRow({ projectId, bot, open }: { projectId: string; bot: Bot; 
             if (sidebar?.isMobile) sidebar.setOpenMobile(false);
           }}
         >
-          <BotMarkTile bot={bot} size={21} tile={32} className={cn(archived && 'opacity-60')} />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span
-              className={cn(
-                'truncate text-sm leading-tight font-medium',
-                archived ? 'text-muted-foreground' : 'text-foreground',
-              )}
-            >
-              {bot.name}
+          {/* The nav icons above are `size-4`: the tile is 2px wider, and `-mx-px` puts it on the same 1rem lane, so marks and names line up. */}
+          {compact ? <BotMarkTile bot={bot} tile={18} className="-mx-px size-[calc(var(--spacing)*4+2px)]!" /> : <BotMarkTile bot={bot} size={21} tile={32} />}
+          {compact ? (
+            <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+          ) : (
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-foreground truncate text-sm leading-tight font-medium">{bot.name}</span>
+              {preview ? (
+                <span className="text-muted-foreground truncate text-xs leading-tight font-normal">{preview}</span>
+              ) : null}
             </span>
-            {preview ? (
-              <span className="text-muted-foreground truncate text-xs leading-tight font-normal">{preview}</span>
-            ) : null}
-          </span>
+          )}
           {/* A fixed lane at the row's end, so every name ends on one x whether or not it has a state. */}
           <span className="flex w-6 shrink-0 items-center justify-end">
-            <BotRowState bot={bot} />
+            <BotRowState projectId={projectId} bot={bot} />
           </span>
         </HoverPrefetchLink>
       </SidebarMenuButton>
@@ -240,10 +233,9 @@ function BotSidebarRow({ projectId, bot, open }: { projectId: string; bot: Bot; 
 }
 
 /**
- * The Bots title row's actions, at the row's right edge: All bots (the grid,
- * to the Bots page), New bot (+), then the list's ⋯ menu (View templates,
- * and Show archived for a viewer who has archived Bots). Any workspace member
- * may create a Bot (the API's rule).
+ * The Bots title row's actions, at the row's right edge: New Bot (+), then
+ * All bots (the grid, to the Bots page, whose header links the templates).
+ * Any workspace member may create a Bot (the API's rule).
  *
  * `onCreate`: the host's own create dialog (the Bots page). Without it, +
  * opens a dialog here and then the new Bot.
@@ -251,30 +243,17 @@ function BotSidebarRow({ projectId, bot, open }: { projectId: string; bot: Bot; 
 export function BotRailActions({ projectId, onCreate }: { projectId: string; onCreate?: () => void }) {
   const t = useTranslations('botPage');
   const router = useUiRouter();
-  const flag = useFeatureFlag(projectId, 'kortix_bot');
-  const bots = useBots(flag.enabled ? projectId : null, { archived: true });
-  const showArchived = useShowArchivedBots((state) => state.shown);
-  const setShowArchived = useShowArchivedBots((state) => state.setShown);
   const [creating, setCreating] = useState(false);
   const href = uiRoutes().bots?.(projectId);
   if (!href) return null;
-  const templatesHref = uiRoutes().botTemplates?.(projectId) ?? null;
-  const hasArchived = (bots.data ?? []).some((bot) => !!bot.archived_at);
   const control = 'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground';
   return (
-    // `-mr-1.75` cancels the `icon-sm` button's inset: the last glyph ends on the row's edge.
+    // `-mr-1.75` cancels the `icon` button's inset: the last glyph ends on the row's edge.
     <div className="-mr-1.75 flex shrink-0 items-center gap-0.5">
-      <Hint label={t('sidebar.allBots')} side="bottom">
-        <Button asChild variant="ghost" size="icon-sm" className={control}>
-          <Link href={href} prefetch aria-label={t('sidebar.allBots')}>
-            <SquaresFourIcon />
-          </Link>
-        </Button>
-      </Hint>
       <Hint label={t('newBot')} side="bottom">
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           className={control}
           aria-label={t('newBot')}
           onClick={() => (onCreate ? onCreate() : setCreating(true))}
@@ -282,31 +261,13 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
           <PlusIcon />
         </Button>
       </Hint>
-      {templatesHref || hasArchived ? (
-        <DropdownMenu>
-          <Hint label={t('sidebar.moreOptions')} side="bottom">
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className={control} aria-label={t('sidebar.moreOptions')}>
-                <DotsThreeIcon weight="bold" />
-              </Button>
-            </DropdownMenuTrigger>
-          </Hint>
-          <DropdownMenuContent align="end" className="min-w-48">
-            {templatesHref ? (
-              <DropdownMenuItem asChild inset={hasArchived} className="cursor-pointer">
-                <Link href={templatesHref} prefetch>
-                  {t('viewTemplates')}
-                </Link>
-              </DropdownMenuItem>
-            ) : null}
-            {hasArchived ? (
-              <DropdownMenuCheckboxItem indicator="checkbox" checked={showArchived} onCheckedChange={setShowArchived}>
-                {t('sidebar.showArchived')}
-              </DropdownMenuCheckboxItem>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
+      <Hint label={t('sidebar.allBots')} side="bottom">
+        <Button asChild variant="ghost" size="icon" className={control}>
+          <Link href={href} prefetch aria-label={t('sidebar.allBots')}>
+            <SquaresFourIcon />
+          </Link>
+        </Button>
+      </Hint>
       {onCreate ? null : (
         <CreateBotDialog
           projectId={projectId}

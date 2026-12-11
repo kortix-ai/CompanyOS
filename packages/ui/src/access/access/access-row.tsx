@@ -212,12 +212,12 @@ export function AccessRow({
           {/* Drawn only when it holds something: an empty 28px box left a
               hole after the role on read-only rows. */}
           {pending || notEditable || items.length > 0 ? (
-          <div className="flex w-7 shrink-0 justify-end">
+          <div className="flex w-8 shrink-0 justify-end">
             {pending ? (
               <Loading className="text-muted-foreground size-4 shrink-0" />
             ) : notEditable ? (
               <Hint side="top" label={notEditable.hint}>
-                <span className="text-muted-foreground inline-flex size-7 items-center justify-center">
+                <span className="text-muted-foreground inline-flex size-8 items-center justify-center">
                   <ShieldIcon className="size-3.5" />
                 </span>
               </Hint>
@@ -240,7 +240,7 @@ export function RowKebab({ items, label }: { items: KebabItem[]; label: string }
         <Button
           variant="ghost"
           size="icon"
-          className="text-muted-foreground hover:text-foreground size-7"
+          className="text-muted-foreground hover:text-foreground"
           aria-label={label}
         >
           <DotsThreeIcon className="size-3.5" />

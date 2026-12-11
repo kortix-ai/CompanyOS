@@ -20,6 +20,7 @@
  * Denials follow spec §4: `403 { code, action }`.
  */
 import { flow } from '../core/flow';
+import { waitFor } from '../core/poll';
 import type { FlowContext, Principal, TeamFixture } from '../core/types';
 import { CliSandbox } from '../fixtures/cli';
 import {
@@ -593,7 +594,7 @@ flow(
   },
 );
 
-// ── AGP-7 — a child session needs run(on_behalf_of, child); no human → same agent only ──
+// ── AGP-7 — a child session needs run(on_behalf_of, child); no human → its own agent, or one a person allowed (`@call`) ──
 flow(
   'AGP-7',
   {
@@ -606,6 +607,7 @@ flow(
       'GET /v1/accounts/:accountId/iam/agent-identities',
       'GET /v1/connectors/workspaces/:projectId/catalog',
       'POST /v1/workspaces/:projectId/sessions',
+      'PUT /v1/connectors/projects/:projectId/connectors/:slug/policies',
     ],
   },
   async (ctx) => {
@@ -614,10 +616,9 @@ flow(
     try {
       await world.fund();
       const starter = ['project.session.start', 'project.session.read', 'project.agent.read'];
-      await ctx.step('commit `coordinator` (may start sessions, names `worker` in subagents), `broad` (subagents: all), `worker` and `vault` (secrets); the member may run coordinator only', async () => {
+      await ctx.step('commit `coordinator` (may start sessions; its deprecated `subagents: [worker]` grants nothing), `worker` and `vault` (secrets); the member may run coordinator only', async () => {
         await world.writeManifest(manifest({
           coordinator: { kortix_permissions: starter, subagents: ['worker'] },
-          broad: { kortix_permissions: starter, subagents: 'all' },
           worker: { kortix_permissions: ['project.session.read'] },
           vault: { kortix_permissions: ['project.secret.read'] },
         }));
@@ -654,30 +655,34 @@ flow(
       });
 
       const triggerRun = await world.mintAgentSession({ agent: 'coordinator', launcher: null });
-      await ctx.step('a trigger run of coordinator (no human) spawns `vault` → 403 agent_not_accessible', async () => {
-        assertDenial(await spawn(triggerRun, 'vault'), 'agent_not_accessible');
+      await ctx.step('a trigger run of coordinator (no human, no rule) spawns `vault` → 403 agent_boundary', async () => {
+        assertDenial(await spawn(triggerRun, 'vault'), 'agent_boundary');
         if ((await vaultSessions()) !== 0) throw new Error('a denied spawn created a vault session');
       });
       await ctx.step('a trigger run of coordinator spawns `coordinator` (Y == X) → passes the run gate', async () => {
         passedGate(await spawn(triggerRun, 'coordinator'));
       });
 
-      // KRTX-5366: an unattended run starts an agent its grant names in an explicit `subagents` list.
-      await ctx.step("the trigger run's stored grant names `worker` in subagents", async () => {
-        const subagents = triggerRun.grant?.subagents;
-        if (JSON.stringify(subagents) !== '["worker"]') throw new Error(`expected subagents ["worker"], got ${JSON.stringify(subagents)}`);
+      // Which agents an unattended run calls is a person's rule on the Kortix connector, never kortix.yaml.
+      await ctx.step("the trigger run's stored grant carries no subagents list, and `worker` (named only in the deprecated key) → 403 agent_boundary", async () => {
+        if (triggerRun.grant && 'subagents' in triggerRun.grant) throw new Error(`the grant still carries subagents: ${JSON.stringify(triggerRun.grant)}`);
+        assertDenial(await spawn(triggerRun, 'worker'), 'agent_boundary');
       });
-      await ctx.step('a trigger run of coordinator spawns `worker` (named in its subagents) → passes the run gate', async () => {
+      const kortixRules = async (policies: { match: string; action: string }[]) =>
+        (await world.owner.put('/v1/connectors/projects/:projectId/connectors/:slug/policies', { policies },
+          { params: { projectId: project.id, slug: 'kortix' }, timeoutMs: 60_000 })).status(200);
+      await ctx.step('a person allows `worker` (`@call.worker: always_run` on the Kortix connector) → the trigger run spawns `worker` past the run gate; `vault` stays 403 agent_boundary', async () => {
+        await kortixRules([{ match: '@call.worker', action: 'always_run' }]);
         passedGate(await spawn(triggerRun, 'worker'));
+        assertDenial(await spawn(triggerRun, 'vault'), 'agent_boundary');
       });
-      await ctx.step("the member's coordinator run spawns `worker` → 403 agent_not_accessible: the member may not run it, the list does not widen a person", async () => {
+      await ctx.step("the member's coordinator run spawns `worker` → 403 agent_not_accessible: a rule never widens what the person may run", async () => {
         assertDenial(await spawn(humanRun, 'worker'), 'agent_not_accessible');
       });
-      const broadRun = await world.mintAgentSession({ agent: 'broad', launcher: null });
-      await ctx.step('a trigger run of `broad` (subagents: all) spawns `worker` → 403 agent_not_accessible naming agents.broad.subagents', async () => {
-        const r = await spawn(broadRun, 'worker');
-        assertDenial(r, 'agent_not_accessible');
-        if (!r.text().includes('agents.broad.subagents')) throw new Error(`the denial does not name the grant rule: ${r.text().slice(0, 300)}`);
+      await ctx.step('`@call: block` on the Kortix connector → the member\'s coordinator run spawns `coordinator` still passes (itself), and `worker` by name still passes for the trigger run (a rule by name decides first)', async () => {
+        await kortixRules([{ match: '@call', action: 'block' }, { match: '@call.worker', action: 'always_run' }]);
+        passedGate(await spawn(humanRun, 'coordinator'));
+        passedGate(await spawn(triggerRun, 'worker'));
       });
     } finally {
       await world.close();
@@ -1019,6 +1024,8 @@ flow(
       'POST /v1/workspaces/:projectId/secrets',
       'POST /v1/workspaces/:projectId/secrets/:identifier/grant',
       'GET /v1/workspaces/:projectId/agents/:agentName/config',
+      'POST /v1/workspaces/:projectId/approvals/:executionId',
+      'PUT /v1/connectors/projects/:projectId/connectors/:slug/policies',
     ],
   },
   async (ctx) => {
@@ -1070,16 +1077,28 @@ flow(
         const r = await keeper.client.post(grantPath, { agent: 'keeper' }, { params: { projectId: project.id, identifier: 'AGP_OTHER' } });
         r.status(403).body().has('$.code', 'agent_grant_escalation');
       });
-      await ctx.step('`keeper` granting `courier` AGP_KEEP, which it holds → 200, written', async () => {
+      const kortixRules = async (policies: { match: string; action: string }[]) =>
+        (await world.owner.put('/v1/connectors/projects/:projectId/connectors/:slug/policies', { policies },
+          { params: { projectId: project.id, slug: 'kortix' }, timeoutMs: 60_000 })).status(200);
+      await ctx.step('`keeper` granting `courier` AGP_KEEP configures another agent: refused by default → 403 agent_boundary', async () => {
         const r = await keeper.client.post(grantPath, { agent: 'courier' }, { params: { projectId: project.id, identifier: 'AGP_KEEP' } });
-        r.status(200).body().has('$.agent', 'courier').has('$.already_granted', false);
-        const config = await world.owner.get('/v1/workspaces/:projectId/agents/:agentName/config', { params: { projectId: project.id, agentName: 'courier' } });
-        config.status(200);
-        if (!JSON.stringify(config.json<any>().block?.secrets ?? []).includes('AGP_KEEP')) {
-          throw new Error(`courier's committed grant lacks AGP_KEEP: ${JSON.stringify(config.json<any>().block)}`);
-        }
+        r.status(403).body().has('$.code', 'agent_boundary');
+      });
+      await ctx.step('a person sets `@agents.courier: require_approval` on the Kortix connector; `keeper` granting `courier` AGP_KEEP, which it holds → 202 pending_approval; the owner approves and the grant is written', async () => {
+        await kortixRules([{ match: '@agents.courier', action: 'require_approval' }]);
+        const r = await keeper.client.post(grantPath, { agent: 'courier' }, { params: { projectId: project.id, identifier: 'AGP_KEEP' } });
+        r.status(202).body().has('$.status', 'pending_approval').has('$.operation', 'secrets.grant');
+        const executionId = r.json<{ execution_id: string }>().execution_id;
+        (await world.owner.post('/v1/workspaces/:projectId/approvals/:executionId', { decision: 'approve' }, { params: { projectId: project.id, executionId } })).status([200, 201]);
+        const courierSecrets = async () => {
+          const config = await world.owner.get('/v1/workspaces/:projectId/agents/:agentName/config', { params: { projectId: project.id, agentName: 'courier' } });
+          config.status(200);
+          return JSON.stringify(config.json<any>().block?.secrets ?? []);
+        };
+        await waitFor(courierSecrets, { until: (s) => s.includes('AGP_KEEP'), timeoutMs: 60_000, intervalMs: 1_000, description: "courier's committed grant carries AGP_KEEP" });
         // The route re-serialized kortix.yaml; restore the layout the edits below match.
         await world.writeManifest(manifest(agents(['AGP_KEEP'])));
+        await kortixRules([]);
       });
       server = await serveFixtureRepoLocally(ctx, world.db, project.id, 'AGP-10');
       const remote = `${ctx.env.apiUrl.replace(/\/v1$/, '')}/v1/git/${project.id}`;
@@ -1112,14 +1131,17 @@ flow(
         await agentGit(['pull', '--ff-only', 'origin', 'main']);
       });
 
-      await ctx.step('a CR granting `merger` project.trigger.create, which builder holds: the agent merges it (200); main carries the change', async () => {
+      await ctx.step('a CR granting `merger` project.trigger.create, which builder holds: it configures another agent, so builder\'s merge → 403 agent_boundary and main does not move; the owner merges it (200) and main carries the change', async () => {
         const manifestPath = join(work, 'kortix.yaml');
         const current = await readFile(manifestPath, 'utf8');
         await writeFile(manifestPath, current.replace(/(merger:\n {4}kortix_permissions: \[[^\]]*)\]/, '$1,"project.trigger.create"]'));
         if ((await readFile(manifestPath, 'utf8')) === current) throw new Error('manifest edit did not apply');
         await commitAndPush('agents: let merger create triggers');
         const crId = await openCr('Merger creates triggers');
-        const r = await mergeAs(run.client, crId);
+        const before = await mainSha();
+        (await mergeAs(run.client, crId)).status(403).body().has('$.code', 'agent_boundary').has('$.decision', 'block');
+        if ((await mainSha()) !== before) throw new Error('a refused merge moved main');
+        const r = await mergeAs(world.owner, crId);
         r.status(200).body().has('$.change_request.status', 'merged');
         await agentGit(['pull', '--ff-only', 'origin', 'main']);
         if (!/merger:\n {4}kortix_permissions: \[[^\]]*"project\.trigger\.create"\]/.test(await readFile(manifestPath, 'utf8'))) {
@@ -1651,7 +1673,7 @@ flow(
     domain: 'agent-principals',
     requires: ['database'],
     timeoutMs: 180_000,
-    routes: ['PUT /v1/workspaces/:projectId/default-agent', 'GET /v1/workspaces/:projectId/files/content'],
+    routes: ['PUT /v1/workspaces/:projectId/default-agent', 'GET /v1/workspaces/:projectId/files/content', 'PUT /v1/connectors/projects/:projectId/connectors/:slug/policies'],
   },
   async (ctx) => {
     const { world } = await governedWorld(ctx);
@@ -1675,7 +1697,13 @@ flow(
         worker = await world.mintAgentSession({ agent: 'worker', launcher: ctx.P.OWNER });
       });
 
-      await ctx.step('worker points the default at wide → 403 agent_grant_escalation naming project.secret.read; kortix.yaml and the mirror unchanged', async () => {
+      await ctx.step('the default agent runs every `default` session: worker moving it configures every agent, refused by default → 403 agent_boundary', async () => {
+        assertDenial(await setDefault(worker.client, 'narrow'), 'agent_boundary');
+      });
+
+      await ctx.step('a person allows `@agents: always_run` on the Kortix connector; worker points the default at wide → 403 agent_grant_escalation naming project.secret.read; kortix.yaml and the mirror unchanged', async () => {
+        (await world.owner.put('/v1/connectors/projects/:projectId/connectors/:slug/policies', { policies: [{ match: '@agents', action: 'always_run' }] },
+          { params: { projectId: world.projectId, slug: 'kortix' }, timeoutMs: 60_000 })).status(200);
         const before = await committedManifest();
         const mirrorBefore = await mirrored();
         assertDenial(await setDefault(worker.client, 'wide'), 'agent_grant_escalation', 'project.secret.read');

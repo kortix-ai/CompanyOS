@@ -665,7 +665,7 @@ export function ProjectSessionList({ projectId, secondary = false, hideSpaces = 
               {message}
             </p>
           )}
-          <Button variant="outline" size="xs" onClick={() => refetch()}>
+          <Button variant="outline" onClick={() => refetch()}>
             {t('retry')}
           </Button>
         </div>
@@ -975,7 +975,7 @@ function SessionListHeader({
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           type="button"
           aria-label={t('sessionViewOptions')}
           className={filterSlot ? SESSION_MENU_TRIGGER_CLASS : controlClass}
@@ -1011,7 +1011,7 @@ function SessionListHeader({
           <Button
             asChild
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             className={controlClass}
           >
             <UiLink
@@ -1030,7 +1030,7 @@ function SessionListHeader({
         <Hint side="top" label={tGroups('newGroup')}>
           <Button
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             type="button"
             aria-label={tGroups('newGroup')}
             className={controlClass}
@@ -1165,7 +1165,7 @@ function SessionSectionMenu({
       <DropdownMenuTrigger asChild>
         <Button
           variant="secondary"
-          size="icon-xs"
+          size="icon"
           type="button"
           aria-label={t('sectionOptions')}
           className={cn(
@@ -1728,8 +1728,8 @@ function ProjectSessionRow({
             flex item, so it (and the timestamp slot it once held) ate width the
             title needed.
 
-            `right-2` matches the row's own `px-2`, so the 24px square spans
-            `[W-32, W-8]` and the 16px glyph `[W-28, W-12]` — the exact geometry
+            `right-2` matches the row's own `px-2`, so the 24px `icon` square
+            ends at `W-8` — the exact geometry
             the Sessions header and every section header use. All three `⋯`
             glyphs stay on one vertical axis.
 
@@ -1741,7 +1741,7 @@ function ProjectSessionRow({
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
-              size="icon-xs"
+              size="icon"
               type="button"
               aria-label={t('sessionList.actionsFor', { title: displayTitle })}
               className={cn(

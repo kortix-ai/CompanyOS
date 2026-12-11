@@ -120,7 +120,7 @@ export function BotTemplatesPage({ projectId }: { projectId: string }) {
                   <MagnifyingGlassIcon />
                 </InputGroupSearchIcon>
                 <InputGroupSearchInput
-                  size="sm"
+                  size="md"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   placeholder={t('create.searchPlaceholder')}
@@ -216,7 +216,6 @@ function CardBody({ template, showGroup, onCreate }: { template: BotTemplate; sh
         ) : null}
         <Button
           variant="outline"
-          size="xs"
           aria-label={t('templates.createFrom', { name: template.name })}
           onClick={onCreate}
         >

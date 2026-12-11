@@ -40,13 +40,13 @@ export function ComputerHero({ projectId }: { projectId: string }) {
         actions={
           connected ? (
             <>
-              <Button size="sm" asChild>
+              <Button asChild>
                 <Link href={connectorHref(projectId, connectorAlias)}>
                   {t('computerManage')}
                   <CaretRightIcon className="size-3.5 shrink-0" />
                 </Link>
               </Button>
-              <Button size="sm" variant="secondary" onClick={() => setConnectOpen(true)}>
+              <Button variant="secondary" onClick={() => setConnectOpen(true)}>
                 {t('computerAddAnother')}
               </Button>
             </>
@@ -73,7 +73,7 @@ export function ComputerAppPage({ projectId }: { projectId: string }) {
 
   return (
     <DetailPageShell>
-      <Button asChild variant="text" size="sm" className="-ml-1 w-fit px-0 has-[>svg]:px-0">
+      <Button asChild variant="link" className="-ml-1 w-fit px-0 has-[>svg]:px-0">
         <Link href={connectorsHref(projectId)}>
           <CaretLeftIcon className="size-3.5 shrink-0" />
           {tI18nComplete.raw('textc3d2e79ebdd0')}

@@ -279,7 +279,7 @@ function ConnectCard({
         </span>
       </span>
       {state === 'idle' ? (
-        <Button size="sm" tabIndex={-1}>
+        <Button tabIndex={-1}>
           {tMarketing('text1a2303ede074')}
         </Button>
       ) : state === 'connecting' ? (
@@ -336,13 +336,13 @@ function ApprovalCard({
         </span>
       </div>
       <div className="bg-muted/40 flex items-center justify-end gap-2 border-t px-4 py-2.5">
-        <Button size="xs" variant="ghost" className="mr-auto" tabIndex={-1}>
+        <Button variant="ghost" className="mr-auto" tabIndex={-1}>
           {tMarketing('text05a2d7332eb9')}
         </Button>
-        <Button size="xs" variant="outline" tabIndex={-1}>
+        <Button variant="outline" tabIndex={-1}>
           {tMarketing('text168511d24d9e')}
         </Button>
-        <Button size="xs" tabIndex={-1}>
+        <Button tabIndex={-1}>
           {state === 'allowing' ? <Loading className="size-3" /> : null}
           {tMarketing('textec9f8a9109ec')}
         </Button>
@@ -506,7 +506,7 @@ function SharePanel() {
         </span>
         <CheckIcon className="size-4" aria-hidden />
       </div>
-      <Button size="sm" className="self-end" tabIndex={-1}>
+      <Button className="self-end" tabIndex={-1}>
         {tMarketing('text29887a5ff984')}
       </Button>
     </div>

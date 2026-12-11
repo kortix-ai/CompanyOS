@@ -54,7 +54,7 @@ export function PartiesField({ parties, onChange }: { parties: Party[]; onChange
           </div>
         ))}
       </div>
-      <Button type="button" variant="ghost" size="sm" className="-ml-2" onClick={() => onChange([...parties, { name: '', role: 'counterparty' }])}>
+      <Button type="button" variant="ghost" className="-ml-2" onClick={() => onChange([...parties, { name: '', role: 'counterparty' }])}>
         <PlusIcon className="size-4" /> Add party
       </Button>
     </div>

@@ -80,7 +80,7 @@ export default async function PublicResponsePage({ params }: PublicResponseRoute
         <ShareHeader
           title={title}
           actions={
-            <Button size="sm" variant="secondary" asChild>
+            <Button variant="secondary" asChild>
               <Link href="/">{t('tryKortix')}</Link>
             </Button>
           }

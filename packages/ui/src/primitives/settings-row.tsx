@@ -22,10 +22,10 @@
  * ```tsx
  * <SettingsRowGroup>
  *   <SettingsRow label="Full name">
- *     <Input className="h-8 w-56" value={name} onChange={…} />
+ *     <Input className="w-56" value={name} onChange={…} />
  *   </SettingsRow>
  *   <SettingsRow label="Username" description="One word, like a nickname.">
- *     <Input className="h-8 w-56" value={handle} onChange={…} />
+ *     <Input className="w-56" value={handle} onChange={…} />
  *   </SettingsRow>
  * </SettingsRowGroup>
  * ```

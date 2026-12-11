@@ -283,7 +283,7 @@ export function RepositoryValue({
 
   if (webUrl?.startsWith('http')) {
     return (
-      <Button variant="ghost" size="sm" className="-mr-2 max-w-[15rem] gap-1.5" asChild>
+      <Button variant="ghost" className="-mr-2.5 max-w-[15rem] gap-1.5" asChild>
         <a href={webUrl} target="_blank" rel="noopener noreferrer">
           <Glyph className="size-4 shrink-0" />
           <span className="truncate font-normal">{name}</span>
@@ -354,10 +354,10 @@ function BranchPicker({
         <button
           type="button"
           aria-label={label}
-          className={cn(triggerVariants(), 'h-8 w-44 font-mono text-xs')}
+          className={cn(triggerVariants(), 'w-44 font-mono text-xs')}
         >
           <span className="min-w-0 truncate">{value}</span>
-          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.sm)} />
+          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.md)} />
         </button>
       </CommandPopoverTrigger>
       <CommandPopoverContent side="bottom" align="end" className="w-72">
@@ -609,7 +609,7 @@ function RepositoryGroup({
             value={manifestPath}
             onChange={(e) => setManifestPath(e.target.value)}
             disabled={!canManage || isPending}
-            className="h-8 w-44 font-mono text-xs"
+            className="w-44 font-mono text-xs"
           />
         </SettingsRow>
         {/* The manifest's open issues, under the row that names the file. */}
@@ -1065,7 +1065,6 @@ function RepoCollaboratorInvite({ projectId }: { projectId: string }) {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder={tI18nComplete.raw('text64477e38cfb5')}
-            size="sm"
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
@@ -1161,7 +1160,7 @@ export function GitView({ projectId }: { projectId: string }) {
           title={tI18nComplete.raw('text6c07047e9e83')}
           description={(detail.error as Error).message}
           action={
-            <Button variant="outline" size="sm" onClick={() => detail.refetch()}>
+            <Button variant="outline" onClick={() => detail.refetch()}>
               <RefreshCw className="size-3.5" />
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>

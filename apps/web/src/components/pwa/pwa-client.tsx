@@ -197,7 +197,7 @@ export function PwaClient() {
         body={t.raw('autoComponentsPwaPwaClientJsxTextAddKortixToYourHomeScreen83b6a02f')}
         onDismiss={dismissInstallCard}
       >
-        <Button size="sm" onClick={install} className="mt-3">
+        <Button onClick={install} className="mt-3">
           {t.raw('i18nComplete.text569ca49f4aaf')}
         </Button>
       </PwaCard>

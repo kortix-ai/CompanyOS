@@ -1,41 +1,160 @@
 'use client';
 
 import { useBots, useFeatureFlag } from '@kortix/sdk/react';
-import { RobotIcon } from '@phosphor-icons/react';
+import { PlusIcon, RobotIcon } from '@phosphor-icons/react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { useTranslations } from '../../../i18n';
-import { ProjectNavRow } from '../../../internal/layout/project-nav-row';
+import { NAV_ROW_ACTION_CLASS, ProjectNavRow } from '../../../internal/layout/project-nav-row';
 import { uiRoutes } from '../../../lib/routes';
-import { useUiPathname } from '../../../providers/ui-provider';
-import { BotNeedsYouBadge, botsNeedingYou } from '../../bots/bot-status';
+import { Button } from '../../../primitives/button';
+import { CountBadge } from '../../../primitives/count-badge';
+import Hint from '../../../primitives/hint';
+import Loading from '../../../primitives/loading';
+import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar';
+import { UiLink as Link, useUiPathname, useUiRouter } from '../../../providers/ui-provider';
+import { sidebarBotRows } from '../../bots/bot-nav-model';
+import { BotSidebarRow, botIdFromPath } from '../../bots/bot-sidebar-list';
+import { CreateBotDialog } from '../../bots/create-bot-dialog';
+
+/** The main sidebar lists at most this many Bots; the Bots page lists them all. */
+const SIDEBAR_BOTS = 8;
+
+/** How many rows the section drew last time, per workspace: it holds that room while the list loads. */
+const rowsKey = (projectId: string) => `kortix:bots-nav-rows:${projectId}`;
+const noSubscribe = () => () => {};
+function readRows(projectId: string): number {
+  try {
+    const value = Number(window.localStorage.getItem(rowsKey(projectId)));
+    return Number.isFinite(value) && value > 0 ? Math.min(value, SIDEBAR_BOTS + 1) : 0;
+  } catch {
+    return 0;
+  }
+}
+function writeRows(projectId: string, rows: number) {
+  try {
+    if (rows > 0) window.localStorage.setItem(rowsKey(projectId), String(rows));
+    else window.localStorage.removeItem(rowsKey(projectId));
+  } catch {
+    // Storage off (private mode): the section only loses its held room.
+  }
+}
 
 /**
- * The Bots row of the sidebar without the icon rail (`sidebar_rail` off), with
- * the count of Bots that wait on you. The rail draws its own Bots button, so
- * this row is only for the plain sidebar. Shows only with `kortix_bot` on.
+ * The Bots section of the plain sidebar (`sidebar_rail` off), with `kortix_bot`
+ * on: a "Bots" row to the Bots page with New Bot (+) at its edge, then one row
+ * per Bot (`BotSidebarRow compact`: the mark, the name, the needs-you count or
+ * the unread or working state), My Kortix first. Past `SIDEBAR_BOTS` a quiet
+ * "All bots N" row links to the Bots page. A Bot page then shows the chat
+ * alone (`sidebarListsBots`). The icon rail draws its own Bots panel, so this
+ * section is only for the plain sidebar.
+ *
+ * While the flag or the list loads, the section keeps the room it took last
+ * time (blank rows, one spinner), so the rows under it do not move.
  */
 export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar.iconRail');
+  const tBot = useTranslations('botPage');
   const pathname = useUiPathname();
-  const on = useFeatureFlag(projectId, 'kortix_bot').enabled;
-  const href = on ? (uiRoutes().bots?.(projectId) ?? null) : null;
-  const templatesHref = on ? (uiRoutes().botTemplates?.(projectId) ?? null) : null;
+  const router = useUiRouter();
+  const flag = useFeatureFlag(projectId, 'kortix_bot');
+  const base = uiRoutes().bots?.(projectId) ?? null;
+  const templatesHref = uiRoutes().botTemplates?.(projectId) ?? null;
   // The Bots page's cache entry (archived included), as the rail reads it: no request of its own.
-  const bots = useBots(href ? projectId : null, { archived: true });
-  if (!href) return null;
-  const needsYou = botsNeedingYou(bots.data ?? []);
-  const active = !!pathname && (pathname === href || pathname.startsWith(`${href}/`) || pathname === templatesHref);
+  const bots = useBots(flag.enabled && base ? projectId : null, { archived: true });
+  const held = useSyncExternalStore(noSubscribe, () => readRows(projectId), () => 0);
+  const [creating, setCreating] = useState(false);
+
+  const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
+  const openBotId = botIdFromPath(projectId, pathname);
+  const { rows, more } = sidebarBotRows(all, openBotId, SIDEBAR_BOTS);
+  const loaded = flag.enabled && !!bots.data;
+  const drawn = rows.length + (more > 0 ? 1 : 0);
+
+  useEffect(() => {
+    if (!flag.isLoading && !flag.enabled) writeRows(projectId, 0);
+    else if (loaded) writeRows(projectId, drawn);
+  }, [projectId, flag.isLoading, flag.enabled, loaded, drawn]);
+
+  if (!base) return null;
+  // The flag answered no, or it is still loading on a workspace that never showed Bots here.
+  if (!flag.enabled && (!flag.isLoading || held === 0)) return null;
+
+  const active = !!pathname && (pathname === base || pathname === templatesHref);
+  const pending = flag.isLoading || bots.isLoading;
   return (
-    <ProjectNavRow active={active} label={t('bot')} href={href} prefetch>
-      <span className="shrink-0">
-        <RobotIcon />
-      </span>
-      {t('bot')}
-      {needsYou > 0 ? (
-        <span className="ml-auto flex shrink-0 items-center gap-1">
-          <BotNeedsYouBadge count={needsYou} />
+    <>
+      <ProjectNavRow
+        active={active}
+        label={t('bot')}
+        href={base}
+        prefetch
+        action={
+          flag.enabled ? (
+            <Hint label={tBot('newBot')} side="top">
+              <Button
+                variant="secondary"
+                size="icon"
+                type="button"
+                aria-label={tBot('newBot')}
+                className={NAV_ROW_ACTION_CLASS}
+                onClick={() => setCreating(true)}
+              >
+                <PlusIcon />
+              </Button>
+            </Hint>
+          ) : null
+        }
+      >
+        <span className="shrink-0">
+          <RobotIcon />
         </span>
+        <span className="truncate">{t('bot')}</span>
+      </ProjectNavRow>
+      {pending ? (
+        // The held room: the spinner in the first row, blank rows under it.
+        Array.from({ length: Math.max(1, held) }, (_, index) => (
+          <li key={index} aria-busy={index === 0 || undefined} aria-hidden={index > 0 || undefined} className="flex h-8 items-center pl-2">
+            {index === 0 ? <Loading className="size-4" /> : null}
+          </li>
+        ))
+      ) : bots.isError ? (
+        <li className="text-muted-foreground flex h-8 items-center gap-2 pl-2 text-xs">
+          <span className="truncate">{tBot('sidebar.loadFailed')}</span>
+          <Button variant="ghost" className="shrink-0" onClick={() => void bots.refetch()}>
+            {tBot('tryAgain')}
+          </Button>
+        </li>
+      ) : (
+        <>
+          {rows.map((bot) => (
+            <BotSidebarRow key={bot.bot_id} projectId={projectId} bot={bot} open={bot.bot_id === openBotId} compact />
+          ))}
+          {more > 0 ? (
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild className="text-muted-foreground gap-2">
+                <Link href={base} prefetch>
+                  {/* The empty lane keeps the label on the Bot names' x. */}
+                  <span aria-hidden className="w-4 shrink-0" />
+                  <span className="truncate">{tBot('sidebar.allBots')}</span>
+                  <CountBadge count={all.length} className="ml-auto" />
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          ) : null}
+        </>
+      )}
+      {flag.enabled ? (
+        <CreateBotDialog
+          projectId={projectId}
+          open={creating}
+          onOpenChange={setCreating}
+          onCreated={(bot) => {
+            const to = uiRoutes().bots?.(projectId, bot.bot_id);
+            if (to) router.push(to);
+          }}
+        />
       ) : null}
-    </ProjectNavRow>
+    </>
   );
 }

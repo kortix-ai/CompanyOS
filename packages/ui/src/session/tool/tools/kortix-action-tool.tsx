@@ -306,14 +306,14 @@ function CardLinks({ links }: { links: KortixCardLink[] }) {
   const external = links.filter((link) => link.external);
   const internal = links.filter((link) => !link.external);
   const internalButtons = internal.map((link) => (
-    <Button key={`${link.label}-${link.href}`} asChild variant="outline" size="xs">
+    <Button key={`${link.label}-${link.href}`} asChild variant="outline">
       <UiLink href={link.href}>{link.label}</UiLink>
     </Button>
   ));
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', indent && 'mt-1.5', indent, panel && 'px-2')}>
       {external.map((link) => (
-        <Button key={`${link.label}-${link.href}`} asChild size="xs">
+        <Button key={`${link.label}-${link.href}`} asChild>
           <a href={link.href} target="_blank" rel="noopener noreferrer" title={t('opensInNewTab')}>
             {link.label}
             <ArrowSquareOutIcon aria-hidden className="size-3 shrink-0" />
@@ -356,7 +356,7 @@ function ConnectLinkCard({ app, subtitle, links }: { app: string; subtitle?: str
           done={false}
           doneLabel={tConnect('connected')}
           action={
-            <Button asChild size="sm" className="shrink-0">
+            <Button asChild className="shrink-0">
               <a href={link.href} target="_blank" rel="noopener noreferrer" title={t('opensInNewTab')}>
                 {tConnect('connect')}
                 <ArrowSquareOutIcon aria-hidden />

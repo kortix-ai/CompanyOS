@@ -175,7 +175,6 @@ export function GitHubSetupView({
                   ) : (
                     <Button
                       type="button"
-                      size="sm"
                       variant="secondary"
                       onClick={() => onLink(installation)}
                     >

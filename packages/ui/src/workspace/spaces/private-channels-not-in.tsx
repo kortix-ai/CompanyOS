@@ -112,7 +112,7 @@ function PrivateChannelRow({ projectId, channel }: { projectId: string; channel:
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             className="text-muted-foreground shrink-0"
             aria-label={t('menu', { name: channel.slug })}
             disabled={update.isPending}

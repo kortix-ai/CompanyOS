@@ -168,7 +168,7 @@ function PreviousRepositoryNoticeCard({
         </div>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           onClick={dismiss}
           aria-label={t('dismiss')}
           className="text-muted-foreground shrink-0"
@@ -178,7 +178,7 @@ function PreviousRepositoryNoticeCard({
       </div>
       <div className="flex items-center justify-end gap-2 px-3 py-2.5">
         <Hint side="bottom" sideOffset={4} label={t('updateHint')}>
-          <Button size="sm" onClick={update} disabled={updating}>
+          <Button onClick={update} disabled={updating}>
             {updating ? <Loading className="size-3.5 shrink-0" /> : null}
             {updating ? t('updating') : t('update')}
           </Button>

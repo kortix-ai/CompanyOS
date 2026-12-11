@@ -710,13 +710,15 @@ async function agentRelease(
  * `mirror` holds `commit`. Throws `ConfigArchiveTooLargeError` past the
  * builder's bounds, and the compile's error when the set does not compile.
  */
-export async function agentReleaseClosure(project: GitBackedProject, mirror: string, commit: string): Promise<string[]> {
-  const governance = await compileGovernance(project, commit, 'project');
+export async function agentReleaseClosure(project: GitBackedProject, mirror: string, commit: string, agent?: string): Promise<string[]> {
+  // One agent's release when `agent` is given, else the files any agent's release lists.
+  const variant: ConfigReleaseVariant = agent ? `repo-agent:${agent}` : 'repo-agent:*';
+  const governance = await compileGovernance(project, commit, agent ? variant : 'project');
   const listed = await treeJobs.run(project.projectId, 'agentFiles', {
     mirror,
     manifestPath: project.manifestPath,
     commit,
-    input: agentFileInput(governance, 'repo-agent:*', project.manifestPath),
+    input: agentFileInput(governance, variant, project.manifestPath),
   });
   if (!('files' in listed)) throw new Error(`The release files of commit ${commit} could not be listed: ${listed.reason}`);
   return listed.files;

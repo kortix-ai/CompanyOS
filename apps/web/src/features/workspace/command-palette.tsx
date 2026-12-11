@@ -256,9 +256,9 @@ function PaletteShortcut({ shortcut }: { shortcut: string }) {
     .split('+')
     .map((key) => (/^(ctrl|cmd|mod|meta)$/i.test(key) ? 'mod' : key));
   return (
-    <KbdGroup className="ml-auto gap-0.5" aria-keyshortcuts={toAriaKeyshortcuts(keys, isMac)}>
+    <KbdGroup className="ml-auto" aria-keyshortcuts={toAriaKeyshortcuts(keys, isMac)}>
       {keys.map((key) => (
-        <Kbd key={key} className="bg-muted h-5 w-auto min-w-5 rounded-sm px-1.5">
+        <Kbd key={key}>
           {keyLabel(key, isMac)}
         </Kbd>
       ))}
@@ -2914,7 +2914,7 @@ export function CommandPalette() {
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={tI18nComplete.raw('text76900f1bfd16')}
                 title={tI18nComplete.raw('text76900f1bfd16')}
                 onClick={() => {
@@ -2932,7 +2932,7 @@ export function CommandPalette() {
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={tI18nComplete.raw('text3b7ea51793e9')}
                 title={tI18nComplete.raw('text3b7ea51793e9')}
                 onClick={() => {

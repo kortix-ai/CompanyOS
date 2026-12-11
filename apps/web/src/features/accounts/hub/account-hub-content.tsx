@@ -131,6 +131,7 @@ import {
 import { useAccountPanelId, useHubSearchParams } from '@kortix/ui/internal/account-hub/account-hub-location';
 import { AccountPane, AccountPaneSkeleton } from './account-pane';
 import { MemberTableHead, MemberTableRow, ROLE_TONE, memberHandle, type RoleTone } from './member-table';
+import { WorkspaceAgentRows } from './workspace-agent-rows';
 import { type AccountSection, localizedAccountPaneMeta, paneWidth } from '@kortix/ui/internal/account-hub/sections';
 import { useAccountDetail } from '@kortix/ui/internal/account-hub/use-account-detail';
 import { useAccountHubSection } from '@kortix/ui/internal/account-hub/use-account-hub-access';
@@ -393,7 +394,7 @@ export function AccountHubContent({
           title={tI18nComplete.raw('text25eea22ea61b')}
           description={(accountQuery.error as Error).message}
           action={
-            <Button variant="outline" size="sm" onClick={() => accountQuery.refetch()}>
+            <Button variant="outline" onClick={() => accountQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -725,7 +726,7 @@ function GitHubConnectionCard({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={tI18nComplete.raw('text83ce6bad47b6')}
                 className="text-muted-foreground hover:text-foreground"
               >
@@ -802,7 +803,7 @@ function GitHubConnectionCard({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {installation.installation_url ? (
-                    <Button asChild variant="ghost" size="sm" className="gap-1.5">
+                    <Button asChild variant="ghost" className="gap-1.5">
                       <a
                         href={installation.installation_url}
                         target="_blank"
@@ -817,7 +818,6 @@ function GitHubConnectionCard({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       className="gap-1.5"
                       onClick={() =>
                         setDisconnectTarget({
@@ -874,8 +874,8 @@ function GitHubConnectionCard({
 
 // ============================== MEMBERS ==============================
 
-type MemberFilter = 'all' | AccountRole | 'invited';
-const MEMBER_FILTERS: readonly MemberFilter[] = ['all', 'owner', 'admin', 'member', 'invited'];
+type MemberFilter = 'all' | AccountRole | 'invited' | 'agents';
+const MEMBER_FILTERS: readonly MemberFilter[] = ['all', 'owner', 'admin', 'member', 'agents', 'invited'];
 /** "Owner" / "Admin" / "Member" — the short role names. */
 const ACCOUNT_ROLE_KEY: Record<AccountRole, string> = {
   owner: 'text4b1b8aa3608a',
@@ -1033,7 +1033,7 @@ function MembersCard({
     const byRole =
       roleFilter === 'all'
         ? filtered
-        : roleFilter === 'invited'
+        : roleFilter === 'invited' || roleFilter === 'agents'
           ? []
           : filtered.filter((m) => m.account_role === roleFilter);
     return [...byRole].sort((a, b) => {
@@ -1221,12 +1221,14 @@ function MembersCard({
     value.kind === 'builtin' && value.role in ACCOUNT_ROLE_KEY
       ? tI18nComplete.raw(ACCOUNT_ROLE_KEY[value.role as AccountRole])
       : roleValueLabel('account', value, rolesQuery.data, tI18nComplete);
+  const tAgentRole = useTranslations('agentRole');
   const filterLabel: Record<MemberFilter, string> = {
     all: tI18nComplete.raw('texta52ace420f21'),
     owner: tI18nComplete.raw(ACCOUNT_ROLE_KEY.owner),
     admin: tI18nComplete.raw(ACCOUNT_ROLE_KEY.admin),
     member: tI18nComplete.raw(ACCOUNT_ROLE_KEY.member),
     invited: tI18nComplete.raw('text63b17becd812'),
+    agents: tAgentRole('filterAgents'),
   };
 
   return (
@@ -1249,7 +1251,7 @@ function MembersCard({
           title={tI18nComplete.raw('texte0447514873e')}
           description={error?.message}
           action={
-            <Button variant="outline" size="sm" onClick={onRetry}>
+            <Button variant="outline" onClick={onRetry}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -1275,7 +1277,6 @@ function MembersCard({
                 <Search className="size-4" />
               </InputGroupSearchIcon>
               <InputGroupSearchInput
-                size="sm"
                 className="pl-8 text-sm"
                 placeholder={tI18nComplete.raw('text6497fc6f8400')}
                 value={search}
@@ -1297,7 +1298,7 @@ function MembersCard({
             </Select>
             <div className="ml-auto flex shrink-0 items-center gap-3">
             {canInvite ? (
-              <Button className="shrink-0 gap-1.5" onClick={onInvite}>
+              <Button variant="secondary" className="shrink-0 gap-1.5" onClick={onInvite}>
                 <Plus className="size-3.5" />
                 {tI18nComplete.raw('text1fd9ae1607aa')}
               </Button>
@@ -1481,6 +1482,17 @@ function MembersCard({
                     />
                   );
                 })}
+                {/* The agents, beside the people: the same role column. */}
+                {workspaceId && (roleFilter === 'all' || roleFilter === 'agents') ? (
+                  <WorkspaceAgentRows
+                    accountId={account.account_id}
+                    workspaceId={workspaceId}
+                    search={search}
+                    canManage={canUpdateRole}
+                    rbacEnabled={rbacEnabled}
+                    roles={rolesQuery.data}
+                  />
+                ) : null}
                 {showInvites ? (
                   <PendingInvitesSection
                     accountId={account.account_id}
@@ -1492,7 +1504,7 @@ function MembersCard({
             </div>
           )}
 
-          {members.length > 0 && sorted.length === 0 && roleFilter !== 'invited' ? (
+          {members.length > 0 && sorted.length === 0 && roleFilter !== 'invited' && roleFilter !== 'agents' ? (
             <p className="text-muted-foreground px-3 py-6 text-center text-xs">
               {tI18nComplete.raw('text4caa18882dc4')}
               {search.trim()}”.

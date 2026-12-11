@@ -304,7 +304,6 @@ function SessionConnectRow({
       action={
         <Button
           type="button"
-          size="sm"
           className="shrink-0"
           disabled={phase === 'waiting' || !request.connection_id}
           onClick={() => void connect()}

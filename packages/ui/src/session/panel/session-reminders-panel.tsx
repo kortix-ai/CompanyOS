@@ -199,7 +199,7 @@ export function SessionRemindersPanel({
         size="sm"
         title={t('loadFailed')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void reminders.refetch()}>
+          <Button variant="outline" onClick={() => void reminders.refetch()}>
             {t('retry')}
           </Button>
         }
@@ -226,7 +226,7 @@ export function SessionRemindersPanel({
           placeholder={t('searchPlaceholder')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          size="sm"
+          size="md"
         />
         <InputGroupSearchClear onClick={() => setQuery('')} />
       </InputGroupSearch>
@@ -248,7 +248,7 @@ export function SessionRemindersPanel({
         <Select value={time} onValueChange={(next) => setTime(next as ReminderTimeFilter)}>
           <SelectTrigger
             variant="transparent"
-            size="sm"
+            size="md"
             aria-label={t('timeFilterLabel')}
             className="text-muted-foreground h-8 shrink-0 text-xs"
           >

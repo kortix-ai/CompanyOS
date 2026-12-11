@@ -86,7 +86,7 @@ export function CopyRow({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             aria-label={copyLabel}
             onClick={() => void copy(value)}
             className="text-muted-foreground hover:text-foreground shrink-0"

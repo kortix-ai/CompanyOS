@@ -84,7 +84,7 @@ export default function AccountPage() {
             <Input id="acc-email" value={data?.user.email ?? ''} disabled />
           </div>
         </div>
-        <Button className="mt-4" size="sm" disabled={saving || !name.trim() || name.trim() === data?.user.name} onClick={saveName}>
+        <Button className="mt-4" disabled={saving || !name.trim() || name.trim() === data?.user.name} onClick={saveName}>
           {saving && <Loading className="size-4" />} Save
         </Button>
       </Card>
@@ -124,7 +124,7 @@ export default function AccountPage() {
             <Input id="acc-new" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
           </div>
         </div>
-        <Button className="mt-4" size="sm" disabled={changing || !current || next.length < 8} onClick={() => changePassword().catch((e) => errorToast('Could not change the password', { description: errorText(e) }))}>
+        <Button className="mt-4" disabled={changing || !current || next.length < 8} onClick={() => changePassword().catch((e) => errorToast('Could not change the password', { description: errorText(e) }))}>
           {changing && <Loading className="size-4" />} Change password
         </Button>
       </Card>
@@ -133,7 +133,7 @@ export default function AccountPage() {
 
       <Card title="My activity" body={`What you did at ${firm.name}, newest first. The firm’s audit log keeps the same record.`}>
         <div className="mb-3 flex justify-end">
-          <Button size="sm" variant="outline" disabled={!activity?.length} onClick={exportActivity}>
+          <Button variant="outline" disabled={!activity?.length} onClick={exportActivity}>
             <DownloadSimpleIcon className="size-4" /> Export CSV
           </Button>
         </div>
@@ -223,7 +223,7 @@ function TwoStepCard({ enabled, orgId }: { enabled: boolean; orgId: string }) {
           </ol>
           <div className="flex max-w-sm gap-2">
             <Input aria-label="Code from your app" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="123 456" />
-            <Button size="sm" className="h-9" disabled={pending || !code.trim()} onClick={confirm}>
+            <Button disabled={pending || !code.trim()} onClick={confirm}>
               {pending && <Loading className="size-4" />} Turn on
             </Button>
           </div>
@@ -237,7 +237,7 @@ function TwoStepCard({ enabled, orgId }: { enabled: boolean; orgId: string }) {
             <Label htmlFor="tf-password">Password</Label>
             <Input id="tf-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
-          <Button size="sm" className="h-9" variant={enabled ? 'outline' : 'default'} disabled={pending || !password} onClick={enabled ? turnOff : start}>
+          <Button variant={enabled ? 'outline' : 'default'} disabled={pending || !password} onClick={enabled ? turnOff : start}>
             {pending && <Loading className="size-4" />} {enabled ? 'Turn off' : 'Set up'}
           </Button>
         </div>
@@ -268,7 +268,7 @@ function DataCard({ firmId }: { firmId: Id<'firms'> }) {
   }
   return (
     <Card title="Your data" body="Your profile, the matters, conversations and documents you created here, and your activity, in one JSON file.">
-      <Button size="sm" variant="outline" disabled={pending} onClick={download} data-testid="download-my-data">
+      <Button variant="outline" disabled={pending} onClick={download} data-testid="download-my-data">
         {pending ? <Loading className="size-4" /> : <DownloadSimpleIcon className="size-4" />} Download my data
       </Button>
     </Card>
@@ -294,7 +294,7 @@ function DeleteCard() {
           <Label htmlFor="del-password">Password</Label>
           <Input id="del-password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
-        <Button size="sm" className="h-9" variant="destructive" disabled={!password} onClick={() => setConfirming(true)} data-testid="delete-account">
+        <Button variant="destructive" disabled={!password} onClick={() => setConfirming(true)} data-testid="delete-account">
           <TrashIcon className="size-4" /> Delete account
         </Button>
       </div>

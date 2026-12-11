@@ -177,7 +177,7 @@ export function MaintenanceConfigModal({
         )}
 
         <ModalFooter className="sm:justify-between">
-          <Button variant="outline-ghost" onClick={() => onOpenChange(false)}>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
             {tI18nComplete.raw('text19766ed6ccb2')}
           </Button>
           <Button

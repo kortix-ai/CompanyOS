@@ -369,7 +369,6 @@ export function TokensTab({
             {t('mfaDescription')}
           </BannerAlertDescription><BannerAlertActions>{<Button
                 variant="outline"
-                size="sm"
                 onClick={() => window.dispatchEvent(new CustomEvent(MFA_REQUIRED_EVENT))}
               >
                 {t('verify')}
@@ -380,7 +379,7 @@ export function TokensTab({
             title={t('loadFailed')}
             description={tokensQuery.error instanceof Error ? tokensQuery.error.message : undefined}
             action={
-              <Button variant="outline" size="sm" onClick={() => tokensQuery.refetch()}>
+              <Button variant="outline" onClick={() => tokensQuery.refetch()}>
                 {t('retry')}
               </Button>
             }
@@ -398,7 +397,6 @@ export function TokensTab({
             </span>
             {canCreate ? (
               <Button
-                size="sm"
                 variant="ghost"
                 className="gap-1.5"
                 onClick={() => setCreateOpen(true)}
@@ -859,7 +857,7 @@ export function CreateApiKeyDialog({
               <CopyRow value={created.secret} successMessage={t('keyCopied')} />
             </ModalBody>
             <ModalFooter>
-              <Button type="button" size="sm" onClick={close}>
+              <Button type="button" onClick={close}>
                 {t('done')}
               </Button>
             </ModalFooter>
@@ -902,7 +900,7 @@ export function CreateApiKeyDialog({
                       onValueChange={(value) => setAccess(value as KeyAccess)}
                       disabled={mutation.isPending}
                     >
-                      <SelectTrigger id="workspace-api-key-access" size="md" className="w-full">
+                      <SelectTrigger id="workspace-api-key-access" size="lg" className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -941,7 +939,7 @@ export function CreateApiKeyDialog({
                 <div className="space-y-1.5">
                   <Label htmlFor="personal-api-key-scope">{t('scope')}</Label>
                   <Select value={scope} onValueChange={setScope} disabled={mutation.isPending}>
-                    <SelectTrigger id="personal-api-key-scope" size="md" className="w-full">
+                    <SelectTrigger id="personal-api-key-scope" size="lg" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -969,7 +967,7 @@ export function CreateApiKeyDialog({
                     onValueChange={setExpiry}
                     disabled={mutation.isPending}
                   >
-                    <SelectTrigger id="personal-api-key-expiry" size="md" className="w-full">
+                    <SelectTrigger id="personal-api-key-expiry" size="lg" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -988,8 +986,7 @@ export function CreateApiKeyDialog({
               <ModalFooter className="sm:justify-between">
                 <Button
                   type="button"
-                  variant="outline-ghost"
-                  size="sm"
+                  variant="outline"
                   onClick={close}
                   disabled={mutation.isPending}
                 >
@@ -997,7 +994,6 @@ export function CreateApiKeyDialog({
                 </Button>
                 <Button
                   type="submit"
-                  size="sm"
                   disabled={!name.trim() || customEmpty || mutation.isPending}
                   className="gap-1.5"
                 >
@@ -1056,7 +1052,7 @@ export function PermissionPicker({
         size="sm"
         title={tWorkspaces('keyPermissionsLoadFailed')}
         action={
-          <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+          <Button variant="outline" onClick={() => query.refetch()}>
             {tWorkspaces('keyPermissionsRetry')}
           </Button>
         }

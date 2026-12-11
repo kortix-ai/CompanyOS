@@ -110,7 +110,6 @@ function SessionChildrenToggle({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
         aria-expanded={open}
         aria-label={label}
         data-session-children-toggle="true"
@@ -403,7 +402,7 @@ function SessionRowImpl({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       aria-label={tI18nComplete('text33da220b1a34', { value0: title })}
                       className={cn(
                         'absolute top-1/2 right-0.5 -translate-y-1/2 transition-opacity duration-normal',

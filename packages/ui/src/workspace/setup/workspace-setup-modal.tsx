@@ -128,7 +128,7 @@ export function WorkspaceSetupModal({ projectId, onClose }: { projectId: string;
 
           <div className="mt-auto hidden items-center justify-between gap-3 lg:flex">
             <p className="text-muted-foreground min-w-0 text-sm text-pretty">{ready && !complete ? t('liveNote') : null}</p>
-            <Button size="sm" onClick={later}>
+            <Button onClick={later}>
               {finishedOrEmpty ? t('done') : t('later')}
             </Button>
           </div>
@@ -148,7 +148,7 @@ export function WorkspaceSetupModal({ projectId, onClose }: { projectId: string;
               size="sm"
               title={t('loadFailed')}
               action={
-                <Button variant="outline" size="sm" onClick={refresh}>
+                <Button variant="outline" onClick={refresh}>
                   {t('tryAgain')}
                 </Button>
               }
@@ -175,7 +175,7 @@ export function WorkspaceSetupModal({ projectId, onClose }: { projectId: string;
                   </ul>
                 </StepSection>
               ) : null}
-              {hidesOpenStep ? <Button variant="ghost" size="sm" onClick={restore}>{t('showSkipped')}</Button> : null}
+              {hidesOpenStep ? <Button variant="ghost" onClick={restore}>{t('showSkipped')}</Button> : null}
               {finished.length > 0 ? (
                 // What is already done is one quiet line, not a second list:
                 // the stack shows which, the count says how many.
@@ -196,7 +196,7 @@ export function WorkspaceSetupModal({ projectId, onClose }: { projectId: string;
 
         {/* Below `lg` the rail stacks on top, so its button moves under the work. */}
         <footer className="flex justify-end border-t px-6 py-3 lg:hidden">
-          <Button size="sm" onClick={later}>
+          <Button onClick={later}>
             {finishedOrEmpty ? t('done') : t('later')}
           </Button>
         </footer>
@@ -236,7 +236,7 @@ function OpenStepTile({ view, step, onSkip }: { view: StepView; step: SetupStep;
         {step.name}
       </p>
       <StepAction view={view} step={step} />
-      {onSkip ? <Button variant="ghost" size="sm" onClick={onSkip} aria-label={t('skipNamed', { name: step.name })}>{t('skip')}</Button> : null}
+      {onSkip ? <Button variant="ghost" onClick={onSkip} aria-label={t('skipNamed', { name: step.name })}>{t('skip')}</Button> : null}
     </li>
   );
 }
@@ -415,7 +415,7 @@ function ConnectorAction({
   const add = useAddAccount({ projectId, connector, displayName: name, onAdded: onChanged, onCredential: setCredential });
   if (broken) {
     return (
-      <Button asChild size="sm" variant="outline" aria-label={label}>
+      <Button asChild variant="outline" aria-label={label}>
         <Link href={connectorHref(projectId, connector.slug)}>{label}</Link>
       </Button>
     );
@@ -423,7 +423,6 @@ function ConnectorAction({
   return (
     <>
       <Button
-        size="sm"
         variant="outline"
         disabled={add.pending}
         aria-busy={add.pending}
@@ -466,7 +465,7 @@ function SecretAction({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+      <Button variant="outline" onClick={() => setOpen(true)}>
         {label}
       </Button>
       <ProjectSecretDialog projectId={projectId} row={step.row} open={open} onOpenChange={setOpen} onSaved={onChanged} />
@@ -478,13 +477,13 @@ function SecretAction({
 function SlackAction({ projectId, installUrl }: { projectId: string; installUrl: string | null }) {
   const t = useTranslations('workspaceSetup');
   return installUrl ? (
-    <Button asChild size="sm" variant="outline">
+    <Button asChild variant="outline">
       <a href={installUrl} target="_blank" rel="noopener noreferrer">
         {t('addSlack')}
       </a>
     </Button>
   ) : (
-    <Button asChild size="sm" variant="outline">
+    <Button asChild variant="outline">
       <Link href={`/workspaces/${projectId}/admin/connectors?scope=channels`}>{t('connectSlack')}</Link>
     </Button>
   );

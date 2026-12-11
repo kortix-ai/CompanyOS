@@ -70,7 +70,7 @@ function Usage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <p className="text-xs text-muted-foreground">Last 30 days</p>
-        <Button variant="secondary" size="sm" onClick={exportCsv} disabled={total === 0}>
+        <Button variant="secondary" onClick={exportCsv} disabled={total === 0}>
           <DownloadSimpleIcon className="size-4" /> Export CSV
         </Button>
       </div>

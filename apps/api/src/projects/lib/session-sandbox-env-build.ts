@@ -501,7 +501,7 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
       Promise.all([
         buildSessionChannelEnv(input.sessionId),
         buildSessionRuntimeContextEnv(input.sessionId),
-        buildFeatureFlagSandboxEnv(input.projectId),
+        buildFeatureFlagSandboxEnv(input.projectId, input.agentName),
       ]),
     ),
   );

@@ -80,8 +80,11 @@ const STEP_MS = 7500;
  * step, then `kortix ship` prints. One Arcadia project throughout. Nothing plays or advances until 60% of the player is in view.
  * Pause, or opening a file in the framework view, holds the step. Reduced
  * motion: no auto-advance, no timeline, every scene in its final state.
+ *
+ * `mode` pins the player to one mode (0 Workspace, 1 Framework): it opens there
+ * and loops that mode's steps. A talk slide uses it; the homepage plays both.
  */
-export function WorkspaceFramework() {
+export function WorkspaceFramework({ mode: pinned }: { mode?: number } = {}) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
   const { MODES } = localizeUiCatalog(
     { MODES: sourceMODES },
@@ -91,7 +94,7 @@ export function WorkspaceFramework() {
 
   const stepAt = (index: number) => MODES[ORDER[index].mode].steps[ORDER[index].step];
 
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(() => (pinned === undefined ? 0 : firstOf(pinned)));
   // A layer remounts each time it becomes the shown one, so its scene starts over.
   const [entries, setEntries] = useState<Record<Layer, number>>({ session: 0, framework: 0 });
   const [paused, setPaused] = useState(false);
@@ -140,7 +143,8 @@ export function WorkspaceFramework() {
       return;
     }
     fill.pause();
-    fill.onfinish = () => go((index + 1) % TOTAL);
+    const next = (index + 1) % TOTAL;
+    fill.onfinish = () => go(pinned === undefined || ORDER[next].mode === pinned ? next : firstOf(pinned));
     timer.current = fill;
     return () => fill.cancel();
     // `go` reads `current`, which `index` already pins.

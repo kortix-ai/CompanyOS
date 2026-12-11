@@ -944,7 +944,7 @@ export function MessageAttachments({
         </p>
       )}
       {failed?.onRetry && (
-        <Button type="button" variant="ghost" size="xs" onClick={failed.onRetry}>
+        <Button type="button" variant="ghost" onClick={failed.onRetry}>
           {tI18nComplete('text942087cc2d41')}
         </Button>
       )}
@@ -1284,7 +1284,7 @@ export function UserMessageActions({
           <Button
             type="button"
             variant="ghost"
-            size={toolbar ? 'icon-sm' : 'icon-xs'}
+            size="icon"
             // 24px visible, 40px target — grown with a pseudo-element so the
             // dense action row keeps its rhythm.
             className={toolbar ? undefined : 'hit-area-2'}
@@ -1488,12 +1488,11 @@ export function UserMessageEditor({
         )}
       />
       <div className="flex items-center justify-end gap-2">
-        <Button type="button" variant="secondary" size="sm" disabled={pending} onClick={onCancel}>
+        <Button type="button" variant="secondary" disabled={pending} onClick={onCancel}>
           {tI18nComplete.raw('text19766ed6ccb2')}
         </Button>
         <Button
           type="button"
-          size="sm"
           disabled={!canSend}
           onClick={() => canSend && onSend(draft, kept)}
         >

@@ -101,7 +101,7 @@ function Audit() {
           </SelectContent>
         </Select>
         <div className="flex-1" />
-        <Button variant="secondary" size="sm" onClick={exportCsv} disabled={shown.length === 0}>
+        <Button variant="secondary" onClick={exportCsv} disabled={shown.length === 0}>
           <DownloadSimpleIcon className="size-4" /> Export CSV
         </Button>
       </div>

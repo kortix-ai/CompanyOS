@@ -133,7 +133,6 @@ export function SessionFilesPanel({
           </p>
         </div>
         <Button
-          size="sm"
           className="w-full"
           onClick={askAgentToOpenChangeRequest}
           disabled={asking}

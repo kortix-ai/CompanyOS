@@ -323,7 +323,7 @@ function AddAccountDialogBody({
           </Button>
         ) : (
           <>
-            <Button variant="outline-ghost" className="w-full sm:w-auto" onClick={onClose}>
+            <Button variant="outline" className="w-full sm:w-auto" onClick={onClose}>
               {waiting ? copy.close : copy.cancel}
             </Button>
             <Button className="w-full sm:w-auto" onClick={() => void submit()} disabled={!ready}>
@@ -423,7 +423,7 @@ function OneClickDialogBody({ token, onClose, onConnected, fallbackName }: Dialo
           </Button>
         ) : (
           <>
-            <Button variant="outline-ghost" className="w-full sm:w-auto" onClick={onClose}>
+            <Button variant="outline" className="w-full sm:w-auto" onClick={onClose}>
               {waiting ? copy.close : copy.cancel}
             </Button>
             <Button

@@ -390,7 +390,6 @@ export function PrincipalPicker({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           disabled={disabled}
           onClick={() => setEditing(true)}
         >
@@ -623,9 +622,9 @@ export function PrincipalPicker({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={`${tI18nComplete.raw('text83b12c2216ef')} ${chip.label}`}
-                className="text-muted-foreground hover:text-foreground size-6 shrink-0"
+                className="text-muted-foreground hover:text-foreground shrink-0"
                 onClick={(event) => {
                   event.stopPropagation();
                   pick(chip.target);

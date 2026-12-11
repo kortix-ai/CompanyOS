@@ -641,7 +641,6 @@ function SandboxStatusBanner({
               ) : null}
               {showFixAction ? (
                 <Button
-                  size="sm"
                   className="gap-1.5 transition-transform active:scale-[0.96]"
                   disabled={isFixPending}
                   onClick={onFix}
@@ -656,7 +655,6 @@ function SandboxStatusBanner({
               ) : null}
               {canManage ? (
                 <Button
-                  size="sm"
                   variant="outline"
                   className="gap-1.5 transition-transform active:scale-[0.96]"
                   disabled={isRetryPending}
@@ -800,7 +798,7 @@ export function SnapshotsTabView({
             title={copy.view.loadFailed}
             description={errorMessage}
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {copy.view.retry}
               </Button>
             }

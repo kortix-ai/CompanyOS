@@ -15,8 +15,8 @@ overrides:
   '@types/react-dom': 19.2.3
   axios@>=1.0.0 <1.20.0: 1.20.0
   devalue@<5.9.3: 5.9.3
-  protobufjs@>=7.0.0 <7.6.5: 7.6.5
-  protobufjs@>=8.0.0 <8.6.6: 8.6.6
+  protobufjs@>=7.0.0 <7.6.6: 7.6.6
+  protobufjs@>=8.0.0 <8.8.0: 8.8.0
   '@protobufjs/utf8@>=1.0.0 <1.1.1': 1.1.1
   mermaid@>=11.0.0 <11.16.1: 11.16.1
   '@opentelemetry/api': 1.9.0
@@ -438,6 +438,9 @@ importers:
 
   apps/cli:
     dependencies:
+      '@kortix/agent-tunnel':
+        specifier: workspace:*
+        version: link:../../packages/agent-tunnel
       '@kortix/llm-catalog':
         specifier: workspace:*
         version: link:../../packages/llm-catalog
@@ -2121,6 +2124,9 @@ importers:
       i18next:
         specifier: ^26.3.6
         version: 26.4.2(typescript@5.9.3)
+      input-otp:
+        specifier: 1.5.0
+        version: 1.5.0(react-dom@19.3.0)(react@19.3.0)
       jszip:
         specifier: ^3.10.1
         version: 3.10.2
@@ -7407,7 +7413,7 @@ packages:
       '@modelcontextprotocol/sdk': 1.32.0(zod@4.6.7)
       google-auth-library: 10.9.1
       p-retry: 4.6.2
-      protobufjs: 7.6.5
+      protobufjs: 7.6.6
       ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
@@ -22355,6 +22361,16 @@ packages:
       react-dom: 19.3.0(react@19.3.0)
     dev: false
 
+  /input-otp@1.5.0(react-dom@19.3.0)(react@19.3.0):
+    resolution: {integrity: sha512-3AcfdW1sNG0FmSA5hHMBXG7jNW5CdcdKs8ln8JOmn6S2SRkoXoJx+2UwC+ZvjflfnOdHJx0SfQ9/YjlxVYLtGQ==}
+    peerDependencies:
+      react: ^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc
+      react-dom: ^16.8 || ^17.0 || ^18.0 || ^19.0.0 || ^19.0.0-rc
+    dependencies:
+      react: 19.3.0
+      react-dom: 19.3.0(react@19.3.0)
+    dev: false
+
   /internal-slot@1.1.0:
     resolution: {integrity: sha512-4gd7VpWNQNB4UKKCFFVcp1AVv+FMOgs9NKzjHKusc8jTMhd5eL1NqQqOpE0KzMds804/yHlglp3uxgluOqAPLw==}
     engines: {node: '>= 0.4'}
@@ -26695,8 +26711,8 @@ packages:
       prosemirror-transform: 1.12.1
     dev: false
 
-  /protobufjs@7.6.5:
-    resolution: {integrity: sha512-/FPD0nUc9jH6rfFjji9IBqOz4pcSE3CsT1m7Ep6Mdb0LxSUMj8hgl6GomOvZzpNpAqqGaXA0P3VSrZLFzIhQrw==}
+  /protobufjs@7.6.6:
+    resolution: {integrity: sha512-dYDWdjSl5RNb7SgPxGQcRU+GtvP7s2fpkrY0r432PcOIaZ0/rBcxEZnQN67iJhFuQiVw754JDoPruPCNdGsbjg==}
     engines: {node: '>=12.0.0'}
     requiresBuild: true
     dependencies:

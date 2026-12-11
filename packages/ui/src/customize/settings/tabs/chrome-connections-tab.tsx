@@ -67,7 +67,6 @@ export function ChromeConnectionsTab() {
         action={
           list.length > 0 ? (
             <Button
-              size="sm"
               variant="secondary"
               className="gap-1.5"
               onClick={() => setConnectOpen(true)}
@@ -88,7 +87,7 @@ export function ChromeConnectionsTab() {
           size="sm"
           title={t('loadFailed')}
           action={
-            <Button variant="outline" size="sm" onClick={() => connections.refetch()}>
+            <Button variant="outline" onClick={() => connections.refetch()}>
               {t('retry')}
             </Button>
           }
@@ -237,7 +236,7 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
               {sessions > 0 ? t('usedBy', { count: sessions }) : ''}
             </InlineMeta>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(true)}>
+          <Button variant="ghost" onClick={() => setConfirmOpen(true)}>
             {t('disconnect')}
           </Button>
         </div>
@@ -248,7 +247,7 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
             disabled={update.isPending}
             onValueChange={(value) => save({ accessMode: value as ChromeAccessMode })}
           >
-            <SelectTrigger size="sm" className="w-44" aria-label={t('access.label')}>
+            <SelectTrigger className="w-44" aria-label={t('access.label')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -266,7 +265,7 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
             disabled={update.isPending}
             onValueChange={(value) => save({ tabScope: value as ChromeTabScope })}
           >
-            <SelectTrigger size="sm" className="w-44" aria-label={t('scope.label')}>
+            <SelectTrigger className="w-44" aria-label={t('scope.label')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

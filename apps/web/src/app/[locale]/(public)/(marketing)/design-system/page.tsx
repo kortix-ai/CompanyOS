@@ -814,7 +814,7 @@ function EmojiPickerDemo() {
                 ? tI18nComplete('text1c01c6630cab', { value0: selection.label })
                 : tI18nComplete.raw('textb9edcf16a2bc')
             }
-            className="hit-area-1 duration-normal size-9 shrink-0 transition-[color,background-color,scale] motion-safe:active:scale-[0.96]"
+            className="hit-area-1 duration-normal shrink-0 transition-[color,background-color,scale] motion-safe:active:scale-[0.96]"
           >
             {selection ? (
               // Named by the button's aria-label, so the glyph itself stays out
@@ -884,7 +884,7 @@ function ProjectIconPickerDemo() {
                   : tI18nComplete.raw('textf2a9bd94c131')
             }
             className={cn(
-              'hit-area-1 duration-normal size-9 shrink-0 transition-[color,background-color,box-shadow,scale] motion-safe:active:scale-[0.96]',
+              'hit-area-1 duration-normal shrink-0 transition-[color,background-color,box-shadow,scale] motion-safe:active:scale-[0.96]',
               glyph && [
                 glyphTint(glyph.color),
                 glyphTintHover(glyph.color),
@@ -1139,7 +1139,6 @@ function TocSidebar({ onNavigate }: { onNavigate: (id: string) => boolean }) {
                       <Button
                         type="button"
                         variant={activeId === c.id ? 'secondary' : 'ghost'}
-                        size="sm"
                         data-toc-id={c.id}
                         onClick={() => handleNavClick(c.id)}
                         className="flex w-full items-center justify-start text-left"
@@ -1710,13 +1709,13 @@ export default function BrandPage() {
                           <Button variant="secondary">
                             {tI18nHardcoded.raw('i18nComplete.text62f2ccfffcc5')}
                           </Button>
-                          <Button variant="muted">
+                          <Button variant="secondary">
                             {tI18nHardcoded.raw('i18nComplete.text2346f214ad56')}
                           </Button>
-                          <Button variant="inverse">
+                          <Button>
                             {tI18nHardcoded.raw('i18nComplete.textbfe272f94fb0')}
                           </Button>
-                          <Button variant="success">
+                          <Button>
                             {tI18nHardcoded.raw('i18nComplete.textc88a0b907419')}
                           </Button>
                         </div>
@@ -1726,21 +1725,17 @@ export default function BrandPage() {
                           'appHomeDesignSystemPage.line1061JsxTextStandardSizes',
                         )}
                       >
+                        {/* 37px `lg`, then the 33px default (no size prop) and its icon pair. */}
                         <div className="flex flex-wrap items-center gap-2">
                           <Button size="lg">
                             {tI18nHardcoded.raw('i18nComplete.textab80540d98d2')}
                           </Button>
-                          <Button size="default">
-                            {tI18nHardcoded.raw('i18nComplete.text21b111cbfe6e')}
-                          </Button>
-                          <Button size="sm">
-                            {tI18nHardcoded.raw('i18nComplete.text5263293fc202')}
-                          </Button>
+                          <Button>{tI18nHardcoded.raw('i18nComplete.text21b111cbfe6e')}</Button>
                           <Button
                             size="icon"
                             aria-label={tI18nHardcoded.raw('i18nComplete.text74a883a037bc')}
                           >
-                            <Settings className="size-4" />
+                            <Settings />
                           </Button>
                         </div>
                       </SpecRow>
@@ -1749,26 +1744,24 @@ export default function BrandPage() {
                           'appHomeDesignSystemPage.line1071JsxTextCompactSizes',
                         )}
                       >
+                        {/* The 29px step: `sm` and `icon`, for a row with `TabsList size="sm"` or a toolbar. */}
                         <div className="flex flex-wrap items-center gap-2">
-                          <Button size="toolbar" variant="muted">
-                            {tI18nHardcoded.raw('i18nComplete.text451aa51a0fb5')}
-                          </Button>
-                          <Button size="xs" variant="muted">
-                            {tI18nHardcoded.raw('i18nComplete.text35542ace70ce')}
+                          <Button variant="secondary">
+                            {tI18nHardcoded.raw('i18nComplete.text5263293fc202')}
                           </Button>
                           <Button
-                            size="icon-sm"
+                            size="icon"
                             variant="ghost"
                             aria-label={tI18nHardcoded.raw('i18nComplete.text74a883a037bc')}
                           >
-                            <Settings className="size-3.5" />
+                            <Settings />
                           </Button>
                           <Button
-                            size="icon-xs"
+                            size="icon"
                             variant="ghost"
                             aria-label={tI18nHardcoded.raw('i18nComplete.text7d9eb7acb13e')}
                           >
-                            <X className="size-3" />
+                            <X />
                           </Button>
                         </div>
                       </SpecRow>
@@ -1792,11 +1785,11 @@ export default function BrandPage() {
                             <Trash2 className="size-4" />{' '}
                             {tI18nHardcoded.raw('i18nComplete.texte2d0a54968ea')}
                           </Button>
-                          <Button variant="inverse">
+                          <Button>
                             <ArrowRight className="size-4" />{' '}
                             {tI18nHardcoded.raw('i18nComplete.textccf56ef5db0b')}
                           </Button>
-                          <Button variant="success" size="toolbar">
+                          <Button>
                             <Check className="size-3.5" />{' '}
                             {tI18nHardcoded.raw('i18nComplete.texteebdd24a77d9')}
                           </Button>
@@ -1840,16 +1833,16 @@ export default function BrandPage() {
                     <div className="space-y-6">
                       <SpecRow label={tI18nHardcoded.raw('i18nComplete.text0abba441f16e')}>
                         <div className="flex flex-wrap items-center gap-4">
-                          {(['secondary', 'muted', 'ghost', 'outline', 'default'] as const).map(
+                          {(['secondary', 'ghost', 'outline', 'default'] as const).map(
                             (variant) => (
                               <ButtonGroup key={variant}>
-                                <Button variant={variant} size="sm">
+                                <Button variant={variant}>
                                   {tI18nHardcoded.raw('i18nComplete.text8f2364e11b8b')}
                                 </Button>
-                                <Button variant={variant} size="sm">
+                                <Button variant={variant}>
                                   {tI18nHardcoded.raw('i18nComplete.texte78041ab51a8')}
                                 </Button>
-                                <Button variant={variant} size="sm">
+                                <Button variant={variant}>
                                   {tI18nHardcoded.raw('i18nComplete.text310ca503ef36')}
                                 </Button>
                               </ButtonGroup>
@@ -1863,21 +1856,21 @@ export default function BrandPage() {
                             <ButtonGroup key={variant}>
                               <Button
                                 variant={variant}
-                                size="icon-sm"
+                                size="icon"
                                 aria-label={tI18nHardcoded.raw('i18nComplete.text49c266baaaa7')}
                               >
                                 <Search />
                               </Button>
                               <Button
                                 variant={variant}
-                                size="icon-sm"
+                                size="icon"
                                 aria-label={tI18nHardcoded.raw('i18nComplete.texte21f935f11d7')}
                               >
                                 <Copy />
                               </Button>
                               <Button
                                 variant={variant}
-                                size="icon-sm"
+                                size="icon"
                                 aria-label={tI18nHardcoded.raw('i18nComplete.texte2d0a54968ea')}
                               >
                                 <Trash2 />
@@ -1885,12 +1878,12 @@ export default function BrandPage() {
                             </ButtonGroup>
                           ))}
                           <ButtonGroup>
-                            <Button variant="secondary" size="sm">
+                            <Button variant="secondary">
                               <Plus /> {tI18nHardcoded.raw('i18nComplete.text18fdd549b2ed')}
                             </Button>
                             <Button
                               variant="secondary"
-                              size="icon-sm"
+                              size="icon"
                               aria-label={tI18nHardcoded.raw('i18nComplete.textbc79cdffbaa8')}
                             >
                               <ChevronsUpDown />
@@ -2887,7 +2880,6 @@ export default function BrandPage() {
                                   onDismiss={() => {}}
                                 />
                                 <Button
-                                  size="xs"
                                   variant="secondary"
                                   onClick={() => {
                                     const options = {
@@ -2928,7 +2920,6 @@ export default function BrandPage() {
                                 description: tI18nHardcoded.raw('i18nComplete.texta96b9d862cf9'),
                               })
                             }
-                            variant="success"
                           >
                             {tI18nHardcoded.raw('i18nComplete.textc88a0b907419')}
                           </Button>
@@ -2938,7 +2929,7 @@ export default function BrandPage() {
                                 description: tI18nHardcoded.raw('i18nComplete.text69fe3e7c4d5a'),
                               })
                             }
-                            variant="error"
+                            variant="destructive"
                           >
                             {tI18nHardcoded.raw('i18nComplete.text54a0e8c17ebb')}
                           </Button>
@@ -2948,7 +2939,7 @@ export default function BrandPage() {
                                 description: tI18nHardcoded.raw('i18nComplete.text5a4db0bfccdc'),
                               })
                             }
-                            variant="info"
+                            variant="blue"
                           >
                             {tI18nHardcoded.raw('i18nComplete.text170322a32f3c')}
                           </Button>
@@ -2958,7 +2949,6 @@ export default function BrandPage() {
                                 description: tI18nHardcoded.raw('i18nComplete.text558bb9bf0163'),
                               })
                             }
-                            variant="warning"
                           >
                             {tI18nHardcoded.raw('i18nComplete.texte981ddae45d8')}
                           </Button>
@@ -3128,7 +3118,7 @@ export default function BrandPage() {
                           )}
                         </span>
                         <CollapsibleTrigger asChild>
-                          <Button variant="ghost" size="sm">
+                          <Button variant="ghost">
                             <ChevronsUpDown className="size-4" />
                             <span className="sr-only">
                               {tI18nHardcoded.raw('i18nComplete.text3d03a1dea561')}
@@ -3636,7 +3626,6 @@ export default function BrandPage() {
                       action={
                         <Button
                           variant="secondary"
-                          size="xs"
                           onClick={() =>
                             infoToast('Edit instructions from the skill details page.')
                           }
@@ -3867,12 +3856,12 @@ export default function BrandPage() {
                         'appHomeDesignSystemPage.line2454JsxAttrDescriptionCreateYourFirstIssueWithCOrImport',
                       )}
                       action={
-                        <Button size="sm" className="h-8 px-4 text-sm">
+                        <Button className="px-4 text-sm">
                           {tHardcodedUi.raw('appHomeDesignSystemPage.line2457JsxTextNewIssue')}
                         </Button>
                       }
                       secondaryAction={
-                        <Button variant="ghost" size="sm" className="h-8 px-3 text-sm">
+                        <Button variant="ghost" className="px-3 text-sm">
                           {tHardcodedUi.raw('appHomeDesignSystemPage.line2462JsxTextLearnMore')}
                         </Button>
                       }

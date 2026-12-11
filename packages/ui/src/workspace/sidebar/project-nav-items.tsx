@@ -36,13 +36,15 @@ import { adminPath } from '../../lib/routes';
  * `apps` is the Apps row. With the `library` flag on it is the one Library of
  * Apps and artifacts; off, the Artifacts row follows it.
  *
- * `memory` (`config_volume`) is last and not pinnable. It is the only entry to
+ * `memory` (`config_volume`) is not pinnable. It is the only entry to
  * workspace memory when `chat` is off.
  *
- * `bots` (`kortix_bot`) leads: the Bot is the point of contact. The icon rail
- * (`sidebar_rail`) draws its own Bots button, so its More menu leaves it out.
+ * `bots` (`kortix_bot`) is last: a section, the Bots row and one row per Bot
+ * (`ProjectBotsNavItem`), right above the session list. Last, so its rows
+ * never push the fixed rows down. The icon rail (`sidebar_rail`) draws its own
+ * Bots button, so its More menu leaves it out.
  */
-const NAV_ROWS = ['bots', 'review', 'customize', 'files', 'apps', 'goals', 'memory'] as const;
+const NAV_ROWS = ['review', 'customize', 'files', 'apps', 'goals', 'memory', 'bots'] as const;
 type NavRowId = (typeof NAV_ROWS)[number];
 
 /** `review={false}`: the host shows the Review row elsewhere (`chat` on: first in `ProjectSpacesNav`). */
@@ -138,7 +140,7 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
         <Hint side="top" label={tTabs('newAgent')}>
           <Button
             variant="secondary"
-            size="icon-xs"
+            size="icon"
             type="button"
             aria-label={tTabs('newAgent')}
             className="absolute top-1/2 right-1 -translate-y-1/2 opacity-100 transition-opacity group-focus-within/customize:opacity-100 group-hover/customize:opacity-100 md:opacity-0"

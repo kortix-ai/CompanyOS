@@ -13,16 +13,16 @@ import {
 import { m, useReducedMotion } from 'motion/react';
 import { createContext, useContext, useEffect, useRef } from 'react';
 
-import { inputFocusClasses, inputSurfaceClasses } from '../../primitives/input';
 import { KortixLogo } from '../../primitives/kortix-logo';
 import { Button } from '../../primitives/button';
 import Loading from '../../primitives/loading';
 import {
-  applyBackspace,
-  applyBoxInput,
-  CODE_LENGTH,
-  insertDigits,
-} from './code-input-logic';
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSeparator,
+  InputOTPSlot,
+  REGEXP_ONLY_DIGITS,
+} from '../../primitives/input-otp';
 import { useTranslations } from '../../i18n';
 import { cn } from '../lib/utils';
 import { UiLink as Link } from '../../providers/ui-provider';
@@ -415,8 +415,12 @@ export function ApproveDenyActions({
   );
 }
 
-/* ─── Six-box code input ───────────────────────────────────────────────── */
+/* ─── Six-digit code input ─────────────────────────────────────────────── */
 
+const CODE_LENGTH = 6;
+
+// InputOTP, two groups of three. One real input takes typing, paste and the
+// OS one-time-code autofill.
 export function CodeInput({
   value,
   onChange,
@@ -427,76 +431,43 @@ export function CodeInput({
 }: {
   value: string;
   onChange: (next: string) => void;
-  /** Called with the code the moment the last box fills: typed or pasted. */
+  /** Called with the code the moment the last digit fills: typed or pasted. */
   onComplete?: (code: string) => void;
   disabled?: boolean;
   autoFocus?: boolean;
-  /** Marks the boxes destructive and replays the shake (row-level, once). */
+  /** Marks the slots destructive and replays the shake (row-level, once). */
   invalid?: boolean;
 }) {
-  const refs = useRef<Array<HTMLInputElement | null>>([]);
+  const ref = useRef<HTMLInputElement | null>(null);
 
-  // A rejected code comes back empty: put the caret in the first box again
-  // once the boxes are enabled.
+  // A rejected code comes back empty: put the caret back once the field is enabled.
   useEffect(() => {
-    if (invalid && !disabled && value === '') refs.current[0]?.focus();
+    if (invalid && !disabled && value === '') ref.current?.focus();
   }, [invalid, disabled, value]);
 
-  const focusBox = (i: number) => refs.current[Math.max(0, Math.min(CODE_LENGTH - 1, i))]?.focus();
-
-  // `retry`: a paste of the full code verifies again even when it is the code
-  // already in the boxes, the only retry after a failed check without a button.
-  const applyEdit = (edit: { next: string; focus: number } | null, retry = false) => {
-    if (!edit) return;
-    onChange(edit.next);
-    focusBox(edit.focus);
-    if (onComplete && (retry || edit.next !== value) && /^\d+$/.test(edit.next) && edit.next.length === CODE_LENGTH) {
-      onComplete(edit.next);
-    }
-  };
-
   return (
-    <div className={cn('flex justify-between gap-2', invalid && 'motion-safe:animate-shake')}>
-      {Array.from({ length: CODE_LENGTH }, (_, i) => (
-        <input
-          key={i}
-          ref={(el) => {
-            refs.current[i] = el;
-          }}
-          type="text"
-          inputMode="numeric"
-          autoComplete={i === 0 ? 'one-time-code' : 'off'}
-          aria-label={`Digit ${i + 1}`}
-          value={value[i] ?? ''}
-          disabled={disabled}
-          autoFocus={autoFocus && i === 0}
-          onChange={(e) => {
-            applyEdit(applyBoxInput(value, i, e.target.value));
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Backspace') {
-              e.preventDefault();
-              applyEdit(applyBackspace(value, i));
-            } else if (e.key === 'ArrowLeft') {
-              focusBox(i - 1);
-            } else if (e.key === 'ArrowRight') {
-              focusBox(i + 1);
-            }
-          }}
-          onPaste={(e) => {
-            e.preventDefault();
-            const digits = e.clipboardData.getData('text').replace(/\D/g, '');
-            if (digits) applyEdit(insertDigits(value, i, digits), true);
-          }}
-          onFocus={(e) => e.currentTarget.select()}
-          aria-invalid={invalid || undefined}
-          className={cn(
-            inputSurfaceClasses,
-            inputFocusClasses,
-            'text-foreground aria-invalid:border-destructive size-12 text-center text-lg font-medium tabular-nums transition-[border-color,box-shadow] duration-(--duration-fast) disabled:opacity-50',
-          )}
-        />
-      ))}
-    </div>
+    <InputOTP
+      ref={ref}
+      maxLength={CODE_LENGTH}
+      pattern={REGEXP_ONLY_DIGITS}
+      value={value}
+      onChange={onChange}
+      onComplete={onComplete}
+      disabled={disabled}
+      autoFocus={autoFocus}
+      containerClassName={cn('justify-center gap-2', invalid && 'motion-safe:animate-shake')}
+    >
+      <InputOTPGroup>
+        {[0, 1, 2].map((i) => (
+          <InputOTPSlot key={i} index={i} aria-invalid={invalid || undefined} />
+        ))}
+      </InputOTPGroup>
+      <InputOTPSeparator />
+      <InputOTPGroup>
+        {[3, 4, 5].map((i) => (
+          <InputOTPSlot key={i} index={i} aria-invalid={invalid || undefined} />
+        ))}
+      </InputOTPGroup>
+    </InputOTP>
   );
 }

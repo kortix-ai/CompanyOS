@@ -575,17 +575,17 @@ export function LibraryView({
                       requestAnimationFrame(() => searchButtonRef.current?.focus());
                     }}
                     variant="popover"
-                    // 29px, the height of the tabs and buttons beside it; the text stays their 14px.
-                    size="xs"
+                    // 29px (`xs`), the height of the `sm` buttons and tabs beside it; the text stays their 14px.
+                    size="sm"
                     className="text-sm"
                   />
-                  {q ? <InputGroupSearchClear className="size-7" aria-label={tCommon('clear')} onClick={() => setQ('')} /> : null}
+                  {q ? <InputGroupSearchClear aria-label={tCommon('clear')} onClick={() => setQ('')} /> : null}
                 </InputGroupSearch>
               ) : (
                 <Hint label={mode === 'apps' ? tApps('search') : t('search')} side="bottom">
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     aria-label={mode === 'apps' ? tApps('search') : t('search')}
                     onClick={() => setSearchOpen(true)}
                     data-testid="library-search"
@@ -623,7 +623,7 @@ export function LibraryView({
               size="sm"
               title={t('folderLoadFailed')}
               action={
-                <Button variant="outline" size="sm" onClick={() => folders.refetch()}>
+                <Button variant="outline" onClick={() => folders.refetch()}>
                   {t('retry')}
                 </Button>
               }
@@ -634,7 +634,7 @@ export function LibraryView({
               <ErrorState
                 title={t('folderLoadFailed')}
                 action={
-                  <Button size="sm" variant="outline" onClick={() => folders.refetch()}>
+                  <Button variant="outline" onClick={() => folders.refetch()}>
                     {t('retry')}
                   </Button>
                 }
@@ -643,7 +643,7 @@ export function LibraryView({
               <ErrorState
                 title={t('folderUnavailable')}
                 action={
-                  <Button size="sm" variant="outline" onClick={() => setFolderId(null)}>
+                  <Button variant="outline" onClick={() => setFolderId(null)}>
                     {pageTitle}
                   </Button>
                 }
@@ -660,7 +660,6 @@ export function LibraryView({
                   description={(appsFailed ? apps.error : artifactQuery.error)?.message}
                   action={
                     <Button
-                      size="sm"
                       variant="outline"
                       onClick={() => {
                         if (appsFailed) void apps.refetch();
@@ -680,7 +679,6 @@ export function LibraryView({
                     title={mode === 'apps' ? tApps('noMatch') : t('emptyFiltered')}
                     action={
                       <Button
-                        size="sm"
                         variant="outline"
                         onClick={() => {
                           clearFilters();
@@ -696,7 +694,7 @@ export function LibraryView({
                     size="sm"
                     title={t('spaceEmpty', { space: spaceFilterLabel(space, spaces, t('projectWide')) })}
                     action={
-                      <Button size="sm" variant="outline" onClick={() => setSpace(ALL_SPACES)}>
+                      <Button variant="outline" onClick={() => setSpace(ALL_SPACES)}>
                         {t('showAll')}
                       </Button>
                     }
@@ -839,7 +837,7 @@ function CreateMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="sm" aria-busy={pending || undefined} data-testid="library-create" className="ms-1">
+        <Button aria-busy={pending || undefined} data-testid="library-create" className="ms-1">
           {pending ? <Loading /> : <PlusIcon />}
           {tApps('createMenu')}
         </Button>
@@ -918,7 +916,7 @@ function FilterMenu({
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label={tApps('filterLabel')}
             data-active={active || undefined}
             data-testid="library-view-menu"
@@ -975,7 +973,7 @@ function LayoutToggle({ value, onChange }: { value: LibraryLayout; onChange: (ne
   const Glyph = next === 'grid' ? SquaresFourIcon : ListBulletsIcon;
   return (
     <Hint label={label} side="bottom">
-      <Button variant="ghost" size="icon-sm" aria-label={label} onClick={() => onChange(next)} data-testid={`apps-view-${next}`}>
+      <Button variant="ghost" size="icon" aria-label={label} onClick={() => onChange(next)} data-testid={`apps-view-${next}`}>
         <Glyph />
       </Button>
     </Hint>

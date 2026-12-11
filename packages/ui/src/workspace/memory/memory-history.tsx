@@ -125,7 +125,7 @@ export function MemoryHistory({
             size="sm"
             title={t('history.loadError')}
             action={
-              <Button variant="outline" size="sm" onClick={() => history.refetch()}>
+              <Button variant="outline" onClick={() => history.refetch()}>
                 {t('retry')}
               </Button>
             }
@@ -211,14 +211,13 @@ function VersionRow({
         {canPreview || canRestore ? (
           <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
             {canPreview ? (
-              <Button variant="outline" size="toolbar" className={ACTION} aria-pressed={previewed} onClick={onPreview}>
+              <Button variant="outline" className={ACTION} aria-pressed={previewed} onClick={onPreview}>
                 {t('history.preview')}
               </Button>
             ) : null}
             {canRestore ? (
               <Button
                 variant="outline"
-                size="toolbar"
                 className={ACTION}
                 disabled={restoring}
                 aria-busy={restoring || undefined}

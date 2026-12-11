@@ -197,8 +197,7 @@ export function ContextUsageCard({
       {interactive && onViewDetails ? (
         <Button
           type="button"
-          variant="accent"
-          size="sm"
+          variant="secondary"
           onClick={(e) => {
             e.stopPropagation();
             onViewDetails();
@@ -231,11 +230,11 @@ export function TokenProgress({
   const ariaLabel = `${t(HEADLINE_TITLE_KEY[contextUsageHeadlineKind(tone)])} — ${t('percentFull', { percent })}`;
 
   return (
-    <HoverCard openDelay={200} closeDelay={100}>
+    <HoverCard>
       <HoverCardTrigger asChild>
         <span data-slot="token-progress" className="relative inline-flex shrink-0">
           <Button
-            variant="transparent"
+            variant="ghost"
             size="icon"
             type="button"
             // `hit-area-1`: the ring is a 28px control and, on a phone, the

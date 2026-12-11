@@ -6,7 +6,7 @@ import { useTranslations } from '@/i18n/use-translations';
 import { AnimatePresence, m } from 'motion/react';
 import { useReducedMotion } from '@kortix/ui/internal/hooks/use-reduced-motion';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@kortix/ui/button';
 import { Checkbox } from '@kortix/ui/checkbox';
@@ -36,7 +36,7 @@ import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
 import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
 import { cn, uiRoutes } from '@kortix/ui';
-import { openSignupTrialCheckout } from '@/features/billing/signup-trial';
+import { openFirstWorkspaceTrial, openSignupTrialCheckout } from '@/features/billing/signup-trial';
 
 /**
  * The form <-> `WorkspaceHandoff` swap's ONLY transition — a plain opacity
@@ -255,13 +255,39 @@ export function WorkspaceCreateForm({
     !restrictedOut;
 
   // The one automatic create: once, when the suggested name and the directory
-  // are in. A failure leaves the form up; Try again or Create retries it.
+  // are in. With the signup trial the workspace starts without a repository
+  // and the Checkout opens at once; its repository is made after the card
+  // (`openFirstWorkspaceTrial`). The API answering "no trial" means the usual
+  // create. A failed trial call keeps the form up with Try again, which asks
+  // for the trial again: the API reuses the account it made, so a Stripe
+  // error never turns into a second workspace without a trial.
+  const tTrial = useTranslations('signupTrial');
+  const [trialOpening, setTrialOpening] = useState(false);
+  const [trialFailed, setTrialFailed] = useState(false);
+  const startFirstWorkspace = useCallback(
+    (formState: NewWorkspaceFormState) => {
+      setTrialFailed(false);
+      setTrialOpening(true);
+      void openFirstWorkspaceTrial(formState.name.trim()).then(
+        (opened) => {
+          if (opened) return;
+          setTrialOpening(false);
+          void create(formState);
+        },
+        () => {
+          setTrialOpening(false);
+          setTrialFailed(true);
+        },
+      );
+    },
+    [create],
+  );
   const autoCreated = useRef(false);
   useEffect(() => {
     if (!autoCreate || autoCreated.current || !canSubmit) return;
     autoCreated.current = true;
-    void create(effectiveState);
-  }, [autoCreate, canSubmit, create, effectiveState]);
+    startFirstWorkspace(effectiveState);
+  }, [autoCreate, canSubmit, effectiveState, startFirstWorkspace]);
 
   return (
     // TWO states, one swap — see the `SWAP_IN`/`SWAP_OUT` doc comment above.
@@ -271,7 +297,7 @@ export function WorkspaceCreateForm({
     // the form branch: "Create a workspace" above a screen that is already
     // creating one is stale.
     <AnimatePresence mode="wait" initial={false}>
-      {submitting ? (
+      {submitting || trialOpening ? (
         <m.div
           key="handoff"
           initial={{ opacity: 0 }}
@@ -304,8 +330,9 @@ export function WorkspaceCreateForm({
             onSubmit={(event) => {
               event.preventDefault();
               setTouched(true);
-              if (!canSubmit) return;
-              void create(effectiveState);
+              if (!canSubmit || trialOpening) return;
+              if (autoCreate) startFirstWorkspace(effectiveState);
+              else void create(effectiveState);
             }}
           >
             {/* No card. A single question does not need a bordered surface. */}
@@ -373,7 +400,7 @@ export function WorkspaceCreateForm({
                   // names at the limit with no message, and the validation
                   // below would stay unreachable. The limit is enforced by
                   // `isSubmittable` (shared form model) + the live message.
-                  size="md"
+                  size="lg"
                   className="w-full"
                   aria-invalid={nameError ? true : undefined}
                   aria-describedby={nameError ? 'workspace-name-error' : undefined}
@@ -412,7 +439,6 @@ export function WorkspaceCreateForm({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   className="text-muted-foreground hover:text-foreground self-center"
                   data-testid="new-workspace-advanced"
                 >
@@ -463,14 +489,26 @@ export function WorkspaceCreateForm({
                 managed-git-unavailable 503 is a server configuration state,
                 and `retry` reuses the SAME idempotency key, so it can never
                 turn that into a success. */}
-            {status === 'error' && createError ? (
+            {trialFailed ? (
+              <div role="alert" className="flex flex-col items-center gap-1.5">
+                <p className="text-destructive text-center text-xs">{tTrial('offerFailed')}</p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="text-muted-foreground hover:text-foreground"
+                  onClick={() => startFirstWorkspace(effectiveState)}
+                >
+                  {t('actions.tryAgain')}
+                </Button>
+              </div>
+            ) : null}
+                        {status === 'error' && createError ? (
               <div role="alert" className="flex flex-col items-center gap-1.5">
                 <p className="text-destructive text-center text-xs">{createError}</p>
                 {canRetry ? (
                   <Button
                     type="button"
                     variant="ghost"
-                    size="sm"
                     className="text-muted-foreground hover:text-foreground"
                     onClick={retry}
                   >

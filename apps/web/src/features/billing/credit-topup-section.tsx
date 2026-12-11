@@ -371,7 +371,6 @@ function RowTopup({ successUrl, cancelUrl, className }: Omit<CreditTopupSectionP
         <Button
           onClick={handlePurchase}
           disabled={!canBuy}
-          size="sm"
           className="min-w-[7rem] gap-1.5 transition-transform active:scale-[0.96]"
         >
           {isPurchasing ? <Loading className="size-3.5 shrink-0" /> : null}

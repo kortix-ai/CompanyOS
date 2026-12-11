@@ -496,7 +496,7 @@ function ItemRow({
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label={tI18nComplete('textcbd7bbfcd257', { value0: item.title })}
                 className="text-muted-foreground"
               >
@@ -1474,7 +1474,6 @@ export function ReviewCenter({
     <div className="flex justify-center pb-2">
       <Button
         variant="outline"
-        size="sm"
         disabled={loadMore.isLoading}
         onClick={loadMore.onLoadMore}
       >
@@ -1602,7 +1601,7 @@ export function ReviewCenter({
         title={tI18nComplete.raw('text23686ff6ba91')}
         description={tI18nComplete.raw('text481859b689b0')}
         action={
-          <Button variant="outline" size="sm" onClick={onRefresh} disabled={isFetching}>
+          <Button variant="outline" onClick={onRefresh} disabled={isFetching}>
             {isFetching ? <Loading className="size-3.5 shrink-0" /> : null}
             {tI18nComplete.raw('text942087cc2d41')}
           </Button>
@@ -1828,7 +1827,7 @@ export function ReviewCenter({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={cards ? tDeck('showList') : tDeck('showCards')}
                   data-testid="review-view-toggle"
                   className="text-muted-foreground"
@@ -1849,7 +1848,7 @@ export function ReviewCenter({
               <Button
                 type="button"
                 variant={showSearch ? 'secondary' : 'ghost'}
-                size="icon-sm"
+                size="icon"
                 aria-label={tI18nComplete.raw('text49c266baaaa7')}
                 aria-expanded={showSearch}
                 className={cn(!showSearch && 'text-muted-foreground')}
@@ -1873,7 +1872,7 @@ export function ReviewCenter({
                   <Button
                     type="button"
                     variant={filtered ? 'secondary' : 'ghost'}
-                    size="icon-sm"
+                    size="icon"
                     aria-label={tI18nComplete.raw('text638e249f4a15')}
                     className={cn(!filtered && 'text-muted-foreground')}
                   >
@@ -1985,7 +1984,7 @@ export function ReviewCenter({
                   placeholder={tI18nComplete.raw('text49c266baaaa7')}
                   aria-label={tI18nComplete.raw('text49c266baaaa7')}
                   variant="popover"
-                  size="sm"
+                  size="md"
                 />
               </InputGroupSearch>
             ) : null}

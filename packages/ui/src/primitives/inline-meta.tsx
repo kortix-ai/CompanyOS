@@ -56,7 +56,7 @@ export function InlineMetaHint({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <HoverCard open={open} onOpenChange={setOpen} openDelay={300}>
+    <HoverCard open={open} onOpenChange={setOpen}>
       <HoverCardTrigger asChild>
         <button
           type="button"

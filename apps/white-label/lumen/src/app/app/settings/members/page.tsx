@@ -123,7 +123,7 @@ function Members() {
                     <TableCell className="text-xs text-muted-foreground">{new Date(m.createdAt).toLocaleDateString()}</TableCell>
                     <TableCell>
                       {editable && (
-                        <Button variant="ghost" size="icon" className="size-8" aria-label={`Remove ${m.user.email}`} onClick={() => remove(m.id, m.user.email)}>
+                        <Button variant="ghost" size="icon" aria-label={`Remove ${m.user.email}`} onClick={() => remove(m.id, m.user.email)}>
                           <TrashIcon className="size-4" />
                         </Button>
                       )}
@@ -145,13 +145,13 @@ function Members() {
                 <span className="min-w-0 flex-1 truncate">{i.email}</span>
                 <Badge variant="outline">{roleLabel(i.role ?? 'member')}</Badge>
                 <span className="w-32 text-xs text-muted-foreground">expires {new Date(i.expiresAt).toLocaleDateString()}</span>
-                <Button variant="ghost" size="icon" className="size-8" aria-label={`Copy link for ${i.email}`} onClick={() => copy(i.id)}>
+                <Button variant="ghost" size="icon" aria-label={`Copy link for ${i.email}`} onClick={() => copy(i.id)}>
                   <CopyIcon className="size-4" />
                 </Button>
-                <Button variant="ghost" size="icon" className="size-8" aria-label={`Resend to ${i.email}`} onClick={() => resend(i.email, i.role ?? 'member')}>
+                <Button variant="ghost" size="icon" aria-label={`Resend to ${i.email}`} onClick={() => resend(i.email, i.role ?? 'member')}>
                   <PaperPlaneTiltIcon className="size-4" />
                 </Button>
-                <Button variant="ghost" size="icon" className="size-8" aria-label={`Revoke ${i.email}`} onClick={() => revoke(i.id)}>
+                <Button variant="ghost" size="icon" aria-label={`Revoke ${i.email}`} onClick={() => revoke(i.id)}>
                   <XIcon className="size-4" />
                 </Button>
               </li>
@@ -215,7 +215,7 @@ function InviteForm({ full, seats, onInvited }: { full: boolean; seats?: number;
       {(refused || full) && (
         <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/60 px-3 py-2 text-sm">
           <span>{refused ?? `All ${seats} seats are in use. Add seats to invite more people.`}</span>
-          <Button asChild size="sm" variant="secondary">
+          <Button asChild variant="secondary">
             <Link href="/app/settings/billing">Add seats</Link>
           </Button>
         </div>

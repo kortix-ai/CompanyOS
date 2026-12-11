@@ -122,7 +122,7 @@ function PlaceCard({ place }: { place: MapPlace }) {
   const tel = telLink(place.phone);
   const facts = [place.value, place.kind].filter(Boolean).join(' · ');
   const action = (href: string, label: string, primary = false) => (
-    <Button size="sm" variant={primary ? 'default' : 'outline'} className="flex-1 rounded-full" asChild>
+    <Button variant={primary ? 'default' : 'outline'} className="flex-1 rounded-full" asChild>
       <a href={href} target={href.startsWith('tel:') ? undefined : '_blank'} rel="noopener noreferrer">
         {label}
       </a>

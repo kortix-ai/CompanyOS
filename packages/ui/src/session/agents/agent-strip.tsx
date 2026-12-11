@@ -170,7 +170,6 @@ export function AgentsLineView({
       <Button
         type="button"
         variant="ghost"
-        size="sm"
         data-testid="agents-line"
         aria-label={t('openAgent', { name: only.handle })}
         onClick={() => onOpen({ sessionId: only.sessionId, title: only.handle })}
@@ -188,7 +187,6 @@ export function AgentsLineView({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           data-testid="agents-line"
           aria-label={compact ? `${t('label')}: ${text}` : undefined}
           className="text-muted-foreground hit-area-y-3 min-w-0 shrink gap-1.5 rounded-lg px-2 text-xs font-normal tabular-nums"
@@ -430,7 +428,7 @@ function AgentLineRow({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             aria-label={t('openAgent', { name: row.handle })}
             onClick={onOpen}
             className="text-muted-foreground hover:text-foreground"
@@ -439,7 +437,7 @@ function AgentLineRow({
           </Button>
         </Hint>
         {stopping ? (
-          <span className="flex size-6 items-center justify-center">
+          <span className="flex size-8 items-center justify-center">
             <Loading className="text-muted-foreground size-3" />
           </span>
         ) : isActive(row.state) ? (
@@ -447,7 +445,7 @@ function AgentLineRow({
             <Button
               type="button"
               variant="ghost"
-              size="icon-xs"
+              size="icon"
               aria-label={t('stopAgent', { name: row.handle })}
               onClick={onStop}
               className="text-muted-foreground hover:text-foreground"
@@ -544,7 +542,7 @@ function WorkflowLineRow({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={t('openRun')}
                 onClick={() => onOpen({ sessionId: run.background!.sessionId, title })}
                 className="text-muted-foreground hover:text-foreground"

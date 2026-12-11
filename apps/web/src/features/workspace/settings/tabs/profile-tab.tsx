@@ -147,7 +147,6 @@ export function ProfileTabView({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               onClick={onRemoveAvatar}
               disabled={isUploadingAvatar || isRemovingAvatar}
               className="duration-normal opacity-0 transition-opacity ease-out group-hover/settings-row:opacity-100"
@@ -210,7 +209,7 @@ export function ProfileTabView({
             className="h-8 w-56"
           />
           {isNameDirty ? (
-            <Button type="button" size="sm" onClick={onSaveName} disabled={isSavingName}>
+            <Button type="button" onClick={onSaveName} disabled={isSavingName}>
               {isSavingName ? <Loading className="size-3.5 shrink-0" /> : null}
               {copy.save}
             </Button>

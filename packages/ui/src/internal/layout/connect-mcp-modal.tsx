@@ -151,7 +151,7 @@ export function ConnectMcpModal({
             </ul>
             {/* Actions sit on the bottom edge, level with the foot of the art. */}
             <footer className="mt-auto flex items-center justify-between pt-2">
-              <Button asChild variant="ghost" size="sm" className="text-muted-foreground gap-1">
+              <Button asChild variant="ghost" className="text-muted-foreground gap-1">
                 <Link href="/docs/guide#other-ai-tools-mcp" target="_blank">
                   {t('docs')}
                   <ArrowUpRightIcon className="size-3.5 shrink-0" />
@@ -179,7 +179,7 @@ export function ClientAction({ client, url }: { client: Client; url: string }) {
   const { action } = client;
   if (action.kind === 'link') {
     return (
-      <Button asChild size="sm" variant="secondary" className={ACTION_CLASS}>
+      <Button asChild variant="secondary" className={ACTION_CLASS}>
         <a href={action.href(url)}>{t('add')}</a>
       </Button>
     );
@@ -187,7 +187,6 @@ export function ClientAction({ client, url }: { client: Client; url: string }) {
   return (
     <Button
       type="button"
-      size="sm"
       variant="secondary"
       className={cn(ACTION_CLASS, 'gap-1.5')}
       onClick={() => copy(action.kind === 'url' ? url : action.text(url))}

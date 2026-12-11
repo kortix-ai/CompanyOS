@@ -245,6 +245,7 @@ export function registerSessionBrowserRoutes(): void {
               account: connectionId,
               agentPrincipal: agentPrincipal ? { onBehalfOfUserId: agentPrincipal.onBehalfOfUserId, agentId: agentPrincipal.agentId ?? null } : null,
             });
+            // The agent's access rows are read where the session's browser is found (session-context.ts `currentBrowser`).
             return outcome.kind === 'ok' && outcome.connection.connectionId === connectionId;
           },
         });

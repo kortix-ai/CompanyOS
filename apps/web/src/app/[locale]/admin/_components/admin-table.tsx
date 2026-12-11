@@ -48,7 +48,7 @@ export function AdminSearch({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         variant="popover"
-        size="sm"
+        size="md"
       />
       <InputGroupSearchClear onClick={() => onChange('')} />
     </InputGroupSearch>

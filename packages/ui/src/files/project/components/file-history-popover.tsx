@@ -215,7 +215,7 @@ export function FileHistoryPopoverContent({ filePath, onClose }: FileHistoryPopo
             {totalCheckpoints !== 1 ? 's' : ''}
           </span>
         )}
-        <Button variant="secondary" size="icon-sm" className="shrink-0" onClick={onClose}>
+        <Button variant="secondary" size="icon" className="shrink-0" onClick={onClose}>
           <X className="size-3.5" />
         </Button>
       </div>

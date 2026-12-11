@@ -176,7 +176,7 @@ export function AgentInstructions({
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={tTabs('askToEdit')}
               onClick={onAskMyKortix}
               className="text-muted-foreground hover:text-foreground absolute top-3 right-3 z-10"
@@ -204,7 +204,7 @@ export function AgentInstructions({
         </div>
         {folded ? (
           <div className="to-popover absolute inset-x-0 bottom-0 flex h-32 items-end justify-center bg-gradient-to-b from-transparent to-80% pb-4">
-            <Button variant="secondary" size="sm" onClick={() => setUnfolded(true)}>
+            <Button variant="secondary" onClick={() => setUnfolded(true)}>
               {tI18nComplete.raw('textf5c9bd131486')}
               <CaretDownIcon className="size-3" />
             </Button>

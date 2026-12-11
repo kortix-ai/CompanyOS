@@ -84,7 +84,7 @@ export default function LibraryPage() {
               <div className="mb-1 flex items-center justify-between">
                 <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{k === 'playbook' ? 'Playbooks' : 'Templates'}</h2>
                 {admin && (
-                  <Button size="icon" variant="ghost" className="size-6" aria-label={`New ${k}`} onClick={() => setSelected(`new-${k}`)}>
+                  <Button size="icon" variant="ghost" aria-label={`New ${k}`} onClick={() => setSelected(`new-${k}`)}>
                     <PlusIcon className="size-3.5" />
                   </Button>
                 )}
@@ -129,7 +129,7 @@ export default function LibraryPage() {
                 <TabsTrigger value="preview">Preview</TabsTrigger>
               </TabsList>
               {admin && (dirty || creating) && (
-                <Button size="sm" disabled={pending} onClick={submit} data-testid="library-save">
+                <Button disabled={pending} onClick={submit} data-testid="library-save">
                   {pending && <Loading className="size-4" />} {creating ? 'Create' : 'Save'}
                 </Button>
               )}

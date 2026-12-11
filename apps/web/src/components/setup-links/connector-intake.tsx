@@ -259,7 +259,7 @@ export function ConnectorIntakeView({
               </Button>
             </div>
           ) : (
-            <Button variant="outline-ghost" className="w-full" onClick={onConnect}>
+            <Button variant="outline" className="w-full" onClick={onConnect}>
               <ArrowSquareOutIcon className="size-4" />
               {copy.reopen}
             </Button>

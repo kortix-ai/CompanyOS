@@ -326,7 +326,7 @@ function DocxFileActionsMenu({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           className="transition-transform active:scale-[0.96]"
           aria-label={tI18nComplete.raw('text9cccb4f00efb')}
         >
@@ -415,7 +415,7 @@ function DocxPageNumberControl({
           aria-label={tI18nComplete.raw('text05fa2e3b0a10')}
           inputMode="numeric"
           pattern="[0-9]*"
-          size="sm"
+          size="md"
           value={draftPage}
           className="mx-1 w-14 min-w-14 rounded-md [&_[data-slot=input]]:text-center"
           onBlur={() => setIsEditing(false)}
@@ -435,7 +435,6 @@ function DocxPageNumberControl({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           className="font-normal"
           aria-label={tI18nComplete('text8b5b847c92d6', { value0: displayPage })}
           disabled={controlsDisabled || !pageCount}
@@ -511,7 +510,7 @@ function DocxToolbar({
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               className="transition-transform active:scale-[0.96]"
               aria-label={tI18nComplete.raw('text3bba69274a7d')}
               disabled={controlsDisabled}
@@ -534,7 +533,7 @@ function DocxToolbar({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 disabled={controlsDisabled || !canZoomOut}
                 aria-label={tI18nComplete.raw('textbc7b631a689b')}
@@ -552,7 +551,7 @@ function DocxToolbar({
               modal={false}
             >
               <SelectTrigger
-                size="sm"
+                size="md"
                 variant="secondary"
                 className="border-none tabular-nums"
                 aria-label={tI18nComplete.raw('text3926ced4e6c4')}
@@ -571,7 +570,7 @@ function DocxToolbar({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 disabled={controlsDisabled || !canZoomIn}
                 aria-label={tI18nComplete.raw('text0e47f09a748f')}
@@ -1384,7 +1383,6 @@ function DocxViewerContent({
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   className="mt-4"
                   onClick={() => fileInputRef.current?.click()}
                 >

@@ -100,7 +100,7 @@ export function EvalTasksPage({ projectId }: { projectId: string }) {
       filters={
         refs.length > 1 ? (
           <Select value={only} onValueChange={setOnly}>
-            <SelectTrigger size="sm" className="w-52" aria-label={t('colDataset')} data-testid="evals-tasks-dataset">
+            <SelectTrigger className="w-52" aria-label={t('colDataset')} data-testid="evals-tasks-dataset">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -136,11 +136,11 @@ export function EvalTasksPage({ projectId }: { projectId: string }) {
           description={needle ? undefined : t('noTasksHint')}
           action={
             needle ? (
-              <Button size="sm" variant="outline" onClick={() => setSearch('')}>
+              <Button variant="outline" onClick={() => setSearch('')}>
                 {t('clearSearch')}
               </Button>
             ) : (
-              <Button asChild size="sm" variant="outline">
+              <Button asChild variant="outline">
                 <Link href={evalDatasetsHref(projectId)}>{t('browseDatasets')}</Link>
               </Button>
             )

@@ -52,7 +52,6 @@ export function CallSnippetPanel({
       <CollapsibleTrigger asChild>
         <Button
           variant="ghost"
-          size="xs"
           className="group gap-1.5 text-muted-foreground"
         >
           <CodeIcon className="size-3" />
@@ -192,7 +191,7 @@ function Block({
         {copyable && (
           <Button
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             aria-label={`Copy the ${label} call`}
             data-copied={copied ? '' : undefined}
             onClick={copy}

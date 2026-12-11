@@ -42,7 +42,7 @@ import type { PiConfigReleases } from './config-release'
 import type { ExtensionStatus, InlineExtension, PiSession, RunnerRef } from './extensions/host'
 import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
-import { AGENT_CHAT_NOTE } from './agent-chat'
+import { agentChatSection } from './agent-chat'
 import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
@@ -2353,12 +2353,15 @@ export class PiRuntime {
       workflowRuns: () => this.workflows,
       compiledAgents: () => this.compiled?.agent ?? {},
       builtInSubagents: () => !this.v3(),
-      // Never the calling agent itself (kortix.yaml `subagents` refuses its own name): with `mode`
-      // gone, a primary session agent is a named type too.
+      // Never the calling agent itself: with `mode` gone, a primary session agent is a named type too.
+      // A `permission.task` deny still holds for a release compiled before 2026-12-07 (kortix.yaml `subagents`).
       subagentAllowed: (name) => name !== this.agentName && this.permissions.rule('task', { subagent_type: name }) !== 'deny',
       codemodeOnly: () => this.codemodeMode === 'only',
       // My Kortix's box (the coordinator): its config declares only itself, and every hand-off names a project agent.
       anyProjectAgent: () => this.env.KORTIX_META_AGENT === '1',
+      // A box holds only its own agent's config: a hand-off names another project agent as a separate
+      // session, and the API decides whether this agent may call it (the agent boundary's `@call`).
+      namesProjectAgents: () => this.cloudTarget() !== null,
       // The router (front.ts): every `agent` call reaches one named worker, as an agent of its roster.
       frontRouter: () => {
         if (!this.subagentContext.front) return null
@@ -3010,6 +3013,7 @@ export class PiRuntime {
             instructions,
             skills: this.skills.filter((skill) => this.skillVisible(this.policy, skill.name)).map((skill) => ({ name: skill.name, dir: skill.baseDir, description: skill.description })),
             devEnv: this.cfg.workspaceVolume ? { setupNotePath: WORKSPACE_SETUP_NOTE_PATH, branch: this.env.KORTIX_BRANCH_NAME?.trim() || undefined } : undefined,
+            personalMemory: existsSync('/drives/me'),
           })
         : front ? FRONT_PROMPT : child?.base || instructions || DEFAULT_SYSTEM_PROMPT,
     ]
@@ -3070,7 +3074,9 @@ export class PiRuntime {
     // People write to the root; a subagent's task comes from its parent agent.
     if (!child) parts.push(PROMPT_AUTHOR_SECTION)
     if (!child && this.subagentContext.frontThread) parts.push(FRONT_WORKER_NOTE)
-    if (!child && this.subagentContext.agentChat) parts.push(AGENT_CHAT_NOTE)
+    // A Bot chat's note (`kortix.agent.chat_note`) replaces AGENT_CHAT_NOTE; the agent's own prompt above stays.
+    const chat = child ? null : agentChatSection(this.subagentContext)
+    if (chat) parts.push(chat)
     return parts.join('\n\n')
   }
 

@@ -353,7 +353,6 @@ export default function AdminSandboxesPage() {
                     })}
                   </div>
                   <Button
-                    size="sm"
                     onClick={() => {
                       const body: Record<string, number> = {};
                       for (const k in weights) body[k] = Number(weights[k]) || 0;
@@ -390,7 +389,6 @@ export default function AdminSandboxesPage() {
                 )}
               </div>
               <Button
-                size="sm"
                 onClick={() => saveFb.mutate(fbEnabled)}
                 disabled={saveFb.isPending}
                 className="gap-1.5"
@@ -433,7 +431,7 @@ export default function AdminSandboxesPage() {
                   }
                   action={
                     search ? (
-                      <Button variant="outline" size="sm" onClick={() => setSearch('')}>
+                      <Button variant="outline" onClick={() => setSearch('')}>
                         {tI18nComplete.raw('text3b7ea51793e9')}
                       </Button>
                     ) : undefined
@@ -941,7 +939,7 @@ export default function AdminSandboxesPage() {
             </Field>
           </div>
           <ModalFooter>
-            <Button variant="outline-ghost" onClick={() => setMigrating(null)}>
+            <Button variant="outline" onClick={() => setMigrating(null)}>
               {tI18nComplete.raw('text19766ed6ccb2')}
             </Button>
             <Button

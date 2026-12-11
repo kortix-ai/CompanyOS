@@ -213,7 +213,6 @@ function Replay({ source }: { source: string }) {
       </header>
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          size="xs"
           onClick={() => {
             setCut(false);
             setShown(0);
@@ -221,11 +220,10 @@ function Replay({ source }: { source: string }) {
         >
           {shown === null ? 'Play' : 'Restart'}
         </Button>
-        <Button size="xs" variant="outline" disabled={!running} onClick={() => setCut(true)}>
+        <Button variant="outline" disabled={!running} onClick={() => setCut(true)}>
           Cut off
         </Button>
         <Button
-          size="xs"
           variant="outline"
           disabled={shown === null}
           onClick={() => {
@@ -239,7 +237,6 @@ function Replay({ source }: { source: string }) {
         {REPLAY_SPEEDS.map((option) => (
           <Button
             key={option.label}
-            size="xs"
             variant={speed === option.chars ? 'secondary' : 'ghost'}
             aria-pressed={speed === option.chars}
             onClick={() => setSpeed(option.chars)}

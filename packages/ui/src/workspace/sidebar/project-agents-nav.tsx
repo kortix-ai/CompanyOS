@@ -82,7 +82,7 @@ export function ChatSectionHeading({
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           aria-label={actionLabel}
           onClick={onAction}
           className="text-muted-foreground hover:text-foreground"

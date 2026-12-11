@@ -257,7 +257,7 @@ export function OpenChangeRequestDialog({
               </Alert>
             </ModalBody>
             <ModalFooter className="sm:justify-end">
-              <Button variant="outline-ghost" size="sm" onClick={() => onOpenChange(false)}>
+              <Button variant="outline" onClick={() => onOpenChange(false)}>
                 {tHardcodedUi.raw('i18nComplete.text7d9eb7acb13e')}
               </Button>
             </ModalFooter>
@@ -393,8 +393,7 @@ export function OpenChangeRequestDialog({
 
             <ModalFooter className="sm:justify-between">
               <Button
-                variant="outline-ghost"
-                size="sm"
+                variant="outline"
                 className="w-full sm:w-auto"
                 onClick={() => onOpenChange(false)}
                 disabled={openMutation.isPending}
@@ -402,7 +401,6 @@ export function OpenChangeRequestDialog({
                 {tHardcodedUi.raw('i18nComplete.text19766ed6ccb2')}
               </Button>
               <Button
-                size="sm"
                 className="w-full sm:w-auto"
                 disabled={!canSubmit || openMutation.isPending}
                 onClick={handleSubmit}

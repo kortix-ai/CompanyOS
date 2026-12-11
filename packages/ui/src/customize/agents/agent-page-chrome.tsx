@@ -444,10 +444,10 @@ export function LeaveDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>{t('stay')}</AlertDialogCancel>
-          <Button variant="secondary" size="sm" onClick={onLeave} disabled={pending}>
+          <Button variant="secondary" onClick={onLeave} disabled={pending}>
             {t('leave')}
           </Button>
-          <Button size="sm" onClick={onSaveAndLeave} disabled={pending} aria-busy={pending || undefined}>
+          <Button onClick={onSaveAndLeave} disabled={pending} aria-busy={pending || undefined}>
             {t('saveAndLeave')}
           </Button>
         </AlertDialogFooter>

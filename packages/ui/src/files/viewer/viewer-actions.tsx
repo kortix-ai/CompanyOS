@@ -129,7 +129,6 @@ export function ViewerPathPill({
   nameRef?: React.Ref<HTMLSpanElement>;
   /** The file's actions — `RefreshButton`, `ViewerActions`. */
   children?: React.ReactNode;
-  /** `p-0.5` makes the pill 26px, the height of a `size-7` button row. */
   className?: string;
 }) {
   const crumbs = pathCrumbs(path);
@@ -389,7 +388,6 @@ function PublicLinkPopover({
             <div className="flex justify-end">
               <Button
                 variant="ghost"
-                size="toolbar"
                 disabled={isRevoking}
                 onClick={() => revokeAll(liveShares.map((s) => s.share_id))}
                 className="text-destructive"
@@ -438,13 +436,12 @@ function PublicLinkPopover({
             <div className="flex justify-end gap-2">
               <Button
                 variant="ghost"
-                size="toolbar"
                 disabled={share.isPending}
                 onClick={() => setOpen(false)}
               >
                 {tHardcodedUi('publicShareConfirm.cancel')}
               </Button>
-              <Button size="toolbar" disabled={share.isPending} onClick={create}>
+              <Button disabled={share.isPending} onClick={create}>
                 {share.isPending && (
                   <Loading className="size-3.5 shrink-0 motion-reduce:animate-none" />
                 )}
@@ -528,7 +525,7 @@ export function RefreshButton({
     <Hint label={label} side="bottom">
       <Button
         variant="ghost"
-        size="icon-xs"
+        size="icon"
         onClick={onRefresh}
         disabled={refreshing}
         aria-label={label}
@@ -572,7 +569,7 @@ export function PanelWidthButton({
         size="icon"
         onClick={toggleExpanded}
         aria-label={label}
-        className="size-7 shrink-0 active:scale-[0.96]"
+        className="shrink-0 active:scale-[0.96]"
       >
         {isExpanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
       </Button>

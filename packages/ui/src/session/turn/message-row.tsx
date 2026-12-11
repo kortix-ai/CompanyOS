@@ -110,7 +110,7 @@ export function MessageRow({
  * The floating action group at a row's top-right. Transparent, not unmounted,
  * so Tab reaches its buttons and their focus reveals it. `p-[2px]`: the group
  * is `rounded-lg` (10px), so 2px of inset gives the `rounded-md` (8px)
- * buttons concentric corners. Its buttons are `icon-sm` (h-7), so the group is
+ * buttons concentric corners. Its buttons are `icon` (h-7), so the group is
  * ~32px tall; `-top-3.5` sits it on the row's top edge, half above it. No
  * shadow: the hairline and the popover fill lift it off the row.
  *

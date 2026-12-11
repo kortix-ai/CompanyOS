@@ -288,7 +288,7 @@ function SandboxUrlChip({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             onClick={handleOpenExternal}
             aria-label={tHardcodedUi.raw(
               'componentsThreadContentSandboxUrlDetector.line509JsxTextOpenInBrowser',
@@ -307,7 +307,7 @@ function SandboxUrlChip({
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             onClick={navigateToPreviewTab}
             aria-label={tHardcodedUi.raw(
               'componentsThreadContentSandboxUrlDetector.line521JsxTextOpenPreview',

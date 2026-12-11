@@ -108,7 +108,8 @@
  * Their 403 says "contact Kortix" instead of naming a toggle the caller cannot
  * see (gate.ts). `config_volume`, `change_request_automerge` and
  * `change_request_lifecycle` are hidden today (the Config Volume Plan,
- * `.agents/skills/learnings/work/config-volume/README.md`);
+ * `.agents/skills/learnings/work/config-volume/README.md`), and `path_access`
+ * (the Drive-style Access Plan, `.agents/skills/learnings/work/drive-access/README.md`);
  * the last one before them, `workspace_volume` (stateless sandboxes), graduated
  * on 2026-11-23.
  */
@@ -175,6 +176,13 @@ export interface FeatureFlagDef {
    * account has the flag on ({@link hiddenIamActions}).
    */
   iamActions?: readonly string[];
+  /**
+   * A flag that builds on another: it resolves on only while that flag
+   * resolves on, whatever it stored itself ({@link resolveFeatureFlag}). The
+   * write path refuses to turn it on while the other is off
+   * (feature-flags/write.ts, 409 `feature_requires_flag`).
+   */
+  requires?: FeatureFlagKey;
 }
 
 /** What every flag carries with no feature code: the surfaces that read the resolved value generically. */
@@ -709,27 +717,18 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'kortix_bot',
     name: 'Kortix Bot',
     description:
-      'Bots: the point of contact you chat with. Each Bot has one chat, shared by everyone who uses it; the Bot runs on an agent, does the work in background ' +
-      'sessions, checks their results, asks you in its inbox when it needs a decision, and joins channels. ' +
-      'v0, not ready yet: it still needs testing across different use cases before it is turned on for a workspace.',
+      'Bots: a Bot is a primary agent you chat with. Each person has their own one-to-one chat with each Bot, in the sidebar. The Bot does the work in ' +
+      'background tasks, lists what waits on you under Needs you, and keeps its files in its own Drive folder. ' +
+      'Not ready yet: it still needs testing across different use cases before it is turned on for a workspace.',
     stability: 'experimental',
     wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'routes',
     enforcementNote:
-      'API: every /bots route (routes/bots.ts) answers 403 feature_disabled while off. Tables bots (current_session_id, generation), bot_members, bot_runs, ' +
-      'bot_inbox_items, bot_channels (migration 20261203165408000_bots.sql); turning it off hides them and loses no data. POST /bots/:id/chat gets or creates the Bot\'s one chat session ' +
-      '(source `bot`, lib/bots/service.ts ensureBotChat), and session create gives it the `kortix.bot.*` runtime_context keys (lib/bots/context.ts), ' +
-      'which the box reads whatever the flag says: they exist only on Bot chat sessions. A child of a Bot session is recorded as a run ' +
-      '(lib/bots/runs.ts) and settles on its turn end (subagent-notice.ts). BOX: the API writes the whole Bot prompt into `kortix.agent.instructions` ' +
-      '(lib/bots/prompt.ts), which every released kortixd reads at boot; a changed prompt replaces the chat session (`kortix.bot.version`, generation + 1). ' +
-      'WEB: the icon rail shows a Bots button under Home and /workspaces/:id/bot renders while this is on. ' +
-      'iMessage has no flag of its own: it is on when this flag is on and the server has an iMessage provider (imessageConfigured(): ' +
-      'IMESSAGE_PROVIDER, IMESSAGE_WEBHOOK_SECRET and IMESSAGE_LINE_HANDLE set, IMESSAGE_PROVIDER_API_KEY for linq, never the local provider in prod). ' +
-      'Without one, POST /bots/:botId/imessage/pairing and DELETE /bots/:botId/imessage/handles/:handle answer 404 imessage_unavailable and ' +
-      'GET /bots/:botId/imessage/handles answers available: false. POST /v1/webhooks/imessage re-checks both per text (imessageBotGate). ' +
-      'Tables bot_handles, bot_pairing_codes, bot_handle_throttle (migration 20261203201534235_bot_imessage.sql).',
+      'API: every /bots, /bot-runs and /needs-you route answers 403 feature_disabled while off. A Bot is a primary agent in kortix.yaml; ' +
+      'tables agent_profiles, agent_chats, agent_chat_runs (migration 20261210094330822_agent_bots.sql) hold its owner, switches, per-person chat and tasks. ' +
+      'Turning it off hides the Bots surfaces and the /Agents/<slug> Drive mount; a stored per-Bot capability list stays enforced. No data is lost.',
   },
   {
     key: 'agent_rail',
@@ -836,6 +835,43 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'session when the request\'s creator may prompt it now, as for a merge notice ' +
       '(projects/change-request-expiry.ts). A person\'s create never changes, and a person\'s request ' +
       'never expires, also one that names a session. Off: none of this runs.',
+  },
+  {
+    key: 'path_access',
+    name: 'Drive-style access',
+    description:
+      "People, teams and agents get read, write or manage on single files and folders of this workspace's config and Files, as in Google Drive. Needs Config volume. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    // KORTIX_PATH_ACCESS=off is the kill switch: unavailable, so it resolves
+    // off for every project whatever it stored.
+    available: () => pathAccessSwitch() !== 'off',
+    // Off unless the operator sets KORTIX_PATH_ACCESS=on. A project's own
+    // choice still wins: `false` keeps that one project off.
+    // The switch `on` runs no split (agents into `agents/<name>.yaml`, projects/agent-split.ts):
+    // split a workspace first (the operator PUT) before the switch makes it the default, and the
+    // fold (A8.5) must run the split for every workspace first.
+    platformDefault: () => pathAccessSwitch() === 'on',
+    // The access rules apply to the config volume: on only while `config_volume` is on.
+    requires: 'config_volume',
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Drive-style Access Plan (.agents/skills/learnings/work/drive-access/README.md).
+    // Its last task (A8.5) folds it into `config_volume`.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: the Drive-style Access Plan adds the flag (task A0.3) before the access rules it switches. ' +
+      'It resolves on only while `config_volume` resolves on (`requires`); the operator route refuses to turn it on ' +
+      'while `config_volume` is off (409 `feature_requires_flag`). A write that turns it on first moves every agent ' +
+      'into its own file `agents/<name>.yaml`, prompt inline, in one config volume version (projects/agent-split.ts; ' +
+      'a refusal answers `agent_split_*` and nothing is written). While on, an agent the API creates gets its own ' +
+      'file, a prompt edit writes the prompt inline, and a removed agent takes its file with it ' +
+      '(projects/agent-files.ts). Off moves nothing back. The switch KORTIX_PATH_ACCESS=on runs no split: a workspace ' +
+      'must be split (the operator PUT) before the switch makes the flag its default, and the fold (A8.5) must run the ' +
+      'split for every workspace first. ' + GENERIC_SURFACES_NOTE +
+      ' KORTIX_PATH_ACCESS=on makes it the default for every project without its own choice, KORTIX_PATH_ACCESS=off ' +
+      'is the kill switch (the flag resolves off for every project, whatever is stored), unset leaves it to each ' +
+      'project (default off).',
   },
   {
     key: 'agent_vault',
@@ -1009,6 +1045,7 @@ export function resolveFeatureFlag(metadata: unknown, key: FeatureFlagKey): bool
   if (def.withdrawn === 'off') return false;
   // Withdrawn into `channels`: exactly its value. The flag's own stored override no longer counts.
   if (def.withdrawn === 'channels') return resolveFeatureFlag(metadata, 'channels');
+  if (def.requires && !resolveFeatureFlag(metadata, def.requires)) return false;
   return explicitOverride(metadata, key) ?? def.platformDefault();
 }
 
@@ -1097,6 +1134,25 @@ export function configVolumesSwitch(): 'on' | 'off' | null {
   if (/^(1|on|true|yes)$/.test(value)) return 'on';
   if (/^(0|off|false|no)$/.test(value)) return 'off';
   return null;
+}
+
+/**
+ * KORTIX_PATH_ACCESS: `on` (or 1/true/yes) makes `path_access` the default for
+ * a project without its own choice; `off` (or 0/false/no) is the kill switch:
+ * the flag resolves off for every project; unset or anything else leaves it to
+ * each project (default off). In every case it resolves on only while
+ * `config_volume` does.
+ */
+export function pathAccessSwitch(): 'on' | 'off' | null {
+  const value = (config.KORTIX_PATH_ACCESS ?? '').trim().toLowerCase();
+  if (/^(1|on|true|yes)$/.test(value)) return 'on';
+  if (/^(0|off|false|no)$/.test(value)) return 'off';
+  return null;
+}
+
+/** The flag `key` builds on ({@link FeatureFlagDef.requires}), or null. */
+export function requiredFeatureFlag(key: FeatureFlagKey): FeatureFlagKey | null {
+  return FLAG_BY_KEY[key]?.requires ?? null;
 }
 
 /** True when only a platform operator may write this flag. */

@@ -184,7 +184,6 @@ export function AccountStorageCard({ accountId }: { accountId: string | undefine
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             aria-expanded={expanded}
             onClick={() => setExpanded((open) => !open)}
           >

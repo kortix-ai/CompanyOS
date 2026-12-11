@@ -375,7 +375,7 @@ export function MemberAccessPanel({
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-muted-foreground hover:text-foreground size-7 shrink-0"
+                className="text-muted-foreground hover:text-foreground shrink-0"
                 aria-label={tI18nComplete.raw('text5161cce6217e')}
                 onClick={() =>
                   sheet.open({
@@ -394,7 +394,7 @@ export function MemberAccessPanel({
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-muted-foreground hover:text-foreground size-7 shrink-0"
+                className="text-muted-foreground hover:text-foreground shrink-0"
                 aria-label={tI18nComplete('text33da220b1a34', { value0: memberLabel })}
               >
                 <MoreHorizontal className="size-3.5" />
@@ -457,7 +457,7 @@ export function MemberAccessPanel({
           title={tI18nComplete.raw('textc88462000c01')}
           description={(membersQuery.error as Error).message}
           action={
-            <Button variant="outline" size="sm" onClick={() => membersQuery.refetch()}>
+            <Button variant="outline" onClick={() => membersQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -666,7 +666,7 @@ function MemberProjectAccessSection({
           title={tI18nComplete.raw('text19890c7ac88a')}
           description={(query.error as Error)?.message}
           action={
-            <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+            <Button variant="outline" onClick={() => query.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -824,7 +824,7 @@ export function MemberGroupsSection({
       <SettingsEmpty
         className="sm:mx-0"
         action={
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="outline">
             <HubLink to={hubTarget(accountId, { tab: 'groups' })}>{tSettings('openGroups')}</HubLink>
           </Button>
         }

@@ -56,7 +56,6 @@ export function RequiredConnectorToggle({
       <Button
         type="button"
         variant={active ? 'secondary' : 'ghost'}
-        size="sm"
         aria-pressed={active}
         aria-label={
           active ? tI18nComplete.raw('textd16c94c19673') : tI18nComplete.raw('text63336c8a8e83')
@@ -96,7 +95,7 @@ export function ManageButton({
     : null;
   if (!target) return null;
   return (
-    <Button asChild variant="secondary" size="sm">
+    <Button asChild variant="secondary">
       <Link href={target} prefetch>
         {tEditor('manage')}
       </Link>
@@ -206,9 +205,8 @@ export function SecretsSection({ draft, set, options }: GrantSectionProps) {
 }
 
 /**
- * A grant over a project registry: the declared subagents
- * this agent may start, the registered commands it may run, the registered
- * extensions a session of it loads. One card, the same All · Pick · None
+ * A grant over a project registry: the registered commands it may run, the
+ * registered extensions a session of it loads. One card, the same All · Pick · None
  * control as Skills.
  */
 export function RegistryGrantSection({
@@ -216,7 +214,7 @@ export function RegistryGrantSection({
   draft,
   set,
   options,
-}: GrantSectionProps & { grant: 'subagents' | 'commands' | 'extensions' }) {
+}: GrantSectionProps & { grant: 'commands' | 'extensions' }) {
   const t = useI18nTranslations('agents.grants');
   return (
     <EditorSection
@@ -323,7 +321,6 @@ export function WorkspaceSection({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               aria-label={tI18nComplete.raw('text9e471951a1b4')}
               className="w-full justify-between gap-2 font-normal"
             >

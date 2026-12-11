@@ -1430,12 +1430,11 @@ function CellInput({
   };
   return (
     <Input
-      size="xs"
       value={text}
       aria-label={name}
       inputMode={numeric ? 'decimal' : undefined}
       spellCheck={false}
-      className={cn('min-w-0 flex-1', numeric && 'text-right tabular-nums')}
+      className={cn('min-w-0 flex-1 text-xs md:text-xs', numeric && 'text-right tabular-nums')}
       onFocus={(e) => {
         e.currentTarget.select();
       }}

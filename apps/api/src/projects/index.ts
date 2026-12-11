@@ -109,6 +109,7 @@ import { registerMessageReactionRoutes } from './routes/message-reactions';
 import { registerSessionRemindersRoutes } from './routes/session-reminders';
 import { registerGoalRoutes } from './routes/goals';
 import { registerBotRoutes } from './routes/bots';
+import { registerNeedsYouRoutes } from './routes/needs-you';
 import { registerEvalRoutes } from './routes/evals';
 import { registerRuntimeTriggersRoutes } from './routes/runtime-triggers';
 import { registerProjectSpacesRoutes } from './routes/project-spaces';
@@ -233,6 +234,7 @@ export function registerAllProjectRoutes(): void {
   registerSessionRemindersRoutes();
   registerGoalRoutes();
   registerBotRoutes();
+  registerNeedsYouRoutes();
   registerEvalRoutes();
   registerRuntimeTriggersRoutes();
   registerProjectSpacesRoutes();
@@ -259,7 +261,7 @@ export { projectsApp, projectWebhooksApp, sessionsApp };
 export { registerSessionLookupRoutes };
 // The canonical workspace records (`workspaces/routes.ts` declares the routes).
 export { DATA_BOUNDARY_FIELD, ProjectSchema, WORKSPACE_REGION_FIELD } from './lib/app';
-export { createWorkspace, listCallerWorkspaces, patchWorkspace, readWorkspace } from './routes/workspace-records';
+export { createWorkspace, listCallerWorkspaces, patchWorkspace, readWorkspace, startTrialWorkspaceRoute } from './routes/workspace-records';
 
 // The service surface (git-proxy, session, trigger and manifest helpers).
 export * from './surface';

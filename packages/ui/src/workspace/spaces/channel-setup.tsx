@@ -127,7 +127,7 @@ export function ChannelSetup({
             <div className="flex items-center justify-between gap-2 py-1.5 pr-1.5 pl-4">
               <h2 className="truncate text-sm font-medium">{t('label', { name: place })}</h2>
               <Hint label={tStart('dismiss')} side="bottom">
-                <Button variant="ghost" size="icon-sm" aria-label={tStart('dismiss')} className="text-muted-foreground" onClick={dismiss}>
+                <Button variant="ghost" size="icon" aria-label={tStart('dismiss')} className="text-muted-foreground" onClick={dismiss}>
                   <Close className="size-4" />
                 </Button>
               </Hint>

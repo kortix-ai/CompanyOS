@@ -205,7 +205,7 @@ export function SessionsTabView({
                   <p className="mt-2">{tRecovery('afterChange')}</p>
                 </details>
                 <p className="text-muted-foreground text-xs">{tRecovery('fallback')}</p>
-                <Button variant="outline" size="sm" onClick={onEnableCompletionSound}>
+                <Button variant="outline" onClick={onEnableCompletionSound}>
                   {tRecovery('enableSound')}
                 </Button>
               </div>
@@ -232,7 +232,7 @@ export function SessionsTabView({
                   </SettingsRowGroup>
                 </div>
 
-                <Button onClick={onSendTestNotification} variant="outline" size="sm">
+                <Button onClick={onSendTestNotification} variant="outline">
                   {copy.sendTestNotification}
                 </Button>
               </>
@@ -256,7 +256,7 @@ export function SessionsTabView({
             size="sm"
             title={copy.preferencesLoadError}
             action={
-              <Button variant="outline" size="sm" onClick={onRetryNotificationKinds}>
+              <Button variant="outline" onClick={onRetryNotificationKinds}>
                 {copy.retry}
               </Button>
             }

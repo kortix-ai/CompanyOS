@@ -99,7 +99,7 @@ function LevelSelect({
   const t = useTranslations('drives');
   return (
     <Select value={value} onValueChange={(v) => onChange(v as FolderLevel)} disabled={disabled}>
-      <SelectTrigger size="sm" className="w-28 shrink-0" aria-label={label}>
+      <SelectTrigger size="md" className="w-28 shrink-0" aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -313,7 +313,7 @@ function FolderAccessForm({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="size-8 shrink-0"
+                                className="shrink-0"
                                 aria-label={t('removeAccess', { name: n.label })}
                                 disabled={locked}
                                 onClick={() =>
@@ -372,11 +372,11 @@ function FolderAccessForm({
         )}
       </ModalBody>
       <ModalFooter className="sm:justify-between">
-        <Button type="button" variant="outline-ghost" size="sm" disabled={saving} onClick={onDone}>
+        <Button type="button" variant="outline" disabled={saving} onClick={onDone}>
           {t('cancel')}
         </Button>
         {canManage ? (
-          <Button type="button" size="sm" className="gap-1.5" disabled={!dirty || saving} onClick={() => void save()}>
+          <Button type="button" className="gap-1.5" disabled={!dirty || saving} onClick={() => void save()}>
             {saving ? <Loading className="size-3.5 shrink-0" /> : null}
             {t('save')}
           </Button>

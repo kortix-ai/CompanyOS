@@ -140,12 +140,11 @@ export function EnterpriseUpsell({ feature, accountId }: EnterpriseUpsellProps) 
           {manager ? t('upsellDemoHint') : t('upsellAskManager')}
         </p>
         <span className="flex shrink-0 flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={sales.isPending} onClick={sales.talk}>
+          <Button variant="outline" disabled={sales.isPending} onClick={sales.talk}>
             {t('talkToSales')}
           </Button>
           {manager ? (
             <Button
-              size="sm"
               className="gap-1.5"
               disabled={demo.isPending}
               onClick={() => demo.set(true)}

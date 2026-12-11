@@ -79,6 +79,9 @@ const modSymbol = isMac ? '⌘' : 'Ctrl';
 const CENTERED_COMPOSER_ROUTE = /\/workspaces\/[^/]+(?:\/setup|\/sessions\/[^/]+(?:\/.*)?|\/bot(?:\/[^/]+)?)?\/?$/;
 /** Workspace pages whose composer runs to the right edge: chat, DMs, channels, Spaces. */
 const FULL_COMPOSER_ROUTE = /\/workspaces\/[^/]+\/(?:c|chat|dm|spaces)(?:\/.*)?$/;
+/** Workspace settings (`/workspaces/<id>/admin/…`): pages with a Save bar. */
+const SETTINGS_ROUTE = /\/workspaces\/[^/]+\/admin(?:\/.*)?$/;
+
 export function ProjectSidebar({
   projectId,
   menu,
@@ -411,12 +414,12 @@ export function ProjectSidebar({
               <RailPageActions projectId={projectId} page={showingPage} label={pageLabel} />
             ) : showingSpaces ? (
               // Spaces: the Spaces page, then New space, at the row's right edge.
-              // `-mr-1.75` cancels the `icon-sm` button's inset (29px box, 16px glyph):
+              // `-mr-1.75` cancels the `icon` button's inset, as in the rows above and the rail panel:
               // the last glyph ends on the row's edge, as the title starts on it.
               <div className="-mr-1.75 flex shrink-0 items-center gap-0.5">
                 {spacesHref ? (
                   <Hint label={tGroups('allSpaces')} side="bottom">
-                    <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground">
+                    <Button asChild variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
                       <Link href={spacesHref} prefetch aria-label={tGroups('allSpaces')}>
                         <ArrowUpRightIcon className="cn-rtl-flip size-4" />
                       </Link>
@@ -427,7 +430,7 @@ export function ProjectSidebar({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     aria-label={tGroups('newGroup')}
                     onClick={() => setNewSpaceOpen(true)}
                     className="text-muted-foreground hover:text-foreground"
@@ -443,7 +446,7 @@ export function ProjectSidebar({
                   <Button
                     asChild
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     className={cn(
                       'text-muted-foreground hover:text-foreground -mr-1.75',
                       reviewLink.active && 'bg-sidebar-accent text-foreground',
@@ -479,8 +482,8 @@ export function ProjectSidebar({
                   <span className="flex items-center gap-1.5">
                     {t('collapse')}
                     <KbdGroup>
-                      <Kbd className="font-mono">{modSymbol}</Kbd>
-                      <Kbd className="font-mono">B</Kbd>
+                      <Kbd>{modSymbol}</Kbd>
+                      <Kbd>B</Kbd>
                     </KbdGroup>
                   </span>
                 }
@@ -513,8 +516,8 @@ export function ProjectSidebar({
                   {t('search')}
                   {!isMobile && (
                     <KbdGroup>
-                      <Kbd className="font-mono">{modSymbol}</Kbd>
-                      <Kbd className="font-mono">K</Kbd>
+                      <Kbd>{modSymbol}</Kbd>
+                      <Kbd>K</Kbd>
                     </KbdGroup>
                   )}
                 </span>
@@ -524,9 +527,9 @@ export function ProjectSidebar({
                 type="button"
                 aria-label={t('search')}
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 onClick={handleOpenSearch}
-                // The palette's only pointer-reachable entry: the ≈29px ghost
+                // The palette's only pointer-reachable entry: the ≈26px ghost
                 // box clears the 44px floor with the vertical-only extension —
                 // vertical-only because this titlebar row packs several
                 // controls side by side (KRTX-2004).
@@ -541,7 +544,7 @@ export function ProjectSidebar({
                 type="button"
                 aria-label={tCommon('close')}
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 onClick={() => setOpenMobile(false)}
                 className="shrink-0 hit-area-y-3"
               >
@@ -557,8 +560,8 @@ export function ProjectSidebar({
                   <span className="flex items-center gap-1.5">
                     {isExpanded ? t('collapse') : t('pin')}
                     <KbdGroup>
-                      <Kbd className="font-mono">{modSymbol}</Kbd>
-                      <Kbd className="font-mono">B</Kbd>
+                      <Kbd>{modSymbol}</Kbd>
+                      <Kbd>B</Kbd>
                     </KbdGroup>
                   </span>
                 }
@@ -567,7 +570,7 @@ export function ProjectSidebar({
                   type="button"
                   aria-label={isExpanded ? t('collapse') : t('pin')}
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   onClick={toggleSidebar}
                   className="shrink-0"
                 >
@@ -710,8 +713,8 @@ export function ProjectSidebar({
                   <span className="flex items-center gap-1.5">
                     {t('search')}
                     <KbdGroup>
-                      <Kbd className="font-mono">{modSymbol}</Kbd>
-                      <Kbd className="font-mono">K</Kbd>
+                      <Kbd>{modSymbol}</Kbd>
+                      <Kbd>K</Kbd>
                     </KbdGroup>
                   </span>
                 }
@@ -740,8 +743,9 @@ export function ProjectSidebar({
     <SettingsReturnTracker projectId={projectId} />
     {/* Desktop: the promo card floats in the window's bottom-right corner,
         outside the sidebar and its More disclosure, so it shows whether or
-        not the sidebar or More is open. */}
-    {isMobile ? null : (
+        not the sidebar or More is open. Settings pages leave it out: their
+        Save bar docks at the same bottom edge. */}
+    {isMobile || SETTINGS_ROUTE.test(pathname) ? null : (
       <ProjectPromoCards
         projectId={projectId}
         onOpenMcp={() => setConnectMcpOpen(true)}

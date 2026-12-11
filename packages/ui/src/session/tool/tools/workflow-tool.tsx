@@ -305,7 +305,7 @@ export function WorkflowTool(props: ToolProps) {
             </span>
           </span>
           {/* The one way in: a secondary button, on the title's line. */}
-          <Button type="button" variant="secondary" size="xs" aria-label={t('openRunLabel')} onClick={openRunner} className="-my-1 ml-auto shrink-0">
+          <Button type="button" variant="secondary" aria-label={t('openRunLabel')} onClick={openRunner} className="-my-1 ml-auto shrink-0">
             {t('openRun')}
             <ArrowUpRightIcon aria-hidden className="size-3.5 shrink-0" />
           </Button>
@@ -419,7 +419,6 @@ export function WorkflowTool(props: ToolProps) {
               <Button
                 type="button"
                 variant="secondary"
-                size="xs"
                 aria-label={t('openRunLabel')}
                 onClick={() => setOpen({ sessionId: run.background!.sessionId, title })}
                 className="ml-1"

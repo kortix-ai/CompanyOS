@@ -59,7 +59,6 @@ export function grantOf(block: AgentConfigBlock, view: AgentConfigSectionKey): A
     case 'connectors':
     case 'secrets':
     case 'apps':
-    case 'subagents':
     case 'commands':
     case 'extensions':
       return block[view];
@@ -217,7 +216,6 @@ function NewSpaceInput({ onDone }: { onDone: (slug: string | null) => void }) {
   return (
     <Input
       autoFocus
-      size="sm"
       aria-label={t('newSpace')}
       placeholder={t('newSpacePlaceholder')}
       value={value}
@@ -241,7 +239,7 @@ function NewSpaceInput({ onDone }: { onDone: (slug: string | null) => void }) {
  * picked with the system picker. kortix.yaml stores a hex, so each swatch
  * carries the hex of its token (`visual-system.json` `color.accents`).
  */
-const AGENT_COLORS = [
+export const AGENT_COLORS = [
   { name: 'colorBlue', token: 'bg-kortix-blue', hex: '#2b91f7' }, // audit:allow stored value, the token's hex
   { name: 'colorGreen', token: 'bg-kortix-green', hex: '#199338' }, // audit:allow stored value, the token's hex
   { name: 'colorYellow', token: 'bg-kortix-yellow', hex: '#cca300' }, // audit:allow stored value, the token's hex
@@ -434,7 +432,7 @@ function OverviewSettings({
                     editor.set('space', v === PROJECT_WIDE ? undefined : v);
                   }}
                 >
-                  <SelectTrigger aria-label={t('space')} size="sm" className="w-full">
+                  <SelectTrigger aria-label={t('space')} className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

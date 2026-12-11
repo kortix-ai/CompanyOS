@@ -148,8 +148,7 @@ export function SessionLabelsModal({ projectId, session, open, onOpenChange }: S
         </ModalBody>
         <ModalFooter className="sm:justify-between">
           <Button
-            variant="outline-ghost"
-            size="sm"
+            variant="outline"
             className="w-full sm:w-auto"
             onClick={() => onOpenChange(false)}
             disabled={save.isPending}
@@ -157,7 +156,6 @@ export function SessionLabelsModal({ projectId, session, open, onOpenChange }: S
             {t('cancel')}
           </Button>
           <Button
-            size="sm"
             className="w-full sm:w-auto"
             onClick={submit}
             disabled={save.isPending || unchanged}

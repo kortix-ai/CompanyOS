@@ -180,7 +180,6 @@ export function ReasoningEffortSelector({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           aria-label={t('thinkingEffort')}
           className="text-muted-foreground gap-1.5 rounded-lg hit-area-y-3"
         >

@@ -572,7 +572,7 @@ export default function AdminAccountsPage() {
             }
             action={
               search || filtersCount > 0 ? (
-                <Button variant="outline" size="sm" onClick={resetFilters}>
+                <Button variant="outline" onClick={resetFilters}>
                   {tI18nComplete.raw('text7179ea0035fc')}
                 </Button>
               ) : undefined
@@ -730,7 +730,7 @@ function FilterBar({
 
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="outline" size="sm">
+            <Button variant="outline">
               <Filter className="h-3.5 w-3.5" />
               {tI18nComplete.raw('text546ebb8eb993')}
             </Button>
@@ -747,7 +747,7 @@ function FilterBar({
             onFiltersChange({ ...filters, sortBy, sortDir });
           }}
         >
-          <SelectTrigger variant="outline" size="sm" arrow={false}>
+          <SelectTrigger variant="outline" size="md" arrow={false}>
             <SlidersHorizontal className="text-muted-foreground h-3.5 w-3.5" />
             <SelectValue placeholder={tI18nComplete.raw('textbec69036aa27')} />
           </SelectTrigger>
@@ -820,7 +820,7 @@ function FiltersPanel({
     <div className="max-h-[70vh] overflow-y-auto">
       <div className="border-border flex items-center justify-between border-b px-4 py-3">
         <span className="text-sm font-medium">{tI18nComplete.raw('text546ebb8eb993')}</span>
-        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={onReset}>
+        <Button variant="ghost" className="h-7 text-xs" onClick={onReset}>
           {tI18nComplete.raw('text645982c52b7c')}
         </Button>
       </div>
@@ -866,7 +866,6 @@ function FiltersPanel({
           {filters.tier.length > 0 && (
             <Button
               variant="ghost"
-              size="sm"
               className="h-6 px-1.5 text-xs"
               onClick={() => onChange({ ...filters, tier: [] })}
             >
@@ -897,7 +896,6 @@ function FiltersPanel({
           {filters.paymentStatus.length > 0 && (
             <Button
               variant="ghost"
-              size="sm"
               className="h-6 px-1.5 text-xs"
               onClick={() => onChange({ ...filters, paymentStatus: [] })}
             >
@@ -1036,7 +1034,6 @@ function ActiveChips({
         <Button
           key={chip.key}
           type="button"
-          size="sm"
           variant="outline"
           onClick={chip.onRemove}
           className="rounded-full"
@@ -1048,7 +1045,6 @@ function ActiveChips({
       {chips.length > 1 && (
         <Button
           variant="ghost"
-          size="sm"
           className="text-muted-foreground h-7 px-2 text-xs"
           onClick={() => {
             onSearchChange('');
@@ -1161,7 +1157,7 @@ function OpenAsAccountButton({ account }: { account: AdminAccount }) {
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)} className="gap-1.5">
+      <Button variant="outline" onClick={() => setOpen(true)} className="gap-1.5">
         <Eye className="h-3.5 w-3.5" />
         {tI18nComplete.raw('text2dbbf46b037e')}
       </Button>
@@ -1493,7 +1489,6 @@ function CreditsTab({ account }: { account: AdminAccount }) {
               key={n}
               type="button"
               variant="outline"
-              size="sm"
               className="h-7"
               onClick={() => setAmount(String(n))}
             >
@@ -1910,7 +1905,7 @@ function UsersTab({
                   handleRoleChange(user.user_id, user.email, role as AdminAccountMemberRole)
                 }
               >
-                <SelectTrigger size="sm" className="h-7 w-[7.5rem] shrink-0 text-xs capitalize">
+                <SelectTrigger size="md" className="h-7 w-[7.5rem] shrink-0 text-xs capitalize">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent align="end">

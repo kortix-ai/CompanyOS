@@ -100,7 +100,6 @@ export function ConnectorConnectionGateContent({
                 renderConnectAction(connection, pending, pendingId !== null)
               ) : (
                 <Button
-                  size="sm"
                   variant="outline"
                   className="shrink-0 gap-1.5"
                   onClick={() => onConnect(connection)}
@@ -148,7 +147,6 @@ function ConnectorConnectionAction({
 
   return (
     <Button
-      size="sm"
       variant="outline"
       className="shrink-0 gap-1.5"
       onClick={() => {

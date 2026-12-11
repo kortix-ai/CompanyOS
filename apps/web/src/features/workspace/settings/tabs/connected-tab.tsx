@@ -105,7 +105,6 @@ export function ConnectedAccountsTabView({
       <Button
         type="button"
         variant="secondary"
-        size="sm"
         onClick={onDisconnectGitHub}
         disabled={isGitHubActionPending}
       >
@@ -113,7 +112,7 @@ export function ConnectedAccountsTabView({
         {copy.disconnect}
       </Button>
     ) : (
-      <Button type="button" variant="secondary" size="sm" onClick={onConnectGitHub}>
+      <Button type="button" variant="secondary" onClick={onConnectGitHub}>
         <Github /> {copy.connect}
       </Button>
     );

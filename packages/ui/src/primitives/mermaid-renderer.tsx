@@ -378,7 +378,7 @@ export const MermaidRenderer: React.FC<MermaidRendererProps> = React.memo(
               <Hint label={copied ? 'Copied' : 'Copy source'} side="top">
                 <Button
                   variant="secondary"
-                  size="icon-sm"
+                  size="icon"
                   onClick={handleCopySource}
                   aria-label="Copy diagram source"
                 >
@@ -394,7 +394,7 @@ export const MermaidRenderer: React.FC<MermaidRendererProps> = React.memo(
                 <Hint label="Fullscreen" side="top">
                   <Button
                     variant="secondary"
-                    size="icon-sm"
+                    size="icon"
                     onClick={handleFullscreenOpen}
                     aria-label="Open diagram fullscreen"
                   >

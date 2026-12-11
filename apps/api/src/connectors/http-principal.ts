@@ -1,4 +1,6 @@
 /** The connector router's request authorizers: who is calling, read from the Hono request. */
+import { sessionWithheldCapabilities } from './kortix-agent/agent-capabilities-db';
+import { joinAgentConnectorAccess } from './agent-access';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -181,7 +183,7 @@ export async function resolveProjectPrincipal(
 
   const storedAgentGrant = (c.get('agentGrant') as ConnectorPrincipal['agentGrant']) ?? null;
   markTiming('grant');
-  const [agentGrant, lineage] = await Promise.all([
+  const [reconciled, lineage] = await Promise.all([
     sessionIdentity.sessionId
       ? reconcileStoredSessionAgentGrant({
           projectId,
@@ -197,6 +199,7 @@ export async function resolveProjectPrincipal(
       : Promise.resolve(storedAgentGrant),
     sessionConnectorLineage(projectId, sessionIdentity.sessionId),
   ]);
+  const { agentGrant, ancestorGrants } = await joinAgentConnectorAccess(projectId, reconciled, lineage.ancestorGrants);
   markTiming('grant-end');
 
   const tokenId = (c.get('iamTokenId') as string | undefined) ?? null;
@@ -208,8 +211,11 @@ export async function resolveProjectPrincipal(
     tokenId,
     subject: await resolveShareSubject(userId),
     agentGrant,
+    requestOnBehalfOfUserId: getRequestOnBehalfOf(c),
     channelConnectorSlugs: lineage.channelSlugs,
-    inheritedGrants: lineage.ancestorGrants,
+    inheritedGrants: ancestorGrants,
+    // Bots v1: a capability this session's agent is not given (agent_profiles.capabilities).
+    withheldCapabilities: sessionIdentity.sessionId ? await sessionWithheldCapabilities(projectId, sessionIdentity.sessionId, projectRow?.metadata) : [],
     // Only a project-scoped (session) token can be an agent principal; a
     // human JWT/PAT keeps the legacy rule. The fresh on_behalf_of comes from
     // the auth middleware, so a clear by a foreign prompt applies at once.
@@ -258,13 +264,14 @@ async function resolveProjectUserWith(
  * answer. Never a probe: a caller that only asks "may they?" uses
  * `resolveProjectUserWith`.
  */
-async function assertProjectUserWith(
+export async function assertProjectUserWith(
   c: Context,
   projectId: string,
   action:
     | typeof PROJECT_ACTIONS.PROJECT_READ
     | typeof PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE
-    | typeof PROJECT_ACTIONS.PROJECT_CONNECTOR_CONNECTIONS_MANAGE,
+    | typeof PROJECT_ACTIONS.PROJECT_CONNECTOR_CONNECTIONS_MANAGE
+    | typeof PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
 ): Promise<{ accountId: string; userId: string } | null> {
   if (!isUuid(projectId)) return null;
   const userId = c.get('userId') as string | undefined;

@@ -65,7 +65,7 @@ export function EvalCompareView({ projectId, jobIds }: { projectId: string; jobI
           size="sm"
           title={t('compareNeedsTwo')}
           action={
-            <Button asChild size="sm" variant="outline">
+            <Button asChild variant="outline">
               <Link href={evalJobsHref(projectId)}>{t('jobsTitle')}</Link>
             </Button>
           }
@@ -76,7 +76,7 @@ export function EvalCompareView({ projectId, jobIds }: { projectId: string; jobI
           title={t('loadError')}
           description={query.error instanceof Error ? query.error.message : undefined}
           action={
-            <Button size="sm" variant="outline" onClick={() => query.refetch()}>
+            <Button variant="outline" onClick={() => query.refetch()}>
               {t('retry')}
             </Button>
           }

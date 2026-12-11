@@ -512,7 +512,7 @@ function AgentRow({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={tm('restartAgent', { label: agent.label })}
                 disabled={retrying || stopping}
                 aria-busy={retrying}
@@ -527,7 +527,7 @@ function AgentRow({
             <Button
               type="button"
               variant="ghost"
-              size="icon-xs"
+              size="icon"
               aria-label={t('stopAgent', { label: agent.label })}
               disabled={stopping}
               aria-busy={stopping}

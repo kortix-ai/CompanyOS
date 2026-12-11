@@ -87,7 +87,6 @@ function SearchField({
         aria-label={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        size="sm"
       />
     </InputGroupSearch>
   );
@@ -129,7 +128,7 @@ const EVENT_CAP = 6;
 /** Expands a capped list in place; the list then scrolls with the dialog body. */
 function ShowAll({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <Button type="button" variant="ghost" size="sm" className="-mx-2 w-full" onClick={onClick}>
+    <Button type="button" variant="ghost" className="-mx-2 w-full" onClick={onClick}>
       {label}
     </Button>
   );
@@ -220,7 +219,7 @@ function AppHeader({ app, onChange }: { app: EventApp; onChange: () => void }) {
           <EventCount app={app} />
         </span>
       </span>
-      <Button type="button" variant="ghost" size="sm" onClick={onChange}>
+      <Button type="button" variant="ghost" onClick={onChange}>
         {tI18nComplete.raw('text5c2f9b184974')}
       </Button>
     </div>
@@ -247,7 +246,6 @@ function ConnectAppButton({ projectId, target }: { projectId: string; target: Ev
     <Button
       type="button"
       variant="outline"
-      size="sm"
       className="w-fit gap-1.5"
       disabled={Boolean(connecting)}
       onClick={() => connect(target)}
@@ -391,7 +389,7 @@ function SelectedEvent({
           {poll ? `${app.name} · ${poll}` : app.name}
         </span>
       </span>
-      <Button type="button" variant="ghost" size="sm" onClick={onChange}>
+      <Button type="button" variant="ghost" onClick={onChange}>
         {tI18nComplete.raw('textc0bf75bd78bf')}
       </Button>
     </div>

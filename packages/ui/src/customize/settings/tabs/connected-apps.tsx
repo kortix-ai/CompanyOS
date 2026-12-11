@@ -90,7 +90,7 @@ export function ConnectedApps({ relativeTime }: { relativeTime: (iso: string) =>
           title={t('loadFailed')}
           description={grantsQuery.error instanceof Error ? grantsQuery.error.message : undefined}
           action={
-            <Button variant="outline" size="sm" onClick={() => grantsQuery.refetch()}>
+            <Button variant="outline" onClick={() => grantsQuery.refetch()}>
               {t('retry')}
             </Button>
           }

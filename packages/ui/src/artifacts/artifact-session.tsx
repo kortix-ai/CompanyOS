@@ -166,13 +166,13 @@ function ArtifactPagePreview({ url, onClose }: { url: string; onClose: () => voi
         <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{artifact?.title ?? ''}</span>
         {artifact?.href ? (
           <Hint label={copy.openArtifact} side="bottom">
-            <Button size="icon-sm" variant="ghost" aria-label={copy.openArtifact} onClick={() => router.push(artifact.href!)}>
+            <Button size="icon" variant="ghost" aria-label={copy.openArtifact} onClick={() => router.push(artifact.href!)}>
               <ArrowSquareOutIcon className="size-3.5" />
             </Button>
           </Hint>
         ) : null}
         <Hint label={copy.close} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={copy.close} onClick={onClose}>
+          <Button size="icon" variant="ghost" aria-label={copy.close} onClick={onClose}>
             <XIcon className="size-3.5" />
           </Button>
         </Hint>

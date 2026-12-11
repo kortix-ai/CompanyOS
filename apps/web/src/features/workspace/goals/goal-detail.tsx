@@ -72,7 +72,7 @@ function LegacyGoalLink({ projectId, scope, slug }: { projectId: string; scope: 
   return (
     <GoalFrame projectId={projectId} title={t('title')}>
       {goals.isError ? (
-        <ErrorState size="sm" title={t('loadError')} action={<Button size="sm" variant="outline" onClick={() => goals.refetch()}>{t('retry')}</Button>} />
+        <ErrorState size="sm" title={t('loadError')} action={<Button variant="outline" onClick={() => goals.refetch()}>{t('retry')}</Button>} />
       ) : goals.isLoading || target ? (
         <GoalSkeleton />
       ) : matches.length === 0 ? (
@@ -122,7 +122,7 @@ function GoalPage({ projectId, goalId }: { projectId: string; goalId: string }) 
       ) : status === 403 ? (
         <GoalUnavailable projectId={projectId} kind="noAccess" />
       ) : query.isError ? (
-        <ErrorState size="sm" title={t('goalLoadError')} action={<Button size="sm" variant="outline" onClick={() => query.refetch()}>{t('retry')}</Button>} />
+        <ErrorState size="sm" title={t('goalLoadError')} action={<Button variant="outline" onClick={() => query.refetch()}>{t('retry')}</Button>} />
       ) : (
         <GoalSkeleton />
       )}

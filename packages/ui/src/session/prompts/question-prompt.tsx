@@ -543,14 +543,13 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
             <div className="flex justify-end gap-1">
               <Button
                 type="button"
-                size="xs"
-                variant="outline-ghost"
+                variant="outline"
                 onClick={() => setDiscussion(null)}
                 disabled={discussing}
               >
                 {tCommon('cancel')}
               </Button>
-              <Button type="submit" size="xs" variant="outline" disabled={discussing || !discussion.trim()}>
+              <Button type="submit" variant="outline" disabled={discussing || !discussion.trim()}>
                 {tQuestion('sendClarification')}
               </Button>
             </div>
@@ -561,12 +560,11 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
           <>
             <p className="text-muted-foreground px-4 pt-2 pb-2.5 text-xs">{tQuestion('skipNote')}</p>
             <div className="flex items-center gap-1 border-t px-2 py-2">
-              <Button size="sm" variant="ghost" onClick={skip} disabled={locked}>
+              <Button variant="ghost" onClick={skip} disabled={locked}>
                 {tQuestion('skip')}
               </Button>
               {onDiscuss && !composerHost && discussion === null && (
                 <Button
-                  size="sm"
                   variant="ghost"
                   className="text-muted-foreground"
                   onClick={() => setDiscussion('')}
@@ -576,7 +574,6 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                 </Button>
               )}
               <Button
-                size="sm"
                 className={cn('ml-auto', NEEDS_INPUT_PRIMARY_BUTTON)}
                 onClick={proceed}
                 disabled={locked || stepAnswer.length === 0}

@@ -370,10 +370,10 @@ function SendBackBox({
         className="text-foreground placeholder:text-muted-foreground min-h-16 w-full resize-none bg-transparent text-sm outline-none"
       />
       <div className="flex items-center justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button type="button" variant="ghost" onClick={onCancel}>
           {t('cancel')}
         </Button>
-        <Button type="button" size="sm" disabled={!value.trim()} onClick={onSend}>
+        <Button type="button" disabled={!value.trim()} onClick={onSend}>
           {t('sendToAgent')}
         </Button>
       </div>

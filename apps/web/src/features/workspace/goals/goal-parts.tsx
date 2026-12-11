@@ -61,7 +61,7 @@ function GoalUnavailable({ projectId, kind }: { projectId: string; kind: 'notFou
       description={kind === 'notFound' ? t('notFoundHint') : t('noAccessHint')}
       action={
         listHref ? (
-          <Button asChild size="sm" variant="outline">
+          <Button asChild variant="outline">
             <Link href={listHref}>{t('back')}</Link>
           </Button>
         ) : undefined
@@ -128,7 +128,7 @@ function OpenFolderAction({ href, file }: { href: string; file: string }) {
   const t = useTranslations('goals');
   return (
     <Hint label={t('openInFiles')}>
-      <Button asChild variant="ghost" size="icon-xs" className="text-muted-foreground hover:text-foreground shrink-0">
+      <Button asChild variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground shrink-0">
         <Link href={href} aria-label={t('openFolderOf', { file })}>
           <FolderOpenIcon className="size-3.5" aria-hidden />
         </Link>

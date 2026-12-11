@@ -34,7 +34,8 @@ import { signStableChannelState } from '../channels/core/signed-state';
 import { db } from '../shared/db';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { normalizeDrivePath } from '../drives/access';
-import { folderAccess, folderAccessAtLeast, pathWithinFolder, PRIVATE_CHANNELS_DIR, privateChannelFolderOf, type FolderLevel } from '../drives/folders';
+import { folderAccessAtLeast, grantReachesSessions, pathWithinFolder, PRIVATE_CHANNELS_DIR, privateChannelFolderOf, type FolderLevel } from '../drives/folders';
+import { pathLevel } from '../iam/path-access';
 import { PROJECT_FOLDER_DIR } from '@kortix/shared';
 import { projectDriveState, projectFolderOwnsPath, type ProjectFolderRight } from '../drives/project-folder';
 import {
@@ -42,6 +43,7 @@ import {
   ensurePersonalFolder,
   ensureProjectDrive,
   getDrive,
+  groupIdsOf,
   listFolderGrants,
   onlyVisiblePrivateGrants,
   projectFolderGrantFor,
@@ -192,9 +194,16 @@ async function bindingAtCreate(author: Author, input: Binding): Promise<{ space:
   return { space: input.space ?? null, agent: agent ?? null };
 }
 
-/** Who asks, as the Files folder rules see them. ponytail: group grants are not resolved here; add groupIds if teams share artifact folders. */
+/** Who asks, as the Files folder rules see them. */
 export interface Viewer {
   userId: string;
+  /**
+   * `path_access` resolves on for the project (the route's row): a share with
+   * the person, or a team of theirs, made on or after 2026-11-03 counts
+   * (drives/service.ts `listFolderGrants`), never for a session-bound
+   * credential (`grantReachesSessions`). Absent: off.
+   */
+  peopleGrants?: boolean;
   /** project.write: admin of every folder in Files (the Files rule for saving). */
   projectWrite: boolean;
   /** project.artifact.manage: may change how any artifact they can view is shared. */
@@ -218,7 +227,11 @@ export interface Viewer {
 }
 
 async function accessAt(drive: DriveRow, path: string, viewer: Viewer, level: FolderLevel): Promise<boolean> {
-  let grants = onlyVisiblePrivateGrants(await listFolderGrants(drive), { all: viewer.allPrivateFolders, visible: viewer.privateFolders });
+  // `path_access` on: a person's shares count (A2.6), and a team's through the person's teams; a session's never (AD12).
+  const people = !!viewer.peopleGrants;
+  let grants = onlyVisiblePrivateGrants(await listFolderGrants(drive, { people }), { all: viewer.allPrivateFolders, visible: viewer.privateFolders });
+  if (viewer.boundSessionId) grants = grants.filter(grantReachesSessions);
+  const groupIds = people && !viewer.boundSessionId ? await groupIdsOf(viewer.userId, drive.accountId) : undefined;
   // `/Project` follows repository access, as in the Drive routes (`driveSubjectFor`):
   // once the import made it, the admin rule stops there and only the grant Kortix
   // computes reaches it. Both cover `/Project` alone, so another path reads nothing more.
@@ -226,12 +239,22 @@ async function accessAt(drive: DriveRow, path: string, viewer: Viewer, level: Fo
   const projectFolder = state ? await projectFolderGrantFor(drive, state, viewer.userId, viewer.boundSessionId, viewer.projectRights) : null;
   if (projectFolder) grants = [...grants, projectFolder];
   if (viewer.channelFolder) grants = readOnlyOutside(grants, viewer.channelFolder);
-  const access = folderAccess(path, grants, {
-    userId: viewer.userId,
-    admin: viewer.projectWrite && !viewer.channelFolder,
-    privateChannelFolders: viewer.allPrivateFolders,
-    projectFolderMade: state ? state.projectFolderMade : false,
-  });
+  const access = pathLevel(
+    {
+      files: {
+        grants,
+        subject: {
+          userId: viewer.userId,
+          ...(groupIds ? { groupIds } : {}),
+          admin: viewer.projectWrite && !viewer.channelFolder,
+          privateChannelFolders: viewer.allPrivateFolders,
+          projectFolderMade: state ? state.projectFolderMade : false,
+        },
+      },
+    },
+    'files',
+    path,
+  );
   return folderAccessAtLeast(access, level);
 }
 

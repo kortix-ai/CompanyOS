@@ -206,7 +206,7 @@ export function RuntimeTriggers({ projectId, agentName = null }: { projectId: st
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     aria-label={`${t.raw('textf8d46c2570e7')}: ${name}`}
                     className="text-muted-foreground shrink-0"
                   >

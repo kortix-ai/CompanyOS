@@ -424,7 +424,6 @@ export function MarkdownImage({
       <Button
         type="button"
         variant="outline"
-        size="xs"
         title={alt || undefined}
         onClick={() => setLoadRequested(true)}
         className="text-muted-foreground max-w-full"

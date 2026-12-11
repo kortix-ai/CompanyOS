@@ -215,7 +215,7 @@ export function AskDeck({
         icon={ShieldWarningIcon}
         title={t('loadFailed')}
         action={
-          <Button size="sm" variant="outline" onClick={() => void refetch()}>
+          <Button variant="outline" onClick={() => void refetch()}>
             {t('retry')}
           </Button>
         }
@@ -418,7 +418,6 @@ function AskCard({
               className="text-foreground placeholder:text-muted-foreground max-h-40 min-h-6 flex-1 resize-none bg-transparent text-sm leading-6 outline-none"
             />
             <Button
-              size="sm"
               disabled={!canSend}
               onClick={send}
               aria-label={sendLabel}
@@ -447,7 +446,7 @@ function AskCard({
           ) : null}
           <span className="shrink-0">{t('askedAgo', { time: relativeTime(ask.asked_at) })}</span>
           {fromWorker ? <span className="shrink-0">· {t('fromWorker')}</span> : null}
-          <Button size="xs" variant="ghost" className="text-muted-foreground ml-auto" onClick={onSkip}>
+          <Button variant="ghost" className="text-muted-foreground ml-auto" onClick={onSkip}>
             {t('skip')}
             <Kbd className="ml-1">S</Kbd>
           </Button>

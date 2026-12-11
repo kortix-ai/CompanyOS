@@ -117,8 +117,7 @@ export function FullScreenPresentationViewer({
             {/* Edit button */}
             <Button
               variant="ghost"
-              size="sm"
-              className="w-8 p-0"
+              size="icon"
               title={
                 showEditor
                   ? tHardcodedUi.raw('i18nComplete.textbd0b7be215ce')
@@ -144,9 +143,8 @@ export function FullScreenPresentationViewer({
             {/* Close button */}
             <Button
               variant="ghost"
-              size="sm"
+              size="icon"
               onClick={onClose}
-              className="h-8 w-8 p-0"
               title={tHardcodedUi.raw(
                 'componentsThreadToolViewsPresentationToolsFullscreenpresentationviewer.line529JsxAttrTitleCloseFullScreen',
               )}
@@ -184,20 +182,18 @@ export function FullScreenPresentationViewer({
               <div className="flex items-center gap-2">
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="icon"
                   onClick={() => setCurrentSlide(1)}
                   disabled={currentSlide <= 1}
-                  className="h-8 w-8 p-0 disabled:opacity-50"
                 >
                   <SkipBack className="h-3.5 w-3.5" />
                 </Button>
 
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="icon"
                   onClick={goToPreviousSlide}
                   disabled={currentSlide <= 1}
-                  className="h-8 w-8 p-0 disabled:opacity-50"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
@@ -226,20 +222,18 @@ export function FullScreenPresentationViewer({
               <div className="flex items-center gap-2">
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="icon"
                   onClick={goToNextSlide}
                   disabled={currentSlide >= totalSlides}
-                  className="h-8 w-8 p-0 disabled:opacity-50"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </Button>
 
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="icon"
                   onClick={() => setCurrentSlide(totalSlides)}
                   disabled={currentSlide >= totalSlides}
-                  className="h-8 w-8 p-0 disabled:opacity-50"
                 >
                   <SkipForward className="h-3.5 w-3.5" />
                 </Button>

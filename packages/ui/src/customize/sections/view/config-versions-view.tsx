@@ -112,7 +112,7 @@ export function ConfigVersionsView({ projectId }: { projectId: string }) {
         title={t('errorTitle')}
         description={t('errorDescription')}
         action={
-          <Button variant="outline" size="sm" onClick={() => versions.refetch()}>
+          <Button variant="outline" onClick={() => versions.refetch()}>
             {t('tryAgain')}
           </Button>
         }
@@ -140,7 +140,7 @@ export function ConfigVersionsView({ projectId }: { projectId: string }) {
                   </span>
                 </span>
                 {review ? (
-                  <Button variant="secondary" size="sm" asChild>
+                  <Button variant="secondary" asChild>
                     <Link href={`${review.split('?')[0]}?id=cr:${encodeURIComponent(cr.cr_id)}`}>{t('heldReview')}</Link>
                   </Button>
                 ) : null}
@@ -167,7 +167,6 @@ export function ConfigVersionsView({ projectId }: { projectId: string }) {
         {versions.hasNextPage ? (
           <Button
             variant="outline"
-            size="sm"
             onClick={() => versions.fetchNextPage()}
             disabled={versions.isFetchingNextPage}
             aria-busy={versions.isFetchingNextPage || undefined}
@@ -306,7 +305,7 @@ function VersionModal({
                 title={t('detailErrorTitle')}
                 description={t('detailErrorDescription')}
                 action={
-                  <Button variant="outline" size="sm" onClick={() => detail.refetch()}>
+                  <Button variant="outline" onClick={() => detail.refetch()}>
                     {t('tryAgain')}
                   </Button>
                 }
@@ -328,7 +327,7 @@ function VersionModal({
             )}
           </ModalBody>
           <ModalFooter>
-            <Button variant="outline-ghost" onClick={onClose} disabled={busy}>
+            <Button variant="outline" onClick={onClose} disabled={busy}>
               {t('close')}
             </Button>
             {canWrite && version?.parent_id ? (
@@ -367,7 +366,7 @@ function DiffFile({ file, canRestore, onRestore }: { file: ConfigVersionDiffFile
         <span className="text-muted-foreground w-16 shrink-0 text-xs">{t(`status.${file.status}`)}</span>
         <span className="text-foreground min-w-0 flex-1 font-mono text-xs [overflow-wrap:anywhere]">{file.path}</span>
         {canRestore ? (
-          <Button variant="ghost" size="sm" className="-mr-2.5 shrink-0" onClick={onRestore} aria-label={t('restoreFileNamed', { path: file.path })}>
+          <Button variant="ghost" className="-mr-3.5 shrink-0" onClick={onRestore} aria-label={t('restoreFileNamed', { path: file.path })}>
             {t('restoreFile')}
           </Button>
         ) : null}

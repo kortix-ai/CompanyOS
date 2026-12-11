@@ -309,11 +309,11 @@ export function GatewayBudgetSection({
         canWrite ? (
           <div className="flex shrink-0 items-center gap-1">
             {projectBudget && (
-              <Button size="sm" variant="ghost" onClick={() => remove(projectBudget.budget_id)}>
+              <Button variant="ghost" onClick={() => remove(projectBudget.budget_id)}>
                 {tI18nComplete.raw('textc3812fc4acb8')}
               </Button>
             )}
-            <Button size="sm" variant="secondary" onClick={() => setEditing({ scope: 'project' })}>
+            <Button variant="secondary" onClick={() => setEditing({ scope: 'project' })}>
               {projectBudget ? t('editBudget') : tI18nComplete.raw('textdf4e88af065d')}
             </Button>
           </div>
@@ -753,7 +753,7 @@ function BudgetDialog({
           </div>
         </ModalBody>
         <ModalFooter className="sm:justify-between">
-          <Button type="button" variant="outline-ghost" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onClose}>
             {tI18nComplete.raw('text19766ed6ccb2')}
           </Button>
           <Button

@@ -197,8 +197,8 @@ export function AgentRail({
               <span className="flex items-center gap-1.5">
                 {t('search')}
                 <KbdGroup>
-                  <Kbd className="font-mono">{modSymbol}</Kbd>
-                  <Kbd className="font-mono">K</Kbd>
+                  <Kbd>{modSymbol}</Kbd>
+                  <Kbd>K</Kbd>
                 </KbdGroup>
               </span>
             }
@@ -225,8 +225,8 @@ export function AgentRail({
             <span className="flex items-center gap-1.5">
               {collapsed ? t('pin') : t('collapse')}
               <KbdGroup>
-                <Kbd className="font-mono">{modSymbol}</Kbd>
-                <Kbd className="font-mono">B</Kbd>
+                <Kbd>{modSymbol}</Kbd>
+                <Kbd>B</Kbd>
               </KbdGroup>
             </span>
           }

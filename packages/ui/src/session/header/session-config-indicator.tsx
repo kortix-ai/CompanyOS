@@ -120,9 +120,9 @@ export function SessionConfigIndicator({
         <PopoverTrigger asChild>
           <Button
             variant="ghost"
-            size={isPending ? 'sm' : 'icon'}
+            size={isPending ? 'default' : 'icon'}
             aria-label={label}
-            className={isPending ? 'h-8 max-w-56 gap-1.5 px-2' : 'relative'}
+            className={isPending ? 'max-w-56 gap-1.5 px-2' : 'relative'}
           >
             {isPending ? (
               <>
@@ -188,7 +188,7 @@ export function SessionConfigIndicator({
           </div>
         ) : canReload ? (
           <div className="border-border flex flex-wrap items-center gap-2 border-t px-3 py-2.5">
-            <Button size="sm" disabled={isPending} onClick={() => reload()}>
+            <Button disabled={isPending} onClick={() => reload()}>
               {isPending ? (
                 <Loading className="size-3.5 shrink-0" />
               ) : (
@@ -197,7 +197,6 @@ export function SessionConfigIndicator({
               {tI18nComplete.raw('textb4b21a20cc58')}
             </Button>
             <Button
-              size="sm"
               variant="outline"
               disabled={isPending || isAskingAgent}
               onClick={askAgentToSync}

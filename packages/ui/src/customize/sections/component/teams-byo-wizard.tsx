@@ -237,7 +237,7 @@ export function TeamsByoWizard({
             ) : null}
             {step === 2 ? (
               <>
-                <Button type="button" variant="outline-ghost" onClick={() => setStep(1)}>
+                <Button type="button" variant="outline" onClick={() => setStep(1)}>
                   {tI18nComplete.raw('text76900f1bfd16')}
                 </Button>
                 <Button
@@ -346,7 +346,7 @@ function InstructionCard({
 
 function ExternalButton({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <Button size="sm" variant="outline" className="shrink-0" asChild>
+    <Button variant="outline" className="shrink-0" asChild>
       <Link href={href} target="_blank" rel="noopener noreferrer">
         {children}
         <ArrowUpRightIcon className="size-3.5 shrink-0" />
@@ -512,7 +512,6 @@ function StepUpload({
           </p>
         </div>
         <Button
-          size="sm"
           variant="outline"
           className="shrink-0"
           disabled={!ready}

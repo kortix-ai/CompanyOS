@@ -74,6 +74,11 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
     if (projectFolderMade(metadata)) await enforceDriveMounts({ projectId });
     if (!unchanged && resolveFeatureFlag(metadata, 'config_volume')) await makeConfigExportDue(projectId);
   },
+  // Bots v1: a primary agent's session mounts its own folder at /drives/agent only while the
+  // flag is on (drives/agent-folder.ts). Running sessions gain or lose it now, not at next boot.
+  kortix_bot: async ({ projectId }) => {
+    await enforceDriveMounts({ projectId });
+  },
   // Off: drop every provider instance so no delivery outlives the switch.
   // On: existing triggers go live without a re-save.
   event_triggers: async ({ projectId, accountId, metadata }) => {

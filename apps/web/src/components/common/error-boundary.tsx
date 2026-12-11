@@ -106,11 +106,10 @@ export function AppErrorCard({ error, reset }: { error: Error; reset: () => void
         </div>
 
         <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-          <Button onClick={reset} size="sm">
+          <Button onClick={reset}>
             {tI18nHardcoded.raw('autoComponentsCommonErrorBoundaryJsxTextTryAgain9615ff3f')}
           </Button>
           <Button
-            size="sm"
             variant="secondary"
             onClick={() => {
               if (typeof window !== 'undefined') window.location.reload();

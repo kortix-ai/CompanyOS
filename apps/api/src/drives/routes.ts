@@ -13,6 +13,7 @@ import { callerKortixSessionId } from '../middleware/caller-session';
 import { isHumanCaller } from '../connectors/share';
 import { actorFor } from '../middleware/actor';
 import { usableDriveAgents } from './agent-drives';
+import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { rejectSandboxTokens } from '../middleware/reject-sandbox-tokens';
 import { auth, errors, json, makeOpenApiApp } from '../openapi';
@@ -20,8 +21,9 @@ import { actorOf } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { listAccessible } from '../iam/authorize';
 import { visibleDirectory } from '../iam/directory-visibility';
+import { mayWriteConfigPath, pathLevel } from '../iam/path-access';
 import { loadProjectForUser, projectCapabilityAllowed, resolveUserIdentities } from '../projects/surface';
-import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectFolderOwnsPath } from './project-folder';
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectDriveState, projectFolderOwnsPath } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
 import type { AppEnv } from '../types';
@@ -42,6 +44,7 @@ import {
   type FolderGrant,
   type FolderLevel,
   type FolderSubject,
+  AGENT_MOUNT_PATH,
   FOLDER_MARKER,
   USERS_DIR,
   adminOnlyPersonalFolder,
@@ -294,6 +297,8 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
       human,
       () => usableDriveAgents(actor ?? null, projectId),
       projectRights,
+      // With `kortix_bot` on, writing agents is the key to write every primary agent's own folder.
+      () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action)),
     )),
   };
 }
@@ -404,20 +409,37 @@ function needInSession(agentName: string, path: string, access: FolderAccess, le
 }
 
 /**
- * The shared Drives the caller reaches through an agent they may use: the
- * top-most folders granted to one of those agents, outside their own folder.
+ * The folders shared with the caller, outside their own folder, top-most
+ * only: each one granted to an agent they may use (a shared Drive) and, with
+ * `path_access` on, each one shared with them or a team of theirs (a
+ * `manual` grant `listFolderGrants` counts, Drive-style Access Plan A2.6).
+ * Never a folder Kortix made for them (`system`: a private channel's, a
+ * Space's, a Bot's), which has its own place in the tree. A session-bound
+ * credential has no share with its person (`driveSubjectFor`, AD12).
  */
 function sharedDrivesOf(caller: Caller): Array<{ path: string; access: FolderAccess }> {
   const paths = new Set<string>();
+  const { userId, groupIds, agentIds } = caller.subject;
   for (const g of countingGrants(caller)) {
-    if (g.principalType !== 'agent' || !grantReaches(g, { agentIds: caller.subject.agentIds })) continue;
+    const viaAgent = g.principalType === 'agent' && grantReaches(g, { agentIds });
+    const viaShare = g.principalType !== 'agent' && g.source === 'manual' && grantReaches(g, { userId, groupIds });
+    if (!viaAgent && !viaShare) continue;
     if (caller.personalFolder && pathWithinFolder(g.path, caller.personalFolder)) continue;
     paths.add(g.path);
   }
   return [...paths]
     .filter((p) => ![...paths].some((other) => other !== p && pathWithinFolder(p, other)))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .map((path) => ({ path, access: folderAccess(path, caller.grants, caller.subject) }));
+    .map((path) => ({ path, access: levelAt(caller, path) }));
+}
+
+/**
+ * What the caller may do at `path` in Files: the Files level of `pathLevel`
+ * (iam/path-access.ts) over the caller's grants and subject. With
+ * `path_access` on, a share with the person counts there (`driveSubjectFor`).
+ */
+function levelAt(caller: Pick<Caller, 'grants' | 'subject'>, path: string): FolderAccess {
+  return pathLevel({ files: { grants: caller.grants, subject: caller.subject } }, 'files', path);
 }
 
 /** The project's private channel folders, as the caller's folder rules know them. */
@@ -582,12 +604,12 @@ drivesApp.openapi(
       openConflictRows(drive.driveId),
       driveLimitsFor(drive.accountId).catch(() => null),
     ]);
-    const visible = conflicts.filter((r) => folderAccess(r.path, caller.grants, caller.subject) !== 'none');
+    const visible = conflicts.filter((r) => levelAt(caller, r.path) !== 'none');
     return c.json({
       drives: [
         {
           ...toDriveJson(drive, {
-            access: folderAccess('/', caller.grants, caller.subject),
+            access: levelAt(caller, '/'),
             personalFolder: caller.personalFolder,
             openConflicts: visible.length,
             stats,
@@ -734,7 +756,7 @@ drivesApp.openapi(
     const drive = caller.drive;
     const limits = await driveLimitsFor(drive.accountId);
     const candidates = [...new Set([caller.personalFolder, ...countingGrants(caller).map((g) => g.path)])].filter(
-      (p): p is string => !!p && p !== '/' && p !== USERS_DIR && folderAccess(p, caller.grants, caller.subject) !== 'none',
+      (p): p is string => !!p && p !== '/' && p !== USERS_DIR && levelAt(caller, p) !== 'none',
     );
     const [usage, account, sizes] = await Promise.all([
       driveVolumeUsage(drive),
@@ -1461,8 +1483,13 @@ const AgentMountSchema = z.object({
   /** Where a session sees it, e.g. `/drives/sales`. */
   mountPath: z.string(),
   readOnly: z.boolean(),
-  /** `agent`: a shared Drive added to the agent. `project` is never sent (nothing is shared with the whole project). */
-  via: z.enum(['agent', 'project']),
+  /**
+   * `agent`: a shared Drive added to the agent. `own`: the agent's own folder
+   * (`/Agents/<agent>` at `/drives/agent`, flag `kortix_bot`), mounted by the
+   * platform and never through a grant. `project` is never sent (nothing is
+   * shared with the whole project).
+   */
+  via: z.enum(['agent', 'project', 'own']),
   /** The agent's grant on this folder, to change or remove. */
   grantId: z.string().optional(),
   level: LevelSchema,
@@ -1471,16 +1498,23 @@ const AgentMountSchema = z.object({
 const MountPlanSchema = z.object({ mounts: z.array(AgentMountSchema), skipped: z.array(z.string()), slots: z.number() });
 
 /**
- * The shared Drives a new session of `agentName` mounts, planned as a boot
- * plans them. None without an agent (nothing mounts through the project) or
- * with `shared_drives` off. Lists only folders the caller may see.
+ * The folders a new session of `agentName` mounts, planned as a boot plans
+ * them: the shared Drives added to it (`shared_drives` on) and, with
+ * `kortix_bot` on, its own folder (a primary agent whose switch is on). None
+ * without an agent (nothing mounts through the project). Lists only folders
+ * the caller may see.
  */
 async function mountPlan(c: DriveContext, agentName: string | null) {
   const caller = await loadDrive(c);
   const { drive } = caller;
   const slots = await sandboxMountLimit();
-  if (!agentName || !(await sharedDrivesOn(drive.projectId!))) return { mounts: [], skipped: [], slots };
-  const [grants, agentId] = await Promise.all([listFolderGrants(drive), projectAgentServiceAccount(drive.projectId!, agentName)]);
+  if (!agentName) return { mounts: [], skipped: [], slots };
+  const state = await projectDriveState(drive.projectId!);
+  const agentFolder = state.kortixBot ? await agentOwnFolder(drive.projectId!, agentName) : null;
+  if (!state.sharedDrives && !agentFolder) return { mounts: [], skipped: [], slots };
+  const [grants, agentId]: [FolderGrant[], string | null] = state.sharedDrives
+    ? await Promise.all([listFolderGrants(drive), projectAgentServiceAccount(drive.projectId!, agentName)])
+    : [[], null];
   const candidates = sessionMountCandidates(grants, {
     agentId,
     owner: null,
@@ -1489,6 +1523,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
     channelFolder: null,
     privateChannelFolders: privateFolders(caller),
     projectFolderMade: caller.subject.projectFolderMade,
+    agentFolder,
   });
   const plan = planFolderMounts(candidates, slots, privateFolders(caller));
   const agentGrant = (path: string) =>
@@ -1505,7 +1540,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
           path: m.path,
           mountPath: m.mountPath,
           readOnly: m.readOnly,
-          via: 'agent' as const,
+          via: m.path === agentFolder && m.mountPath === AGENT_MOUNT_PATH ? ('own' as const) : ('agent' as const),
           ...(grant?.grantId ? { grantId: grant.grantId } : {}),
           level,
         };
@@ -1543,7 +1578,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'The folders an agent mounts',
     description:
-      "The Files folders a new session of this agent mounts, where, and read-only or not: the shared Drives added to it (`shared_drives` on), planned the way a session boots (a folder inside a mounted one at the same level or less is not mounted twice). A person's own folder and folders shared with them join a session they start and are not listed. `skipped` names folders past the sandbox's mount slots.",
+      "The Files folders a new session of this agent mounts, where, and read-only or not: the shared Drives added to it (`shared_drives` on) and, with `kortix_bot` on, its own folder `/Agents/{agentName}` at `/drives/agent` (`via: own`, a primary agent whose folder switch is on), planned the way a session boots (a folder inside a mounted one at the same level or less is not mounted twice). A person's own folder joins a session they start and is not listed; a folder shared with a person or a team never joins their sessions. `skipped` names folders past the sandbox's mount slots.",
     ...auth,
     request: { params: DriveParams.extend({ agentName: z.string().min(1).max(128) }) },
     responses: { 200: json(MountPlanSchema, 'Agent mounts'), ...errors(401, 404) },
@@ -1618,7 +1653,7 @@ drivesApp.openapi(
   async (c) => {
     const caller = await loadDrive(c);
     const rows = (await openConflictRows(caller.drive.driveId)).filter(
-      (r) => folderAccess(r.path, caller.grants, caller.subject) !== 'none',
+      (r) => levelAt(caller, r.path) !== 'none',
     );
     return c.json({
       conflicts: rows.map((r) => ({

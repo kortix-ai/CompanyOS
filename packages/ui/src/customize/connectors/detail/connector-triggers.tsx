@@ -74,7 +74,6 @@ export function ConnectorTriggers({
         <Label>{tI18nComplete.raw('text458ceb31019b')}</Label>
         {controls.canCreate ? (
           <Button
-            size="sm"
             variant="secondary"
             className="gap-1.5"
             onClick={() => setCreating(true)}

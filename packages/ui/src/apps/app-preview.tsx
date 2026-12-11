@@ -263,7 +263,7 @@ export function AppPreview({
       >
         <span>{tI18nComplete.raw('text6241684827b2')}</span>
         {interactive ? (
-          <Button asChild size="sm" variant="secondary" className="gap-1.5">
+          <Button asChild variant="secondary" className="gap-1.5">
             <a href={app.external_url} target="_blank" rel="noopener noreferrer">
               <ArrowSquareOutIcon className="size-3.5 shrink-0" />
               {tI18nComplete.raw('text306ef19c8ac3')}

@@ -401,7 +401,6 @@ export function SecretsView({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               variant="popover"
-              size="sm"
             />
             {query ? <InputGroupSearchClear onClick={() => setQuery('')} /> : null}
           </InputGroupSearch>
@@ -443,7 +442,7 @@ export function SecretsView({
               (secretsQuery.error as Error)?.message ?? tI18nComplete.raw('text398e53499fed')
             }
             action={
-              <Button variant="outline" size="sm" onClick={() => secretsQuery.refetch()}>
+              <Button variant="outline" onClick={() => secretsQuery.refetch()}>
                 {tI18nComplete.raw('text942087cc2d41')}
               </Button>
             }
@@ -477,7 +476,7 @@ export function SecretsView({
                   }
                   action={
                     canManage ? (
-                      <Button variant="outline" size="sm" className="gap-1.5" onClick={openCreate}>
+                      <Button variant="outline" className="gap-1.5" onClick={openCreate}>
                         <Plus className="size-3.5 shrink-0" />
                         {tI18nComplete.raw('textf57a23c69b34')}
                       </Button>
@@ -588,12 +587,12 @@ function SecretsAccessInfo() {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const heading = tI18nComplete.raw('text0d8c9f89b826');
   return (
-    <HoverCard openDelay={150}>
+    <HoverCard>
       <HoverCardTrigger asChild>
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           className="text-muted-foreground"
           aria-label={heading}
         >
@@ -928,7 +927,7 @@ export function SecretTableRow({
           // An unset secret's one next step, on the row rather than only in the menu.
           <span className="flex items-center gap-2">
             {statusLabel(row)}
-            <Button variant="ghost" size="xs" onClick={onEdit}>
+            <Button variant="ghost" onClick={onEdit}>
               {tI18nComplete.raw('text58bf3410b028')}
             </Button>
           </span>
@@ -1659,7 +1658,7 @@ function SecretDialog({
                     }
                     disabled={save.isPending}
                   >
-                    <SelectTrigger id="secret-dialog-delivery" className="min-h-10 w-full">
+                    <SelectTrigger id="secret-dialog-delivery" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     {/* One list, three values, no second screen and no
@@ -1707,7 +1706,7 @@ function SecretDialog({
                         >
                           <SelectTrigger
                             aria-label={tI18nComplete.raw('text33e745179bcb')}
-                            className="h-8 w-48"
+                            className="w-48"
                           >
                             <SelectValue placeholder={tI18nComplete.raw('textb6890bc23a9c')} />
                           </SelectTrigger>
@@ -1726,7 +1725,6 @@ function SecretDialog({
                       )}
                       <Button
                         type="button"
-                        size="sm"
                         onClick={startGrant}
                         disabled={!selectedGrantAgent || grant.isPending}
                       >
@@ -1820,7 +1818,6 @@ function SecretDialog({
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
                         onClick={() => setLegacyInject(null)}
                         disabled={save.isPending}
                       >
@@ -1903,8 +1900,7 @@ function SecretDialog({
   const cancelButton = (
     <Button
       type="button"
-      variant="outline-ghost"
-      size="sm"
+      variant="outline"
       className="w-full sm:w-auto"
       onClick={() => onOpenChange(false)}
       disabled={save.isPending}
@@ -1915,7 +1911,6 @@ function SecretDialog({
   const saveButton = (
     <Button
       type="submit"
-      size="sm"
       className="w-full sm:w-auto"
       disabled={save.isPending || !canSave}
     >

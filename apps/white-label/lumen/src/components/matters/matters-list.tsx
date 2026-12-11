@@ -106,10 +106,10 @@ export function MattersList({ startOpen = false }: { startOpen?: boolean }) {
             </p>
             {!filtering && (
               <div className="flex flex-wrap justify-center gap-2">
-                <Button size="sm" onClick={() => setOpen(true)}>
+                <Button onClick={() => setOpen(true)}>
                   <PlusIcon className="size-4" /> New matter
                 </Button>
-                <Button size="sm" variant="outline" disabled={sample.progress !== null} onClick={addSample}>
+                <Button variant="outline" disabled={sample.progress !== null} onClick={addSample}>
                   {sample.progress !== null && <Loading className="size-4" />} {sample.progress ?? 'Open the sample matter'}
                 </Button>
               </div>

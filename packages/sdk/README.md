@@ -419,20 +419,26 @@ React: `useWorkspaceAgentDirectory(workspaceId, { enabled })` and `useSetWorkspa
 
 ### Bots
 
-Experimental, behind the workspace flag `kortix_bot`. A Bot is the point of contact people chat with. It runs on an agent, keeps memory, and does work in child sessions that report back to it.
+Experimental, behind the workspace flag `kortix_bot`. Bots v1: a Bot is a primary agent of kortix.yaml (`agents.<slug>.primary: true`), and `bot_id` is the agent's slug. Its name, description and instructions are the agent's own; who may use it is the agent's grants. My Kortix, when the workspace has it, is the first Bot (`builtin: true`). Each person has one chat with each Bot, a one-to-one DM, and the Bot's background work runs in its own sessions (`BotRun`).
 
 ```ts
 const bots = kortix.workspace(workspaceId).bots;
-const bot = await bots.create({ name: 'Release helper' }); // visibility defaults to 'private'
-const chat = await bots.chat(bot.bot_id); // { session_id, generation, previous_session_ids, member_count }
-await bots.members.add(bot.bot_id, 'member', userId); // or ('group', groupId)
+const list = await bots.list(); // My Kortix first; each with unread, last_message, needs_you_count, working_count, chat_session_id
+const chat = await bots.chat('release-helper'); // { session_id, generation, previous_session_ids, member_count: 1 }
+await bots.read('release-helper'); // clears `unread`
+const runs = await bots.allRuns(); // the working sessions of all your Bot chats, newest first
+const feed = await kortix.workspace(workspaceId).needsYou({ bot: 'release-helper' }); // { items, resolved_today, by_bot }
 ```
 
-**One chat per Bot.** A Bot has one chat, shared by everyone who uses it. Open `chat.session_id` with `useSession`. The API replaces the session when it can no longer continue (it is gone or failed, it runs an old Bot prompt, or its log no longer fits a full restore): `generation` goes up by 1 and the older sessions are in `previous_session_ids`, newest first, at most 20. `member_count` is the owner plus each member grant; for a `workspace` Bot it is the workspace's member count.
+**One chat per person.** Open `chat.session_id` with `useSession`. The API replaces the session when it can no longer continue: `generation` goes up by 1 and the older sessions are in `previous_session_ids`, newest first, at most 20. `create` and `update` also take the agent's `color` and `model`; `update` takes `drive_enabled` (the Bot's Drive folder `drive_path`, mounted at `/drives/agent`) and `capabilities` (`BOT_CAPABILITIES`; each also needs its workspace flag).
 
-**Members.** A `private` Bot (the default) is used by its owner and the people and groups it is shared with; a `workspace` Bot by every workspace member. `listBotMembers(workspaceId, botId)` lists the grants (`BotMember`). `addBotMember(workspaceId, botId, principalType, principalId)` adds one: `member` is a person of the workspace, `group` is a group of the workspace's account; anyone else rejects with 400 `bot_invalid`. It needs `access.share` (the owner and workspace admins) and is idempotent; a Bot has at most 100 members. `removeBotMember(...)` removes one; a person may remove themselves, and removing a non-member is a no-op. The Bot's chat sessions follow the grants: an added member reads the chat, a removed member no longer does. React: `useBotMembers(workspaceId, botId)`, `useAddBotMember(workspaceId, botId)` and `useRemoveBotMember(workspaceId, botId)`; each write refreshes the Bot, its members and its chat.
+**Needs you.** `getNeedsYou(workspaceId, { bot })` lists what waits on the caller across the workspace: session questions and permission asks, connector approvals, review items, change requests and goals (`NeedsYouItem`). Each item names the agent that asked and its Bot, and resolves at its own `href`. `by_bot` counts open items per Bot slug.
 
-Refusals reject with an `ApiError`: 404 `bot_not_found`, 403 `bot_forbidden`, 400 `bot_invalid`.
+React: `useBots`, `useBot`, `useBotChat`, `useBotRuns`, `useAllBotRuns(workspaceId)` (re-reads every 5 s while a run runs, else every 60 s), `useNeedsYou(workspaceId, { bot })` (re-reads every 15 s), `useMarkBotRead(workspaceId)` (optimistic, rolls back on a refusal), `useCreateBot` and `useUpdateBot`.
+
+**Retired in v1.** Archive, unarchive, the inbox, channels, members and iMessage answer `410 bot_route_retired`. Their functions and hooks stay exported, unchanged, and carry `@deprecated`.
+
+Refusals reject with an `ApiError`: 404 `bot_not_found`, 403 `bot_forbidden`, 400 `bot_invalid`, 409 `bot_exists`, 410 `bot_route_retired`.
 
 ### Apps
 

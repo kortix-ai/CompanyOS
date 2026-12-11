@@ -708,7 +708,6 @@ export function DocEditor({
             title={t('docLoadError')}
             action={
               <Button
-                size="sm"
                 variant="outline"
                 disabled={text.isFetching}
                 onClick={() => void text.refetch()}
@@ -749,10 +748,10 @@ export function DocEditor({
               <BannerAlert variant="warning" ><BannerAlertMedia><WarningIcon /></BannerAlertMedia><BannerAlertTitle>{t('conflictTitle')}</BannerAlertTitle><BannerAlertDescription>
                 {t('conflict')}
               </BannerAlertDescription><BannerAlertActions>{<ButtonGroup>
-                    <Button size="xs" variant="outline" onClick={keepMine}>
+                    <Button variant="outline" onClick={keepMine}>
                       {t('conflictKeepMine')}
                     </Button>
-                    <Button size="xs" variant="outline" onClick={() => setConfirmReload(true)}>
+                    <Button variant="outline" onClick={() => setConfirmReload(true)}>
                       {t('conflictReload')}
                     </Button>
                   </ButtonGroup>}</BannerAlertActions></BannerAlert>

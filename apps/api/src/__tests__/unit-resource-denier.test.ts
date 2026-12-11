@@ -9,6 +9,8 @@
 import { describe, expect, test } from 'bun:test';
 import { buildResourceDenier } from '../projects/lib/project-resources';
 import type { ProjectConfigSummary } from '../projects/git/types';
+import type { FolderGrant } from '../drives/folders';
+import type { ConfigAccessFacts } from '../iam/path-access';
 
 const CONFIG = {
   is_kortix_repo: true,
@@ -199,5 +201,222 @@ describe('buildResourceDenier — a path with `#` is a file; only the manifest p
     expect(denier.denied.filter((path) => path.includes('#'))).toEqual(['kortix.yaml#agents.someone-else', 'notes.md#agents.note-bot']);
     // The manifest of a folder stays readable, and the folder stays zippable: a pointer denies no file.
     expect([denier.isDenied('kortix.yaml'), denier.isDenied('team/kortix.toml'), denier.containsDenied('team')]).toEqual([false, false, false]);
+  });
+});
+
+// Drive-style Access Plan A4.1: with `path_access` on, the read scope asks the
+// path level. A config grant that reaches the caller opens a path the scope
+// hides; with none, the scope denies exactly what it denies today.
+describe('buildResourceDenier — with path_access on, a config grant opens what the scope hides (A4.1)', () => {
+  const declared = {
+    agents: [{ name: 'closed-bot', path: 'agents/closed-bot.yaml' }, { name: 'other-bot', path: 'agents/other-bot.yaml' }],
+    skills: [{ name: 'triage', path: 'skills/triage/SKILL.md' }, { name: 'billing', path: 'skills/billing/SKILL.md' }],
+  };
+  const grant = (path: string, principalType: FolderGrant['principalType'] = 'user'): FolderGrant => ({ path, level: 'read', principalType, principalId: 'ana' });
+  const access = (grants: FolderGrant[]): ConfigAccessFacts => ({ kind: 'person', root: 'kortix.yaml', grants });
+  const view = (denier: ReturnType<typeof buildResourceDenier>) =>
+    denier
+      ? {
+          denied: denier.denied,
+          files: ['agents/closed-bot.yaml', 'agents/other-bot.yaml', 'skills/triage/SKILL.md', 'skills/triage/references/a.md', 'skills/billing/SKILL.md'].filter((p) => denier.isDenied(p)),
+          archives: ['', 'agents', 'skills', 'skills/triage', 'skills/billing'].filter((p) => denier.containsDenied(p)),
+        }
+      : null;
+
+  test('no grant: the same denier as without path_access', () => {
+    expect(view(buildResourceDenier(declared, new Set(), new Set(), { access: access([]) }))).toEqual(view(buildResourceDenier(declared, new Set(), new Set())));
+  });
+
+  test('a grant on an agent file opens that file only; the legacy prompt files of the agent stay closed (they are /Config paths)', () => {
+    const v = view(buildResourceDenier(declared, new Set(), new Set(), { access: access([grant('/Agents/closed-bot.yaml')]) }))!;
+    expect(v.denied.filter((p) => !p.includes('opencode/'))).toEqual(['agents/other-bot.yaml', 'skills/triage/', 'skills/billing/']);
+    expect(v.denied).toContain('harnesses/opencode/agents/closed-bot.md');
+    expect(v.files).toEqual(['agents/other-bot.yaml', 'skills/triage/SKILL.md', 'skills/triage/references/a.md', 'skills/billing/SKILL.md']);
+  });
+
+  test('a grant on a skill folder opens the folder and its archive', () => {
+    const v = view(buildResourceDenier(declared, new Set(['closed-bot', 'other-bot']), new Set(), { access: access([grant('/Skills/triage')]) }))!;
+    expect(v.denied).toEqual(['skills/billing/']);
+    expect(v.files).toEqual(['skills/billing/SKILL.md']);
+    expect(v.archives).toEqual(['', 'skills', 'skills/billing']);
+  });
+
+  test('a grant on one file of a skill opens that file; the folder and its archive stay closed', () => {
+    const v = view(buildResourceDenier(declared, new Set(['closed-bot', 'other-bot']), new Set(['billing']), { access: access([grant('/Skills/triage/SKILL.md')]) }))!;
+    expect(v.files).toEqual(['skills/triage/references/a.md']);
+    expect(v.archives).toEqual(['', 'skills', 'skills/triage']);
+  });
+
+  test('grants that open every hidden path: no denier at all', () => {
+    expect(buildResourceDenier(declared, new Set(), new Set(), { access: access([grant('/Agents'), grant('/Skills', 'group'), grant('/Config')]) })).toBeNull();
+  });
+});
+
+// With `path_access` on, an agent file reads as none while IAM closes the
+// agent its file name names (the Files tree's rule, `configTreeLevels`):
+// a split agent's own file, which the scope leaves readable today.
+describe('buildResourceDenier — with path_access on, the agent file of a closed agent is hidden (A4.1)', () => {
+  // A split config: each agent's block in its own file, no prompt file (`scopeDeclarations` gives no path).
+  const split = {
+    agents: [
+      { name: 'closed-bot', path: null },
+      { name: 'other-bot', path: null },
+    ],
+    skills: [{ name: 'triage', path: 'skills/triage/SKILL.md' }],
+  };
+  const closedAgent = (name: string) => name !== 'other-bot';
+  const grant = (path: string): FolderGrant => ({ path, level: 'read', principalType: 'user', principalId: 'ana' });
+  const access = (grants: FolderGrant[], root = 'kortix.yaml'): ConfigAccessFacts => ({ kind: 'person', root, grants });
+  const LEGACY = 'harnesses/opencode/agents/closed-bot.md';
+  const FILES = ['agents/closed-bot.yaml', 'agents/other-bot.yaml', 'agents/draft.yml', 'agents/notes/x.yaml', LEGACY, 'kortix.yaml', 'skills/triage/SKILL.md'];
+  const view = (denier: ReturnType<typeof buildResourceDenier>) =>
+    denier ? { files: FILES.filter((p) => denier.isDenied(p)), archives: ['agents', 'skills'].filter((p) => denier.containsDenied(p)) } : null;
+
+  test('flag off (no access): the agent files stay readable, closedAgent or not', () => {
+    const off = view(buildResourceDenier(split, new Set(['other-bot']), new Set(['triage'])));
+    expect(off).toEqual(view(buildResourceDenier(split, new Set(['other-bot']), new Set(['triage']), { closedAgent })));
+    expect(off!.files).toEqual([LEGACY]);
+    expect(off!.archives).toEqual([]);
+  });
+
+  test('on, no grant: the file of every closed name is hidden, declared or not; an open agent and other files stay', () => {
+    const v = view(buildResourceDenier(split, new Set(['other-bot']), new Set(['triage']), { access: access([]), closedAgent }))!;
+    expect(v.files).toEqual(['agents/closed-bot.yaml', 'agents/draft.yml', LEGACY]);
+    expect(v.archives).toEqual(['agents']);
+  });
+
+  test('on, a grant on the agent file opens that file only', () => {
+    const v = view(buildResourceDenier(split, new Set(['other-bot']), new Set(['triage']), { access: access([grant('/Agents/closed-bot.yaml')]), closedAgent }))!;
+    expect(v.files).toEqual(['agents/draft.yml', LEGACY]);
+    // The `.yml` name of the closed agent's file is not granted: the archive of the folder stays refused.
+    expect(v.archives).toEqual(['agents']);
+  });
+
+  test('on, a root in a folder: the agent files beside it are the /Agents files', () => {
+    const nested = { agents: [{ name: 'closed-bot', path: null }] };
+    const denier = buildResourceDenier(nested, new Set(), new Set(), { access: access([], 'config/kortix.yaml'), closedAgent })!;
+    expect(['config/agents/closed-bot.yaml', 'config/agents/closed-bot.yml', 'agents/closed-bot.yaml'].filter((p) => denier.isDenied(p))).toEqual(['config/agents/closed-bot.yaml', 'config/agents/closed-bot.yml']);
+    expect(['config', 'config/agents', 'agents', 'skills'].filter((p) => denier.containsDenied(p))).toEqual(['config', 'config/agents']);
+  });
+
+  test('on, every agent usable (no closedAgent): the same denier as without it', () => {
+    const all = new Set(['closed-bot', 'other-bot']);
+    expect(view(buildResourceDenier(split, all, new Set(), { access: access([]) }))).toEqual(view(buildResourceDenier(split, all, new Set())));
+  });
+});
+
+// A read grant opens reads only: a write gate (`need: 'write'`) opens a path the
+// scope hides only at write or above (security review finding 1).
+describe('buildResourceDenier — a write needs a write grant to open what the scope hides (A4.1)', () => {
+  const declared = {
+    agents: [{ name: 'closed-bot', path: 'agents/closed-bot.md' }],
+    skills: [{ name: 'billing', path: 'skills/billing/SKILL.md' }, { name: 'triage', path: 'skills/triage/SKILL.md' }],
+  };
+  const grant = (path: string, level: FolderGrant['level']): FolderGrant => ({ path, level, principalType: 'user', principalId: 'ana' });
+  const access = (grants: FolderGrant[]): ConfigAccessFacts => ({ kind: 'person', root: 'kortix.yaml', grants });
+  const PATHS = ['skills/billing/SKILL.md', 'agents/closed-bot.md', 'skills/triage/SKILL.md', 'workflows/daily.md'];
+  const denied = (need: 'read' | 'write', grants: FolderGrant[]) => {
+    const denier = buildResourceDenier(declared, new Set(), new Set(['triage']), { access: access(grants), need })!;
+    return PATHS.filter((p) => denier.isDenied(p));
+  };
+
+  test('read grants: a read opens both, a write opens neither; a path the scope shows is never denied', () => {
+    const reads = [grant('/Skills/billing', 'read'), grant('/Config/agents/closed-bot.md', 'read')];
+    expect(denied('read', reads)).toEqual([]);
+    expect(denied('write', reads)).toEqual(['skills/billing/SKILL.md', 'agents/closed-bot.md']);
+  });
+
+  test('write grants open the write; manage too', () => {
+    expect(denied('write', [grant('/Skills/billing', 'write'), grant('/Config/agents/closed-bot.md', 'manage')])).toEqual([]);
+  });
+
+  test('no grant: a write denies exactly what a read denies; flag off (no access) a write is today\'s read scope', () => {
+    expect(denied('write', [])).toEqual(denied('read', []));
+    const off = buildResourceDenier(declared, new Set(), new Set(['triage']), { need: 'write' })!;
+    const offRead = buildResourceDenier(declared, new Set(), new Set(['triage']))!;
+    expect(PATHS.map((p) => off.isDenied(p))).toEqual(PATHS.map((p) => offRead.isDenied(p)));
+  });
+});
+
+// One canonical path for the scope and the grants (security review finding 4).
+describe('buildResourceDenier — a respelled path answers as its canonical path', () => {
+  const declared = { agents: [{ name: 'closed-bot', path: null }], skills: [{ name: 'billing', path: 'skills/billing/SKILL.md' }] };
+  const closedAgent = (name: string) => name === 'closed-bot';
+  const RESPELLED: Array<[string, string]> = [
+    ['skills//billing/SKILL.md', 'skills/billing/SKILL.md'],
+    ['skills/./billing/SKILL.md', 'skills/billing/SKILL.md'],
+    ['skills/./billing', 'skills/billing'],
+    ['./skills/billing/', 'skills/billing'],
+    ['agents//closed-bot.yaml', 'agents/closed-bot.yaml'],
+    ['agents/./closed-bot.yaml', 'agents/closed-bot.yaml'],
+  ];
+  const grant = (path: string, level: FolderGrant['level']): FolderGrant => ({ path, level, principalType: 'user', principalId: 'ana' });
+  const cases: Array<[string, Parameters<typeof buildResourceDenier>[3]]> = [
+    ['flag off', {}],
+    ['on, no grant', { access: { kind: 'person', root: 'kortix.yaml', grants: [] }, closedAgent }],
+    ['on, read grants', { access: { kind: 'person', root: 'kortix.yaml', grants: [grant('/Skills/billing', 'read'), grant('/Agents/closed-bot.yaml', 'read')] }, closedAgent }],
+    ['on, read grants, a write', { access: { kind: 'person', root: 'kortix.yaml', grants: [grant('/Skills/billing', 'read'), grant('/Agents/closed-bot.yaml', 'read')] }, closedAgent, need: 'write' }],
+    ['on, write grants, a write', { access: { kind: 'person', root: 'kortix.yaml', grants: [grant('/Skills/billing', 'write'), grant('/Agents/closed-bot.yaml', 'write')] }, closedAgent, need: 'write' }],
+  ];
+  for (const [label, terms] of cases) {
+    test(label, () => {
+      const denier = buildResourceDenier(declared, new Set(), new Set(), terms);
+      const answer = (p: string) => denier?.isDenied(p) ?? false;
+      expect(RESPELLED.map(([respelled]) => [respelled, answer(respelled)])).toEqual(RESPELLED.map(([respelled, canonical]) => [respelled, answer(canonical)]));
+    });
+  }
+});
+
+// A skill declared outside `skills/`: its files and its name take one level, at
+// `/Skills/<slug>` (security review finding 5).
+describe('buildResourceDenier — a skill declared outside skills/ takes the level of /Skills/<slug> for its files', () => {
+  const declared = { skills: [{ name: 'billing', path: 'custom/billing/SKILL.md' }] };
+  const grant = (path: string): FolderGrant => ({ path, level: 'read', principalType: 'user', principalId: 'ana' });
+  const denied = (grants: FolderGrant[]) => {
+    const denier = buildResourceDenier(declared, new Set(), new Set(), { access: { kind: 'person', root: 'kortix.yaml', grants } });
+    return ['custom/billing/SKILL.md', 'custom/billing/references/a.md', 'custom/billing', 'custom/other.md'].filter((p) => denier?.isDenied(p));
+  };
+
+  test('no grant: the folder is hidden', () => {
+    expect(denied([])).toEqual(['custom/billing/SKILL.md', 'custom/billing/references/a.md', 'custom/billing']);
+  });
+
+  test('a grant on /Skills/billing (what opens the name) opens the files', () => {
+    expect(denied([grant('/Skills/billing')])).toEqual([]);
+  });
+
+  test('a grant on /Config/custom/billing (the folder in the Files tree) opens neither the files nor the name', () => {
+    expect(denied([grant('/Config/custom/billing')])).toEqual(['custom/billing/SKILL.md', 'custom/billing/references/a.md', 'custom/billing']);
+  });
+});
+
+// An agent file is hidden declared or not; the denier lists only declared ones,
+// so an archive that holds the agent folder is refused (A4.1 review).
+describe('buildResourceDenier — with a closed agent name, an archive that holds the agent folder is refused', () => {
+  const closedAgent = (name: string) => name === 'ghost';
+  const access = (root: string): ConfigAccessFacts => ({ kind: 'person', root, grants: [] });
+  const declared = { agents: [{ name: 'open', path: null }] };
+
+  test('the agent folder and its ancestors are refused; a sibling folder and an open agent file are not', () => {
+    const denier = buildResourceDenier(declared, new Set(['open']), new Set(), { access: access('kortix.yaml'), closedAgent })!;
+    const subtrees = ['', 'agents', './agents/', 'workflows', 'agents/open.yaml', 'agents/ghost.yaml'];
+    expect(subtrees.map((s) => [s, denier.containsDenied(s)])).toEqual([
+      ['', true],
+      ['agents', true],
+      ['./agents/', true],
+      ['workflows', false],
+      ['agents/open.yaml', false],
+      ['agents/ghost.yaml', true],
+    ]);
+  });
+
+  test('a nested root: its own agent folder, never a top-level agents/', () => {
+    const denier = buildResourceDenier(declared, new Set(['open']), new Set(), { access: access('config/kortix.yaml'), closedAgent })!;
+    expect(['config', 'config/agents', 'agents'].map((s) => denier.containsDenied(s))).toEqual([true, true, false]);
+  });
+
+  test('flag off (no access), or no closed name: no denier, as today', () => {
+    expect(buildResourceDenier(declared, new Set(['open']), new Set(), { closedAgent })).toBeNull();
+    expect(buildResourceDenier(declared, new Set(['open']), new Set(), { access: access('kortix.yaml') })).toBeNull();
   });
 });

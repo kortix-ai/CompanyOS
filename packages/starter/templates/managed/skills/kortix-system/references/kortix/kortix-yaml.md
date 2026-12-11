@@ -17,7 +17,7 @@ defaults keep today's behavior, so a valid file stays valid.
 | `imports` | Repository paths of more YAML files or folders (below). |
 | `env` | `required` and `optional` secret names. Values live in Kortix, never here. |
 | `environments` | The machines agents work on: name → image, size, network, repos, setup (below). |
-| `default_environment` | The environment of every agent that names none. Omitted: the Kortix image, open internet. |
+| `default_environment` | The environment of every agent that names none. Omitted: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`. |
 | `skills` | Registry: name → folder that holds `<name>/SKILL.md`. |
 | `tools` | Registry: name → `.ts`/`.js` module (`tools.md`). |
 | `commands` | Registry: name → `{ description, prompt \| prompt_file }`. |
@@ -133,6 +133,10 @@ imports:
 - One name lives in one file. A duplicate fails the whole manifest.
 - A dashboard, CLI or API edit lands in the file that declares the entry;
   a new entry lands in `kortix.yaml`.
+- One file per agent: `agents/<name>.yaml` (or `.yml`) beside `kortix.yaml`
+  holds only `agents: { <name>: ... }`, prompt and permission lines included.
+  Any other key or agent in it is a warning. Write a multi-line `prompt` as a
+  literal block (`prompt: |`); Kortix saves it that way too.
 
 ## env
 

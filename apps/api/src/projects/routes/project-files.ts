@@ -84,6 +84,7 @@ import {
   type FileStore,
   type VolumeFiles,
 } from '../lib/config-volume-files';
+import { assertConfigWriteGate, configTreeOf } from '../lib/config-write-gate';
 
 function isMissingGitPathError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error || '');
@@ -327,6 +328,12 @@ async function listVolumeFolder(
   return c.json(visible.slice(0, RECURSIVE_LIST_LIMIT), 200);
 }
 
+/** The repository path a file edit names, normalized; null when it is not one (absolute, `..`, a backslash, a NUL). */
+function editedFilePath(raw: string): string | null {
+  if (raw.startsWith('/') || raw.includes('..') || raw.includes('\\') || raw.includes('\0')) return null;
+  return normalizeTreePath(raw);
+}
+
 /** 409 `served_from_config_volume`: a file write the config volume does not take yet (not a config path, not the default branch). */
 function servedFileRefusal(c: Context) {
   return c.json(
@@ -400,13 +407,14 @@ export function registerProjectFilesRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
-      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_WRITE);
-      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH);
       const body = c.req.valid('json');
-      if (body.path.startsWith('/') || body.path.includes('..') || body.path.includes('\\') || body.path.includes('\0')) {
-        return c.json({ error: 'Invalid file path' }, 400);
-      }
-      const path = normalizeTreePath(body.path);
+      // `project.file.write`, then `project.gitops.push`; with `path_access` on and the config volume serving the
+      // workspace, read on the file (config-write-gate.ts): the save decides between a save and a suggestion.
+      await assertConfigWriteGate(c, loaded, 'file', () => {
+        const target = editedFilePath(body.path);
+        return target ? [configTreeOf(loaded.row, target)] : null;
+      });
+      const path = editedFilePath(body.path);
       if (!path) return c.json({ error: 'Invalid file path' }, 400);
       // Served from its config volume: a git commit would land where no read
       // looks. A config file of the default branch is saved on the volume
@@ -427,7 +435,8 @@ export function registerProjectFilesRoutes(): void {
         : ({ store: 'git', project: await withProjectGitAuth(loaded.row) } as const);
       if (target.store === 'git' && !(await remoteBranchExists(target.project, body.ref))) return c.json({ error: 'Branch not found' }, 404);
       // The paths are the head's and those of the branch written: a prompt file moved there is denied too.
-      const denier = await resourceDenierAtRef(denierContext(loaded, projectId), body.ref);
+      // A write: a config grant opens a path the scope hides only at write or above.
+      const denier = await resourceDenierAtRef({ ...denierContext(loaded, projectId), need: 'write' }, body.ref);
       if (denier?.isDenied(path)) return c.json({ error: 'File not found' }, 404);
       // The push gate's rule for an edit made here: the default branch never
       // gets a kortix.yaml that is not YAML (the git proxy checks pushes).

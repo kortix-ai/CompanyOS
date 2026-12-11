@@ -69,7 +69,7 @@ export function FileSearch() {
     limit: CONTENT_LIMIT,
     enabled: debouncedQuery.length > 0 && searchContents,
   });
-  const { isLoading } = searchContents ? contentSearch : nameSearch;
+  const { isLoading, error } = searchContents ? contentSearch : nameSearch;
   const limit = searchContents ? CONTENT_LIMIT : NAME_LIMIT;
 
   const results = useMemo<SearchItem[] | undefined>(() => {
@@ -150,7 +150,7 @@ export function FileSearch() {
       }}
     >
       <div className="mx-auto mt-4 max-w-lg px-4">
-        <div className="border-border bg-card overflow-hidden rounded-2xl border shadow-md">
+        <div className="border-border bg-card overflow-hidden rounded-3xl border shadow-md">
           {/* Search input */}
           <div className="flex items-center gap-2 border-b px-3">
             <Search className="text-muted-foreground h-4 w-4 shrink-0" />
@@ -209,6 +209,12 @@ export function FileSearch() {
             {isLoading && debouncedQuery.length > 0 && (
               <div className="text-muted-foreground px-4 py-4 text-center text-sm">
                 {tI18nHardcoded.raw('i18nComplete.text78c9d9f6ace0')}
+              </div>
+            )}
+
+            {Boolean(error) && debouncedQuery.length > 0 && (
+              <div role="status" className="text-muted-foreground px-4 py-4 text-center text-sm">
+                {tHardcodedUi.raw('i18nComplete.text0c953ab32c60')}
               </div>
             )}
 

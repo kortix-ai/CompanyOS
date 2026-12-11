@@ -147,7 +147,6 @@ export function ProfileTabView({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               onClick={onRemoveAvatar}
               disabled={isUploadingAvatar || isRemovingAvatar}
               className="duration-normal opacity-0 transition-opacity ease-out group-hover/settings-row:opacity-100"
@@ -161,7 +160,7 @@ export function ProfileTabView({
             type="button"
             onClick={onOpenFilePicker}
             disabled={isUploadingAvatar}
-            className="group focus-visible:ring-ring duration-normal relative shrink-0 cursor-pointer overflow-hidden rounded-md transition-[scale] ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96]"
+            className="group focus-visible:ring-ring duration-normal relative shrink-0 cursor-pointer overflow-hidden rounded-lg transition-[scale] ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96]"
             aria-label={copy.uploadProfilePicture}
           >
             <Avatar className="border-border size-9 border">
@@ -210,7 +209,7 @@ export function ProfileTabView({
             className="h-8 w-56"
           />
           {isNameDirty ? (
-            <Button type="button" size="sm" onClick={onSaveName} disabled={isSavingName}>
+            <Button type="button" onClick={onSaveName} disabled={isSavingName}>
               {isSavingName ? <Loading className="size-3.5 shrink-0" /> : null}
               {copy.save}
             </Button>

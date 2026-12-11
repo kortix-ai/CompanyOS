@@ -187,10 +187,10 @@ const ChannelsSection = lazyClient(
 function ChannelsFallback() {
   return (
     <div className="w-full max-w-3xl space-y-6">
-      <Skeleton className="h-64 rounded-md" />
+      <Skeleton className="h-64 rounded-lg" />
       <div className="space-y-2">
-        <Skeleton className="h-14 rounded-md" />
-        <Skeleton className="h-14 rounded-md" />
+        <Skeleton className="h-14 rounded-lg" />
+        <Skeleton className="h-14 rounded-lg" />
       </div>
     </div>
   );
@@ -620,8 +620,7 @@ export function ConnectorsPage({
         <DropdownMenuTrigger asChild>
           <Button
             type="button"
-            variant="text"
-            size="sm"
+            variant="link"
             className={cn('gap-1 px-0 transition-colors', kindFilter !== 'all' && 'text-foreground')}
             aria-label={tPages('typeFilterLabel')}
           >
@@ -702,8 +701,8 @@ export function ConnectorsPage({
         <EditorList>
           {[0, 1, 2].map((i) => (
             <li key={i} className="flex min-h-12 items-center gap-3 px-4 py-2">
-              <Skeleton className="size-6 rounded-sm" />
-              <Skeleton className="h-4 w-40 rounded-sm" />
+              <Skeleton className="size-6 rounded-md" />
+              <Skeleton className="h-4 w-40 rounded-md" />
             </li>
           ))}
         </EditorList>
@@ -715,7 +714,7 @@ export function ConnectorsPage({
           size="sm"
           title={tI18nComplete.raw('text51ae0a7e3783')}
           action={
-            <Button variant="outline" size="sm" onClick={retry}>
+            <Button variant="outline" onClick={retry}>
               {tPages('retry')}
             </Button>
           }
@@ -812,7 +811,6 @@ export function ConnectorsPage({
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   variant="popover"
-                  size="sm"
                 />
               </InputGroupSearch>
             )
@@ -831,7 +829,7 @@ export function ConnectorsPage({
                 ? addMenu
                 : canWrite
                   ? (
-                      <Button size="sm" className="gap-1.5" onClick={() => setAdding(true)} data-testid="add-connector">
+                      <Button className="gap-1.5" onClick={() => setAdding(true)} data-testid="add-connector">
                         <PlusIcon className="size-4 shrink-0" />
                         {tTable('addConnector')}
                       </Button>
@@ -848,8 +846,7 @@ export function ConnectorsPage({
                     settings surface rather than a second selector. */}
                 <Button
                   type="button"
-                  variant="text"
-                  size="sm"
+                  variant="link"
                   onClick={() => setRulesOpen(true)}
                   className="ml-auto px-0 transition-colors"
                 >
@@ -867,7 +864,7 @@ export function ConnectorsPage({
               {settled && !isError ? catalogSection : listBody(ownMatches)}
               {agentPanel}
               {railLayout ? (
-                <div className="bg-popover flex items-center gap-3 rounded-lg px-4 py-3">
+                <div className="bg-popover flex items-center gap-3 rounded-xl px-4 py-3">
                   <ShieldIcon className="text-muted-foreground size-4 shrink-0" />
                   <p className="text-muted-foreground min-w-0 flex-1 text-xs text-pretty">
                     {tTabs.rich('policySetsNote', { file: () => <code className="text-foreground font-mono">kortix.yaml</code> })}

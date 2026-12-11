@@ -81,7 +81,7 @@ export interface ViewerDownload {
 }
 
 /** Size and shape of every icon button inside the address pill. */
-export const PILL_ICON_BUTTON = 'size-6 shrink-0 rounded-sm active:scale-[0.96]';
+export const PILL_ICON_BUTTON = 'size-6 shrink-0 rounded-md active:scale-[0.96]';
 
 /**
  * What a public share for a workspace file describes. Both file toolbars build
@@ -129,12 +129,11 @@ export function ViewerPathPill({
   nameRef?: React.Ref<HTMLSpanElement>;
   /** The file's actions — `RefreshButton`, `ViewerActions`. */
   children?: React.ReactNode;
-  /** `p-0.5` makes the pill 26px, the height of a `size-7` button row. */
   className?: string;
 }) {
   const crumbs = pathCrumbs(path);
   return (
-    <span className={cn('bg-muted flex min-w-0 flex-1 items-center gap-1 rounded-md p-1', className)}>
+    <span className={cn('bg-muted flex min-w-0 flex-1 items-center gap-1 rounded-lg p-1', className)}>
       <span className="flex h-6 min-w-6 shrink-0 items-center justify-center">{icon}</span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm" title={path}>
         {crumbs.length > 0 && (
@@ -374,7 +373,7 @@ function PublicLinkPopover({
                   ` ${tHardcodedUi('publicShareConfirm.liveCount', { count: liveShares.length })}`}
               </p>
             </div>
-            <div className="bg-muted flex h-8 items-center gap-1 rounded-md pr-1 pl-2">
+            <div className="bg-muted flex h-8 items-center gap-1 rounded-lg pr-1 pl-2">
               <span className="text-foreground min-w-0 flex-1 truncate text-xs" title={url}>
                 {url}
               </span>
@@ -389,7 +388,6 @@ function PublicLinkPopover({
             <div className="flex justify-end">
               <Button
                 variant="ghost"
-                size="toolbar"
                 disabled={isRevoking}
                 onClick={() => revokeAll(liveShares.map((s) => s.share_id))}
                 className="text-destructive"
@@ -413,7 +411,7 @@ function PublicLinkPopover({
               <p className="text-muted-foreground text-xs">
                 {tHardcodedUi('publicShareConfirm.expiresAfter')}
               </p>
-              <div className="bg-muted flex rounded-md p-0.5" role="radiogroup">
+              <div className="bg-muted flex rounded-lg p-0.5" role="radiogroup">
                 {EXPIRY_OPTIONS.map((option) => (
                   <button
                     key={option.id}
@@ -422,7 +420,7 @@ function PublicLinkPopover({
                     aria-checked={expiry === option.id}
                     onClick={() => setExpiry(option.id)}
                     className={cn(
-                      'h-6 flex-1 rounded-sm text-xs transition-colors',
+                      'h-6 flex-1 rounded-md text-xs transition-colors',
                       expiry === option.id
                         ? 'bg-background text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground',
@@ -438,13 +436,12 @@ function PublicLinkPopover({
             <div className="flex justify-end gap-2">
               <Button
                 variant="ghost"
-                size="toolbar"
                 disabled={share.isPending}
                 onClick={() => setOpen(false)}
               >
                 {tHardcodedUi('publicShareConfirm.cancel')}
               </Button>
-              <Button size="toolbar" disabled={share.isPending} onClick={create}>
+              <Button disabled={share.isPending} onClick={create}>
                 {share.isPending && (
                   <Loading className="size-3.5 shrink-0 motion-reduce:animate-none" />
                 )}
@@ -528,7 +525,7 @@ export function RefreshButton({
     <Hint label={label} side="bottom">
       <Button
         variant="ghost"
-        size="icon-xs"
+        size="icon"
         onClick={onRefresh}
         disabled={refreshing}
         aria-label={label}
@@ -572,7 +569,7 @@ export function PanelWidthButton({
         size="icon"
         onClick={toggleExpanded}
         aria-label={label}
-        className="size-7 shrink-0 active:scale-[0.96]"
+        className="shrink-0 active:scale-[0.96]"
       >
         {isExpanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
       </Button>

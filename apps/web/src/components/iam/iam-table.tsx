@@ -32,7 +32,7 @@ export function IamTableRow({ muted, children }: { muted?: boolean; children: Re
     <div
       role="row"
       className={cn(
-        'hover:bg-hover flex h-10 items-center gap-3 rounded-md px-3 text-sm',
+        'hover:bg-hover flex h-10 items-center gap-3 rounded-lg px-3 text-sm',
         muted ? 'text-muted-foreground' : 'text-foreground',
       )}
     >

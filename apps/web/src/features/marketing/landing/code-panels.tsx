@@ -114,7 +114,7 @@ function CodeSurface({
         <button
           type="button"
           onClick={copy}
-          className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] border-border duration-fast ml-auto flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-[11px] transition-colors"
+          className="text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] border-border duration-fast ml-auto flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] transition-colors"
         >
           {copied ? <CheckIcon className="text-ring size-3.5" /> : <Copy className="size-3.5" />}
           {copied ? 'Copied' : 'Copy'}

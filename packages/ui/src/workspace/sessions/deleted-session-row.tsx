@@ -39,7 +39,7 @@ export function DeletedSessionRow({
 
   return (
     <div
-      className="bg-popover flex items-center gap-3 rounded-md border px-3 py-2"
+      className="bg-popover flex items-center gap-3 rounded-lg border px-3 py-2"
       data-deleted-session-id={session.session_id}
     >
       <div className="min-w-0 flex-1">
@@ -65,7 +65,6 @@ export function DeletedSessionRow({
       <Button
         type="button"
         variant="outline"
-        size="sm"
         disabled={restoring}
         onClick={() => onRestore(session)}
         aria-label={t('restoreNamed', { title })}

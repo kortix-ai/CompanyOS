@@ -17,11 +17,11 @@ import {
 export type { ConnectorLogoSource } from './connector-logo-source';
 
 const TILE = {
-  xs: 'size-5 rounded-sm',
-  sm: 'size-6 rounded-sm',
-  md: 'size-8 rounded-md',
-  lg: 'size-9 rounded-md',
-  xl: 'size-14 rounded-xl',
+  xs: 'size-5 rounded-md',
+  sm: 'size-6 rounded-md',
+  md: 'size-8 rounded-lg',
+  lg: 'size-9 rounded-lg',
+  xl: 'size-14 rounded-2xl',
 } as const;
 
 const MARK = { xs: 'size-3', sm: 'size-3.5', md: 'size-4', lg: 'size-5', xl: 'size-7' } as const;

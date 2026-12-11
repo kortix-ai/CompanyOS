@@ -122,6 +122,9 @@ export {
   botHandles,
   botPairingCodes,
   botHandleThrottle,
+  agentProfiles,
+  agentChats,
+  agentChatRuns,
   projectSpaceWatchers,
   projectSpaceEvents,
   projectGoals,
@@ -347,6 +350,7 @@ export {
   accountSsoGroupMappings,
   // Session policy
   accountSessionActivity,
+  passwordChanges,
   // Service accounts
   serviceAccounts,
   // Connector (connectors)

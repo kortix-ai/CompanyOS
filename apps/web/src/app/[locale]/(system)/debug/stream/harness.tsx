@@ -272,7 +272,6 @@ export function DebugStreamHarness() {
               {SCENARIOS.map((s) => (
                 <Button
                   key={s.id}
-                  size="xs"
                   variant={s.id === scenario.id ? 'secondary' : 'ghost'}
                   aria-pressed={s.id === scenario.id}
                   onClick={() => restart(s.id)}
@@ -283,7 +282,6 @@ export function DebugStreamHarness() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                size="xs"
                 onClick={() => {
                   if (at >= text.length) setAt(0);
                   setWorking(true);
@@ -293,7 +291,6 @@ export function DebugStreamHarness() {
                 {playing ? 'Pause' : 'Play'}
               </Button>
               <Button
-                size="xs"
                 onClick={() => {
                   setPlay(false);
                   setAt((a) => Math.min(text.length, a + 8));
@@ -302,7 +299,6 @@ export function DebugStreamHarness() {
                 Step +8
               </Button>
               <Button
-                size="xs"
                 onClick={() => {
                   setPlay(false);
                   setAt(text.length);
@@ -311,7 +307,6 @@ export function DebugStreamHarness() {
                 To end
               </Button>
               <Button
-                size="xs"
                 variant={!working ? 'secondary' : 'ghost'}
                 aria-pressed={!working}
                 onClick={() => setWorking((w) => !w)}

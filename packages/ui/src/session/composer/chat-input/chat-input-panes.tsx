@@ -61,7 +61,7 @@ export function ChoiceRow({
       {...{ [OPTION_ATTR]: '' }}
       onClick={onSelect}
       className={cn(
-        'focus-visible:ring-ring flex w-full min-w-0 shrink-0 items-center gap-2.5 rounded-md px-2 text-left outline-none focus-visible:ring-2 disabled:pointer-events-none',
+        'focus-visible:ring-ring flex w-full min-w-0 shrink-0 items-center gap-2.5 rounded-lg px-2 text-left outline-none focus-visible:ring-2 disabled:pointer-events-none',
         description ? 'py-1.5' : 'min-h-8 py-1',
         checked ? 'bg-active' : 'hover:bg-hover',
       )}
@@ -79,7 +79,7 @@ export function ChoiceRow({
         className={cn(
           'flex size-4 shrink-0 items-center justify-center',
           // A square box (4px corners) so a set reads apart from a one-of-many radio.
-          kind === 'checkbox' && 'border-border rounded-[calc(var(--radius)-6px)] border',
+          kind === 'checkbox' && 'border-border rounded-sm border',
           kind === 'checkbox' && checked && 'bg-foreground text-background border-foreground',
         )}
       >
@@ -348,7 +348,6 @@ export function ProviderKeysPane({ providerKeys }: { providerKeys: ProviderKeys 
       )}
       {manageHref ? (
         <Button
-          size="xs"
           variant="ghost"
           asChild
           className="text-muted-foreground hover:text-foreground mt-1.5 self-start"

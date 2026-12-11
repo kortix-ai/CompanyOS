@@ -86,7 +86,7 @@ export function ScrollToLatestButton({
   return (
     <Button
       variant="outline"
-      size="icon-sm"
+      size="icon"
       aria-label={ariaLabel}
       aria-hidden={!visible}
       tabIndex={visible ? undefined : -1}

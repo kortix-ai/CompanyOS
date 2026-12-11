@@ -39,7 +39,7 @@ export function SpaceTriggers({ projectId, space, place }: { projectId: string; 
   const isPrivate = space.visibility === 'private';
   const privateNote = isPrivate ? <p className="text-muted-foreground text-xs text-pretty">{t('triggers.privateNote')}</p> : null;
   const newButton = controls.canCreate && !isPrivate ? (
-    <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setCreating(true)}>
+    <Button variant="outline" className="gap-1.5" onClick={() => setCreating(true)}>
       <PlusIcon aria-hidden className="size-3.5 shrink-0" />
       {t('empty.triggers.action')}
     </Button>
@@ -52,7 +52,7 @@ export function SpaceTriggers({ projectId, space, place }: { projectId: string; 
         size="sm"
         title={t('triggers.loadError')}
         action={
-          <Button variant="outline" size="sm" onClick={() => listing.refetch()}>
+          <Button variant="outline" onClick={() => listing.refetch()}>
             {t('retry')}
           </Button>
         }
@@ -146,7 +146,7 @@ function TriggerRow({
   };
 
   return (
-    <li className="group hover:bg-hover relative -mx-2 flex items-center gap-3 rounded-md px-2 py-2">
+    <li className="group hover:bg-hover relative -mx-2 flex items-center gap-3 rounded-lg px-2 py-2">
       <span className="flex size-5 shrink-0 items-center justify-center">
         <TriggerTile trigger={trigger} projectPaused={projectPaused} />
       </span>
@@ -154,7 +154,7 @@ function TriggerRow({
         {href ? (
           <Link
             href={href}
-            className="focus-visible:ring-ring block truncate text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-md focus-visible:ring-2"
+            className="focus-visible:ring-ring block truncate text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:ring-2"
           >
             {name}
           </Link>

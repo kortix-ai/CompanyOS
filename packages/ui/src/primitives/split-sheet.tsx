@@ -39,7 +39,7 @@
  *     <SplitSheetBody>{children}</SplitSheetBody>
  *     <SplitSheetFooter>
  *       <SplitSheetClose asChild>
- *         <Button variant="outline-ghost" size="sm">Cancel</Button>
+ *         <Button variant="outline">Cancel</Button>
  *       </SplitSheetClose>
  *       <Button size="sm">Save</Button>
  *     </SplitSheetFooter>
@@ -416,7 +416,7 @@ function SplitSheetHeader({
           <SplitSheetClose asChild>
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={closeLabel}
               className="-mr-1.5 shrink-0 pointer-coarse:size-11"
             >

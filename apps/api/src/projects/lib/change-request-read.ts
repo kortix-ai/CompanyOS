@@ -11,16 +11,32 @@
  * the file, commit and eval routes read a branch of a session the caller may
  * not open as a ref that does not exist, and session create refuses it as a base.
  *
+ * With `path_access` on (Drive-style Access Plan AD17), a person's
+ * suggestion (held-changes.ts, `held:person`) is read also by the person who
+ * merged it, and, while it is open, by every person who may accept it: they
+ * meet what it stored as its requirements (`requirementShortfall`: the level
+ * each held path needs, each section action) and their agent and skill scope
+ * uses every agent and skill whose files it writes. Everyone else gets 404,
+ * as for a request that does not exist. Flag off, the read test and its
+ * queries are today's.
+ *
  * Its own module, not a route file: both change request route files call it,
  * and a route module never imports another route module.
  */
-import type { SQL } from 'drizzle-orm';
+import { changeRequests } from '@kortix/db';
+import { and, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import type { Context } from 'hono';
 import { PROJECT_ACTIONS } from '../../iam/actions';
+import { loadSuggestionAccepter, requirementShortfall, type SuggestionAccepter, type SuggestionRequirements } from '../../iam/path-access';
+import { isProjectSessionPrincipal } from '../../middleware/agent-scope';
 import { changeRequestRowsVisible, getCrById } from '../change-requests';
-import type { HeldScope } from '../held-changes';
+import { actsAsPerson, heldChangeOf, isPersonSuggestion, openSuggestionRequirements, PERSON_HELD_HEAD_REF, personSuggests, type HeldScope } from '../held-changes';
 import { assertProjectCapability } from './access';
-import { denierFromConfig, resourceDeniersAtVersions, resourceScopeApplies } from './project-resources';
-import { projectReadView } from './project-read-view';
+import { denierFromConfig, hiddenResourcesForRequest, resourceDeniersAtVersions, resourceScopeApplies, type HiddenResources } from './project-resources';
+import { projectReadView, type ProjectReadView } from './project-read-view';
+
+type Loaded = Parameters<typeof projectReadView>[1];
+type ChangeRequestRow = typeof changeRequests.$inferSelect;
 
 /**
  * A change request this caller may read: `project.gitops.read`, and for a
@@ -38,7 +54,7 @@ export async function readableCr(
   const cr = await getCrById(crId, projectId);
   if (!cr) return null;
   const view = await projectReadView(c, loaded);
-  if (!(await view.allows({ sessionId: cr.originSessionId, createdBy: cr.createdBy }))) return null;
+  if (!(await view.allows({ sessionId: cr.originSessionId, createdBy: cr.createdBy })) && !(await acceptsSuggestion(c, loaded, view, cr))) return null;
   return (await view.refsVisible(cr.baseRef, cr.headRef)) ? cr : null;
 }
 
@@ -50,7 +66,80 @@ export async function changeRequestReadFilter(
   c: Parameters<typeof projectReadView>[0],
   loaded: Parameters<typeof projectReadView>[1],
 ): Promise<SQL | undefined> {
-  return changeRequestRowsVisible(await projectReadView(c, loaded));
+  return changeRequestVisibleTo(c, loaded, await projectReadView(c, loaded));
+}
+
+/**
+ * The requests the caller reads, as SQL, under `view` (`changeRequestRowsVisible`):
+ * with `path_access` on, a person outside the full view also reads the open
+ * suggestions they may accept, and the ones they merged. One query of the
+ * project's open suggestions and their stored requirements, and the caller's
+ * facts once, never one query per request. Undefined: the full view.
+ */
+export async function changeRequestVisibleTo(c: Context, loaded: Loaded, view: ProjectReadView): Promise<SQL | undefined> {
+  const visible = changeRequestRowsVisible(view);
+  if (!visible || !readsSuggestions(c, loaded, view)) return visible;
+  const open = await openSuggestionRequirements(loaded.row.projectId, loaded.userId);
+  const accepted: string[] = [];
+  for (const [crId, requires] of open) if (await accepts(c, loaded, requires)) accepted.push(crId);
+  const mine = eq(changeRequests.mergedBy, loaded.userId);
+  const suggestion = and(eq(changeRequests.headRef, PERSON_HELD_HEAD_REF), isNull(changeRequests.originSessionId));
+  return or(visible, and(suggestion, accepted.length > 0 ? or(mine, inArray(changeRequests.crId, accepted)) : mine));
+}
+
+/**
+ * Whether the AD17 read applies to the caller: `path_access` on (no query), a
+ * person (a session token or a PAT no session binds), outside the full view.
+ */
+function readsSuggestions(c: Context, loaded: Loaded, view: Pick<ProjectReadView, 'full'>): boolean {
+  return !view.full && personSuggests(loaded.row) && actsAsPerson(loaded.actor) && !isProjectSessionPrincipal(c);
+}
+
+/** The caller's facts for the suggestions they may accept: their {@link SuggestionAccepter} and their agent and skill scope. */
+interface Accepting {
+  accepter: SuggestionAccepter;
+  /** Null: the scope does not apply to the caller (`hiddenResourcesForRequest`). */
+  hidden: HiddenResources | null;
+}
+
+// replica-local: one entry per request, keyed by its context; released with it.
+const accepting = new WeakMap<Context, Promise<Accepting>>();
+
+/** The caller's {@link Accepting}, loaded once per request: their config grants, and their read scope of agents and skills (IAM's object rules, opened by config grants; no config read). */
+function acceptingOf(c: Context, loaded: Loaded): Promise<Accepting> {
+  let facts = accepting.get(c);
+  if (!facts) {
+    facts = (async () => ({
+      accepter: await loadSuggestionAccepter(loaded.actor, loaded.row.projectId),
+      // PR5's read scope (`path_access` on: a config grant that reaches the caller opens a name IAM closes).
+      hidden: await hiddenResourcesForRequest({ actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row }),
+    }))();
+    accepting.set(c, facts);
+  }
+  return facts;
+}
+
+/**
+ * Whether the caller may accept a suggestion that stored `requires` (AD17):
+ * their scope uses every agent and skill whose files it writes (`*`: the
+ * config could not name them, so only a caller the scope does not apply to),
+ * and they meet every requirement ({@link requirementShortfall}).
+ */
+async function accepts(c: Context, loaded: Loaded, requires: SuggestionRequirements): Promise<boolean> {
+  const { accepter, hidden } = await acceptingOf(c, loaded);
+  if (hidden) {
+    if (requires.agents.some((name) => name === '*' || hidden.agent(name))) return false;
+    if (requires.skills.some((slug) => slug === '*' || hidden.skill(slug))) return false;
+  }
+  return (await requirementShortfall(requires, accepter, loaded.row.manifestPath ?? 'kortix.yaml')) === null;
+}
+
+/** Whether the caller reads person suggestion `cr` because they merged it, or may accept it while it is open (AD17). Flag off, or any other request: false, no query. */
+async function acceptsSuggestion(c: Context, loaded: Loaded, view: ProjectReadView, cr: ChangeRequestRow): Promise<boolean> {
+  if (!isPersonSuggestion(cr) || !readsSuggestions(c, loaded, view)) return false;
+  if (cr.mergedBy === loaded.userId) return true;
+  const requires = cr.status === 'open' ? heldChangeOf(cr)?.requires : undefined;
+  return requires !== undefined && (await accepts(c, loaded, requires));
 }
 
 /**
@@ -60,9 +149,10 @@ export async function changeRequestReadFilter(
  * the diff leaves out and when the merge answers 404, with one rule for
  * both, so a merge never lands a path its diff hides.
  */
-export function heldChangeScope(loaded: Parameters<typeof projectReadView>[1]): HeldScope {
-  // The request's own actor: a service account bearer stays a service account.
-  const ctx = { actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row };
+export function heldChangeScope(loaded: Parameters<typeof projectReadView>[1], need: 'read' | 'write' = 'read'): HeldScope {
+  // The request's own actor: a service account bearer stays a service account. A merge is a
+  // write (`need`): a config grant opens a path the scope hides only at write or above.
+  const ctx = { actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row, need };
   return {
     applies: () => resourceScopeApplies(ctx),
     versions: (head, refs, max) => resourceDeniersAtVersions(ctx, head, refs, max),

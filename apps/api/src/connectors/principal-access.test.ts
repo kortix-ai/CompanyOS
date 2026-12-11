@@ -206,3 +206,22 @@ test('Kortix Vault is reachable by every agent without a grant: each caller reac
   }
   expect(principalMayUseConnector({ agentGrant: { ...narrow, connectors: [] } }, 'kortix-vault-2')).toBe(false);
 });
+
+test('a capability the caller agent lacks closes its Kortix agent connector, whatever grant, channel or spawn line say', () => {
+  const open = { agentGrant: { ...narrow, connectors: '*' as unknown as string[] }, channelConnectorSlugs: ['kortix_vault'], inheritedGrants: [null] };
+  // No per-agent limit: today's rule (every agent reaches the per-caller connectors).
+  expect(principalMayUseConnector({ agentGrant: narrow }, 'kortix_vault')).toBe(true);
+  expect(principalMayUseConnector({ agentGrant: narrow, withheldCapabilities: [] }, 'kortix_browser')).toBe(true);
+  // Withheld: refused under every allowance, both slug spellings.
+  for (const slug of ['kortix_vault', 'kortix-vault', 'kortix_agent_authenticator']) {
+    expect(principalMayUseConnector({ ...open, withheldCapabilities: ['vault'] }, slug)).toBe(false);
+  }
+  expect(principalMayUseConnector({ agentGrant: null, withheldCapabilities: ['payments', 'browser'] }, 'kortix_payments')).toBe(false);
+  expect(principalMayUseConnector({ agentGrant: null, withheldCapabilities: ['payments', 'browser'] }, 'kortix_browser')).toBe(false);
+  // Only the withheld one: the others stay open.
+  expect(principalMayUseConnector({ agentGrant: narrow, withheldCapabilities: ['payments'] }, 'kortix_vault')).toBe(true);
+  // A channel connector is no capability: an inbound channel session keeps it with every capability withheld.
+  expect(principalMayUseConnector({ agentGrant: narrow, channelConnectorSlugs: ['kortix_email'], withheldCapabilities: ['vault', 'payments', 'browser'] }, 'kortix_email')).toBe(true);
+  // The platform connectors are never a capability.
+  expect(principalMayUseConnector({ agentGrant: narrow, withheldCapabilities: ['vault', 'payments', 'browser'] }, 'kortix')).toBe(true);
+});

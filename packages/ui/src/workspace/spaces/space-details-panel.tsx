@@ -102,13 +102,13 @@ export function SpaceDetailsPanel({
         <div className="flex items-center gap-px">
           {onOpenSettings ? (
             <Hint label={t('allSettings')} side="bottom">
-              <Button variant="ghost" size="icon-sm" aria-label={t('allSettings')} onClick={onOpenSettings}>
+              <Button variant="ghost" size="icon" aria-label={t('allSettings')} onClick={onOpenSettings}>
                 <GearSixIcon />
               </Button>
             </Hint>
           ) : null}
           <Hint label={t('close')} side="bottom">
-            <Button variant="ghost" size="icon-sm" aria-label={t('close')} onClick={onClose}>
+            <Button variant="ghost" size="icon" aria-label={t('close')} onClick={onClose}>
               <Close />
             </Button>
           </Hint>
@@ -124,7 +124,7 @@ export function SpaceDetailsPanel({
             ) : null}
             {onRename && editable ? (
               <Hint label={t('rename')} side="bottom">
-                <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={t('rename')} onClick={onRename}>
+                <Button variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('rename')} onClick={onRename}>
                   <PencilSimpleIcon className="size-3.5" />
                 </Button>
               </Hint>
@@ -206,7 +206,7 @@ function Row({
   return (
     <li>
       {href ? (
-        <Link href={href} className="hover:bg-hover focus-visible:ring-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 outline-none focus-visible:ring-2">
+        <Link href={href} className="hover:bg-hover focus-visible:ring-ring flex min-h-9 items-center gap-2.5 rounded-lg px-2 outline-none focus-visible:ring-2">
           {body}
         </Link>
       ) : (
@@ -218,7 +218,7 @@ function Row({
 
 function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground gap-1.5" onClick={onClick}>
+    <Button variant="ghost" className="text-muted-foreground hover:text-foreground gap-1.5" onClick={onClick}>
       <PlusIcon className="size-3.5 shrink-0" />
       {label}
     </Button>
@@ -251,7 +251,7 @@ function AgentsSection({ projectId, space, editable }: { projectId: string; spac
   const add = editable ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground gap-1.5" disabled={update.isPending}>
+        <Button variant="ghost" className="text-muted-foreground hover:text-foreground gap-1.5" disabled={update.isPending}>
           <PlusIcon className="size-3.5 shrink-0" />
           {t('addAgent')}
         </Button>
@@ -304,7 +304,7 @@ function AgentsSection({ projectId, space, editable }: { projectId: string; spac
                   <DropdownMenuTrigger asChild>
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="icon"
                       className="text-muted-foreground shrink-0"
                       aria-label={tDetails('agentMenu', { agent: label })}
                       disabled={update.isPending}

@@ -50,6 +50,26 @@ function badTitle(title: string): boolean {
 }
 
 describe('route lookup', () => {
+  test('workspace trial and session resize requests have readable, distinct audit actions', () => {
+    const trial = { action: 'workspace.trial.start', title: 'Started workspace trial' };
+    expect(auditLabelForRoute('POST', '/v1/workspaces/trial')).toEqual(trial);
+    expect(auditLabelForHttpAction('POST /v1/workspaces/trial')).toEqual(trial);
+    expect(auditRouteForAction(trial.action)).toEqual({ method: 'POST', route: '/v1/workspaces/trial' });
+    expect(auditLabelForRoute('GET', '/v1/workspaces/trial')).toBeNull();
+
+    const resize = { action: 'session.resize', title: 'Requested session resize' };
+    for (const prefix of ['projects', 'workspaces']) {
+      const route = `/v1/${prefix}/:workspaceId/sessions/:sessionId/resize`;
+      expect(auditLabelForRoute('POST', route)).toEqual(resize);
+      expect(auditLabelForHttpAction(`POST ${route}`)).toEqual(resize);
+      expect(auditLabelForRoute('GET', route)).toBeNull();
+    }
+    expect(auditLabelForAction(resize.action)).toEqual(resize);
+    expect(auditRouteForAction(resize.action)).toEqual({
+      method: 'POST', route: '/v1/projects/:workspaceId/sessions/:sessionId/resize',
+    });
+    expect(auditLabelForRoute('POST', '/v1/billing/trial')?.action).toBe('billing.trial.start');
+  });
   test('a workspace route links its emitted event across canonical and legacy templates', () => {
     for (const route of [
       '/v1/accounts/:workspaceId/iam/assignments',

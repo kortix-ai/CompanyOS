@@ -1488,5 +1488,33 @@
     "restoreFailed": "Could not restore the version",
     "revertFailed": "Could not revert the version",
     "openReviewHint": "Opens Review"
+  },
+  "bots": {
+    "section": "Bots",
+    "needsYouLabel_one": "{{name}}, {{count}} item needs you",
+    "needsYouLabel_other": "{{name}}, {{count}} items need you",
+    "workingLabel": "{{name}}, working",
+    "askLabel": "{{title}}, needs you",
+    "openFailed": "Couldn't open {{name}}. Try again.",
+    "needsYou": {
+      "title": "Needs you",
+      "buttonLabel_one": "Needs you, {{count}} item",
+      "buttonLabel_other": "Needs you, {{count}} items",
+      "empty": "Nothing needs you",
+      "partial": "Some items did not load",
+      "resolvedToday": "Resolved today",
+      "loadFailed": "Couldn't load what needs you.",
+      "tryAgain": "Try again",
+      "rowLabel": "{{kind}}, {{title}}, {{time}}",
+      "kind": {
+        "question": "Question",
+        "permission": "Permission",
+        "approval": "Approve action",
+        "access": "Access",
+        "review": "Review",
+        "change_request": "Change request",
+        "goal": "Goal"
+      }
+    }
   }
 }

@@ -66,14 +66,14 @@ export default async function PublicArtifactPage({ params }: PublicArtifactRoute
               {artifact.entry ? (
                 <PublicArtifactDownload contentUrl={artifact.content_url} entry={artifact.entry} files={artifact.files} />
               ) : null}
-              <Button size="sm" variant="secondary" asChild>
+              <Button variant="secondary" asChild>
                 <Link href="/">{t('tryKortix')}</Link>
               </Button>
             </ButtonGroup>
           }
         />
       }
-      sheetClassName="bg-background border-border relative min-h-0 flex-1 overflow-hidden rounded-t-md border-x border-t"
+      sheetClassName="bg-background border-border relative min-h-0 flex-1 overflow-hidden rounded-t-lg border-x border-t"
     >
       {file ? (
         <PublicArtifactFile contentUrl={artifact.content_url} entry={file} />

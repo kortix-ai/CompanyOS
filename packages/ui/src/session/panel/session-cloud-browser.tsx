@@ -215,7 +215,7 @@ export function SessionCloudBrowser({
   return (
     <div className="bg-background @container/cloudbrowser flex h-full min-h-0 min-w-0 flex-col">
       <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2')}>
-        <DetailSidebarToggle className="size-7" />
+        <DetailSidebarToggle />
         <BrowserIcon className="text-muted-foreground ml-1 size-3.5 shrink-0" />
         <span className="truncate text-sm font-medium">{t('title')}</span>
         {subtitle && <span className="text-muted-foreground hidden truncate text-xs @md/cloudbrowser:inline">{subtitle}</span>}
@@ -224,7 +224,6 @@ export function SessionCloudBrowser({
           <div className="flex shrink-0 items-center pr-1">
             <Button
               variant={control ? 'secondary' : 'default'}
-              size="xs"
               aria-pressed={control}
               disabled={takeOver.isPending || release.isPending || heldElsewhere}
               onClick={control ? onRelease : onTakeOver}
@@ -237,7 +236,7 @@ export function SessionCloudBrowser({
           <Button
             variant="secondary"
             size="icon"
-            className="size-7"
+           
             disabled={!frame}
             aria-label={t('openTab')}
             onClick={() => frame && window.open(frame.url, '_blank', 'noopener,noreferrer')}
@@ -261,7 +260,7 @@ export function SessionCloudBrowser({
           <ActivityIcon className="size-3.5 shrink-0" />
           <span className="min-w-0 flex-1 truncate">{activityLine}</span>
           {askInStrip && (
-            <Button size="xs" className="shrink-0" disabled={takeOver.isPending} onClick={onTakeOver}>
+            <Button className="shrink-0" disabled={takeOver.isPending} onClick={onTakeOver}>
               {t('takeOver')}
             </Button>
           )}
@@ -299,7 +298,7 @@ export function SessionCloudBrowser({
           </Centered>
         )}
         {error && (
-          <div role="alert" className="bg-background/95 text-destructive absolute inset-x-3 bottom-3 rounded-md border px-3 py-2 text-xs">
+          <div role="alert" className="bg-background/95 text-destructive absolute inset-x-3 bottom-3 rounded-lg border px-3 py-2 text-xs">
             {error}
           </div>
         )}

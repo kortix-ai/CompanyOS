@@ -259,7 +259,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
           ) : null}
           <div className="ml-auto flex items-center gap-2">
             <Select value={stateFilter} onValueChange={setStateFilter}>
-              <SelectTrigger size="sm" aria-label={t('stateFilter')} className="w-36">
+              <SelectTrigger size="md" aria-label={t('stateFilter')} className="w-36">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent align="end">
@@ -272,7 +272,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
               </SelectContent>
             </Select>
             <Select value={agentFilter} onValueChange={setAgentFilter}>
-              <SelectTrigger size="sm" aria-label={t('agentFilter')} className="w-36">
+              <SelectTrigger size="md" aria-label={t('agentFilter')} className="w-36">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent align="end">
@@ -303,7 +303,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
           size="sm"
           title={t('loadError')}
           action={
-            <Button variant="outline" size="sm" onClick={() => sessionsQuery.refetch()}>
+            <Button variant="outline" onClick={() => sessionsQuery.refetch()}>
               {t('retry')}
             </Button>
           }
@@ -316,7 +316,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
           icon={MagnifyingGlassIcon}
           title={t('noMatches')}
           action={
-            <Button variant="outline" size="sm" onClick={clearFilters}>
+            <Button variant="outline" onClick={clearFilters}>
               {t('clearFilters')}
             </Button>
           }
@@ -332,7 +332,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
                 aria-label={t('listLabel')}
                 aria-activedescendant={selection ? `board-row-${selection}` : undefined}
                 onKeyDown={onListKeyDown}
-                className="focus-visible:ring-ring space-y-4 rounded-md pb-6 outline-none focus-visible:ring-2"
+                className="focus-visible:ring-ring space-y-4 rounded-lg pb-6 outline-none focus-visible:ring-2"
               >
                 {groups.map((group) => (
                   <BoardGroupSection
@@ -355,7 +355,6 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
                   <div className="flex justify-center">
                     <Button
                       variant="outline"
-                      size="sm"
                       disabled={sessionsQuery.isFetchingNextPage}
                       onClick={() => sessionsQuery.fetchNextPage()}
                     >
@@ -377,11 +376,11 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
             {t('keys.move')}
           </span>
           <span className="inline-flex items-center gap-1">
-            <Kbd className="w-auto">{t('keys.space')}</Kbd>
+            <Kbd>{t('keys.space')}</Kbd>
             {t('keys.peek')}
           </span>
           <span className="inline-flex items-center gap-1">
-            <Kbd className="w-auto">{t('keys.enter')}</Kbd>
+            <Kbd>{t('keys.enter')}</Kbd>
             {t('keys.open')}
           </span>
           <span className="inline-flex items-center gap-1">
@@ -448,7 +447,7 @@ function BoardGroupSection({
         />
       ))}
       {group.hidden > 0 ? (
-        <Button variant="ghost" size="xs" className="text-muted-foreground ml-1" onClick={onExpand}>
+        <Button variant="ghost" className="text-muted-foreground ml-1" onClick={onExpand}>
           {t('more', { count: group.hidden })}
         </Button>
       ) : null}
@@ -490,7 +489,7 @@ function BoardRow({
       onClick={() => onSelect(session.session_id)}
       className={cn(
         // Keyboard moves repaint at once: no transition on the selection (motion.md).
-        'group/board-row flex min-w-0 cursor-pointer items-center gap-3 rounded-md px-3 py-2 transition-none',
+        'group/board-row flex min-w-0 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 transition-none',
         selected ? 'bg-muted' : 'hover:bg-muted/40',
       )}
     >
@@ -510,7 +509,7 @@ function BoardRow({
       </time>
       <ButtonGroup className="hidden shrink-0 group-hover/board-row:flex">
         <Hint label={t('openSession')}>
-          <Button asChild variant="ghost" size="icon-sm" onClick={(event) => event.stopPropagation()}>
+          <Button asChild variant="ghost" size="icon" onClick={(event) => event.stopPropagation()}>
             <UiLink href={uiRoutes().session(projectId, session.session_id)} aria-label={t('openSession')}>
               <ArrowSquareOutIcon className="size-3.5 shrink-0" />
             </UiLink>
@@ -520,7 +519,7 @@ function BoardRow({
           <Hint label={t('stopSession')}>
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={t('stopSession')}
               disabled={stopping}
               onClick={(event) => {

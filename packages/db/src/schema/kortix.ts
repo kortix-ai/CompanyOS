@@ -4991,6 +4991,12 @@ export const oauthRefreshTokens = kortixSchema.table(
   (table) => [
     uniqueIndex('idx_oauth_refresh_token_hash').on(table.tokenHash),
     index('idx_oauth_refresh_tokens_client').on(table.clientId),
+    // The password-change trigger revokes a person's live refresh tokens
+    // inside GoTrue's password write; rotation leaves every used row behind,
+    // so without this the revoke scans the whole table.
+    index('idx_oauth_refresh_tokens_user_live')
+      .on(table.userId)
+      .where(sql`${table.revokedAt} is null`),
   ],
 );
 
@@ -8422,6 +8428,22 @@ export const accountSessionActivity = kortixSchema.table(
   ],
 );
 
+/**
+ * When a person's password last changed. The `auth.users` trigger
+ * `revoke_login_credentials_on_password_change` writes it in the same
+ * transaction as the password write, and revokes the credentials that have a
+ * row there. A credential with no row (the App access cookie, the preview
+ * cookie, an open Chrome extension socket) is refused when it predates this
+ * time (apps/api/src/shared/password-change.ts).
+ */
+export const passwordChanges = kortixSchema.table(
+  'password_changes',
+  {
+    userId: uuid('user_id').primaryKey(),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull(),
+  },
+).enableRLS();
+
 // Claim-value → IAM group mapping. A SAML user with claim "Engineers" in
 // their token gets added to whichever IAM group is mapped to that claim.
 // Missing on the way IN: claim removed → group dropped on next sign-in.
@@ -11819,6 +11841,114 @@ export const botHandleThrottle = kortixSchema.table(
     check('bot_handle_throttle_kind_check', sql`${table.kind} in ('pair_fail', 'unknown_reply')`),
     // The `bot-imessage-cleanup` sweep deletes rows whose window ended long ago.
     index('idx_bot_handle_throttle_window').on(table.windowStartedAt),
+  ],
+).enableRLS();
+
+/**
+ * Bots v1 (flag `kortix_bot`): a Bot is a primary agent of kortix.yaml. This row
+ * holds what the platform keeps about one agent and an agent may never write
+ * itself (kortix.yaml is agent-writable): who created it as a Personal Bot,
+ * whether its own Drive folder `/Agents/<agent_name>` mounts, and which
+ * experimental capabilities it may use. A missing row means the defaults
+ * (no owner, Drive folder on, no capabilities).
+ *
+ * SQL-managed: agent_profiles_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
+ */
+export const agentProfiles = kortixSchema.table(
+  'agent_profiles',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    /** The agent's key in kortix.yaml `agents:`. */
+    agentName: text('agent_name').notNull(),
+    /** The person who created it as a Personal Bot. Null: a Team Bot or an agent made outside Bots. */
+    ownerUserId: uuid('owner_user_id'),
+    /** Mount `/Agents/<agent_name>` at `/drives/agent` in the agent's sessions. */
+    driveEnabled: boolean('drive_enabled').default(true).notNull(),
+    /**
+     * Experimental capabilities this agent may use, a subset of BOT_CAPABILITIES
+     * (api-contract bots.ts); a stored value outside it (an old `email` or `phone`) is ignored. Null: no per-agent limit, today's behavior (every
+     * capability whose workspace flag is on). A Bot created in the Bots area starts with `[]`.
+     */
+    capabilities: jsonb('capabilities').$type<string[]>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.agentName] }),
+    // "My Personal Bots" in the All bots page.
+    index('idx_agent_profiles_owner').on(table.projectId, table.ownerUserId).where(sql`${table.ownerUserId} IS NOT NULL`),
+  ],
+).enableRLS();
+
+/**
+ * Bots v1: a person's one-to-one chat with a Bot (a primary agent). One chat
+ * per (project, agent, person). The chat runs on one session at a time; the API
+ * replaces it when it can no longer continue (`generation` + 1, compare-and-set)
+ * and the older sessions stay readable as its history.
+ *
+ * SQL-managed: agent_chats_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
+ */
+export const agentChats = kortixSchema.table(
+  'agent_chats',
+  {
+    chatId: uuid('chat_id').primaryKey().defaultRandom(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    agentName: text('agent_name').notNull(),
+    userId: uuid('user_id').notNull(),
+    /** The session the chat continues. Null until the first open creates it. */
+    currentSessionId: text('current_session_id'),
+    /** +1 each time the API replaces a session that can no longer continue. */
+    generation: integer('generation').default(0).notNull(),
+    /** When the person last read the chat; a newer Bot reply shows as unread. */
+    lastReadAt: timestamp('last_read_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uniq_agent_chats_person').on(table.projectId, table.agentName, table.userId),
+    // "Is this session a Bot chat" runs on session create, list and delivery. A session serves at most one chat.
+    uniqueIndex('uniq_agent_chats_current_session').on(table.currentSessionId).where(sql`${table.currentSessionId} IS NOT NULL`),
+  ],
+).enableRLS();
+
+/**
+ * Bots v1: one row per session a Bot chat owns: the chat's own sessions
+ * (`chat`) and the background work they start (`child`). The working sessions
+ * the Bots area lists under a Bot, with the task plan each one writes.
+ */
+export const agentChatRuns = kortixSchema.table(
+  'agent_chat_runs',
+  {
+    runId: uuid('run_id').primaryKey().defaultRandom(),
+    chatId: uuid('chat_id')
+      .notNull()
+      .references(() => agentChats.chatId, { onDelete: 'cascade' }),
+    sessionId: text('session_id').notNull(),
+    parentSessionId: text('parent_session_id'),
+    /** `chat` or `child`. */
+    trigger: text('trigger').notNull(),
+    requestedByUserId: uuid('requested_by_user_id'),
+    title: text('title').default('').notNull(),
+    /** `running`, `done` or `failed`. */
+    status: text('status').default('running').notNull(),
+    /** The task's plan, as its session last wrote it: `[{ title, status }]`. */
+    steps: jsonb('steps').$type<{ title: string; status: 'pending' | 'in_progress' | 'completed' }[]>().default(sql`'[]'::jsonb`).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (table) => [
+    check('agent_chat_runs_trigger_check', sql`${table.trigger} in ('chat', 'child')`),
+    check('agent_chat_runs_status_check', sql`${table.status} in ('running', 'done', 'failed')`),
+    uniqueIndex('uniq_agent_chat_runs_session').on(table.sessionId),
+    index('idx_agent_chat_runs_chat').on(table.chatId, table.createdAt.desc()),
+    // The sweep reads only running runs, oldest first.
+    index('idx_agent_chat_runs_running').on(table.createdAt).where(sql`${table.status} = 'running'`),
   ],
 ).enableRLS();
 

@@ -208,7 +208,7 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
               size="sm"
               title={t('jobNotFound')}
               action={
-                <Button asChild size="sm" variant="outline">
+                <Button asChild variant="outline">
                   <Link href={evalJobsHref(projectId)}>{t('jobsTitle')}</Link>
                 </Button>
               }
@@ -218,7 +218,7 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
               size="sm"
               title={t('loadError')}
               action={
-                <Button size="sm" variant="outline" onClick={() => query.refetch()}>
+                <Button variant="outline" onClick={() => query.refetch()}>
                   {t('retry')}
                 </Button>
               }
@@ -227,8 +227,8 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
             <div className="flex flex-col gap-3" aria-busy>
               <Skeleton className="h-7 w-72" />
               <Skeleton className="h-4 w-96" />
-              <Skeleton className="h-16 w-full rounded-lg" />
-              <Skeleton className="h-40 w-full rounded-lg" />
+              <Skeleton className="h-16 w-full rounded-xl" />
+              <Skeleton className="h-40 w-full rounded-xl" />
             </div>
           ) : (
             <>
@@ -245,7 +245,6 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
                 <div className="flex flex-wrap items-center gap-2">
                   {isOpenJob(job) ? (
                     <Button
-                      size="sm"
                       variant="outline"
                       className="gap-1.5"
                       disabled={actions.cancel.isPending}
@@ -263,7 +262,7 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
                   ) : (
                     <>
                       {previous ? (
-                        <Button asChild size="sm" variant="outline" className="gap-1.5">
+                        <Button asChild variant="outline" className="gap-1.5">
                           <Link
                             href={evalCompareHref(projectId, [previous.job_id, job.job_id])}
                             data-testid="evals-compare-previous"
@@ -275,7 +274,6 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
                       ) : null}
                       {hasFailed ? (
                         <Button
-                          size="sm"
                           variant="outline"
                           className="gap-1.5"
                           disabled={actions.rerun.isPending}
@@ -287,7 +285,6 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
                         </Button>
                       ) : null}
                       <Button
-                        size="sm"
                         variant={hasFailed || previous ? 'ghost' : 'outline'}
                         disabled={actions.rerun.isPending}
                         onClick={() => rerun('all')}
@@ -297,7 +294,7 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
                       </Button>
                       <Hint label={t('delete')}>
                         <Button
-                          size="icon-sm"
+                          size="icon"
                           variant="ghost"
                           aria-label={t('delete')}
                           onClick={() => setDeleting(true)}
@@ -453,7 +450,7 @@ function Progress({
             <button
               type="button"
               onClick={() => onShow(tone)}
-              className="text-muted-foreground hover:text-foreground hover:bg-hover flex items-center gap-1.5 rounded-sm px-1.5 py-0.5 transition-colors"
+              className="text-muted-foreground hover:text-foreground hover:bg-hover flex items-center gap-1.5 rounded-md px-1.5 py-0.5 transition-colors"
               aria-label={t('showTrials', { count: counts.get(tone) ?? 0, tone: t(`tone.${tone}`) })}
               data-testid={`evals-bucket-${tone}`}
             >
@@ -557,7 +554,7 @@ function Failures({ trials, onShow }: { trials: WorkspaceEvalTrial[]; onShow: ()
         title={t('failures')}
         info={t('failuresInfo')}
         action={
-          <Button size="xs" variant="ghost" onClick={onShow}>
+          <Button variant="ghost" onClick={onShow}>
             {t('reviewErrors', { count: errored.length })}
           </Button>
         }
@@ -858,7 +855,7 @@ function Matrix({
             <li key={tone} className="flex items-center gap-1.5">
               <span
                 className={cn(
-                  'flex size-4 items-center justify-center rounded-sm [&_svg]:size-2.5',
+                  'flex size-4 items-center justify-center rounded-md [&_svg]:size-2.5',
                   CELL[tone].tint,
                 )}
               >
@@ -919,7 +916,7 @@ function Matrix({
                         aria-pressed={selected === trial.trial_id}
                         aria-label={`${task} · ${c.agent} · ${t('attempt', { n: c.attempt })}: ${t(`tone.${tone}`)}`}
                         className={cn(
-                          'hover:ring-ring focus-visible:ring-ring flex size-7 items-center justify-center rounded-sm outline-none hover:ring-1 focus-visible:ring-2',
+                          'hover:ring-ring focus-visible:ring-ring flex size-7 items-center justify-center rounded-md outline-none hover:ring-1 focus-visible:ring-2',
                           CELL[tone].tint,
                           selected === trial.trial_id && 'ring-foreground ring-2',
                         )}
@@ -1035,7 +1032,7 @@ function TrialPanel({
                   <p className="text-muted-foreground text-xs">{t('rewardInvalid')}</p>
                 ) : null}
                 {trial.exception ? (
-                  <div className="bg-kortix-orange/15 flex flex-col gap-1 rounded-md p-3 text-xs" data-testid="evals-trial-error">
+                  <div className="bg-kortix-orange/15 flex flex-col gap-1 rounded-lg p-3 text-xs" data-testid="evals-trial-error">
                     <span className="text-foreground font-medium wrap-break-word">{`${trial.exception.exception_type}: ${trial.exception.exception_message}`}</span>
                     <span className="text-muted-foreground">
                       {t('policy', {
@@ -1049,7 +1046,6 @@ function TrialPanel({
                 <div className="flex flex-wrap gap-2 pt-1">
                   {ended ? (
                     <Button
-                      size="sm"
                       variant="outline"
                       className="gap-1.5"
                       disabled={actions.retryTrial.isPending}
@@ -1070,7 +1066,6 @@ function TrialPanel({
                     </Button>
                   ) : (
                     <Button
-                      size="sm"
                       variant="outline"
                       className="gap-1.5"
                       disabled={actions.cancelTrial.isPending}
@@ -1090,12 +1085,12 @@ function TrialPanel({
                     </Button>
                   )}
                   {trial.session_id ? (
-                    <Button asChild size="sm" variant="outline">
+                    <Button asChild variant="outline">
                       <Link href={`/workspaces/${projectId}/sessions/${trial.session_id}`}>{t('openSession')}</Link>
                     </Button>
                   ) : null}
                   {trial.task_id ? (
-                    <Button asChild size="sm" variant="ghost">
+                    <Button asChild variant="ghost">
                       <Link href={evalTaskHref(projectId, trial.task_id)}>{t('openTask')}</Link>
                     </Button>
                   ) : null}
@@ -1140,7 +1135,6 @@ function TrialPanel({
                           key={f.path}
                           role="tab"
                           aria-selected={f.path === path}
-                          size="xs"
                           variant={f.path === path ? 'secondary' : 'ghost'}
                           className="font-mono"
                           onClick={() => setPicked(f.path)}
@@ -1154,7 +1148,7 @@ function TrialPanel({
                         <CopyButton code={file.data} label={t('copyFile')} size="sm" className="absolute top-1.5 right-1.5" />
                       ) : null}
                       <pre
-                        className="bg-muted text-foreground max-h-[28rem] overflow-auto rounded-md p-3 pr-10 font-mono text-xs wrap-break-word whitespace-pre-wrap"
+                        className="bg-muted text-foreground max-h-[28rem] overflow-auto rounded-lg p-3 pr-10 font-mono text-xs wrap-break-word whitespace-pre-wrap"
                         data-testid="evals-trial-file"
                       >
                         {file.isLoading ? '…' : (file.data ?? '')}

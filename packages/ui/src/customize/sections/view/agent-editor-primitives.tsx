@@ -26,7 +26,7 @@ import { cn } from '../../../internal/lib/utils';
  * second tinted panel would add a border and no contrast. `panel` is the
  * agent page's configuration pane (Marko, 2026-09-03: "visually show the
  * member list separate from Access"): each section is its own
- * `bg-popover rounded-md border` card with a divided header, so two sections
+ * `bg-popover rounded-lg border` card with a divided header, so two sections
  * on one tab read as two things, not one list with two headings.
  *
  * A context, not a prop, because the sections are composed by a shell that
@@ -119,7 +119,7 @@ export function EditorList({ className, ...props }: React.ComponentProps<'ul'>) 
   return (
     <ul
       className={cn(
-        'bg-popover divide-border divide-y overflow-hidden rounded-md border',
+        'bg-popover divide-border divide-y overflow-hidden rounded-lg border',
         className,
       )}
       {...props}

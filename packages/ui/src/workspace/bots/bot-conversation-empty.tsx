@@ -49,6 +49,7 @@ export function exampleIcon(text: string): Icon {
  * name, a short hello in the Bot's own bubbles (the same bubbles its replies
  * use), then "Put {name} to work": first tasks to start from, and a row to
  * write your own. A pick fills the composer; the person still sends it.
+ * Without `onPick` it is the hello alone: the top of a chat that has started.
  */
 export function BotConversationEmpty({ bot, onPick }: { bot: Bot; onPick?: (text: string) => void }) {
   const t = useTranslations('botPage');
@@ -86,12 +87,12 @@ export function BotConversationEmpty({ bot, onPick }: { bot: Bot; onPick?: (text
       {onPick ? (
         <section
           aria-labelledby="bot-put-to-work"
-          className="bg-background overflow-hidden rounded-xl border"
+          className="bg-background overflow-hidden rounded-2xl border"
         >
           <h3 id="bot-put-to-work" className="text-foreground px-4 pt-3.5 pb-1.5 text-sm font-medium">
             {t('chat.intro.putToWork', { name: bot.name })}
           </h3>
-          {/* Rows inset p-1 inside the card's rounded-xl: concentric rounded-lg (14px - 4px). */}
+          {/* Rows inset p-1 inside the card's rounded-2xl: concentric rounded-xl (14px - 4px). */}
           <ul aria-label={t('chat.examplesLabel')} className="flex flex-col p-1 pt-0">
             {examples.map((example) => (
               <TaskRow key={example} icon={exampleIcon(example)} title={example} onClick={() => onPick(example)} />
@@ -111,9 +112,9 @@ function TaskRow({ icon: Glyph, title, hint, onClick }: { icon: Icon; title: str
       <button
         type="button"
         onClick={onClick}
-        className="group/task hover:bg-hover focus-visible:ring-ring flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-left transition-colors duration-(--duration-fast) outline-none focus-visible:ring-2"
+        className="group/task hover:bg-hover focus-visible:ring-ring flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors duration-(--duration-fast) outline-none focus-visible:ring-2"
       >
-        <span className="bg-background text-muted-foreground group-hover/task:text-foreground flex size-9 shrink-0 items-center justify-center rounded-lg border transition-colors duration-(--duration-fast)">
+        <span className="bg-background text-muted-foreground group-hover/task:text-foreground flex size-9 shrink-0 items-center justify-center rounded-xl border transition-colors duration-(--duration-fast)">
           <Glyph className="size-4.5" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">

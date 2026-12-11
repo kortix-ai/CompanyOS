@@ -1,4 +1,35 @@
-Agent access settings load again
+Link-only email sign-in, sign-out everywhere on a password change, and one look across the app
+
+### New
+- Browse All files, Users, drives, and Repo from one file browser. (#14139)
+- Resize a session’s cloud computer through the CLI, SDK, or API. The session restarts at the new size. (#14125)
+- Use `/computer` in the terminal app to see your computers. If a request needs an answer on another computer, Kortix tells you where to answer it. (#14117)
+
+### Improved
+- Buttons, fields, toolbars, and key hints follow one size scale across the web app, the white-label apps, and `@kortix/ui`. Sign-in, MFA step-up, and authenticator setup share one code input. (#14107)
+- Corners follow one radius scale, and every control uses the same 8px corner. The sidebar’s Customize dialog and More menu are back, and Spaces folds like Pinned and Sessions. (#14166)
+- Email sign-in and sign-up use the emailed link only. The six-digit code is gone from the emails and from every app. (#14176)
+- New sessions start with their configured computer size. My Kortix uses the workspace’s default environment size. (#14122)
+- Kortix prepares your first workspace after you finish trial checkout. (#14133)
+- Pure light is now the default light theme on web and desktop. (#14137)
+- The audit log shows readable names for workspace trial and session resize actions. (#14153)
 
 ### Fixed
-- An agent's Access › Agents and Kortix API settings load again. In many workspaces they showed loading rows forever, because the workspace's built-in Kortix connector had not been set up yet. Kortix now sets it up when the page first reads it, and a failed read shows an error with a Retry button instead of loading forever.
+- The SDK’s operation catalog includes the workspace trial operation. (#14156)
+
+### Security
+- Skill removal now respects the manager’s access to that skill. (#14132)
+- Workspace configuration access checks apply consistently across folders. (#14151)
+- Changing or resetting your password now signs out every other login: Kortix OAuth tokens, CLI logins, paired Capture devices, computer setup tokens, and App and preview cookies. Personal and workspace keys keep working. (#14178)
+
+### Internal
+- Built the first version of Bots behind a flag that is off for every workspace: a primary agent with a one-to-one chat per person, a Needs you list, and its own Drive folder. (#14105, #14172, #14174, #14177)
+- Added a workspace configuration access resolver, kept it behind a flag, and connected it to configuration reads, saves, agent files, the Files view, and the sandbox daemon. (#14116, #14121, #14126, #14130, #14167, #14170, #14173, #14179)
+- Kept the film and share cards while removing the temporary presentation decks. (#14118, #14120)
+- Updated release guidance for flagged changes, workspace access, and verifying stored values. (#14109, #14115, #14152)
+- Updated the OAuth compliance runbook. (#14119)
+- Updated test coverage for trial checkout, workspace trial routing, Access settings failures, retry controls, and App certificates on Kortix Cloud. (#14113, #14141, #14157, #14158, #14169)
+- Made database and daemon tests more predictable and kept configuration archive tests local. (#14138, #14148, #14159, #14162, #14163, #14168)
+- Corrected API test fixture exports. (#14155)
+- Fixed the release-suite tests for the new sign-in, password-change, and App cookie checks. (#14181, #14185, #14187, #14194)
+- Recorded lessons from the earlier workspace setup and agent settings fixes. (#14134, #14136)

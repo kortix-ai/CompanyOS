@@ -97,7 +97,7 @@ export function WeekStrip({ schedule, now = new Date() }: { schedule: WeeklyCron
               aria-hidden
               title={dayName(d, 'long')}
               className={cn(
-                'flex size-6 items-center justify-center rounded-md text-xs font-medium',
+                'flex size-6 items-center justify-center rounded-lg text-xs font-medium',
                 on ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground',
               )}
             >

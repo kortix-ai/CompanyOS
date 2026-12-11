@@ -1226,7 +1226,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `project` | map | — | `name`: the project's name. A push that changes it renames the project, and a rename in Kortix commits it here. `description`: text for people who read the repository. |
 | `env` | map | — | The secret names the project expects. Values live in Secrets, never in this file. See [env keys](#env-keys). |
 | `environments` | map | — | The machines agents work on: name → image, size, network, repos, setup. An agent picks one with `environment`. See [environments keys](#environments-keys). |
-| `default_environment` | string | — | The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. |
+| `default_environment` | string | — | The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`. |
 | `triggers` | list | — | Schedules, webhooks and App events that start agent work. See [triggers keys](#triggers-keys) and [Triggers](/docs/guide#triggers). |
 | `connectors` | list | — | Apps and APIs agents can call. See [connectors keys](#connectors-keys) and [Connectors](/docs/guide#connectors). |
 | `apps` | map | — | App slug → App block. See [apps keys](#apps-keys). |
@@ -1540,6 +1540,23 @@ A session picks its image in this order:
 - An agent may name a sandbox template made in the dashboard: `kortix validate` warns, because the file cannot see it.
 - Changing `environments`, `default_environment` or an agent's `environment` needs `workspace.sandbox.write`, by change request and by the agent editor alike.
 
+#### Resize a session's computer
+
+An environment sets the size every session starts at. One session can get another size while it runs, for a build or a test that needs more memory:
+
+```bash
+kortix sessions resize <session-id> --memory 16 --cpu 8   # inside a session, the ID defaults to that session
+```
+
+The API call is `POST /v1/workspaces/:id/sessions/:sessionId/resize` with `{ "cpu": 8, "memory": 16, "disk": 40 }` (memory and disk in GB, at least one field). The SDK verb is `kortix.session(workspaceId, sessionId).resize({ memory: 16 })`.
+
+- A running computer restarts at the new size: `202 { size, restarting: true }`. The files in `/workspace` and the drives are kept. Running processes stop. A turn that was running gets one message after the restart, and the agent continues the task.
+- A session with no computer keeps the size for its next one: `200 { size, restarted: false }`. The same size answers `200` and restarts nothing.
+- The disk only grows (`400 disk_shrink_unsupported`). A computer is at most 16 vCPU, 32 GB memory and 100 GB disk (`400 session_size_over_max`).
+- A person with write access to the session (its owner or a workspace manager) resizes it up to that maximum.
+- The agent inside a session resizes only its own session (`403 session_token_other_session`), up to 8 vCPU, 16 GB and 100 GB, or the default environment's size when that is larger (`403 session_size_over_cap`). Past that, a person resizes it.
+- Billing follows the size: the compute after the restart is billed at the new size.
+
 #### Network
 
 `network` sets what the sandbox can reach. The sandbox provider enforces it on the host, outside the sandbox, so a program inside cannot turn it off or ignore it.
@@ -1613,7 +1630,27 @@ triggers:
 4. Imports nest up to 8 levels and 200 files. A cycle is an error. A file reached twice merges once.
 5. One name, one file. A trigger slug, connector slug, agent name, App slug, skill, tool, command or extension declared in two files is an error that names both files.
 6. Entries merge in order: the importing file first, then its imports as listed.
-7. A Kortix edit to an entry rewrites the file that declares it. A new entry goes to `kortix.yaml`.
+7. A Kortix edit to an entry rewrites the file that declares it. A new entry goes to `kortix.yaml`. A string of more than one line, such as a prompt, is saved as a literal block (`prompt: |`): each line as typed, no line folded.
+8. One file per agent: a file at `agents/<name>.yaml` (or `.yml`), beside `kortix.yaml`, holds one agent keyed `<name>` and no other key. The file is the whole agent, its prompt and its permission lines included. A file that breaks this rule gets a warning that names the file and the fix. Agents in `kortix.yaml` stay valid.
+
+```yaml
+# kortix.yaml
+default_agent: reviewer
+imports:
+  - agents/
+```
+
+```yaml
+# agents/reviewer.yaml
+agents:
+  reviewer:
+    prompt: |
+      You review pull requests.
+
+      Comment on each problem you find.
+    kortix_permissions: [workspace.gitops.read]
+    tools: "*"
+```
 
 A broken import fails the whole manifest:
 
@@ -2517,6 +2554,7 @@ The commands below are `kortix sessions <subcommand>`. `kortix sessions --help` 
 | `stop <session_id>` | Stop the sandbox. The files in `/workspace` and `/drives` are kept. |
 | `start <session_id>` | Wake the session. `--wait` blocks until it is ready. |
 | `restart <session_id>` | Stop and start the sandbox. When the session has no sandbox, boot a new one from the session's branch. |
+| `resize [<session_id>] --memory <gb> --cpu <n> --disk <gb>` | Give the session's computer another size. A running computer restarts at it; `/workspace` is kept. Without an ID inside a session, it resizes that session. See [Resize a session's computer](#resize-a-sessions-computer). |
 | `recover <session_id>` | Continue a lost session in a new sandbox, from the session's branch and its saved conversation. `start` prints this command when the sandbox is lost. |
 | `reload <session_id>` | Pull the repository and load the base branch's agent config into the running sandbox. It refuses during a turn unless you pass `--force`. `--status` only reports whether the session is behind. |
 | `model <session_id> <model-id>` | Change the model. A running sandbox restarts its agent runtime, which ends the current turn. |
@@ -2781,6 +2819,11 @@ curl -X POST "$KORTIX_API/v1/workspaces/$WORKSPACE_ID/tokens" \
 - **It is revoked.** `DELETE /v1/workspaces/<id>/tokens/<token_id>`, or for a
   personal key `DELETE /v1/me/tokens/<token_id>`.
 - **It expires**, or is unused past the workspace's `idle_revoke_days`.
+- **You change or reset your password.** The CLI login (`kortix login`) and
+  every `kortix_oat_` / `kortix_ort_` token you approved stop at once: the
+  next request answers `401`, a refresh answers `400 invalid_grant`. A
+  personal or workspace key you minted yourself keeps working. See
+  [Change or reset your password](/docs/guide#change-or-reset-your-password).
 
 #### How Kortix decides a request
 
@@ -5513,12 +5556,15 @@ re-points the one process-wide config.
 
 | Flow | Calls |
 |---|---|
-| Sign up | `auth.signUp({ email, password, data?, redirect_to? })` returns `{ user, session, requires_email_confirmation }`. When `requires_email_confirmation` is `true`, `session` is `null` until the person confirms with the emailed link or with `verifyOtp({ type: 'signup' })`. |
+| Sign up | `auth.signUp({ email, password, data?, redirect_to? })` returns `{ user, session, requires_email_confirmation }`. When `requires_email_confirmation` is `true`, `session` is `null` until the person opens the emailed link. A headless client trades the link's token hash: `verifyOtp({ token_hash, type: 'signup' })`. |
 | Password | `auth.signInWithPassword({ email, password })` |
-| Magic link or code | `auth.sendMagicLink({ email, create_user?, redirect_to?, data? })`, then `auth.verifyOtp({ email, token, type: 'magiclink' })` with the code from the email |
+| Magic link | `auth.sendMagicLink({ email, create_user?, redirect_to?, data? })`. The email carries a link and no code. A headless client reads `token_hash` from the link and calls `auth.verifyOtp({ token_hash, type: 'magiclink' })`. The token works once. |
 | Social login (PKCE) | `auth.signInWithProvider({ provider, redirect_to, scopes? })` returns `{ url, code_verifier }`. Keep `code_verifier`. Send the browser to `url`. Then call `auth.exchangeCode({ code, code_verifier })` with the `code` from the redirect. `provider` is one the instance has configured, for example `google` or `github`. |
 | Enterprise SSO | `auth.signInWithSso({ domain, redirect_to? })` returns `{ url }`. A `404` means the domain has no identity provider. See [Security](/docs/guide#security). |
-| Password reset | `auth.resetPassword({ email, redirect_to? })`, then `auth.verifyOtp({ email, token, type: 'recovery' })`, then `auth.updatePassword({ password }, accessToken)` with the access token from that session. The password is 8 to 256 characters. |
+| Password reset | `auth.resetPassword({ email, redirect_to? })`, then `auth.verifyOtp({ token_hash, type: 'recovery' })` with the token hash from the emailed link, then `auth.updatePassword({ password }, accessToken)` with the access token from that session. The password is 8 to 256 characters. |
+
+Auth emails carry a link only. `verifyOtp({ email, token, type })`, the form
+that took the emailed code, is deprecated: the API answers `400` to it.
 
 Every flow that returns a session returns `{ session, user }`. Pass both to
 `session.set(...)`. `redirect_to` is an absolute `http` or `https` URL that the
@@ -8316,7 +8362,7 @@ function ShellRow({ call }: ToolProps) {
     .join('');
   return (
     <BasicTool icon={<TerminalWindowIcon />} trigger={{ title: 'Shell', subtitle: command }}>
-      <pre className="bg-muted overflow-x-auto rounded-md p-3 font-mono text-xs">
+      <pre className="bg-muted overflow-x-auto rounded-lg p-3 font-mono text-xs">
         {output || 'No output yet'}
       </pre>
     </BasicTool>
@@ -8756,7 +8802,7 @@ export function ProjectsPage() {
             <Link
               key={workspace.workspace_id}
               to={`/workspaces/${workspace.workspace_id}`}
-              className="hover:bg-accent rounded-md px-2 py-1.5"
+              className="hover:bg-accent rounded-lg px-2 py-1.5"
             >
               {workspace.name}
             </Link>

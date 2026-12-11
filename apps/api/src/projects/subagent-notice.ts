@@ -44,6 +44,7 @@ import { projectSessions } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
 import { finishBotRun } from './lib/bots/runs';
+import { finishAgentChatRun } from './lib/agent-bots/runs';
 import { db } from '../shared/db';
 import { registerSessionFailureNotifier } from '../shared/session-failure-notifier';
 import { registerTurnLostNotifier } from '../shared/turn-lost-notifier';
@@ -141,6 +142,8 @@ export async function notifyParentOfSubagentTurn(input: {
     const read = await readReport(child);
     // A Bot's child run settles with its turn (`kortix_bot`, lib/bots/runs.ts). A no-op for any other session.
     await finishBotRun(child.sessionId, status === 'completed' && !read.error ? 'done' : 'failed');
+    // The same for a v1 Bot chat's child run (lib/agent-bots/runs.ts).
+    await finishAgentChatRun(child.sessionId, status === 'completed' && !read.error ? 'done' : 'failed');
     const turnError = input.status === 'error' ? [input.errorInfo?.name, input.errorInfo?.message].filter(Boolean).join(': ') : '';
     return await deliver(child, parentId, input.turnMessageId ?? `ended:${Date.now()}`, {
       status: read.error && status === 'completed' ? 'error' : status,
@@ -160,6 +163,7 @@ export async function notifyParentOfFailedStart(sessionId: string, message: stri
     const parentId = child && noticeParentOf(child);
     if (!child || !parentId) return false;
     await finishBotRun(child.sessionId, 'failed');
+    await finishAgentChatRun(child.sessionId, 'failed');
     return await deliver(child, parentId, 'start-failed', { status: 'failed', report: '', error: message });
   } catch (err) {
     logger.warn('[subagent-notice] failed-start notice failed', { sessionId, error: err instanceof Error ? err.message : String(err) });

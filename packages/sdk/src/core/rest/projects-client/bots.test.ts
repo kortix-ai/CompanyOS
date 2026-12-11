@@ -3,6 +3,7 @@ import { ApiError } from '../../http/api-client';
 import { configureKortix } from '../../http/config';
 import { createKortix } from '../../client/kortix';
 import {
+  BOT_CAPABILITIES,
   addBotChannel,
   archiveBot,
   createBot,
@@ -13,8 +14,10 @@ import {
   addBotMember,
   listBotInbox,
   listBotMembers,
+  listAllBotRuns,
   listBotRuns,
   listBots,
+  markBotRead,
   openBotChat,
   removeBotChannel,
   removeBotImessageHandle,
@@ -31,6 +34,7 @@ import {
   type BotMember,
   type BotRun,
 } from './bots';
+import { getNeedsYou, type NeedsYouResponse } from './needs-you';
 
 configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
 
@@ -261,6 +265,92 @@ describe('bots client', () => {
   });
 });
 
+describe('bots client v1 (Bots = Agents)', () => {
+  let calls: Call[] = [];
+  const routes: Record<string, { status: number; body: unknown }> = {};
+  beforeEach(() => {
+    calls = [];
+    for (const key of Object.keys(routes)) delete routes[key];
+    serve(routes, calls);
+  });
+
+  const NEEDS_YOU: NeedsYouResponse = {
+    items: [
+      {
+        id: 'ask:q1', kind: 'question', title: 'Which branch?', detail: null, agent_name: 'ops', bot_id: 'ops',
+        session_id: 's1', created_at: BOT.created_at, resolved_at: null, href: '/sessions/s1',
+      },
+    ],
+    resolved_today: [],
+    by_bot: { ops: 1 },
+  };
+
+  test('BOT_CAPABILITIES lists the three experimental capabilities in wire order', () => {
+    expect([...BOT_CAPABILITIES]).toEqual(['vault', 'payments', 'browser']);
+  });
+
+  test('markBotRead POSTs an empty body to /bots/:botId/read and resolves on 204 or a JSON body', async () => {
+    routes['POST /workspaces/p1/bots/ops/read'] = { status: 204, body: null };
+    expect(await markBotRead('p1', 'ops')).toBeUndefined();
+    routes['POST /workspaces/p1/bots/ops/read'] = { status: 200, body: { ok: true } };
+    expect(await markBotRead('p1', 'ops')).toBeUndefined();
+    expect(calls).toEqual([
+      { key: 'POST /workspaces/p1/bots/ops/read', body: {} },
+      { key: 'POST /workspaces/p1/bots/ops/read', body: {} },
+    ]);
+    await expect(markBotRead('p1', '..')).rejects.toThrow(/bot id/);
+    expect(calls).toHaveLength(2);
+  });
+
+  test('markBotRead rejects with the ApiError when the Bot is not the caller\'s (404 bot_not_found)', async () => {
+    const error = await markBotRead('p1', 'ghost').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(404);
+  });
+
+  test('listAllBotRuns GETs /bot-runs and unwraps the runs', async () => {
+    routes['GET /workspaces/p1/bot-runs'] = { status: 200, body: { runs: [RUN, { ...RUN, run_id: 'r2', bot_id: 'b2', status: 'done' }] } };
+    expect((await listAllBotRuns('p1')).map((r) => [r.run_id, r.bot_id])).toEqual([['r1', 'b1'], ['r2', 'b2']]);
+    expect(calls.map((c) => c.key)).toEqual(['GET /workspaces/p1/bot-runs']);
+    await expect(listAllBotRuns('')).rejects.toThrow(/workspace id/);
+  });
+
+  test('getNeedsYou GETs /needs-you, sends ?bot= only when asked, and returns the whole response', async () => {
+    routes['GET /workspaces/p1/needs-you'] = { status: 200, body: NEEDS_YOU };
+    routes['GET /workspaces/p1/needs-you?bot=ops%2Fx'] = { status: 200, body: { ...NEEDS_YOU, by_bot: {} } };
+    expect(await getNeedsYou('p1')).toEqual(NEEDS_YOU);
+    expect((await getNeedsYou('p1', {})).by_bot).toEqual({ ops: 1 });
+    expect((await getNeedsYou('p1', { bot: 'ops/x' })).by_bot).toEqual({});
+    expect(calls.map((c) => c.key)).toEqual([
+      'GET /workspaces/p1/needs-you',
+      'GET /workspaces/p1/needs-you',
+      'GET /workspaces/p1/needs-you?bot=ops%2Fx',
+    ]);
+  });
+
+  test('getNeedsYou sends the caller\'s time zone as ?tz= when given', async () => {
+    routes['GET /workspaces/p1/needs-you?tz=Asia%2FKolkata'] = { status: 200, body: NEEDS_YOU };
+    routes['GET /workspaces/p1/needs-you?bot=ops&tz=America%2FNew_York'] = { status: 200, body: NEEDS_YOU };
+    await getNeedsYou('p1', { tz: 'Asia/Kolkata' });
+    await getNeedsYou('p1', { bot: 'ops', tz: 'America/New_York' });
+    expect(calls.map((c) => c.key)).toEqual([
+      'GET /workspaces/p1/needs-you?tz=Asia%2FKolkata',
+      'GET /workspaces/p1/needs-you?bot=ops&tz=America%2FNew_York',
+    ]);
+  });
+
+  test('create and update send the v1 agent fields as given', async () => {
+    routes['POST /workspaces/p1/bots'] = { status: 201, body: BOT };
+    routes['PATCH /workspaces/p1/bots/ops'] = { status: 200, body: BOT };
+    await createBot('p1', { name: 'Ops', color: '#1f6feb', model: null });
+    await updateBot('p1', 'ops', { drive_enabled: false, capabilities: ['vault', 'browser'], model: 'anthropic/claude-x' });
+    expect(calls.map((c) => [c.key, c.body])).toEqual([
+      ['POST /workspaces/p1/bots', { name: 'Ops', color: '#1f6feb', model: null }],
+      ['PATCH /workspaces/p1/bots/ops', { drive_enabled: false, capabilities: ['vault', 'browser'], model: 'anthropic/claude-x' }],
+    ]);
+  });
+});
+
 describe('project(id).bots', () => {
   let calls: Call[] = [];
   const routes: Record<string, { status: number; body: unknown }> = {};
@@ -287,6 +377,9 @@ describe('project(id).bots', () => {
     routes['GET /workspaces/P1/bots/b1/members'] = { status: 200, body: { members: [] } };
     routes['PUT /workspaces/P1/bots/b1/members/group/g1'] = { status: 200, body: MEMBER };
     routes['DELETE /workspaces/P1/bots/b1/members/group/g1'] = { status: 204, body: null };
+    routes['POST /workspaces/P1/bots/b1/read'] = { status: 204, body: null };
+    routes['GET /workspaces/P1/bot-runs'] = { status: 200, body: { runs: [] } };
+    routes['GET /workspaces/P1/needs-you?bot=b1'] = { status: 200, body: { items: [], resolved_today: [], by_bot: {} } };
     const bots = kortix.project('P1').bots;
     await bots.list();
     await bots.create({ name: 'Ops' });
@@ -304,7 +397,11 @@ describe('project(id).bots', () => {
     await bots.members.list('b1');
     await bots.members.add('b1', 'group', 'g1');
     await bots.members.remove('b1', 'group', 'g1');
+    await bots.read('b1');
+    await bots.allRuns();
+    await kortix.project('P1').needsYou({ bot: 'b1' });
     expect(kortix.workspace('P1').bots.list).toBeFunction();
+    expect(kortix.workspace('P1').needsYou).toBeFunction();
     expect(calls.map((c) => c.key)).toEqual([
       'GET /workspaces/P1/bots',
       'POST /workspaces/P1/bots',
@@ -322,6 +419,9 @@ describe('project(id).bots', () => {
       'GET /workspaces/P1/bots/b1/members',
       'PUT /workspaces/P1/bots/b1/members/group/g1',
       'DELETE /workspaces/P1/bots/b1/members/group/g1',
+      'POST /workspaces/P1/bots/b1/read',
+      'GET /workspaces/P1/bot-runs',
+      'GET /workspaces/P1/needs-you?bot=b1',
     ]);
   });
 });

@@ -166,7 +166,7 @@ export function WorkflowRunControls({ projectId, controlSessionId, ownerSessionI
         <Button
           type="button"
           variant="ghost"
-          size={text ? 'xs' : 'icon-xs'}
+          size={text ? 'default' : 'icon'}
           className={text ? textClass : undefined}
           aria-label={run.paused ? t('resume') : t('hold')}
           disabled={!!pending}
@@ -192,7 +192,7 @@ export function WorkflowRunControls({ projectId, controlSessionId, ownerSessionI
         <Button
           type="button"
           variant="ghost"
-          size={text ? 'xs' : 'icon-xs'}
+          size={text ? 'default' : 'icon'}
           className={text ? textClass : undefined}
           aria-label={t('stop')}
           disabled={!!pending}
@@ -217,7 +217,7 @@ export function WorkflowRunControls({ projectId, controlSessionId, ownerSessionI
         <Button
           type="button"
           variant="ghost"
-          size={text ? 'xs' : 'icon-xs'}
+          size={text ? 'default' : 'icon'}
           className={text ? textClass : undefined}
           aria-label={t('save')}
           onClick={(event) => {

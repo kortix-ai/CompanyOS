@@ -232,8 +232,8 @@ import {
 } from '../config-volume';
 import { CONFIG_PATH_MAX_BYTES, versionPathLists, versionRecords, type ConfigPathChange } from '../config-volume/paths';
 import { normalizeTreePath } from '../git/mirror';
-import { heldChangeHolds } from '../held-changes';
-import { storeHeldChange, type ConfigSaveFailure, type ConfigSaveHeld } from '../lib/config-save';
+import { heldChangeHolds, personSuggests, writerHeldKey } from '../held-changes';
+import { joiningHold, storeHeldChange, type ConfigSaveFailure, type ConfigSaveHeld } from '../lib/config-save';
 import { triggerSaveCheck } from '../lib/config-trigger-check';
 import type { ProjectRow } from '../lib/serializers';
 import { diffVersionFiles } from './detail-diff';
@@ -314,8 +314,15 @@ export interface ConfigWriter {
   claimAnswer?: () => boolean;
   /** `configHoldRule` of this writer: set for an agent session (My Kortix included), whose change may be held; undefined for a person. */
   hold: ConfigChangeHoldRule | undefined;
-  /** The caller's agent and skill scope. */
+  /** The caller's agent and skill scope, as a write asks it (`need: 'write'`). */
   hiddenAt: ScopeAt;
+  /**
+   * `path_access` on: the caller's read scope. A path it hides is one no
+   * version holds: a restore that names it answers as for a missing path,
+   * before any read of the file; a whole restore leaves it; no conflict names
+   * it. Unset while the flag is off.
+   */
+  readHiddenAt?: ScopeAt;
 }
 
 /** The write path's options for `writer`: the restore's `guard`, and the request's deadline (no save once it answered). */
@@ -331,7 +338,10 @@ const writeOptions = (writer: ConfigWriter, guard: ConfigChangeGuard | undefined
  * routes; else the refusal. A person (no hold rule) needs
  * `project.gitops.push`: they save directly. An agent session, My Kortix
  * included (a hold rule), passes here: the hold rule decides whether its
- * change is saved or held (see the header).
+ * change is saved or held (see the header). With `path_access` on a person
+ * has a hold rule too (`when_access_needed`): their level on each changed
+ * path decides between a save and a suggestion (Drive-style Access Plan
+ * A3.1), and `project.gitops.push` is not asked.
  */
 export async function directApplyRefusal(writer: ConfigWriter, project: ProjectRow): Promise<ConfigRouteRefusal | null> {
   if (writer.hold) return null;
@@ -377,10 +387,24 @@ async function writeChange(writer: ConfigWriter, project: ProjectRow, change: Co
   const check = triggerSaveCheck(writer.actor, { binding: writer.sessionId, onBehalfOfUserId: writer.onBehalfOfUserId }, async () => project, new Set(change.files.map((f) => f.path)));
   const options: ApplyConfigChangeOptions = { ...writeOptions(writer, guard, deadline), check };
   if (!writer.hold) return answerOutcome(await applyConfigChange(writer.actor, project, change, options));
-  const joins = await heldChangeHolds(project.projectId, writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
-  const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? 'always' : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
+  const joins = await heldChangeHolds(project.projectId, writerHeldKey(writer, personSuggests(project)) ?? writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
+  const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? joiningHold(writer.hold) : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
   if (outcome.status !== 'held') return answerOutcome(outcome);
   return heldAnswer(await storeHeldChange(writer, project, outcome, change.message));
+}
+
+/**
+ * `answer` of a restore or a revert on `base` without a path `unreadable`
+ * hides (the caller's read scope, `path_access` on): a 409 `config_conflict`
+ * whose `files` name one lists the others only, and its message names those
+ * only. Every other answer, and every answer while the flag is off, as given.
+ */
+function withoutUnreadable(answer: ConfigWriteAnswer, unreadable: HiddenPaths, base: string): ConfigWriteAnswer {
+  if (!unreadable || answer.ok || answer.body.code !== CONFIG_CONFLICT_CODE || !Array.isArray(answer.body.files)) return answer;
+  const files = answer.body.files.filter((path) => !unreadable(path));
+  if (files.length === answer.body.files.length) return answer;
+  const named = files.length ? files.join(', ') : 'the config';
+  return { ...answer, body: { ...answer.body, files, error: `Another write changed ${named} since ${base}; nothing was saved. Read the config again and redo the change.` } };
 }
 
 /**
@@ -1034,8 +1058,11 @@ export async function restoreConfig(
   if (scope && 'ok' in scope) return scope;
   const hidden = await writer.hiddenAt([request.version]);
   if (scope && hidden && scope.some(hidden)) return hiddenPathRefusal();
-  const given = scope ? new Set(scope) : null;
-  const inScope = (path: string) => (given ? given.has(path) : !isContentPath(path) && !hidden?.(path));
+  // `path_access` on: a path the caller may not read is one neither side holds (`readHiddenAt`).
+  const unreadable = writer.readHiddenAt ? await writer.readHiddenAt([request.version]) : null;
+  const left: HiddenPaths = unreadable ? (path) => !!hidden?.(path) || unreadable(path) : hidden;
+  const given = scope ? new Set(unreadable ? scope.filter((path) => !unreadable(path)) : scope) : null;
+  const inScope = (path: string) => (given ? given.has(path) : !isContentPath(path) && !left?.(path));
   const tally = new ChangeTally('restore', deadline);
   /** Each file of the scope the version and the head hold differently: its side at the version (`from`) and at the head (`to`). */
   const differ = new Map<string, ConfigFileChange>();
@@ -1050,8 +1077,11 @@ export async function restoreConfig(
   if (scope) {
     // A given path the diff does not name holds the same entry at both: one stat at the head says whether that is a file (never a listing of the tree).
     const unnamed = scope.filter((path) => !differ.has(path));
-    const atHead = await mapWithConcurrency(unnamed, READ_CONCURRENCY, (path) => configFileExistsAt(cv, path, head, tally.signal));
-    const missing = unnamed.filter((_, i) => !atHead[i]);
+    // A path the caller may not read is never looked up: it answers as missing.
+    const asked = unreadable ? unnamed.filter((path) => !unreadable(path)) : unnamed;
+    const atHead = await mapWithConcurrency(asked, READ_CONCURRENCY, (path) => configFileExistsAt(cv, path, head, tally.signal));
+    const held = new Set(asked.filter((_, i) => atHead[i]));
+    const missing = unnamed.filter((path) => !held.has(path));
     if (missing.length) return refusal(400, CONFIG_PATH_NOT_FOUND_CODE, `Neither ${request.version} nor the head holds a file at these paths.`, { paths: missing });
   }
   const tooLarge = await withinChangeBounds(async () => {
@@ -1081,8 +1111,8 @@ export async function restoreConfig(
   if (tally.writes.size === 0 && tally.removes.length === 0) return headAnswer(cv, project.projectId, head, deadline);
   const change = textChange(tally.writes, tally.removes, head, withCallerMessage(restoreMessage(scope, request.version), request.message));
   if ('ok' in change) return change;
-  const guard: ConfigChangeGuard = scope ? { paths: scope } : { all: true, ...(hidden ? { except: hidden } : {}) };
-  return writeChange(writer, project, change, guard, deadline);
+  const guard: ConfigChangeGuard = scope ? { paths: scope } : { all: true, ...(left ? { except: left } : {}) };
+  return withoutUnreadable(await writeChange(writer, project, change, guard, deadline), unreadable, head);
 }
 
 /**
@@ -1130,6 +1160,8 @@ export async function revertConfigVersion(
   const changed = new Set(entry!.paths);
   const hidden = await writer.hiddenAt([id, parent]);
   if (hidden && [...changed].some(hidden)) return hiddenPathRefusal();
+  // `path_access` on: a path the caller may not read goes back too (the write rule decides it), but no conflict names it.
+  const unreadable = writer.readHiddenAt ? await writer.readHiddenAt([id, parent]) : null;
   const tally = new ChangeTally('revert', deadline);
   const conflicts: string[] = [];
   const tooLarge = await withinChangeBounds(async () => {
@@ -1175,12 +1207,14 @@ export async function revertConfigVersion(
   if (tooLarge) return tooLarge;
   if (conflicts.length) {
     sortUtf8(conflicts);
-    return refusal(409, CONFIG_CONFLICT_CODE, `The head changed ${conflicts.join(', ')} after ${id}; nothing was saved. Edit those files instead.`, { files: conflicts });
+    const named = unreadable ? conflicts.filter((path) => !unreadable(path)) : conflicts;
+    if (named.length === 0) return refusal(409, CONFIG_CONFLICT_CODE, `The head changed a file after ${id}; nothing was saved.`, { files: [] });
+    return refusal(409, CONFIG_CONFLICT_CODE, `The head changed ${named.join(', ')} after ${id}; nothing was saved. Edit those files instead.`, { files: named });
   }
   if (tally.writes.size === 0 && tally.removes.length === 0) return headAnswer(cv, project.projectId, head, deadline);
   const change = textChange(tally.writes, tally.removes, head, withCallerMessage(`Revert ${id}`, message));
   if ('ok' in change) return change;
-  return writeChange(writer, project, change, undefined, deadline);
+  return withoutUnreadable(await writeChange(writer, project, change, undefined, deadline), unreadable, head);
 }
 
 /** Thrown reads of an unknown version answer 404; anything else is the caller's to classify. */

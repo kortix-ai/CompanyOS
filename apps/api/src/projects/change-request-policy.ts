@@ -10,6 +10,7 @@
  * branch SERVER-side, never passing through the proxy at all.
  */
 import { normalizeTriggerEntry, parseManifestText } from '@kortix/manifest-schema';
+import { isMap, isScalar, parseDocument } from 'yaml';
 import {
   CAPABILITY_EVENTS,
   capabilitiesSourceNeeds,
@@ -18,6 +19,7 @@ import {
   type TriggerSource,
 } from './events/capability-events';
 import { configPathClass, configReferences, isContentPath } from './config-source/config-paths';
+import { agentFilesFolder } from './agent-files';
 import { describeSecretFindings, type SecretFinding, type SecretScan } from './secret-scan';
 
 // The git proxy reads the capability events through this module
@@ -186,12 +188,48 @@ export const MANIFEST_WRITE_ACTIONS = [
 const SECTION_ACTION = new Map(MANIFEST_SECTION_ACTIONS);
 
 /**
+ * Whether `imports` moves from `before` to `after` only by the one entry
+ * `entry` (the agent folder, `agents/`), added or removed, every other entry
+ * the same and in the same order. An absent key is an empty list.
+ */
+function onlyAgentFolderImport(before: unknown, after: unknown, entry: string): boolean {
+  const list = (value: unknown): unknown[] | null => (value === undefined || value === null ? [] : Array.isArray(value) ? value : null);
+  const [was, now] = [list(before), list(after)];
+  if (!was || !now || Math.abs(was.length - now.length) !== 1) return false;
+  const [longer, shorter] = was.length > now.length ? [was, now] : [now, was];
+  return longer.some((value, i) => value === entry && canonicalJson([...longer.slice(0, i), ...longer.slice(i + 1)]) === canonicalJson(shorter));
+}
+
+/**
  * Which of `MANIFEST_WRITE_ACTIONS` moving the manifest from `baseText` to
  * `headText` needs. Compared on parsed values, so formatting and key order do
  * not count. `null` = no manifest on that side. A side that does not parse
  * needs every one of them: the check fails closed.
+ *
+ * An `imports` change that only adds or removes the exact entry of the agent
+ * folder beside the manifest (`agents/` for `kortix.yaml`; `manifestPath`
+ * names another root) is an agent write, `project.agent.write`: with
+ * `path_access` on, the first agent a writer creates adds it and the last one
+ * it removes drops it (projects/agent-files.ts). The files that entry imports
+ * take their own rights (the `agents` folder, and each section they change).
+ * Any other `imports` change needs `project.settings.write`.
+ *
+ * `ownFile` (Drive-style Access Plan A3.1, `path_access` on): the agents
+ * each side declares in their own file (`agents/<name>.yaml` beside the
+ * manifest, {@link ownFileAgents}). That file's path level decided their
+ * entry, so their `agents.<name>` entry asks no section action here. Every
+ * other entry still does (T4, T5): an agent declared in the root or in
+ * another agent's file, a collection inside an agent file (a smuggled
+ * `connectors:` asks `project.connector.write`), and each root section. The
+ * field actions see every agent: `policy_sets` asks
+ * `project.connector.write`, `environment` asks `project.sandbox.write`.
  */
-export function requiredManifestActions(baseText: string | null, headText: string | null): string[] {
+export function requiredManifestActions(
+  baseText: string | null,
+  headText: string | null,
+  manifestPath?: string | null,
+  ownFile?: { before: ReadonlySet<string>; after: ReadonlySet<string> },
+): string[] {
   const read = (text: string | null): Record<string, unknown> | null => {
     if (text === null || !text.trim()) return {};
     try {
@@ -204,9 +242,18 @@ export function requiredManifestActions(baseText: string | null, headText: strin
   const after = read(headText);
   if (before === null || after === null) return [...MANIFEST_WRITE_ACTIONS];
   const required = new Set<string>();
+  const agentFolderEntry = `${agentFilesFolder(manifestPath || 'kortix.yaml')}/`;
   for (const section of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (section === 'triggers') continue;
+    if (section === 'agents' && ownFile) {
+      if (canonicalJson(withoutAgents(before.agents, ownFile.before)) !== canonicalJson(withoutAgents(after.agents, ownFile.after))) required.add(SECTION_ACTION.get('agents')!);
+      continue;
+    }
     if (canonicalJson(before[section]) === canonicalJson(after[section])) continue;
+    if (section === 'imports' && onlyAgentFolderImport(before.imports, after.imports, agentFolderEntry)) {
+      required.add(SECTION_ACTION.get('agents')!);
+      continue;
+    }
     required.add(SECTION_ACTION.get(section) ?? UNLISTED_SECTION_ACTION);
   }
   if (agentFieldChanged(before.agents, after.agents, 'policy_sets')) required.add('project.connector.write');
@@ -229,6 +276,72 @@ export function requiredManifestActions(baseText: string | null, headText: strin
   }
   for (const key of was.keys()) if (!now.has(key)) required.add('project.trigger.delete');
   return MANIFEST_WRITE_ACTIONS.filter((action) => required.has(action));
+}
+
+/**
+ * The top-level entries of one manifest file's text, for
+ * {@link bytesOutsideSectionsChanged}: the text before the first entry
+ * (`lead`), and each entry's key and bytes. An entry's bytes run from the
+ * comment lines directly above its key (no blank line between) to the next
+ * entry's. Null when the text is no YAML, or no block map at its top: no
+ * byte of it can be told to a section. An empty text, or one of comments
+ * only, has no entry.
+ */
+function topLevelEntries(text: string): { lead: string; entries: Array<{ key: string; text: string }> } | null {
+  const doc = parseDocument(text);
+  if (doc.errors.length > 0) return null;
+  const contents = doc.contents;
+  if (contents === null) return { lead: text, entries: [] };
+  if (!isMap(contents) || contents.flow) return null;
+  const starts: Array<{ key: string; at: number }> = [];
+  for (const pair of contents.items) {
+    if (!isScalar(pair.key) || !pair.key.range) return null;
+    // The key's line, then each comment line directly above it.
+    let at = text.lastIndexOf('\n', pair.key.range[0] - 1) + 1;
+    while (at > 0) {
+      const above = text.lastIndexOf('\n', at - 2) + 1;
+      if (!text.slice(above, at - 1).trimStart().startsWith('#')) break;
+      at = above;
+    }
+    starts.push({ key: String(pair.key.value), at });
+  }
+  const lead = text.slice(0, starts[0]?.at ?? text.length);
+  return { lead, entries: starts.map((s, i) => ({ key: s.key, text: text.slice(s.at, starts[i + 1]?.at ?? text.length) })) };
+}
+
+/**
+ * Whether a change of one manifest file (the root, or a file it imports that
+ * is no agent file) changes bytes that no changed section accounts for
+ * (Drive-style Access Plan AD29, `path_access` on): a comment, a quote or
+ * the formatting of a section whose data does not change, or of the text
+ * before the first section. The bytes of a section whose data changes
+ * (`parseManifestText`, as {@link requiredManifestActions} compares it) are
+ * that section's, and its section action covers them. Trailing whitespace of
+ * a section, and of the text before it, does not count. A side that is no
+ * block map (`topLevelEntries`) or does not parse: any byte change counts. No
+ * text (null): an empty file.
+ */
+export function bytesOutsideSectionsChanged(baseText: string | null, headText: string | null): boolean {
+  const before = baseText ?? '';
+  const after = headText ?? '';
+  if (before === after) return false;
+  const was = topLevelEntries(before);
+  const now = topLevelEntries(after);
+  const data = (text: string): Record<string, unknown> | null => {
+    if (!text.trim()) return {};
+    try {
+      return parseManifestText(text);
+    } catch {
+      return null;
+    }
+  };
+  const wasData = data(before);
+  const nowData = data(after);
+  if (!was || !now || !wasData || !nowData) return true;
+  if (was.lead.trimEnd() !== now.lead.trimEnd()) return true;
+  const unchanged = (key: string) => canonicalJson(wasData[key]) === canonicalJson(nowData[key]);
+  const kept = (entries: Array<{ key: string; text: string }>) => entries.filter((e) => unchanged(e.key)).map((e) => [e.key, e.text.trimEnd()]);
+  return JSON.stringify(kept(was.entries)) !== JSON.stringify(kept(now.entries));
 }
 
 /**
@@ -442,6 +555,28 @@ function keysRemoved(before: unknown, after: unknown): boolean {
   };
   const now = keysOf(after);
   return [...keysOf(before)].some((key) => !now.has(key));
+}
+
+/** An `agents` map without the entries `names` names, and absent when none is left; any other shape as it is. */
+function withoutAgents(agents: unknown, names: ReadonlySet<string>): unknown {
+  if (!agents || typeof agents !== 'object' || Array.isArray(agents)) return agents;
+  const left = Object.entries(agents as Record<string, unknown>).filter(([name]) => !names.has(name));
+  return left.length ? Object.fromEntries(left) : undefined;
+}
+
+/**
+ * The agents a merged manifest declares in their own file: an entry of
+ * `agents` whose origin (`origins.agents`, the import resolver's) is
+ * `<agent folder beside the root>/<name>.yaml` or `.yml`. An agent declared
+ * in the root, or in another agent's file, is not one.
+ */
+export function ownFileAgents(origins: Record<string, string> | undefined, manifestPath: string | null | undefined): Set<string> {
+  const folder = `${agentFilesFolder(manifestPath || 'kortix.yaml')}/`;
+  const own = new Set<string>();
+  for (const [name, origin] of Object.entries(origins ?? {})) {
+    if (origin === `${folder}${name}.yaml` || origin === `${folder}${name}.yml`) own.add(name);
+  }
+  return own;
 }
 
 /**

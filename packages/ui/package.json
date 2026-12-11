@@ -232,6 +232,7 @@
     "./inline-meta": "./src/primitives/inline-meta.tsx",
     "./input": "./src/primitives/input.tsx",
     "./input-group": "./src/primitives/input-group.tsx",
+    "./input-otp": "./src/primitives/input-otp.tsx",
     "./internal/account-hub/account-hub-entry": "./src/internal/account-hub/account-hub-entry.tsx",
     "./internal/account-hub/account-hub-location": "./src/internal/account-hub/account-hub-location.tsx",
     "./internal/account-hub/hub-sheet": "./src/internal/account-hub/hub-sheet.tsx",
@@ -374,6 +375,7 @@
     "./internal/stores/session-browser-store": "./src/internal/stores/session-browser-store.ts",
     "./internal/stores/session-switch-store": "./src/internal/stores/session-switch-store.ts",
     "./internal/stores/settings-panel-store": "./src/internal/stores/settings-panel-store.ts",
+    "./internal/stores/sidebar-nav-store": "./src/internal/stores/sidebar-nav-store.ts",
     "./internal/stores/sound-store": "./src/internal/stores/sound-store.ts",
     "./internal/stores/subscription-store": "./src/internal/stores/subscription-store.tsx",
     "./internal/stores/tab-store": "./src/internal/stores/tab-store.ts",
@@ -1421,6 +1423,10 @@
         "types": "./dist/primitives/input-group.d.ts",
         "import": "./dist/primitives/input-group.js"
       },
+      "./input-otp": {
+        "types": "./dist/primitives/input-otp.d.ts",
+        "import": "./dist/primitives/input-otp.js"
+      },
       "./internal/account-hub/account-hub-entry": {
         "types": "./dist/internal/account-hub/account-hub-entry.d.ts",
         "import": "./dist/internal/account-hub/account-hub-entry.js"
@@ -1988,6 +1994,10 @@
       "./internal/stores/settings-panel-store": {
         "types": "./dist/internal/stores/settings-panel-store.d.ts",
         "import": "./dist/internal/stores/settings-panel-store.js"
+      },
+      "./internal/stores/sidebar-nav-store": {
+        "types": "./dist/internal/stores/sidebar-nav-store.d.ts",
+        "import": "./dist/internal/stores/sidebar-nav-store.js"
       },
       "./internal/stores/sound-store": {
         "types": "./dist/internal/stores/sound-store.d.ts",
@@ -2920,6 +2930,7 @@
     "frimousse": "^0.3.0",
     "heic-to": "1.6.7",
     "i18next": "^26.3.6",
+    "input-otp": "1.5.0",
     "jszip": "^3.10.1",
     "katex": "^0.18.7",
     "maplibre-gl": "6.12.0",

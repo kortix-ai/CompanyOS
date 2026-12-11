@@ -51,6 +51,9 @@ let artifacts: Artifact[] = [];
 let artifactsFlag = true;
 /** The `library` flag: on, one Library row; off, an Apps row and an Artifacts row. */
 let libraryFlag = true;
+/** `kortix_bot`: on, the plain sidebar lists the Bots under its Bots row. */
+let botFlag = false;
+let bots: Array<{ bot_id: string; name: string; builtin?: boolean; archived_at?: string | null; access: { use: boolean; configure: boolean; share: boolean } }> = [];
 let allowed = new Set<string>();
 // App read and artifact read are separate rights: either list can be refused (403) while the other loads.
 type Read = 'ok' | 'loading' | 'denied';
@@ -69,9 +72,11 @@ mock.module('@kortix/sdk/react', () => ({
   useProjectApps: () => query(appRead, apps),
   useArtifacts: (projectId: string | null) => (projectId ? query(artifactRead, artifacts) : query('ok', undefined)),
   useFeatureFlag: (_projectId: string, key: string) => ({
-    enabled: (key === 'artifacts' && artifactsFlag) || (key === 'library' && libraryFlag),
+    enabled: (key === 'artifacts' && artifactsFlag) || (key === 'library' && libraryFlag) || (key === 'kortix_bot' && botFlag),
     isLoading: false,
   }),
+  useBots: (projectId: string | null) => (projectId ? query('ok', bots) : query('ok', undefined)),
+  usePrefetchBot: () => () => {},
 }));
 const realCan = await import('../../internal/lib/use-project-can');
 mock.module('../../internal/lib/use-project-can', () => ({
@@ -102,6 +107,8 @@ afterEach(async () => {
   allowed = new Set();
   appRead = 'ok';
   artifactRead = 'ok';
+  botFlag = false;
+  bots = [];
 });
 
 async function mountNav() {
@@ -293,4 +300,28 @@ test('the rail panel shows loading rows while either list is still on its way, t
     '/workspaces/p1/apps?app=app-1',
     '/workspaces/p1/artifacts/art-1',
   ]);
+});
+
+test('kortix_bot on: the plain sidebar lists each Bot under the Bots row, after the fixed rows', async () => {
+  botFlag = true;
+  const access = { use: true, configure: true, share: true };
+  bots = [
+    { bot_id: 'kortix', name: 'My Kortix', builtin: true, access },
+    { bot_id: 'scout', name: 'Scout', access },
+    { bot_id: 'gone', name: 'Gone', archived_at: '2026-12-01T00:00:00.000Z', access },
+  ];
+  artifacts = [doc];
+  const host = await mountNav();
+  const hrefs = Array.from(host.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
+  // The Bots row, then one row per live Bot (an archived one is not drawn), after the Library row.
+  expect(hrefs.slice(-3)).toEqual(['/workspaces/p1/bot', '/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout']);
+  expect(host.querySelector('a[href="/workspaces/p1/bot/scout"]')?.textContent).toContain('Scout');
+  expect(host.querySelector('[aria-busy]')).toBeNull();
+});
+
+test('kortix_bot off: no Bots row and no spinner', async () => {
+  bots = [{ bot_id: 'scout', name: 'Scout', access: { use: true, configure: true, share: true } }];
+  const host = await mountNav();
+  expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
+  expect(host.querySelector('[aria-busy]')).toBeNull();
 });

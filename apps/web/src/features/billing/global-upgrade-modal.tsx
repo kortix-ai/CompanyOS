@@ -591,8 +591,8 @@ function CreditTopUpModal({
           // Who is looking decides the view (member, payment failed, slider).
           // Hold one neutral block at the slider's height until the state says.
           <div className="space-y-6 px-6 pb-6" aria-hidden>
-            <Skeleton className="h-28 w-full rounded-md" />
-            <Skeleton className="h-10 w-full rounded-md" />
+            <Skeleton className="h-28 w-full rounded-lg" />
+            <Skeleton className="h-10 w-full rounded-lg" />
           </div>
         ) : isMember ? (
           <MemberBlockedView onCopyLink={() => reportClick('copy_owner_link')} />
@@ -634,10 +634,10 @@ function CreditTopUpModal({
                 state={accountState}
                 variant={leadWithTopUp ? 'ladder' : 'card'}
                 onAction={(kind, monthlyUsd) => reportClick(kind, { amount_usd: monthlyUsd })}
-                className={leadWithTopUp ? undefined : 'bg-popover rounded-md border'}
+                className={leadWithTopUp ? undefined : 'bg-popover rounded-lg border'}
               />
             ) : (
-              <Skeleton className="h-40 w-full rounded-md" />
+              <Skeleton className="h-40 w-full rounded-lg" />
             )}
             {autoTopupRetired ? (
               <p className="text-muted-foreground text-center text-xs text-balance">
@@ -655,7 +655,6 @@ function CreditTopUpModal({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               className="text-muted-foreground hover:text-foreground gap-1.5"
               disabled={createPortal.isPending}
               onClick={() => openPortal('portal')}
@@ -688,7 +687,7 @@ function PaymentFailedView({
   const t = useTranslations('billing.credits.modal');
   return (
     <div className="space-y-4 px-6 pb-6" data-testid="billing-payment-failed">
-      <div className="bg-popover flex items-start gap-3 rounded-md border px-4 py-3">
+      <div className="bg-popover flex items-start gap-3 rounded-lg border px-4 py-3">
         <span aria-hidden className="bg-kortix-red mt-2 size-1.5 shrink-0 rounded-full" />
         <p className="text-foreground text-sm">{t('paymentFailedHint')}</p>
       </div>
@@ -761,10 +760,10 @@ function MemberBlockedView({ onCopyLink }: { onCopyLink: () => void }) {
     <div className="space-y-4 px-6 pb-6" data-testid="topup-ask-owner">
       {members.isPending && accountId ? (
         <div className="space-y-1.5" aria-hidden>
-          <Skeleton className="h-10 w-full rounded-md" />
+          <Skeleton className="h-10 w-full rounded-lg" />
         </div>
       ) : owners.length > 0 ? (
-        <ul className="bg-popover divide-y rounded-md border">
+        <ul className="bg-popover divide-y rounded-lg border">
           {owners.slice(0, 3).map((owner) => (
             <li key={owner.user_id} className="flex items-center gap-2.5 px-3 py-2">
               <UserAvatar email={owner.email!} size="sm" colorKey={owner.user_id} />

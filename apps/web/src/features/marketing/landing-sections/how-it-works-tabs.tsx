@@ -110,7 +110,7 @@ export function HowItWorksTabs() {
                   aria-selected={i === selected}
                   tabIndex={i === selected ? 0 : -1}
                   onClick={() => setSelected(i)}
-                  className="outline-ring duration-moderate w-full rounded-sm text-left opacity-50 transition-opacity ease-out hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-4 aria-selected:opacity-100"
+                  className="outline-ring duration-moderate w-full rounded-md text-left opacity-50 transition-opacity ease-out hover:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-4 aria-selected:opacity-100"
                 >
                   <h3 className="text-foreground text-base font-medium text-pretty">
                     {item.title}
@@ -136,7 +136,7 @@ export function HowItWorksTabs() {
               className={
                 tab.bare
                   ? 'relative flex h-96 w-full min-w-0 flex-col xl:h-112'
-                  : 'bg-background flex h-96 w-full min-w-0 flex-col overflow-hidden rounded-lg border xl:h-112'
+                  : 'bg-background flex h-96 w-full min-w-0 flex-col overflow-hidden rounded-xl border xl:h-112'
               }
             >
               {tab.panel()}

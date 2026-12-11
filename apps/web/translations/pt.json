@@ -1416,6 +1416,10 @@
           "name": "Ciclo de vida das solicitações de alteração",
           "description": "A Kortix recusa uma solicitação de alteração de um agente quando o kortix.yaml dela não é válido ou o branch dela entra em conflito com o branch base. Uma sessão de agente mantém uma única solicitação de alteração aberta: abri-la de novo a atualiza, e a Kortix a fecha após 7 dias sem atividade. A Kortix ativa, um espaço de trabalho por vez."
         },
+        "path_access": {
+          "name": "Acesso estilo Drive",
+          "description": "Pessoas, equipes e agentes recebem leitura, escrita ou gestão em arquivos e pastas específicos da configuração e dos Arquivos deste workspace, como no Google Drive. Requer o volume de configuração. A Kortix ativa, um workspace por vez."
+        },
         "agent_rail": {
           "name": "Barra de agentes",
           "description": "No desktop, a barra lista o espaço de trabalho, My Kortix e os agentes principais, as páginas compartilhadas (Revisão, Todas as sessões, Drive, Apps, Metas) e Personalizar. Um agente abre sua própria barra lateral: Nova sessão, logo abaixo suas configurações (Instruções, Gatilhos, Conectores, Habilidades, Mais) e suas sessões."
@@ -1684,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Personalizar barra lateral",
+    "customizeSidebarDescription": "Arraste os itens entre os dois grupos.",
+    "resetSidebar": "Restaurar padrão",
+    "reorderItem": "Reordenar {name}",
+    "reorderHint": "Arraste para reordenar. Ou use as setas para cima e para baixo; passar de «Mais» oculta o item da barra lateral.",
+    "reorderAnnouncement": "{name}: {group}, posição {position} de {total}",
+    "more": "Mais",
+    "inSidebar": "Barra lateral",
+    "underMore": "Mais",
+    "sidebarEmpty": "Arraste um item para cá para mostrá-lo na barra lateral.",
+    "moreEmpty": "Arraste um item para cá para movê-lo para Mais.",
+    "moreCaption": "Os itens em Mais abrem pelo menu Mais, abaixo da navegação.",
     "goals": "Objetivos",
     "evals": "Evals",
     "referAndEarn": "Indicar e Ganhar",
@@ -3334,7 +3350,7 @@
       "oneMoment": "Aguarde um momento…",
       "useDifferentEmail": "Usar outro e-mail",
       "usePasswordInstead": "Usar senha",
-      "emailLinkInstead": "Enviar-me um código",
+      "emailLinkInstead": "Enviar-me um link",
       "forgotPassword": "Esqueceu a senha?",
       "automaticAccount": "Entre ou crie uma conta.",
       "sso": {
@@ -3348,10 +3364,10 @@
       },
       "link": {
         "title": "Verifique seu e-mail",
-        "description": "Digite o código enviado para <address>{email}</address>.",
+        "description": "Abra o link enviado para <address>{email}</address>.",
         "confirmDescription": "Confirme o e-mail enviado para <address>{email}</address> para continuar.",
-        "unknownDescription": "Digite o código enviado para <address>{email}</address>.",
-        "closedDescription": "Se <address>{email}</address> tiver uma conta, um código está a caminho.",
+        "unknownDescription": "Abra o link enviado para <address>{email}</address>.",
+        "closedDescription": "Se <address>{email}</address> tiver uma conta, um link de login está a caminho.",
         "resendIn": "Reenviar em {seconds} s",
         "resend": "Reenviar"
       },
@@ -3377,8 +3393,7 @@
         "ssoRequired": "Sua organização exige login único. Continue com SSO.",
         "incorrectPassword": "Senha incorreta.",
         "existingAccountWrongPassword": "Este e-mail já tem uma conta. Digite a senha.",
-        "confirmAccount": "Verifique seu e-mail para confirmar sua conta",
-        "invalidCode": "Código inválido ou expirado"
+        "confirmAccount": "Verifique seu e-mail para confirmar sua conta"
       },
       "or": "ou"
     },
@@ -3404,7 +3419,7 @@
       },
       "success": {
         "title": "Senha atualizada",
-        "description": "Agora você pode entrar com sua nova senha.",
+        "description": "Agora você pode entrar com sua nova senha. Seus outros dispositivos, logins da CLI e apps conectados foram desconectados.",
         "signIn": "Ir para o login"
       },
       "form": {
@@ -3441,6 +3456,12 @@
       "description": "Continue para concluir. Esta etapa impede que scanners de segurança de e-mail usem seu link antes de você.",
       "continue": "Continuar",
       "continuing": "Continuando…",
+      "desktop": {
+        "title": "Continue no app Kortix",
+        "description": "Você pediu este link no app Kortix para desktop. Abra o app para concluir lá.",
+        "open": "Abrir o app Kortix",
+        "inBrowser": "Continuar neste navegador"
+      },
       "invalid": {
         "title": "Este link está incompleto",
         "description": "Solicite um novo e-mail na página de login."
@@ -23903,7 +23924,7 @@
     "viewFolderAccess": "Ver acesso",
     "myDrive": "My drive",
     "allFiles": "All files",
-    "drivesSection": "Drives",
+    "users": "Usuários",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",
     "adminSection": "Admin",
@@ -28841,6 +28862,7 @@
     "sortActivity": "Última atividade",
     "sortName": "Nome",
     "sortCreated": "Data de criação",
+    "scopeAll": "Todos",
     "yourSpaces": "Seus espaços",
     "sharedWithYou": "Compartilhados com você",
     "sharedShort": "Compartilhado",
@@ -29204,14 +29226,14 @@
     "botLoadFailed": "Não foi possível carregar este bot",
     "botLoadFailedDescription": "O bot continua trabalhando em segundo plano.",
     "notFoundTitle": "Este bot não existe mais",
-    "notFoundDescription": "Alguém o arquivou, ou você não pode usá-lo.",
+    "notFoundDescription": "Foi removido ou você não pode usá-lo.",
     "backToBots": "Voltar aos bots",
     "tryAgain": "Tentar novamente",
     "archivedGroup": "Arquivados",
     "needsYouCount": "{count, plural, one {# item precisa de você} other {# itens precisam de você}}",
     "status": {
       "working": "Trabalhando",
-      "waiting": "Aguardando você",
+      "waiting": "Precisa de você",
       "archived": "Arquivado"
     },
     "create": {
@@ -29258,10 +29280,8 @@
       "placeholder": "Mensagem para {name}",
       "openFailed": "Não foi possível abrir o chat",
       "openFailedDescription": "O bot mantém seu trabalho e sua memória.",
-      "archivedTitle": "Este bot está arquivado",
-      "archivedDescription": "Desarquive-o em Configurações para conversar de novo.",
       "startFailed": "Não foi possível iniciar o bot",
-      "viewWork": "Ver o trabalho",
+      "viewWork": "Ver tarefas",
       "newMessages": "Novas mensagens",
       "earlier": "Mostrar mensagens anteriores",
       "today": "Hoje {time}",
@@ -29289,20 +29309,18 @@
       "replyFailed": "A resposta falhou.",
       "notSent": "Não enviado",
       "retry": "Tentar de novo",
-      "archivedLine": "Este bot está arquivado.",
+      "reattachToRetry": "Anexe o arquivo de novo para tentar outra vez",
       "noAccessLine": "Você não pode mais conversar com este bot.",
-      "unarchive": "Desarquivar",
-      "unarchiveFailed": "Não foi possível desarquivar o bot",
-      "rememberThis": "Lembrar isto",
-      "rememberedShared": "Salvo na memória compartilhada. Todos que usam {name} veem.",
-      "rememberedMine": "Salvo na sua memória. Só você vê.",
-      "rememberFailed": "Não foi possível salvar na memória",
       "sendFailed": "Não foi possível enviar a mensagem",
       "reply": "Responder",
       "replyingTo": "Respondendo a {name}",
       "replyingToYourself": "Respondendo a você mesmo",
       "cancelReply": "Cancelar resposta",
-      "earlierFailed": "Não foi possível carregar as mensagens anteriores."
+      "earlierFailed": "Não foi possível carregar as mensagens anteriores.",
+      "dismissFailed": "Não foi possível dispensar a pergunta. Tente novamente.",
+      "waitsElsewhere": "{count, plural, one {# pedido aguarda fora desta conversa} other {# pedidos aguardam fora desta conversa}}",
+      "openAsk": "Abrir",
+      "votedWaiting": "{count, plural, one {Votou em # pergunta · aguardando os outros} other {Votou em # perguntas · aguardando os outros}}"
     },
     "panel": {
       "label": "Detalhes de {name}",
@@ -29318,7 +29336,7 @@
     },
     "tabs": {
       "needsYou": "Precisa de você",
-      "work": "Trabalho",
+      "work": "Tarefas",
       "settings": "Configurações",
       "media": "Mídia",
       "apps": "Apps"
@@ -29456,7 +29474,8 @@
       "loadFailed": "Não foi possível carregar os bots",
       "archived": "Arquivados",
       "allBots": "Todos os bots",
-      "moreOptions": "Mais opções",
+      "showBots": "Mostrar bots",
+      "hideBots": "Ocultar bots",
       "showArchived": "Mostrar arquivados"
     },
     "home": {
@@ -29480,10 +29499,10 @@
       "textFromPhone": "Escreva pelo telefone"
     },
     "work": {
-      "emptyTitle": "Nenhum trabalho ainda",
-      "emptyDescription": "As execuções aparecem aqui quando {name} começa a trabalhar.",
-      "loadFailed": "O trabalho não carregou",
-      "untitled": "Execução sem título",
+      "emptyTitle": "Nenhuma tarefa ainda",
+      "emptyDescription": "As tarefas aparecem aqui quando {name} inicia uma.",
+      "loadFailed": "Não foi possível carregar as tarefas",
+      "untitled": "Tarefa sem título",
       "group": {
         "running": "Em execução",
         "needs": "Precisa de você",
@@ -29535,6 +29554,7 @@
       "navApps": "Apps",
       "navMemory": "Memória",
       "instructions": "Instruções",
+      "instructionsUnavailable": "Não foi possível ler o arquivo de instruções. Tente novamente mais tarde.",
       "editName": "Renomear",
       "editDescription": "Editar descrição",
       "addDescription": "Adicionar uma descrição",
@@ -29735,17 +29755,20 @@
   },
   "signupTrial": {
     "startedTitle": "Seu teste grátis começou",
-    "startedDescription": "Abrindo seu primeiro chat com o Kortix.",
+    "startedDescription": "Seu workspace está pronto. Digite seu primeiro prompt.",
     "pendingTitle": "Seu teste ainda está sendo configurado",
-    "pendingDescription": "Isso pode levar um minuto. Tente de novo para abrir seu primeiro chat.",
+    "pendingDescription": "Isso pode levar um minuto. Tente novamente.",
     "canceledTitle": "Seu teste não começou",
     "canceledDescription": "Nada foi cobrado. Comece o teste grátis de 7 dias quando quiser.",
     "startAction": "Começar teste grátis",
     "retryAction": "Tentar de novo",
-    "onboardingFailed": "Não foi possível abrir seu primeiro chat. Comece um pela barra lateral.",
     "offerTitle": "Comece seu teste grátis de {days} dias",
     "offerDescription": "Receba {credits} créditos e modelos gerenciados. É necessário um cartão. Nenhuma cobrança hoje; depois de {days} dias, {price} por mês até você cancelar.",
-    "offerFailed": "Não foi possível abrir o pagamento do teste. Tente novamente."
+    "offerFailed": "Não foi possível abrir o pagamento do teste. Tente novamente.",
+    "setupTitle": "Configurando seu workspace",
+    "setupDescription": "Seu teste de 7 dias começou. Isso leva alguns segundos.",
+    "setupFailedTitle": "Seu workspace ainda não está pronto",
+    "setupFailedDescription": "Seu teste está ativo e nada foi perdido. Tente novamente para concluir a configuração."
   },
   "connectorRulesDraft": {
     "unsaved": "Não salvo",
@@ -29962,5 +29985,149 @@
     "phoneNumbers": "Números de telefone",
     "emailInboxes": "Caixas de email",
     "chatThreads": "Conversas de chat"
+  },
+  "bots": {
+    "nav": {
+      "title": "Bots",
+      "you": "Você: {text}",
+      "unread": "Não lido",
+      "working": "Trabalhando",
+      "needsYou": "Precisa de você",
+      "resolvedToday": "Resolvido hoje",
+      "sessions": "Tarefas",
+      "workingFor": "Trabalhando · {duration}",
+      "minutes": "{minutes} min",
+      "hours": "{hours} h {minutes} min",
+      "done": "Concluído",
+      "failed": "Falhou",
+      "progress": "{done} de {total}",
+      "showAll": "Mostrar todos ({count})",
+      "showLess": "Mostrar menos",
+      "untitledTask": "Tarefa sem título",
+      "loadFailed": "Não foi possível carregar",
+      "partial": "Alguns itens não foram carregados"
+    },
+    "home": {
+      "title": "Todos os bots",
+      "tabs": "Grupos de bots",
+      "personal": "Pessoais",
+      "team": "Equipe",
+      "createBot": "Novo bot",
+      "needsYou": "Precisa de você",
+      "sessions": "Tarefas",
+      "emptyPersonalTitle": "Ainda não há bots pessoais",
+      "emptyPersonalDescription": "Crie um bot que só você pode usar.",
+      "emptyTeamTitle": "Ainda não há bots da equipe",
+      "emptyTeamDescription": "Os bots compartilhados com o workspace aparecem aqui.",
+      "activityLoadFailed": "Não foi possível carregar Precisa de você e Tarefas"
+    },
+    "create": {
+      "nameTaken": "Outro bot ou agente já tem este nome. Escolha outro.",
+      "personal": "Só você",
+      "team": "Todos no workspace"
+    },
+    "page": {
+      "needsYou": {
+        "label": "Precisa de você",
+        "loadFailed": "“Precisa de você” não carregou",
+        "empty": "Nada precisa de você",
+        "kind": {
+          "question": "Pergunta",
+          "permission": "Permissão",
+          "approval": "Aprovação",
+          "access": "Acesso",
+          "review": "Revisão",
+          "change_request": "Pedido de alteração",
+          "goal": "Meta"
+        }
+      },
+      "files": {
+        "tab": "Pasta",
+        "label": "Arquivos do bot",
+        "off": "A pasta de {name} está desligada. Ligue-a nas configurações dele.",
+        "loadFailed": "Os arquivos não carregaram",
+        "empty": "{name} ainda não salvou nenhum arquivo.",
+        "open": "Abrir em Arquivos",
+        "openAll": "Abrir todos os {count} em Arquivos"
+      }
+    },
+    "modal": {
+      "saveFailed": "Não foi possível salvar o bot",
+      "color": "Cor",
+      "colorHint": "A cor dele em seletores e listas.",
+      "colorNone": "Sem cor",
+      "colorCustom": "Cor personalizada",
+      "colors": {
+        "blue": "Azul",
+        "green": "Verde",
+        "yellow": "Amarelo",
+        "orange": "Laranja",
+        "red": "Vermelho",
+        "purple": "Roxo"
+      },
+      "model": "Modelo",
+      "modelDefault": "Padrão do workspace",
+      "modelDefaultHint": "Segue o padrão do workspace",
+      "modelPinned": "Fixado para este bot",
+      "modelUseDefault": "Usar padrão",
+      "builtinNote": "A Kortix gerencia as instruções e o modelo de {name}.",
+      "nav": {
+        "access": "Acesso",
+        "capabilities": "Capacidades"
+      },
+      "subtitle": {
+        "access": "Quem pode usar {name}. Cada pessoa tem o próprio chat.",
+        "apps": "Os apps que {name} pode usar em toda sessão.",
+        "capabilities": "O que {name} pode usar além dos apps. Cada uma também precisa da configuração do workspace."
+      },
+      "advanced": {
+        "title": "Todas as configurações do agente",
+        "hint": "Skills, ferramentas, segredos e gatilhos de {name}.",
+        "open": "Abrir"
+      },
+      "access": {
+        "personalTitle": "Pessoal",
+        "personalHint": "{name} não está compartilhado com o espaço de trabalho. Só as pessoas com acesso podem usá-lo, cada uma no seu próprio chat.",
+        "shareWithWorkspace": "Compartilhar com o workspace",
+        "shareTitle": "Compartilhar {name} com o workspace?",
+        "shareDescription": "Todos no workspace podem usar {name}, cada um no próprio chat. Ele vira um bot do time.",
+        "share": "Compartilhar",
+        "shared": "{name} agora é um bot do time",
+        "shareFailed": "Não foi possível compartilhar o bot",
+        "teamTitle": "Bot do time",
+        "teamHint": "Quem tem acesso a {name} pode usá-lo, cada um no próprio chat.",
+        "ownedHint": "{name} é seu. Quem tem acesso a {name} pode usá-lo, cada um no próprio chat.",
+        "manage": "Gerenciar acesso"
+      },
+      "drive": {
+        "folder": "Pasta própria",
+        "folderHint": "Os arquivos e notas dele. As sessões dele a veem em /drives/agent.",
+        "pathHint": "Onde a pasta fica no Drive",
+        "open": "Abrir pasta",
+        "failed": "Não foi possível alterar a configuração da pasta"
+      },
+      "capabilities": {
+        "noneAvailable": "Nenhuma capacidade está ligada neste workspace. Ligue-as nas configurações do workspace.",
+        "failed": "Não foi possível alterar as capacidades",
+        "followsWorkspace": "Segue as configurações do workspace até você mudar uma chave aqui.",
+        "vault": {
+          "title": "Cofre",
+          "hint": "Guarda e usa as próprias senhas e chaves."
+        },
+        "payments": {
+          "title": "Pagamentos",
+          "hint": "Paga com um cartão que alguém compartilhou com ele."
+        },
+        "browser": {
+          "title": "Navegador",
+          "hint": "Entra e trabalha em um navegador na nuvem."
+        }
+      },
+      "apps": {
+        "readOnly": "Só quem pode editar agentes muda os apps de um bot.",
+        "allNote": "Apps conectados depois também ficam ligados para {name}.",
+        "listNote": "Apps conectados depois ficam desligados para {name} até você ligá-los."
+      }
+    }
   }
 }

@@ -194,7 +194,7 @@ export function AgentPage({
   }
 
   const retry = (
-    <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>
+    <Button variant="outline" onClick={() => void detailQuery.refetch()}>
       {tI18nComplete.raw('text942087cc2d41')}
     </Button>
   );
@@ -247,7 +247,7 @@ export function AgentPage({
             </span>
           }
           action={
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline">
               <Link href={capabilityTabHref(projectId, 'agent')}>{t('allAgents')}</Link>
             </Button>
           }
@@ -266,7 +266,7 @@ export function AgentPage({
           title={t('configLoadError', { name: agentDisplayName(agent.name, agent.title) })}
           description={<ErrorDetails error={configQuery.error} />}
           action={
-            <Button variant="outline" size="sm" onClick={() => void configQuery.refetch()}>
+            <Button variant="outline" onClick={() => void configQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -534,6 +534,8 @@ function RailLayout({ rail, children }: { rail: ReactNode; children: ReactNode }
  * on THIS agent through the sidebar's New session hook. A subagent is called
  * by other agents, never picked for a session, so its button is disabled with
  * the reason. Below `sm` Start session is an icon button.
+ * Every control is the header row's 33px and `secondary`, as on every admin
+ * page header: text buttons take no size, icon buttons `size="icon"`.
  */
 function AgentActions({
   projectId,
@@ -563,7 +565,7 @@ function AgentActions({
   const start = (
     <>
       <Button
-        size="sm"
+        variant="secondary"
         disabled={startBlocked !== null}
         onClick={() => startSession({ create: { agent_name: agent.name } })}
         className="hidden sm:inline-flex"
@@ -572,7 +574,8 @@ function AgentActions({
         {startLabel}
       </Button>
       <Button
-        size="icon-sm"
+        variant="secondary"
+        size="icon"
         aria-label={startLabel}
         disabled={startBlocked !== null}
         onClick={() => startSession({ create: { agent_name: agent.name } })}
@@ -598,7 +601,7 @@ function AgentActions({
       {canWrite ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label={tI18nComplete.raw('textf8d46c2570e7')}>
+            <Button variant="secondary" size="icon" aria-label={tI18nComplete.raw('textf8d46c2570e7')}>
               <DotsThreeIcon className="size-4" />
             </Button>
           </DropdownMenuTrigger>

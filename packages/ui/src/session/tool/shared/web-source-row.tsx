@@ -11,11 +11,11 @@ import { cn } from '../../../lib/utils';
  * Unsafe/relative URLs render as a plain row instead of a link — never an href
  * we can't vouch for.
  *
- * Radius is 4px, not a token: the row sits inside a `rounded-md` (8px) card
+ * Radius is 4px, not a token: the row sits inside a `rounded-lg` (8px) card
  * with `p-1` (4px), and concentric radius wants inner = outer − padding.
- * `rounded-sm` is 6px here, which would bulge against the card's corner.
+ * `rounded-md` is 6px here, which would bulge against the card's corner.
  */
-const ROW_CLASS = 'flex items-center gap-2.5 rounded-sm px-2 py-2';
+const ROW_CLASS = 'flex items-center gap-2.5 rounded-md px-2 py-2';
 
 export function WebSourceRow({ url, title }: { url: string; title: string }) {
   const safe = safeHttpUrl(url);

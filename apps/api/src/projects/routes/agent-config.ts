@@ -40,7 +40,8 @@ import { builtinAgentConfigView, builtinAgentWriteRefusal, enabledBuiltinAgentKe
 import { changedPolicySet } from '../../iam/agent-grant-ceiling';
 import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
 import { isRepoFileNotFoundError } from '../git';
-import { configReaderAt, rethrowConfigVolumeUnavailable, type ConfigRefReader } from '../config-source';
+import { configReaderAt, configReferences, rethrowConfigVolumeUnavailable, type ConfigRefReader } from '../config-source';
+import { promptFileStillNeeded } from '../agent-files';
 import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../git/branches';
 import { isRemotePushPolicyRejection } from '../git/mirror';
 import {
@@ -68,6 +69,8 @@ import { MANIFEST_FILENAME, manifestWrites } from '../triggers';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 import { metadataMerge, projectsView, updateProjectRows } from '../../workspaces/rows';
+import { agentTreePath } from '../../iam/path-access';
+import { assertConfigWriteGate } from '../lib/config-write-gate';
 
 // A grant set on the wire: an allowlist, or the "all"/"none" sentinels. The
 // deep per-entry validation (grantable kortix_permissions actions, etc.) happens in
@@ -318,7 +321,7 @@ export function registerAgentConfigRoutes(): void {
 
       // An agent outside the caller's agent scope answers as an undeclared one,
       // and the declared list leaves it out (the file routes' rule).
-      const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId });
+      const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row });
       if (!builtinKey && hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
 
       const read = readAgentBlockV2(manifest, agentName);
@@ -539,13 +542,8 @@ export function registerAgentConfigRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
-      await assertProjectCapability(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
-      );
+      // `project.agent.write`; with `path_access` on, read on the agent's file (the save decides: config-write-gate.ts).
+      await assertConfigWriteGate(c, loaded, 'agent', () => [agentTreePath(agentName)]);
 
       const parsed = AgentBlockSchema.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) {
@@ -639,7 +637,8 @@ export function registerAgentConfigRoutes(): void {
       }
 
       // The caller's file scope: the head config and the commit this manifest was read at, as the agent name check above reads.
-      const fileScope = promptFileScope({ actor: loaded.actor, projectId, row: loaded.row }, manifest.commit ?? loaded.row.defaultBranch);
+      // A write: a config grant opens a prompt file the scope hides only at write or above.
+      const fileScope = promptFileScope({ actor: loaded.actor, projectId, row: loaded.row, need: 'write' }, manifest.commit ?? loaded.row.defaultBranch);
       // Behavior, grants and prompt are one YAML block plus its prompt file.
       const edit = await prepareAgentConfigV3(
         loaded.row,
@@ -649,10 +648,11 @@ export function registerAgentConfigRoutes(): void {
         fileScope,
       );
       if (!edit.ok) return c.json(edit.body, edit.status);
-      // A prompt file the caller's file scope hides (a closed agent's) is not written: the answer of `PUT files/content` there.
-      const promptPath = edit.extraWrite?.path;
-      if (promptPath && (await fileScope())?.isDenied(promptPath)) {
-        return c.json({ error: 'File not found' }, 404);
+      // A prompt file the caller's file scope hides (a closed agent's) is not written or removed: the answer of `PUT files/content` there.
+      for (const promptPath of [edit.extraWrite?.path, edit.promptRemove]) {
+        if (promptPath && (await fileScope())?.isDenied(promptPath)) {
+          return c.json({ error: 'File not found' }, 404);
+        }
       }
 
       // `policy_sets: {}` clears the agent's sets: write no key at all.
@@ -719,7 +719,8 @@ export function registerAgentConfigRoutes(): void {
       const writes = manifestWrites(manifest, manifestPath);
       // The edited prompt file wins over its healed copy (a legacy manifest's first write).
       const files = [...writes.files.filter((file) => file.path !== edit.extraWrite?.path), ...(edit.extraWrite ? [edit.extraWrite] : [])];
-      const message = edit.extraWrite
+      if (edit.promptRemove && !writes.deletes.includes(edit.promptRemove)) writes.deletes.push(edit.promptRemove);
+      const message = edit.extraWrite || edit.promptRemove
         ? `chore: update agent ${agentName} + prompt`
         : `chore: update agent ${agentName} governance`;
 
@@ -792,6 +793,8 @@ type AgentConfigEdit =
       ok: true;
       raw: Record<string, unknown>;
       extraWrite: { path: string; content: string } | null;
+      /** The prompt file whose prompt went inline (`ParsedManifest.agentFiles`): removed unless anything else names it. */
+      promptRemove: string | null;
       responseBlock: (manifest: ManifestForEdit) => object;
     }
   | { ok: false; status: 400 | 502; body: { error: string; code?: string; issues?: ManifestIssue[] } };
@@ -819,19 +822,28 @@ async function prepareAgentConfigV3(
     rethrowDatabaseError(err);
     return { ok: false, status: 502, body: { error: `Failed to read the agent's prompt file: ${(err as Error).message || String(err)}` } };
   }
-  const applied = applyAgentConfigV3(manifest, agentName, {
-    governance: { ...input.governance, ...(input.requestedFile !== undefined ? { file: input.requestedFile } : {}) },
-    behavior: input.behavior,
-  });
+  const applied = applyAgentConfigV3(
+    manifest,
+    agentName,
+    {
+      governance: { ...input.governance, ...(input.requestedFile !== undefined ? { file: input.requestedFile } : {}) },
+      behavior: input.behavior,
+    },
+    // Drive-style access: each agent is one file, its prompt inline.
+    { inlinePrompt: manifest.agentFiles === true },
+  );
   if (!applied.ok) return { ok: false, status: 400, body: { error: applied.error, code: 'invalid_config', ...boundedIssues(applied.issues) } };
 
   // An unchanged prompt file is not rewritten.
   const { promptWrite } = applied;
   const extraWrite = promptWrite && promptWrite.content !== promptText ? promptWrite : null;
+  // A prompt that went inline leaves its file unless the manifest still names it (another agent, a command, a skill).
+  const promptRemove = applied.promptRemove && !promptFileStillNeeded(applied.promptRemove, configReferences(applied.raw)) ? applied.promptRemove : null;
   return {
     ok: true,
     raw: applied.raw,
     extraWrite,
+    promptRemove,
     responseBlock: (written) => {
       const read = readAgentBlockV2(written, agentName);
       const view = agentConfigViewV3((read.ok ? read.block : null) ?? {}, promptWrite?.content ?? promptText);

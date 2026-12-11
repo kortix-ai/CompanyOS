@@ -89,7 +89,7 @@ export function WorkspaceRoleDialog({
           <Field className="gap-1.5">
             <FieldLabel htmlFor="workspace-role">{t('roleLabel')}</FieldLabel>
             <Select value={role} onValueChange={(value) => setPicked(value as WorkspaceRole)} disabled={save.isPending}>
-              <SelectTrigger id="workspace-role" size="md" className="w-full">
+              <SelectTrigger id="workspace-role" className="w-full">
                 <SelectValue>{tRoles(`${role}.label`)}</SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -106,11 +106,10 @@ export function WorkspaceRoleDialog({
           </Field>
         </ModalBody>
         <ModalFooter>
-          <Button variant="outline-ghost" size="sm" disabled={save.isPending} onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>
             {t('cancel')}
           </Button>
           <Button
-            size="sm"
             className="gap-1.5"
             disabled={save.isPending || role === target?.role}
             onClick={() => save.mutate()}

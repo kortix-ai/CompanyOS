@@ -6,13 +6,17 @@
 import { SESSION_GROUPS_DIR } from '@kortix/shared';
 import { logger } from '../lib/logger';
 import { createRoute, z } from '@hono/zod-openapi';
+import { ConfigChangeHeldResultSchema } from '@kortix/api-contract';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { combinedAuth } from '../middleware/auth';
 import { callerKortixSessionId } from '../middleware/caller-session';
+import { getAgentGrant, isProjectSessionPrincipal } from '../middleware/agent-scope';
+import { claimRequestAnswer, requestDeadlineSignal } from '../middleware/request-deadline';
 import { isHumanCaller } from '../connectors/share';
 import { actorFor } from '../middleware/actor';
 import { usableDriveAgents } from './agent-drives';
+import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { rejectSandboxTokens } from '../middleware/reject-sandbox-tokens';
 import { auth, errors, json, makeOpenApiApp } from '../openapi';
@@ -20,8 +24,31 @@ import { actorOf } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { listAccessible } from '../iam/authorize';
 import { visibleDirectory } from '../iam/directory-visibility';
-import { loadProjectForUser, projectCapabilityAllowed, resolveUserIdentities } from '../projects/surface';
-import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectFolderOwnsPath } from './project-folder';
+import {
+  agentSessionWorkspaceAllowsRepository,
+  assertAgentSessionWorkspaceAllowsRepository,
+  assertProjectCapability,
+  configTreeShown,
+  configTreeTopEntries,
+  configTreeWriter,
+  isVolumeVersion,
+  listConfigTreeFolder,
+  loadConfigTree,
+  loadProjectForUser,
+  moveConfigTreePath,
+  projectCapabilityAllowed,
+  readConfigTreeFile,
+  removeConfigTreePath,
+  resolveUserIdentities,
+  writeConfigTreeFile,
+  type ConfigTree,
+  type ConfigTreeRequest,
+  type ConfigTreeWrite,
+  type ConfigTreeWriter,
+} from '../projects/surface';
+import { CONFIG_TREE_FOLDERS, configTreeFolderOf, mayWriteConfigPath, pathLevel } from '../iam/path-access';
+import { FILES_RESERVED_NAME_CODE, reservedDriveName, reservedNameMessage } from './reserved-names';
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectDriveState, projectFolderOwnsPath } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
 import type { AppEnv } from '../types';
@@ -42,6 +69,7 @@ import {
   type FolderGrant,
   type FolderLevel,
   type FolderSubject,
+  AGENT_MOUNT_PATH,
   FOLDER_MARKER,
   USERS_DIR,
   adminOnlyPersonalFolder,
@@ -200,13 +228,21 @@ const DriveVersionSchema = z
 const DriveParams = z.object({ driveId: z.string() });
 /** Sessions whose mounts a sharing change has not reached yet (see enforceProjectMounts). */
 const PendingSchema = z.object({ pendingSessions: z.number() });
+/**
+ * What every route says of the config tree. The text is shared, so the
+ * routes' docs stay in step with projects/config-tree.ts.
+ */
+const CONFIG_TREE_DOC =
+  ' With `path_access` on (and the config volume serving the workspace), `/Agents` (one `<name>.yaml` per agent), `/Skills` and `/Config` (every other config file, `kortix.yaml` included) show the config volume\'s head at the caller\'s level: ' +
+  'a path at level none is absent and answers 404. A write there goes through the config write path as the caller: it saves a new config version, holds an agent session\'s change for a person (202, the write path\'s body: `status: "held"`, `change_request`), or answers the write path\'s refusal unchanged. ' +
+  'Nothing moves between those folders and the rest of Files (409 `files_move_crosses_config`), and a Drive path never takes their names at its top level, in any case (409 `files_reserved_name_taken`, `folders`).';
 const PathQuery = z.object({ path: z.string().optional() });
 
 function fail(
   status: DriveStorageStatus,
   message: string,
   code?: string,
-  detail?: DriveLimitDetail,
+  detail?: DriveLimitDetail | { folders: string[] },
   retryAfterSeconds?: number,
 ): never {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -227,18 +263,27 @@ function callerId(c: DriveContext): string {
   return userId;
 }
 
-/** Project access as a yes or no: the loader answers a refusal with its own 403. */
-async function mayUseProject(c: DriveContext, projectId: string, action: 'read' | 'session' | 'write') {
+type LoadedProject = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
+
+/** The project as the caller may use it, or null: the loader answers a refusal with its own 403. */
+async function projectFor(c: DriveContext, projectId: string, action: 'read' | 'session' | 'write'): Promise<LoadedProject | null> {
   try {
-    return !!(await loadProjectForUser(c, projectId, action));
+    return await loadProjectForUser(c, projectId, action);
   } catch (err) {
-    if (err instanceof HTTPException && (err.status === 403 || err.status === 404)) return false;
+    if (err instanceof HTTPException && (err.status === 403 || err.status === 404)) return null;
     throw err;
   }
 }
 
+/** Project access as a yes or no. */
+async function mayUseProject(c: DriveContext, projectId: string, action: 'read' | 'session' | 'write') {
+  return !!(await projectFor(c, projectId, action));
+}
+
 interface Caller {
   drive: DriveRow;
+  /** The project row and the request's actor, as the read gate loaded them. */
+  project: LoadedProject;
   userId: string;
   subject: FolderSubject;
   grants: FolderGrant[];
@@ -275,9 +320,10 @@ async function personalFolderNames(grants: readonly FolderGrant[], paths: readon
 async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   const userId = callerId(c);
   const projectId = drive.projectId!;
-  if (!(await mayUseProject(c, projectId, 'read'))) fail(404, 'Files not found');
+  const project = await projectFor(c, projectId, 'read');
+  if (!project) fail(404, 'Files not found');
   const scoped = sessionScopes.get(c.req.raw);
-  if (scoped) return sessionCallerOn(drive, userId, scoped.sessionId, scoped.session);
+  if (scoped) return sessionCallerOn(drive, project, userId, scoped.sessionId, scoped.session);
   const bound = callerKortixSessionId(c);
   const actor = await actorFor(c, drive.accountId);
   const human = isHumanCaller({ credentialKind: actor?.credential.kind, boundSessionId: bound });
@@ -285,6 +331,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   const projectRights = (action: ProjectFolderRight) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action);
   return {
     drive,
+    project,
     ...(await driveSubjectFor(
       drive,
       userId,
@@ -293,6 +340,8 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
       human,
       () => usableDriveAgents(actor ?? null, projectId),
       projectRights,
+      // With `kortix_bot` on, writing agents is the key to write every primary agent's own folder.
+      () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action)),
     )),
   };
 }
@@ -305,7 +354,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
  * nobody here, so a move or delete still sees a shared folder and asks for
  * `manage`, which a session never has.
  */
-async function sessionCallerOn(drive: DriveRow, userId: string, sessionId: string, session: SessionFacts): Promise<Caller> {
+async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: string, sessionId: string, session: SessionFacts): Promise<Caller> {
   const projectId = drive.projectId!;
   if (session.projectId !== projectId) fail(404, 'Files not found');
   const [plan, grants, privateChannelFolders] = await Promise.all([
@@ -330,6 +379,7 @@ async function sessionCallerOn(drive: DriveRow, userId: string, sessionId: strin
   }));
   return {
     drive,
+    project,
     userId,
     grants: [...grants, ...reach],
     personalFolder: null,
@@ -403,20 +453,37 @@ function needInSession(agentName: string, path: string, access: FolderAccess, le
 }
 
 /**
- * The shared Drives the caller reaches through an agent they may use: the
- * top-most folders granted to one of those agents, outside their own folder.
+ * The folders shared with the caller, outside their own folder, top-most
+ * only: each one granted to an agent they may use (a shared Drive) and, with
+ * `path_access` on, each one shared with them or a team of theirs (a
+ * `manual` grant `listFolderGrants` counts, Drive-style Access Plan A2.6).
+ * Never a folder Kortix made for them (`system`: a private channel's, a
+ * Space's, a Bot's), which has its own place in the tree. A session-bound
+ * credential has no share with its person (`driveSubjectFor`, AD12).
  */
 function sharedDrivesOf(caller: Caller): Array<{ path: string; access: FolderAccess }> {
   const paths = new Set<string>();
+  const { userId, groupIds, agentIds } = caller.subject;
   for (const g of countingGrants(caller)) {
-    if (g.principalType !== 'agent' || !grantReaches(g, { agentIds: caller.subject.agentIds })) continue;
+    const viaAgent = g.principalType === 'agent' && grantReaches(g, { agentIds });
+    const viaShare = g.principalType !== 'agent' && g.source === 'manual' && grantReaches(g, { userId, groupIds });
+    if (!viaAgent && !viaShare) continue;
     if (caller.personalFolder && pathWithinFolder(g.path, caller.personalFolder)) continue;
     paths.add(g.path);
   }
   return [...paths]
     .filter((p) => ![...paths].some((other) => other !== p && pathWithinFolder(p, other)))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
-    .map((path) => ({ path, access: folderAccess(path, caller.grants, caller.subject) }));
+    .map((path) => ({ path, access: levelAt(caller, path) }));
+}
+
+/**
+ * What the caller may do at `path` in Files: the Files level of `pathLevel`
+ * (iam/path-access.ts) over the caller's grants and subject. With
+ * `path_access` on, a share with the person counts there (`driveSubjectFor`).
+ */
+function levelAt(caller: Pick<Caller, 'grants' | 'subject'>, path: string): FolderAccess {
+  return pathLevel({ files: { grants: caller.grants, subject: caller.subject } }, 'files', path);
 }
 
 /** The project's private channel folders, as the caller's folder rules know them. */
@@ -528,6 +595,126 @@ async function projectAgentNames(projectId: string): Promise<string[]> {
   }
 }
 
+// ─── The config in the Files tree (`path_access` on; projects/config-tree.ts) ───
+
+/**
+ * The config tree of the caller's workspace (`/Agents`, `/Skills`,
+ * `/Config`), or null: `path_access` is off (read from the loaded row, no
+ * query) or the config volume does not serve the workspace.
+ */
+async function configTreeOf(c: DriveContext, caller: Caller): Promise<ConfigTree | null> {
+  const { row, actor } = caller.project;
+  // IAM's answers as the raw config routes ask them: an agent session's repository gate runs for the repository actions.
+  const may = (action: string) => projectCapabilityAllowed(c, caller.userId, row.accountId, row.projectId, action);
+  return loadConfigTree(row, {
+    actor,
+    fileRead: () => may(PROJECT_ACTIONS.PROJECT_FILE_READ),
+    may,
+    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId),
+  });
+}
+
+/**
+ * A read in a config tree folder by an agent session whose workspace has no
+ * repository access: the raw config routes' 403
+ * `session_repository_access_denied`, with their body. Nothing for any other
+ * caller.
+ */
+async function configTreeReadGate(c: DriveContext, caller: Caller, tree: ConfigTree): Promise<void> {
+  if (!tree.repository) await assertAgentSessionWorkspaceAllowsRepository(c, caller.project.row.accountId, caller.project.row.projectId);
+}
+
+/**
+ * The writer of a config tree write, or the answer `POST /config/changes`
+ * gives where it refuses one (projects/routes/config-versions.ts
+ * `forWrite`), with its status and body: its read right
+ * (`project.file.read`, with an agent session's repository gate: 403), then
+ * a person's direct save without `project.gitops.push` (403). Asked before
+ * every check of the tree, as that route asks it before its own.
+ */
+async function configTreeWriterFor(c: DriveContext, caller: Caller, tree: ConfigTree): Promise<ConfigTreeWriter | Response> {
+  const { row } = caller.project;
+  await assertProjectCapability(c, caller.userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+  const gate = await configTreeWriter(tree, configTreeRequest(c));
+  return gate.ok ? gate.writer : configTreeAnswer(c, gate.refused, () => notFound());
+}
+
+/** {@link configTreeOf} when Files path `path` is in a config tree folder (exact case); null for every other path, with no query. */
+async function configTreeAt(c: DriveContext, caller: Caller, path: string): Promise<ConfigTree | null> {
+  return configTreeFolderOf(path) ? configTreeOf(c, caller) : null;
+}
+
+/** What the write path reads of this request beyond the actor, as `POST /config/changes` reads it. */
+function configTreeRequest(c: DriveContext): ConfigTreeRequest {
+  return {
+    authType: (c.get('authType') as string | undefined) ?? '',
+    sessionPrincipal: isProjectSessionPrincipal(c),
+    agentGrant: getAgentGrant(c),
+    sessionId: callerKortixSessionId(c),
+    onBehalfOfUserId: c.get('onBehalfOfUserId') as string | null | undefined,
+    claimAnswer: () => claimRequestAnswer(c),
+  };
+}
+
+/**
+ * The answer of a config tree write: the tree's refusal as Files answers
+ * its own; else the write path's answer unchanged (a refusal with its body,
+ * a change held for a person: 202 with its body); a save answers `saved`
+ * of the new version's id.
+ */
+function configTreeAnswer(c: DriveContext, result: ConfigTreeWrite, saved: (version: string) => Response): Response {
+  if (!result.ok) fail(result.refusal.status, result.refusal.message, result.refusal.code);
+  const { answer } = result;
+  if (!answer.ok) return c.json(answer.body, answer.status);
+  if (answer.status === 202) return c.json(answer.body, 202);
+  return saved((answer.body as { version: { id: string } }).version.id);
+}
+
+/**
+ * `PUT …/files/content` in the config tree: the body (UTF-8 text) saved
+ * whole through the write path, on the version `If-Match` names (the ETag
+ * of the download: a path changed since then answers the write path's 409
+ * `config_conflict`), else on the head this request read.
+ */
+async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigTree, path: string): Promise<Response> {
+  const writer = await configTreeWriterFor(c, caller, tree);
+  if (writer instanceof Response) return writer;
+  const declared = Number(c.req.header('content-length') ?? NaN);
+  if (Number.isFinite(declared) && declared > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(declared);
+  const body = new Uint8Array(await c.req.arrayBuffer());
+  if (body.byteLength > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(body.byteLength);
+  const ifMatch = c.req.header('if-match');
+  const base = ifMatch ? bareVersion(ifMatch) : undefined;
+  if (base !== undefined && !isVolumeVersion(base)) fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
+  const saved = await writeConfigTreeFile(tree, path, body, { writer, ...(base ? { base } : {}), deadline: requestDeadlineSignal(c) });
+  return configTreeAnswer(c, saved, (version) => {
+    c.header('etag', `"${version}"`);
+    return c.json({ path, size: body.byteLength, version: `"${version}"` });
+  });
+}
+
+/**
+ * 409 `files_reserved_name_taken` (decision AD30, drives/reserved-names.ts):
+ * while the config tree shows, a Drive route does not create, rename, move
+ * or share into a top-level name it takes, in any case. Reads nothing for
+ * any other path.
+ */
+async function refuseReservedName(caller: Caller, path: string): Promise<void> {
+  const name = reservedDriveName(path);
+  if (!name || !(await configTreeShown(caller.project.row))) return;
+  fail(409, reservedNameMessage([name]), FILES_RESERVED_NAME_CODE, { folders: [name] });
+}
+
+/** 409 `files_move_crosses_config`: a move between the config tree and the Drive, while the config tree shows. */
+async function refuseMoveAcrossConfig(caller: Caller, from: string, to: string): Promise<void> {
+  if (!configTreeFolderOf(from) === !configTreeFolderOf(to) || !(await configTreeShown(caller.project.row))) return;
+  fail(
+    409,
+    `${CONFIG_TREE_FOLDERS.join(', ')} hold the workspace config, which keeps its own versions: nothing moves between them and the rest of Files. Copy the file instead.`,
+    'files_move_crosses_config',
+  );
+}
+
 export const drivesApp = makeOpenApiApp<AppEnv>();
 
 drivesApp.use('*', combinedAuth);
@@ -575,12 +762,12 @@ drivesApp.openapi(
       openConflictRows(drive.driveId),
       driveLimitsFor(drive.accountId).catch(() => null),
     ]);
-    const visible = conflicts.filter((r) => folderAccess(r.path, caller.grants, caller.subject) !== 'none');
+    const visible = conflicts.filter((r) => levelAt(caller, r.path) !== 'none');
     return c.json({
       drives: [
         {
           ...toDriveJson(drive, {
-            access: folderAccess('/', caller.grants, caller.subject),
+            access: levelAt(caller, '/'),
             personalFolder: caller.personalFolder,
             openConflicts: visible.length,
             stats,
@@ -727,7 +914,7 @@ drivesApp.openapi(
     const drive = caller.drive;
     const limits = await driveLimitsFor(drive.accountId);
     const candidates = [...new Set([caller.personalFolder, ...countingGrants(caller).map((g) => g.path)])].filter(
-      (p): p is string => !!p && p !== '/' && p !== USERS_DIR && folderAccess(p, caller.grants, caller.subject) !== 'none',
+      (p): p is string => !!p && p !== '/' && p !== USERS_DIR && levelAt(caller, p) !== 'none',
     );
     const [usage, account, sizes] = await Promise.all([
       driveVolumeUsage(drive),
@@ -770,7 +957,7 @@ drivesApp.openapi(
     'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'List a folder',
-    description: 'Only what the caller may see. Folders shared with the caller appear even before anything was written to them.',
+    description: 'Only what the caller may see. Folders shared with the caller appear even before anything was written to them.' + CONFIG_TREE_DOC,
     ...auth,
     request: { params: DriveParams, query: PathQuery },
     responses: { 200: json(z.object({ entries: z.array(DriveEntrySchema), access: AccessSchema }), 'Folder entries'), ...errors(400, 401, 404, 503) },
@@ -781,6 +968,13 @@ drivesApp.openapi(
     // A folder that exists only as a grant, and the shared badge, follow the grants that count.
     const counting = countingGrants(caller);
     const path = drivePath(c.req.query('path'), { allowRoot: true });
+    // With `path_access` on, the config tree folders list the config volume's head at the caller's level.
+    const tree = path === '/' ? await configTreeOf(c, caller) : await configTreeAt(c, caller, path);
+    if (tree && path !== '/') {
+      await configTreeReadGate(c, caller, tree);
+      const listed = await withStorage(() => listConfigTreeFolder(tree, path));
+      return listed ? c.json(listed) : notFound();
+    }
     // A folder on the way to one the caller may read opens for traversal even
     // without access of its own (`/Users` for someone with a share in another
     // person's folder). The visibility filter below lists only the entries on
@@ -827,18 +1021,20 @@ drivesApp.openapi(
       : null;
     // A space's folder is named by its id (`/Spaces/<group_id>`); it lists under the space's name.
     const spaceNames = path === SESSION_GROUPS_DIR ? await sessionGroupFolderNames(drive.projectId!) : null;
+    const listed = entries
+      .filter((e) => folderVisible(e.path, grants, subject))
+      .map((e) => ({
+        ...e,
+        ...(channelNames?.has(e.path) ? { name: channelNames.get(e.path)! } : {}),
+        ...(spaceNames?.has(e.path) ? { name: spaceNames.get(e.path)! } : {}),
+        ...(personNames?.has(e.path) ? { name: personNames.get(e.path)! } : {}),
+        access: folderAccess(e.path, grants, subject),
+        ...(e.type === 'dir' && sharedPaths.has(e.path) ? { shared: true } : {}),
+      }));
     return c.json({
       access: folderAccess(path, grants, subject),
-      entries: entries
-        .filter((e) => folderVisible(e.path, grants, subject))
-        .map((e) => ({
-          ...e,
-          ...(channelNames?.has(e.path) ? { name: channelNames.get(e.path)! } : {}),
-          ...(spaceNames?.has(e.path) ? { name: spaceNames.get(e.path)! } : {}),
-          ...(personNames?.has(e.path) ? { name: personNames.get(e.path)! } : {}),
-          access: folderAccess(e.path, grants, subject),
-          ...(e.type === 'dir' && sharedPaths.has(e.path) ? { shared: true } : {}),
-        })),
+      // The config tree's top folders take their names in the root: every route sends them to the config.
+      entries: tree ? [...listed.filter((e) => !CONFIG_TREE_FOLDERS.includes(e.path)), ...configTreeTopEntries(tree)] : listed,
     });
   },
 );
@@ -853,7 +1049,9 @@ drivesApp.openapi(
     'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Download a file',
-    description: 'Raw bytes. `download=1` adds `Content-Disposition: attachment`. Honors `Range`.',
+    description:
+      'Raw bytes. `download=1` adds `Content-Disposition: attachment`. Honors `Range`. A config file answers whole, with the config version it was read at as its ETag (the `If-Match` of a save).' +
+      CONFIG_TREE_DOC,
     ...auth,
     request: { params: DriveParams, query: z.object({ path: z.string(), download: z.string().optional() }) },
     responses: {
@@ -866,6 +1064,23 @@ drivesApp.openapi(
   async (c) => {
     const caller = await loadDrive(c);
     const path = drivePath(c.req.query('path'), { allowRoot: false });
+    const download = c.req.query('download');
+    const tree = await configTreeAt(c, caller, path);
+    if (tree) {
+      await configTreeReadGate(c, caller, tree);
+      const bytes = await withStorage(() => readConfigTreeFile(tree, path));
+      if (!bytes) return notFound();
+      // The whole file at the head this request read; the ETag names that version, a save's `If-Match`.
+      const headers = new Headers({
+        'content-type': 'application/octet-stream',
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, no-store',
+        'content-length': String(bytes.byteLength),
+        etag: `"${tree.head}"`,
+      });
+      if (download === '1' || download === 'true') headers.set('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(baseName(path))}`);
+      return new Response(new Uint8Array(bytes), { status: 200, headers });
+    }
     need(caller, path, 'read');
     const upstream = await withStorage(() =>
       readDriveVolume(caller.drive, (volume) => readVolumeFile(volume, path, c.req.header('range') ?? undefined), notFound),
@@ -879,7 +1094,6 @@ drivesApp.openapi(
       const value = upstream.headers.get(h);
       if (value) headers.set(h, value);
     }
-    const download = c.req.query('download');
     if (download === '1' || download === 'true') {
       headers.set('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(baseName(path))}`);
     }
@@ -897,11 +1111,12 @@ drivesApp.openapi(
     'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Upload a file',
-    description: `Raw request body, at most ${MAX_DRIVE_UPLOAD_BYTES} bytes (413 \`payload_too_large\`). Replaces an existing file at the path. With \`If-Match\` (the ETag the file was downloaded with), a file changed since then is refused with 409 \`file_changed\`. A file that does not fit the Files limits (\`GET …/usage\`) is refused before its bytes are read: 403 \`storage_limit_exceeded\` (\`limit\`: \`project_bytes\` or \`account_bytes\`, with \`max\`, \`used\`, \`requested\`), 413 \`file_too_large\` (\`limit: file_bytes\`); a write into a folder sessions mount that would take it past the folder-mount cap answers 422 \`sub_path_too_large\`; busy storage answers 429 with \`Retry-After\`.`,
+    description: `Raw request body, at most ${MAX_DRIVE_UPLOAD_BYTES} bytes (413 \`payload_too_large\`). Replaces an existing file at the path. With \`If-Match\` (the ETag the file was downloaded with), a file changed since then is refused with 409 \`file_changed\`. A file that does not fit the Files limits (\`GET …/usage\`) is refused before its bytes are read: 403 \`storage_limit_exceeded\` (\`limit\`: \`project_bytes\` or \`account_bytes\`, with \`max\`, \`used\`, \`requested\`), 413 \`file_too_large\` (\`limit: file_bytes\`); a write into a folder sessions mount that would take it past the folder-mount cap answers 422 \`sub_path_too_large\`; busy storage answers 429 with \`Retry-After\`. A config file is UTF-8 text (422 \`config_file_not_text\`), saved on the version \`If-Match\` names (a path changed since: 409 \`config_conflict\`); its answer names the new version.` + CONFIG_TREE_DOC,
     ...auth,
     request: { params: DriveParams, query: z.object({ path: z.string() }) },
     responses: {
       200: json(z.object({ path: z.string(), size: z.number(), version: z.string().optional() }), 'Uploaded'),
+      202: json(ConfigChangeHeldResultSchema, 'A config file an agent session saved, held for a person: nothing saved'),
       ...errors(400, 401, 403, 404, 409, 413, 422, 429, 503),
     },
   }),
@@ -909,6 +1124,10 @@ drivesApp.openapi(
     const caller = await loadDrive(c);
     const path = drivePath(c.req.query('path'), { allowRoot: false });
     if (parentOf(path) === '/' || parentOf(path) === USERS_DIR) fail(400, 'Put files in a folder');
+    const tree = await configTreeAt(c, caller, path);
+    // The write path's answers (a 202 held change, its refusals) are not this route's typed bodies.
+    if (tree) return (await saveConfigTreeFile(c, caller, tree, path)) as never;
+    await refuseReservedName(caller, path);
     need(caller, path, 'write');
     const declared = Number(c.req.header('content-length') ?? NaN);
     if (Number.isFinite(declared) && declared > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(declared);
@@ -939,7 +1158,7 @@ drivesApp.openapi(
     // could name a later save's version and let the next save clobber it.
     const version = ifMatch && written.version ? `"${bareVersion(written.version)}"` : null;
     if (version) c.header('etag', version);
-    return c.json({ path: written.path, size: written.size, ...(version ? { version } : {}) });
+    return c.json({ path: written.path, size: written.size, ...(version ? { version } : {}) }, 200);
   },
 );
 
@@ -967,8 +1186,21 @@ async function callerUpload(c: DriveContext): Promise<{ caller: Caller; upload: 
   const caller = await loadDrive(c);
   const upload = openDriveUpload(c.req.param('uploadId') ?? '', { driveId: caller.drive.driveId, userId: caller.userId });
   if (!upload) fail(404, 'Upload not found', 'upload_not_found');
+  await refuseBlockUploadIntoConfig(caller, upload.path);
   need(caller, upload.path, 'write');
   return { caller, upload };
+}
+
+/**
+ * While the config tree shows: a block upload into it answers 400 (a config
+ * file is saved whole, with `PUT …/files/content`), one into a reserved
+ * top-level name of the Drive 409 `files_reserved_name_taken`.
+ */
+async function refuseBlockUploadIntoConfig(caller: Caller, path: string): Promise<void> {
+  if (configTreeFolderOf(path) && (await configTreeShown(caller.project.row))) {
+    fail(400, 'A config file is saved whole: send it with PUT …/files/content.', 'config_tree_block_upload');
+  }
+  await refuseReservedName(caller, path);
 }
 
 // POST /v1/drives/:driveId/files/upload
@@ -982,7 +1214,8 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Start a block upload',
     description:
-      '`blocks` is the lowercase sha256 of each 1 MiB block of the file, in order (the last may be short). Answers the upload id and the blocks storage lacks: send each with `PUT …/files/upload/{uploadId}/blocks/{sha}`, then commit. Replaces an existing file at the path. With `If-Match`, a file changed since is refused with 409 `file_changed`, here and at the commit. An upload without a block for 16 minutes expires.',
+      '`blocks` is the lowercase sha256 of each 1 MiB block of the file, in order (the last may be short). Answers the upload id and the blocks storage lacks: send each with `PUT …/files/upload/{uploadId}/blocks/{sha}`, then commit. Replaces an existing file at the path. With `If-Match`, a file changed since is refused with 409 `file_changed`, here and at the commit. An upload without a block for 16 minutes expires. ' +
+      'With `path_access` on, a config file is saved whole with `PUT …/files/content` (400 `config_tree_block_upload`), and a Drive path never takes the name `Agents`, `Skills` or `Config` at its top level, in any case (409 `files_reserved_name_taken`).',
     ...auth,
     request: {
       params: DriveParams,
@@ -1009,6 +1242,7 @@ drivesApp.openapi(
     const { path: rawPath, size, blocks } = c.req.valid('json') as { path: string; size: number; blocks: string[] };
     const path = drivePath(rawPath, { allowRoot: false });
     if (parentOf(path) === '/' || parentOf(path) === USERS_DIR) fail(400, 'Put files in a folder');
+    await refuseBlockUploadIntoConfig(caller, path);
     need(caller, path, 'write');
     if (blocks.length !== Math.ceil(size / UPLOAD_BLOCK_BYTES)) fail(400, `A file of ${size} bytes has ${Math.ceil(size / UPLOAD_BLOCK_BYTES)} blocks`);
     // Before any block is sent: a file that does not fit is refused here.
@@ -1113,7 +1347,8 @@ drivesApp.openapi(
     'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Create a folder',
-    description: 'A new top-level folder needs a project admin; inside a folder, write access to it.',
+    description:
+      'A new top-level folder needs a project admin; inside a folder, write access to it. A config folder holds files: save one in it instead (400 `config_tree_folder_needs_file`).' + CONFIG_TREE_DOC,
     ...auth,
     request: {
       params: DriveParams,
@@ -1125,6 +1360,11 @@ drivesApp.openapi(
     const caller = await loadDrive(c);
     const path = drivePath((c.req.valid('json') as { path: string }).path, { allowRoot: false });
     if (parentOf(path) === USERS_DIR) fail(400, 'People’s folders are made by Kortix');
+    // Inside a config tree folder: no empty folder. The top folder's own name, in any case: the reserved name (409).
+    if (configTreeFolderOf(path) && !CONFIG_TREE_FOLDERS.includes(path) && (await configTreeShown(caller.project.row))) {
+      fail(400, 'A config folder holds config files: save a file in it (PUT …/files/content) and the folder is there.', 'config_tree_folder_needs_file');
+    }
+    await refuseReservedName(caller, path);
     need(caller, path, 'write');
     await withStorage(() =>
       writeDriveVolume(caller.drive, (volume) =>
@@ -1147,7 +1387,8 @@ drivesApp.openapi(
     summary: 'Move or rename a file or folder',
     description:
       'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it, so a shared folder never moves into the project folder (`/Project`): 409 `project_folder_not_shareable`. ' +
-      '`/Project`, `/Project/Memory` and `/Project/Apps` are never moved or renamed once the project folder import made them (400).',
+      '`/Project`, `/Project/Memory` and `/Project/Apps` are never moved or renamed once the project folder import made them (400).' +
+      CONFIG_TREE_DOC,
     ...auth,
     request: {
       params: DriveParams,
@@ -1155,7 +1396,8 @@ drivesApp.openapi(
     },
     responses: {
       200: json(z.object({ from: z.string(), to: z.string(), pendingSessions: z.number().optional() }), 'Moved'),
-      ...errors(400, 401, 403, 404, 409, 503),
+      202: json(ConfigChangeHeldResultSchema, 'A config move an agent session made, held for a person: nothing moved'),
+      ...errors(400, 401, 403, 404, 409, 422, 503),
     },
   }),
   async (c) => {
@@ -1164,6 +1406,17 @@ drivesApp.openapi(
     const from = drivePath(body.from, { allowRoot: false });
     const to = drivePath(body.to, { allowRoot: false });
     if (to === from || to.startsWith(`${from}/`)) fail(400, 'A folder cannot be moved into itself');
+    // A destination that takes a top folder's name (any case), or a reserved name outside the config tree: 409.
+    if (!configTreeFolderOf(to) || CONFIG_TREE_FOLDERS.includes(to)) await refuseReservedName(caller, to);
+    await refuseMoveAcrossConfig(caller, from, to);
+    const tree = await configTreeAt(c, caller, from);
+    if (tree) {
+      const writer = await configTreeWriterFor(c, caller, tree);
+      if (writer instanceof Response) return writer as never;
+      const moved = await moveConfigTreePath(tree, from, to, { writer, deadline: requestDeadlineSignal(c) });
+      // The write path's answers (a 202 held change, its refusals) are not this route's typed bodies.
+      return configTreeAnswer(c, moved, () => c.json({ from, to })) as never;
+    }
     if (structural(from, caller)) fail(400, 'This folder cannot be moved or renamed');
     if (parentOf(to) === USERS_DIR) fail(400, 'Put files in a folder');
     need(caller, from, 'write');
@@ -1185,7 +1438,7 @@ drivesApp.openapi(
     }
     const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound));
     noteDriveWrite(caller.drive.driveId);
-    return c.json({ from, to, ...(pendingSessions ? { pendingSessions } : {}) });
+    return c.json({ from, to, ...(pendingSessions ? { pendingSessions } : {}) }, 200);
   },
 );
 
@@ -1201,23 +1454,31 @@ drivesApp.openapi(
     summary: 'Delete a file or folder',
     description:
       'A folder with contents needs `recursive=true`. Its sharing goes with it. ' +
-      '`/Project`, `/Project/Memory` and `/Project/Apps` are never deleted once the project folder import made them (400); what is in them is.',
+      '`/Project`, `/Project/Memory` and `/Project/Apps` are never deleted once the project folder import made them (400); what is in them is.' +
+      CONFIG_TREE_DOC,
     ...auth,
     request: { params: DriveParams, query: z.object({ path: z.string(), recursive: z.string().optional() }) },
     responses: {
       204: { description: 'Deleted' },
-      202: json(PendingSchema, 'Deleted; running sessions not yet in line with its sharing'),
+      202: json(PendingSchema.or(ConfigChangeHeldResultSchema), 'Deleted; running sessions not yet in line with its sharing. In the config tree: an agent session\'s delete, held for a person'),
       ...errors(400, 401, 403, 404, 409, 503),
     },
   }),
   async (c) => {
     const caller = await loadDrive(c);
     const path = drivePath(c.req.query('path'), { allowRoot: false });
+    const recursive = c.req.query('recursive') === 'true' || c.req.query('recursive') === '1';
+    const tree = await configTreeAt(c, caller, path);
+    if (tree) {
+      const writer = await configTreeWriterFor(c, caller, tree);
+      if (writer instanceof Response) return writer as never;
+      const removed = await removeConfigTreePath(tree, path, recursive, { writer, deadline: requestDeadlineSignal(c) });
+      return configTreeAnswer(c, removed, () => c.body(null, 204));
+    }
     if (structural(path, caller)) fail(400, 'This folder cannot be deleted');
     need(caller, path, 'write');
     const shared = caller.grants.filter((g) => g.grantId && pathWithinFolder(g.path, path));
     if (shared.some((g) => g.source !== 'system')) need(caller, path, 'manage');
-    const recursive = c.req.query('recursive') === 'true' || c.req.query('recursive') === '1';
     await withStorage(() =>
       readDriveVolume(
         caller.drive,
@@ -1369,12 +1630,13 @@ drivesApp.openapi(
     description:
       'Adds an agent to a shared Drive (a folder) at `read`, `write` or `manage`: every session of the agent mounts it, and everyone who may use the agent reaches it. 403 `feature_disabled` while `shared_drives` is off. ' +
       'Sharing again changes the level. Running sessions pick the change up at once. Nothing is shared with a person, a team or the whole project. ' +
-      '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on: its access follows repository access.',
+      '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on: its access follows repository access. ' +
+      'With `path_access` on, a folder named `Agents`, `Skills` or `Config` at the top level, in any case, is the config tree\'s: 409 `files_reserved_name_taken`.',
     ...auth,
     request: { params: DriveParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
     responses: {
       200: json(z.object({ grantId: z.string(), pendingSessions: z.number().optional() }), 'Shared'),
-      ...errors(400, 401, 403, 404),
+      ...errors(400, 401, 403, 404, 409),
     },
   }),
   async (c) => {
@@ -1382,6 +1644,7 @@ drivesApp.openapi(
     const body = c.req.valid('json') as z.infer<typeof ShareBody>;
     const path = drivePath(body.path, { allowRoot: false });
     if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
+    await refuseReservedName(caller, path);
     // Read only for a path in the project folder: sharing elsewhere runs no new query.
     if (await projectFolderOwnsPath(caller.drive.projectId!, path)) {
       fail(
@@ -1458,8 +1721,13 @@ const AgentMountSchema = z.object({
   /** Where a session sees it, e.g. `/drives/sales`. */
   mountPath: z.string(),
   readOnly: z.boolean(),
-  /** `agent`: a shared Drive added to the agent. `project` is never sent (nothing is shared with the whole project). */
-  via: z.enum(['agent', 'project']),
+  /**
+   * `agent`: a shared Drive added to the agent. `own`: the agent's own folder
+   * (`/Agents/<agent>` at `/drives/agent`, flag `kortix_bot`), mounted by the
+   * platform and never through a grant. `project` is never sent (nothing is
+   * shared with the whole project).
+   */
+  via: z.enum(['agent', 'project', 'own']),
   /** The agent's grant on this folder, to change or remove. */
   grantId: z.string().optional(),
   level: LevelSchema,
@@ -1468,16 +1736,23 @@ const AgentMountSchema = z.object({
 const MountPlanSchema = z.object({ mounts: z.array(AgentMountSchema), skipped: z.array(z.string()), slots: z.number() });
 
 /**
- * The shared Drives a new session of `agentName` mounts, planned as a boot
- * plans them. None without an agent (nothing mounts through the project) or
- * with `shared_drives` off. Lists only folders the caller may see.
+ * The folders a new session of `agentName` mounts, planned as a boot plans
+ * them: the shared Drives added to it (`shared_drives` on) and, with
+ * `kortix_bot` on, its own folder (a primary agent whose switch is on). None
+ * without an agent (nothing mounts through the project). Lists only folders
+ * the caller may see.
  */
 async function mountPlan(c: DriveContext, agentName: string | null) {
   const caller = await loadDrive(c);
   const { drive } = caller;
   const slots = await sandboxMountLimit();
-  if (!agentName || !(await sharedDrivesOn(drive.projectId!))) return { mounts: [], skipped: [], slots };
-  const [grants, agentId] = await Promise.all([listFolderGrants(drive), projectAgentServiceAccount(drive.projectId!, agentName)]);
+  if (!agentName) return { mounts: [], skipped: [], slots };
+  const state = await projectDriveState(drive.projectId!);
+  const agentFolder = state.kortixBot ? await agentOwnFolder(drive.projectId!, agentName) : null;
+  if (!state.sharedDrives && !agentFolder) return { mounts: [], skipped: [], slots };
+  const [grants, agentId]: [FolderGrant[], string | null] = state.sharedDrives
+    ? await Promise.all([listFolderGrants(drive), projectAgentServiceAccount(drive.projectId!, agentName)])
+    : [[], null];
   const candidates = sessionMountCandidates(grants, {
     agentId,
     owner: null,
@@ -1486,6 +1761,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
     channelFolder: null,
     privateChannelFolders: privateFolders(caller),
     projectFolderMade: caller.subject.projectFolderMade,
+    agentFolder,
   });
   const plan = planFolderMounts(candidates, slots, privateFolders(caller));
   const agentGrant = (path: string) =>
@@ -1502,7 +1778,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
           path: m.path,
           mountPath: m.mountPath,
           readOnly: m.readOnly,
-          via: 'agent' as const,
+          via: m.path === agentFolder && m.mountPath === AGENT_MOUNT_PATH ? ('own' as const) : ('agent' as const),
           ...(grant?.grantId ? { grantId: grant.grantId } : {}),
           level,
         };
@@ -1540,7 +1816,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'The folders an agent mounts',
     description:
-      "The Files folders a new session of this agent mounts, where, and read-only or not: the shared Drives added to it (`shared_drives` on), planned the way a session boots (a folder inside a mounted one at the same level or less is not mounted twice). A person's own folder and folders shared with them join a session they start and are not listed. `skipped` names folders past the sandbox's mount slots.",
+      "The Files folders a new session of this agent mounts, where, and read-only or not: the shared Drives added to it (`shared_drives` on) and, with `kortix_bot` on, its own folder `/Agents/{agentName}` at `/drives/agent` (`via: own`, a primary agent whose folder switch is on), planned the way a session boots (a folder inside a mounted one at the same level or less is not mounted twice). A person's own folder joins a session they start and is not listed; a folder shared with a person or a team never joins their sessions. `skipped` names folders past the sandbox's mount slots.",
     ...auth,
     request: { params: DriveParams.extend({ agentName: z.string().min(1).max(128) }) },
     responses: { 200: json(MountPlanSchema, 'Agent mounts'), ...errors(401, 404) },
@@ -1615,7 +1891,7 @@ drivesApp.openapi(
   async (c) => {
     const caller = await loadDrive(c);
     const rows = (await openConflictRows(caller.drive.driveId)).filter(
-      (r) => folderAccess(r.path, caller.grants, caller.subject) !== 'none',
+      (r) => levelAt(caller, r.path) !== 'none',
     );
     return c.json({
       conflicts: rows.map((r) => ({
@@ -1689,6 +1965,19 @@ async function refuseRestoreAcrossPrivateChannels(caller: Caller, versionId: str
   if (Date.parse(target!.created_at) < newest + RESTORE_CLOCK_MARGIN_MS) {
     fail(409, 'This version is older than a private channel’s last change: restoring it could bring that channel’s files back where others can read them.', 'restore_crosses_private_channel');
   }
+}
+
+/**
+ * While the config tree shows, a restore to a version whose top level holds
+ * a name it takes (`agents`, any case) answers 409
+ * `files_reserved_name_taken`, naming the folders (decision AD30,
+ * drives/reserved-names.ts). One listing of `/` at the version, only then.
+ */
+async function refuseRestoreOfReservedNames(caller: Caller, versionId: string): Promise<void> {
+  if (!(await configTreeShown(caller.project.row))) return;
+  const top = await withStorage(() => readDriveVolume(caller.drive, (volume) => listVolumeFiles(volume, '/', false, undefined, versionId), () => []));
+  const folders = [...new Set(top.flatMap((e) => reservedDriveName(e.path) ?? []))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  if (folders.length) fail(409, reservedNameMessage(folders), FILES_RESERVED_NAME_CODE, { folders });
 }
 
 /**
@@ -1771,7 +2060,8 @@ drivesApp.openapi(
       'Project admins only. Adds a new version whose files equal the chosen one. Later versions stay in the history. ' +
       'With a private channel in the project: an admin outside one gets 403 and a version older than a private channel’s last change gets 409, both `restore_crosses_private_channel`. ' +
       'While the Drive holds another person’s own folder, an admin without the account’s oversight policy gets 403 `restore_crosses_people_folders`. ' +
-      'Once the project folder import made `/Project`: an admin who cannot write it gets 403 `restore_crosses_project_folder`.',
+      'Once the project folder import made `/Project`: an admin who cannot write it gets 403 `restore_crosses_project_folder`. ' +
+      'With `path_access` on, a version whose top level holds `Agents`, `Skills` or `Config` (any case) gets 409 `files_reserved_name_taken` naming them: those names show the config.',
     ...auth,
     request: {
       params: DriveParams,
@@ -1788,6 +2078,7 @@ drivesApp.openapi(
     refuseRestoreAcrossProjectFolder(caller);
     await refuseRestoreAcrossPrivateChannels(caller, versionId, versionNotFound);
     refuseRestoreAcrossPeopleFolders(caller);
+    await refuseRestoreOfReservedNames(caller, versionId);
     try {
       await readDriveVolume(caller.drive, (volume) => restoreVolume(volume, versionId), versionNotFound);
     } catch (err) {

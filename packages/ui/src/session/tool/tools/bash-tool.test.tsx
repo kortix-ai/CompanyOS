@@ -704,7 +704,7 @@ describe('BashTool command card de-nests on the panel (gate finding 5, fourth ca
   test('inline: the card draws its own frame and both panes take the full 12px inset', () => {
     const html = render('inline');
 
-    expect(cardTag(html)).toContain('border-border bg-popover rounded-md border');
+    expect(cardTag(html)).toContain('border-border bg-popover rounded-lg border');
     expect(commandPaneTag(html)).toContain('p-3 pr-11');
     expect(outputPaneTag(html)).toContain('p-3 pr-11');
   });
@@ -714,7 +714,7 @@ describe('BashTool command card de-nests on the panel (gate finding 5, fourth ca
     const card = cardTag(html);
 
     expect(card).not.toContain('bg-popover');
-    expect(card).not.toContain('rounded-md');
+    expect(card).not.toContain('rounded-lg');
     expect(card).not.toContain('border');
     // The card element itself survives; only its chrome went.
     expect(card).toContain('relative');

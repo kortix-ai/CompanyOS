@@ -6,7 +6,8 @@
  *
  * - the person did not change it: the agent's version;
  * - the person changed it and the agent did not: the person's version;
- * - both changed it differently: the agent's version, and its id is in `conflicts`.
+ * - both changed it differently: the agent's version, and its id is in `conflicts`
+ *   (`slide:<id>` / `notes:<id>` for a slide's attributes / notes, `deck-theme` for the theme).
  *
  * An element is compared whole when it holds no other element, and by its own attributes when
  * it does (a group: its box), so a moved group and an agent edit inside it both stay. Elements
@@ -14,8 +15,8 @@
  * Placement is a second property with the same rule: the parent (slide or group) and the
  * previous sibling among the ids all three decks share. So a slide reorder, an element moved
  * to another slide or within one, and an ungroup (children lifted out, group deleted) stay.
- * Slide attributes and speaker notes, `#deck-theme`, the `<html>` attributes and `<title>`
- * follow the same rule as units; the comments template is merged per comment id.
+ * A slide's attributes, its speaker notes (two units), `#deck-theme`, the `<html>` attributes and
+ * `<title>` follow the same rule; the comments template is merged per comment id.
  */
 import { commentsText, parseComments, setCommentsIn, type DeckComment } from './deck-comments-model';
 import { parseDeck, serializeDeck, type DeckOpResult } from './deck-model';
@@ -42,7 +43,25 @@ function ownSig(el: Element): string {
 const elSig = (el: Element) => (isLeaf(el) ? el.outerHTML : ownSig(el));
 
 const notesOf = (slide: Element) => slide.querySelector(':scope > aside.notes');
-const slideSig = (slide: Element) => `${ownSig(slide)}\u0001${notesOf(slide)?.textContent ?? ''}`;
+/** A slide's speaker notes as one unit: absent and empty differ. */
+const notesSig = (slide: Element) => {
+  const notes = notesOf(slide);
+  return notes ? `1${notes.textContent ?? ''}` : '0';
+};
+
+/** The conflict id for a slide's own attributes (its class, layout, background). */
+export const slideConflict = (slideId: string) => `slide:${slideId}`;
+/** The conflict id for a slide's speaker notes. */
+export const notesConflict = (slideId: string) => `notes:${slideId}`;
+
+/** Put `from`'s speaker notes on `to` (or take `to`'s away when `from` has none). */
+function copyNotes(from: Element, to: Element, doc: Document) {
+  const mNotes = notesOf(from);
+  const tNotes = notesOf(to);
+  if (mNotes && tNotes) tNotes.textContent = mNotes.textContent;
+  else if (mNotes) to.appendChild(doc.importNode(mNotes, true));
+  else tNotes?.remove();
+}
 
 const slidesOf = (doc: Document) =>
   [...doc.body.children].filter((c) => c.localName === 'section' && c.classList.contains('slide'));
@@ -251,14 +270,21 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
       placeAt(t, T.body, prevShared(m, 'data-slide', sharedSlides), 'data-slide');
       changed = true;
     }
-    if (slideSig(m) === slideSig(b) || slideSig(t) !== slideSig(b)) continue;
-    copyAttributes(m, t);
-    const mNotes = notesOf(m);
-    const tNotes = notesOf(t);
-    if (mNotes && tNotes) tNotes.textContent = mNotes.textContent;
-    else if (mNotes) t.appendChild(T.importNode(mNotes, true));
-    else tNotes?.remove();
-    changed = true;
+    // The slide's own attributes and its notes: two units, each with the element rule.
+    const [ba, ma, ta] = [b, m, t].map(ownSig);
+    if (ma !== ba) {
+      if (ta === ba) {
+        copyAttributes(m, t);
+        changed = true;
+      } else if (ta !== ma) conflicts.push(slideConflict(id));
+    }
+    const [bn, mn, tn] = [b, m, t].map(notesSig);
+    if (mn !== bn) {
+      if (tn === bn) {
+        copyNotes(m, t, T);
+        changed = true;
+      } else if (tn !== mn) conflicts.push(notesConflict(id));
+    }
   }
 
   // ── Elements ──
@@ -361,7 +387,8 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
 /**
  * Put `mine`'s version of `ids` back into `current` (the conflict toast's Undo): each element as
  * the person had it, at the person's parent and sibling; removed where the person deleted it.
- * `THEME_CONFLICT` puts the person's `#deck-theme` back.
+ * `THEME_CONFLICT` puts the person's `#deck-theme` back; `slide:<id>` a slide's own attributes and
+ * `notes:<id>` its speaker notes.
  */
 export function restoreElements(current: string, mine: string, ids: readonly string[]): DeckOpResult {
   const C = parseDeck(current).doc;
@@ -371,6 +398,17 @@ export function restoreElements(current: string, mine: string, ids: readonly str
   const slideOf = (el: Element) => el.closest('section.slide')?.getAttribute('data-slide');
   let theme = false;
   for (const id of ids) {
+    const slideUnit = /^(slide|notes):(.+)$/.exec(id);
+    if (slideUnit) {
+      const [, unit, slideId] = slideUnit;
+      const c = byId(C, 'data-slide').get(slideId!);
+      const m = byId(M, 'data-slide').get(slideId!);
+      if (!c || !m) continue;
+      if (unit === 'slide') copyAttributes(m, c);
+      else copyNotes(m, c, C);
+      slides.add(slideId!);
+      continue;
+    }
     if (id === THEME_CONFLICT) {
       const mt = M.querySelector('style#deck-theme');
       const ct = C.querySelector('style#deck-theme');

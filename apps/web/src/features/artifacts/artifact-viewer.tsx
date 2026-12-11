@@ -12,6 +12,7 @@ import {
   BreadcrumbSeparator,
 } from '@kortix/ui/breadcrumb';
 import { Button } from '@kortix/ui/button';
+import { useOptionalSessionPanel } from '@kortix/ui/session-panel';
 import { ButtonGroup } from '@kortix/ui/button-group';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import {
@@ -339,6 +340,9 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   // In the session that made it, that session's chat sits beside the panel: a Chat or Ask agent
   // here would open a second chat for the same work. Anywhere else it opens that session (AskAgentSheet).
   const inMakingSession = embedded && !!sessionId && artifact?.created_by_session_id === sessionId;
+  // That session works now: the deck follows its writes (merged with the person's edits) until it stops.
+  const sessionPanel = useOptionalSessionPanel();
+  const makingRunLive = inMakingSession && sessionPanel?.isSessionBusy === true;
   // Ask Kortix (and Make editable) start a session, and a session writes only what Files lets it:
   // a person who edits only through the artifact's share (`can_edit_files` false) gets neither.
   const canAsk = canEdit && artifact?.can_edit_files !== false && !inMakingSession;
@@ -1137,7 +1141,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 headerSlot={deckSlot}
                 deepLink={!embedded}
                 onExport={setDeckExport}
-                followAgent={inMakingSession}
+                followAgent={makingRunLive}
               />
             ) : isSheet ? (
               artifact ? (

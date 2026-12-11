@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
 import { readComments, writeComments, type DeckComment } from './deck-comments-model';
-import { mergeAgentEdit, restoreElements } from './deck-merge';
+import { mergeAgentEdit, notesConflict, restoreElements, slideConflict } from './deck-merge';
 import { parseDeck } from './deck-model';
 
 beforeAll(() => {
@@ -92,6 +92,40 @@ describe('mergeAgentEdit', () => {
     const mine = deck(s1() + added + s2());
     const r = mergeAgentEdit(base, mine, deck(s1('Hello') + s2()));
     expect(parseDeck(r.html).slides().map((s) => s.id)).toEqual(['s1aaaaa', 's9zzzzz', 's2bbbbb']);
+  });
+
+  test('the person types notes, the agent restyles the slide: both stay, no conflict', () => {
+    const base = deck(s1() + s2());
+    const mine = deck(s1().replace('>n<', '>my notes<') + s2());
+    const theirs = deck(s1().replace('class="slide"', 'class="slide dark"') + s2());
+    const r = mergeAgentEdit(base, mine, theirs);
+    const out = parseDeck(r.html);
+    expect(out.slides()[0].notes).toBe('my notes');
+    expect(out.slideElements()[0].classList.contains('dark')).toBe(true);
+    expect(r.conflicts).toEqual([]);
+  });
+
+  test('both rewrote the notes: the agent\'s stand, the conflict is named, and Undo brings the person\'s back', () => {
+    const base = deck(s1() + s2());
+    const mine = deck(s1().replace('>n<', '>my notes<') + s2());
+    const theirs = deck(s1().replace('>n<', '>agent notes<') + s2());
+    const r = mergeAgentEdit(base, mine, theirs);
+    expect(parseDeck(r.html).slides()[0].notes).toBe('agent notes');
+    expect(r.conflicts).toEqual([notesConflict('s1aaaaa')]);
+    const undone = restoreElements(r.html, mine, r.conflicts);
+    expect(parseDeck(undone.html).slides()[0].notes).toBe('my notes');
+    expect(undone.slides).toEqual(['s1aaaaa']);
+  });
+
+  test('both changed the slide\'s attributes: the agent\'s stand, the conflict is named, and Undo restores the person\'s', () => {
+    const base = deck(s1() + s2());
+    const mine = deck(s1().replace('class="slide"', 'class="slide light"') + s2());
+    const theirs = deck(s1().replace('class="slide"', 'class="slide dark"') + s2());
+    const r = mergeAgentEdit(base, mine, theirs);
+    expect(parseDeck(r.html).slideElements()[0].className).toBe('slide dark');
+    expect(r.conflicts).toEqual([slideConflict('s1aaaaa')]);
+    const undone = restoreElements(r.html, mine, r.conflicts);
+    expect(parseDeck(undone.html).slideElements()[0].className).toBe('slide light');
   });
 
   test('speaker notes the person typed stay when the agent left the slide', () => {

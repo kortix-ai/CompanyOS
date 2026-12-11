@@ -90,6 +90,19 @@ describe('deckFontCss', () => {
     expect(out.stylesheets).toEqual([]);
   });
 
+  test('drops a face whose family the page already has: a deck never restyles the app fonts', () => {
+    const out = deckFontCss(
+      [
+        fontFace({ 'font-family': '"Roobert"', src: 'url("fonts/fake.woff2")' }),
+        fontFace({ 'font-family': 'Brand', src: 'url("fonts/brand.woff2")' }),
+      ],
+      BASE,
+      new Set(['roobert']),
+    );
+    expect(out.css).not.toContain('Roobert');
+    expect(out.css).toContain('font-family:Brand');
+  });
+
   test('turns allowed font @imports into stylesheets and drops every other @import', () => {
     const out = deckFontCss(
       [

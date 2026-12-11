@@ -98,9 +98,10 @@ export interface DeckEditorProps {
   /** The deck's downloads (PowerPoint, PDF, PNG, HTML) for the viewer's Download menu; null while loading. */
   onExport?: (api: DeckExportApi | null) => void;
   /**
-   * The panel of the session that makes the deck: the chat beside it says what the agent writes.
-   * A write from outside loads in place with no "Updated elsewhere" notice, and a slide added
-   * after the last one is shown when the last one was on screen (a deck built slide by slide).
+   * The panel of the session that makes the deck, while that session works: the chat beside it
+   * says what the agent writes. Its writes merge with the person's edits as an Ask turn's do (no
+   * "Updated elsewhere" notice, no conflict banner), and a slide added after the last one is shown
+   * when the last one was on screen (a deck built slide by slide). False once the run ends.
    */
   followAgent?: boolean;
 }
@@ -317,7 +318,7 @@ export function DeckEditor({
   // ── Ask Kortix ───────────────────────────────────────────────────────────
   // The Ask turn running: the deck as it was when it was sent (then as the agent last wrote it),
   // so the agent's write merges with what the person changed meanwhile (`deck-merge.ts`).
-  const askRun = useRef<{ id: number; base: string; join: string; endedAt: number | null } | null>(null);
+  const askRun = useRef<{ id: number; base: string; join: string; endedAt: number | null; follow?: boolean } | null>(null);
   const conflictText = t('ask.conflict');
   // After the turn the write may be anyone's: the toast does not name Kortix.
   const conflictElsewhereText = t('ask.conflictElsewhere');
@@ -375,23 +376,21 @@ export function DeckEditor({
       // The file holds what this editor shows (the server wrote a rename's <title>): nothing to show.
       if (now.text === store.getState().html) return;
       const run = askLive();
-      // Writes that land during an Ask turn (and shortly after it) are expected: no notice.
+      // Writes that land during an Ask turn or a making run (and shortly after) are expected: no notice.
       if (run) {
+        const before = store.getState();
         const merged = mergeAgent(run, now);
+        if (run.follow) {
+          const after = store.getState();
+          const next = slideToFollow(
+            before.slides.map((sl) => sl.id),
+            before.currentSlideId,
+            after.slides.map((sl) => sl.id),
+          );
+          if (next) after.goTo(next);
+        }
         // The person's kept edits are not in the file yet: save the merged deck on the agent's version.
         if (merged.html !== now.text) deckSaver.edited('structural');
-        return;
-      }
-      if (followAgent) {
-        const before = store.getState();
-        before.loadExternal(now.text);
-        const after = store.getState();
-        const next = slideToFollow(
-          before.slides.map((sl) => sl.id),
-          before.currentSlideId,
-          after.slides.map((sl) => sl.id),
-        );
-        if (next) after.goTo(next);
         return;
       }
       store.getState().loadExternal(now.text);
@@ -408,8 +407,23 @@ export function DeckEditor({
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [store, conflictText, conflictElsewhereText, undoText, undoneText, followAgent],
+    [store, conflictText, conflictElsewhereText, undoText, undoneText],
   );
+
+  // The making session works: the agent publishes slide by slide on its own base version. Its
+  // writes merge with what the person edits meanwhile, as an Ask turn's do (a save that meets one
+  // merges and saves on it). The run ends with the session's work; the grace window still merges.
+  useEffect(() => {
+    if (!editable || !store) return;
+    const run = askRun.current;
+    if (followAgent) {
+      if (run && run.endedAt === null) return;
+      const id = Date.now();
+      askRun.current = { id, base: saver.current?.known().text ?? store.getState().html, join: `follow:${id}`, endedAt: null, follow: true };
+      return;
+    }
+    if (run?.follow && run.endedAt === null) run.endedAt = Date.now();
+  }, [followAgent, editable, store]);
 
   // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version.
   const fileVersion = artifact.entry_version;

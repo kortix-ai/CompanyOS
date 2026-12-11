@@ -22,6 +22,7 @@ import { useDeck } from './deck-context';
 import { sanitize } from './deck-model';
 import {
   deckFontCss,
+  familyKey,
   isFontStylesheet,
   isolationCss,
   retargetRules,
@@ -172,7 +173,8 @@ export const SlideThumb = memo(function SlideThumb({
 
   return (
     <div ref={box} className={cn('bg-muted relative aspect-video overflow-hidden', className)}>
-      <div ref={host} />
+      {/* Inert: a link, form or button in the deck (its CSS may undo `pointer-events`) never acts in the app's page. */}
+      <div ref={host} inert />
     </div>
   );
 });
@@ -202,7 +204,9 @@ export function DeckFonts() {
       absoluteUrl(href, base || window.location.href),
     );
     const rules = headCss ? parseCss(headCss) : null;
-    const fonts = rules ? deckFontCss(rules, base) : { stylesheets: [], css: '' };
+    // The families the page already has (the app's fonts): a deck face never replaces one.
+    const reserved = new Set([...document.fonts].map((f) => familyKey(f.family)));
+    const fonts = rules ? deckFontCss(rules, base, reserved) : { stylesheets: [], css: '' };
     for (const url of new Set([...fromLinks, ...fonts.stylesheets])) {
       if (!isFontStylesheet(url)) continue;
       const link = document.createElement('link');

@@ -100,9 +100,12 @@ import {
 import { overflows } from './deck-text-edit';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 
-/** The inline style a gesture writes with the box: the detach style, and no size cap. */
-function gestureStyle(el: Element, detach: boolean): StylePatch | undefined {
-  const patch = { ...(detach ? detachStyle(el) : {}), ...unclampStyle(el) };
+/**
+ * The inline style a gesture writes with the box: the detach style, and on a resize no size cap
+ * (a moved element keeps the layout's measure, `max-width` included).
+ */
+function gestureStyle(el: Element, detach: boolean, resize: boolean): StylePatch | undefined {
+  const patch = { ...(detach ? detachStyle(el) : {}), ...(resize ? unclampStyle(el) : {}) };
   return Object.keys(patch).length ? patch : undefined;
 }
 
@@ -570,7 +573,7 @@ export function DeckOverlay({
   };
 
   /** The selection's targets for a drag, with riders, and the snap candidates around them. */
-  const buildTargets = (slide: HTMLElement, ids: string[]) => {
+  const buildTargets = (slide: HTMLElement, ids: string[], resize = false) => {
     const targets: Target[] = [];
     // A selected element inside another selected one moves with it.
     const els = ids
@@ -586,7 +589,7 @@ export function DeckOverlay({
         start: measureBox(el, slide),
         style: el.getAttribute('style'),
         detach,
-        extra: gestureStyle(el, detach),
+        extra: gestureStyle(el, detach, resize),
         margin: detach ? { x: 0, y: 0 } : marginOf(el),
         frame: frameOf(containingBlock(el, slide), slide),
       });
@@ -884,7 +887,7 @@ export function DeckOverlay({
     const slide = slideOf();
     const s = store.getState();
     if (!slide || !s.editable || !s.selection.elements.length) return false;
-    const { targets, bounds, snap } = buildTargets(slide, s.selection.elements);
+    const { targets, bounds, snap } = buildTargets(slide, s.selection.elements, kind === 'resize');
     if (!targets.length) return false;
     const ids = targets.filter((x) => x.owner === undefined).map((x) => x.id);
     const duplicate = kind === 'move' && mods.current.alt;

@@ -164,8 +164,10 @@ export class TextSession {
         if (this.id && s.editingId !== this.id) this.finish({ keepFocus: true, force: true });
         if (s.editingId && s.editingId !== this.id) this.start(s.editingId);
       } else if (this.id && s.html !== prev.html && s.html !== this.ownHtml) {
-        // An undo, a redo or an outside write while editing.
-        if (!s.deck.element(this.id)) this.detach();
+        // An undo, a redo or an outside write while editing. The element gone, or changed by it:
+        // editing stops without a commit, so the live text never overwrites that change silently.
+        const now = s.deck.element(this.id);
+        if (!now || now.outerHTML !== prev.deck.element(this.id)?.outerHTML) this.detach();
       }
       if (
         s.selection.elements !== prev.selection.elements ||

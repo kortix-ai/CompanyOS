@@ -22,6 +22,10 @@ import {
   configRouteGateActions,
   decideWrite,
   routeReadLevel,
+  gateReadLevel,
+  gateReadsUnder,
+  roleRuleReadsEveryTop,
+  configRoleRuleOthersLevel,
   sectionFileLevel,
   SUGGESTION_ACCEPT_LEVEL,
   treeLevel,
@@ -1277,5 +1281,42 @@ describe('M1 (A4.5): the root of the tree, and the workspace repository', () => 
     const facts = { writes: new Set([AGENT]), hidden: null };
     expect(pathLevel({ config: { ...facts, access: access({ ownerOrAdmin: true }) } }, 'config', 'agents/alpha.yaml')).toBe(configAccessLevel('agents/alpha.yaml', facts, access()));
     expect(pathLevel({ config: { ...facts, access: access({ ownerOrAdmin: true }) } }, 'config', 'skills/triage/SKILL.md')).toBe('read');
+  });
+});
+
+describe('A2.11: the read gates take the level of a person whose role lacks project.file.read', () => {
+  const ROOT = 'kortix.yaml';
+  test('gateReadLevel: read in /Agents (an agent prompt at its agent file), none in /Skills and /Config, raised by a grant', () => {
+    expect(gateReadLevel('agents/alpha.yaml', ROOT, [])).toBe('read');
+    expect(gateReadLevel('agents/alpha.md', ROOT, [])).toBe('read');
+    expect(gateReadLevel('skills/triage/SKILL.md', ROOT, [])).toBe('none');
+    expect(gateReadLevel('kortix.yaml', ROOT, [])).toBe('none');
+    expect(gateReadLevel('workflows/daily.md', ROOT, [])).toBe('none');
+    expect(gateReadLevel('skills/triage/SKILL.md', ROOT, [{ path: '/Skills/triage', level: 'read' }])).toBe('read');
+    expect(gateReadLevel('workflows/daily.md', ROOT, [{ path: '/Config', level: 'write' }])).toBe('write');
+  });
+
+  test('gateReadsUnder: the whole config, an agents folder, or a folder a grant reaches into', () => {
+    expect(gateReadsUnder('', ROOT, [])).toBe(true);
+    expect(gateReadsUnder('agents', ROOT, [])).toBe(true);
+    expect(gateReadsUnder('skills', ROOT, [])).toBe(false);
+    expect(gateReadsUnder('workflows', ROOT, [])).toBe(false);
+    expect(gateReadsUnder('skills', ROOT, [{ path: '/Skills/triage/SKILL.md', level: 'read' }])).toBe(true);
+    // A nested root: the agents folder beside it is inside its folder.
+    expect(gateReadsUnder('config', 'config/kortix.yaml', [])).toBe(true);
+    expect(gateReadsUnder('skills', ROOT, [{ path: '/Agents/alpha.yaml', level: 'manage' }])).toBe(false);
+  });
+
+  test('roleRuleReadsEveryTop: only with project.file.read; configRoleRuleOthersLevel: what a plain member reads', () => {
+    expect(roleRuleReadsEveryTop(true, ROOT)).toBe(true);
+    expect(roleRuleReadsEveryTop(false, ROOT)).toBe(false);
+    expect(['/Agents', '/Agents/alpha.yaml', '/Skills', '/Skills/triage', '/Config', '/Config/kortix.yaml'].map((tree) => configRoleRuleOthersLevel(tree, ROOT))).toEqual([
+      'read',
+      'read',
+      'none',
+      'none',
+      'none',
+      'none',
+    ]);
   });
 });

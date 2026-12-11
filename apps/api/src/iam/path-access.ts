@@ -571,6 +571,84 @@ export function projectFolderLevelOf(held: { read: boolean; write: boolean; push
   return held.read ? 'read' : null;
 }
 
+// ─── Config in the Files tree (Drive-style Access Plan A2.1, PR6a) ─────────
+
+/**
+ * The top folders of the config tree, as the Files tree lists them while
+ * `path_access` is on (decision AD15): `/Agents`, `/Skills`, `/Config`.
+ */
+export const CONFIG_TREE_FOLDERS: readonly string[] = [CONFIG_TREE.agents, CONFIG_TREE.skills, CONFIG_TREE.config];
+
+/** The top folder of the config tree that holds Files path `path` (exact case), or null: the path is the Drive's. */
+export function configTreeFolderOf(path: string): string | null {
+  return CONFIG_TREE_FOLDERS.find((folder) => pathWithinFolder(path, folder)) ?? null;
+}
+
+/**
+ * The config path of tree path `tree` for a root manifest at `root`: the
+ * inverse of {@link treePath}. A tree folder answers its config folder
+ * (`/Config/workflows` → `workflows`, `/Skills/triage` → `skills/triage`).
+ * Null for a top folder itself and for a tree path no config path maps to:
+ * `/Agents/<x>` that is not one `<name>.yaml` or `.yml`, `/Config/skills/…`
+ * (it is `/Skills/…`), `/Config/agents/<n>.yaml` beside the root (it is
+ * `/Agents/<n>.yaml`), a path that climbs or names no file.
+ */
+export function configPathOf(tree: string, root: string): string | null {
+  const top = CONFIG_TREE_FOLDERS.find((folder) => tree.startsWith(`${folder}/`));
+  if (!top) return null;
+  const rest = tree.slice(top.length + 1);
+  const candidate = top === CONFIG_TREE.agents ? `${agentFolderOf(root)}/${rest}` : top === CONFIG_TREE.skills ? `skills/${rest}` : rest;
+  const path = configRelativePath(candidate);
+  return path && treePath(path, root) === tree ? path : null;
+}
+
+/** The agent folder beside root manifest `root`: `agents`, or `config/agents` for `config/kortix.yaml`. */
+function agentFolderOf(root: string): string {
+  return `${root.slice(0, root.lastIndexOf('/') + 1)}${AGENT_FILES_DIR}`;
+}
+
+/**
+ * The config write actions IAM grants the principal of a Files tree request:
+ * asks (`ask`) each action that writes `/Agents`, `/Skills` or `/Config`
+ * once, at once. The tree's level reads them as `ConfigPathFacts.writes`.
+ */
+export async function loadConfigTreeWrites(ask: (action: ConfigWriteAction) => Promise<boolean>): Promise<ReadonlySet<string>> {
+  const actions = [...new Set(Object.values(CONFIG_FOLDER_WRITE))];
+  const held = await Promise.all(actions.map(ask));
+  return new Set<string>(actions.filter((_, i) => held[i]));
+}
+
+/**
+ * The level at a top folder of the config tree (`/Agents`, `/Skills`,
+ * `/Config`): the principal's rule ({@link roleRule}, {@link agentRule}) at
+ * the config folder it stands on ({@link configTreeSource}), with the
+ * write actions `writes` and the read term `access.fileRead`, and the config
+ * grants on it. The read scope never hides a top folder: it hides an agent's
+ * file or a skill's folder below one. A path below a top folder takes the
+ * read scope's level (projects/lib/project-resources.ts `configTreeLevels`).
+ */
+export function configTreeTopLevel(top: string, writes: ReadonlySet<string>, access: ConfigAccessFacts): PathLevel {
+  if (!CONFIG_TREE_FOLDERS.includes(top)) return 'none';
+  const folder = configTreeSource(top, access.root)!;
+  const may: ConfigMay = (action) => writes.has(action);
+  const fileRead = access.fileRead ?? true;
+  const rule = access.kind === 'agent' ? agentRule(may, folder, top, fileRead, access.root) : roleRule(may, folder, top, fileRead, access.root);
+  const granted = grantLevel(access.grants, top);
+  return RANK[granted] > RANK[rule] ? granted : rule;
+}
+
+/**
+ * The config path tree path `tree` stands on: a top folder's config folder
+ * (`/Agents`: the agent folder beside `root`, `/Skills`: `skills`,
+ * `/Config`: `''`, the whole config), else {@link configPathOf}.
+ */
+export function configTreeSource(tree: string, root: string): string | null {
+  if (tree === CONFIG_TREE.agents) return agentFolderOf(root);
+  if (tree === CONFIG_TREE.skills) return 'skills';
+  if (tree === CONFIG_TREE.config) return '';
+  return configPathOf(tree, root);
+}
+
 // ─── The write decision with path_access on (Drive-style Access Plan PR4) ─────
 
 /**

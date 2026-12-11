@@ -28,12 +28,15 @@ import {
   agentRule,
   type ConfigAccessFacts,
   configAccessLevel,
+  configPathOf,
+  configTreeTopLevel,
   type ConfigPathFacts,
   configPrincipalKind,
   configWriteAction,
   configWriteTargets,
   grantLevel,
   loadConfigAccessFacts,
+  loadConfigTreeWrites,
   loadConfigWriteFacts,
   NO_CONFIG_WRITES,
   pathLevel,
@@ -545,6 +548,72 @@ describe('loadConfigAccessFacts asks IAM as today\'s load does, and a grant lets
     expect(verdicts.get(AGENT)).toEqual({ allowed: false, reason: 'project_role_insufficient' });
     // `agents` (a file named as the folder) has no grant: the first path below write.
     expect(targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'))).toBe('agents');
+  });
+});
+
+describe('configPathOf: the inverse of treePath, for the Files tree', () => {
+  test('every config path comes back from its tree path, for a root at the top and in a folder', () => {
+    const paths: Array<[string, string]> = [
+      ['agents/alpha.yaml', 'kortix.yaml'],
+      ['agents/alpha.yml', 'kortix.yaml'],
+      ['agents/alpha.md', 'kortix.yaml'],
+      ['agents/sub/alpha.yaml', 'kortix.yaml'],
+      ['skills/triage/SKILL.md', 'kortix.yaml'],
+      ['skills/triage', 'kortix.yaml'],
+      ['workflows/daily.md', 'kortix.yaml'],
+      ['kortix.yaml', 'kortix.yaml'],
+      ['config/agents/alpha.yaml', 'config/kortix.yaml'],
+      ['agents/alpha.yaml', 'config/kortix.yaml'],
+      ['config/kortix.yaml', 'config/kortix.yaml'],
+      ['skills/triage/SKILL.md', 'config/kortix.yaml'],
+    ];
+    for (const [path, root] of paths) expect([path, root, configPathOf(treePath(path, root), root)]).toEqual([path, root, path]);
+  });
+
+  test('a tree path no config path maps to: null', () => {
+    for (const tree of ['/Agents', '/Skills', '/Config', '/Agents/notes.md', '/Agents/sub/alpha.yaml', '/Config/agents/alpha.yaml', '/Config/skills/triage/SKILL.md', '/Config/../x', '/Project/a.md', '/agents/alpha.yaml']) {
+      expect([tree, configPathOf(tree, 'kortix.yaml')]).toEqual([tree, null]);
+    }
+  });
+});
+
+describe('configTreeTopLevel: a top folder of the Files tree takes the rule at its config folder and its grants', () => {
+  const access = (fileRead: boolean, grants: FolderGrant[] = [], kind: ConfigAccessFacts['kind'] = 'person'): ConfigAccessFacts => ({ kind, root: 'kortix.yaml', grants, fileRead });
+  const tops = (writes: string[], facts: ConfigAccessFacts) => Object.fromEntries(['/Agents', '/Skills', '/Config'].map((top) => [top, configTreeTopLevel(top, new Set(writes), facts)]));
+
+  test('the read terms of roleRule: /Agents reads with no action, /Skills and /Config with project.file.read; a write action writes', () => {
+    expect(tops([AGENT, SKILL, FILE], access(true))).toEqual({ '/Agents': 'manage', '/Skills': 'write', '/Config': 'write' });
+    expect(tops([], access(false))).toEqual({ '/Agents': 'read', '/Skills': 'none', '/Config': 'none' });
+    expect(tops([], access(true))).toEqual({ '/Agents': 'read', '/Skills': 'read', '/Config': 'read' });
+    expect(tops([SKILL], access(false))).toEqual({ '/Agents': 'read', '/Skills': 'write', '/Config': 'none' });
+    // An agent's live rule is the same rule.
+    expect(tops([FILE], access(false, [], 'agent'))).toEqual({ '/Agents': 'read', '/Skills': 'none', '/Config': 'write' });
+  });
+
+  test('a grant on the top folder raises it; a grant below it does not; a path below a top folder is none here', () => {
+    const grants: FolderGrant[] = [
+      { path: '/Config', level: 'read', principalType: 'user', principalId: 'ana' },
+      { path: '/Skills/triage', level: 'write', principalType: 'user', principalId: 'ana' },
+    ];
+    expect(tops([], access(false, grants))).toEqual({ '/Agents': 'read', '/Skills': 'none', '/Config': 'read' });
+    expect(configTreeTopLevel('/Config/kortix.yaml', new Set([FILE]), access(true))).toBe('none');
+  });
+
+  test('a root manifest in a folder: /Agents takes project.agent.write beside it, not project.file.write (#14151)', () => {
+    const nested = (kind: ConfigAccessFacts['kind'] = 'person'): ConfigAccessFacts => ({ kind, root: 'config/kortix.yaml', grants: [], fileRead: true });
+    expect(tops([AGENT], nested())).toEqual({ '/Agents': 'manage', '/Skills': 'read', '/Config': 'read' });
+    expect(tops([FILE], nested())).toEqual({ '/Agents': 'read', '/Skills': 'read', '/Config': 'write' });
+    expect(tops([AGENT], nested('agent'))).toEqual({ '/Agents': 'manage', '/Skills': 'read', '/Config': 'read' });
+  });
+
+  test('loadConfigTreeWrites asks each config write action once and keeps the ones IAM grants', async () => {
+    const asked: string[] = [];
+    const writes = await loadConfigTreeWrites(async (action) => {
+      asked.push(action);
+      return action !== SKILL;
+    });
+    expect(asked.sort()).toEqual([AGENT, FILE, SKILL].sort());
+    expect([...writes].sort()).toEqual([AGENT, FILE].sort());
   });
 });
 

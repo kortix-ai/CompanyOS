@@ -205,7 +205,7 @@ function ToastActions({
           key={action.label}
           type="button"
           variant="ghost"
-          className="hover:bg-kortix-blue/15 h-5.5 rounded-md px-2 text-xs font-medium"
+          className="text-kortix-blue hover:text-kortix-blue hover:bg-kortix-blue/15 h-5.5 rounded-md px-2 text-xs font-medium"
           onClick={() => {
             onDismiss();
             action.onClick();

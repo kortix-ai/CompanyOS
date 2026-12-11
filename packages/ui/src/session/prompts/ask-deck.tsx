@@ -208,14 +208,14 @@ export function AskDeck({
   const skip = useCallback((ask: SessionAsk) => setSkipped((prev) => [...prev.filter((id) => id !== ask.id), ask.id]), []);
 
   if (paused) return null;
-  if (isLoading) return <Skeleton className="h-64 w-full rounded-lg" />;
+  if (isLoading) return <Skeleton className="h-64 w-full rounded-xl" />;
   if (isError) {
     return (
       <EmptyState
         icon={ShieldWarningIcon}
         title={t('loadFailed')}
         action={
-          <Button size="sm" variant="outline" onClick={() => void refetch()}>
+          <Button variant="outline" onClick={() => void refetch()}>
             {t('retry')}
           </Button>
         }
@@ -400,7 +400,7 @@ function AskCard({
         ) : null}
       </div>
       {/* The composer card under it: the answer line for a question, where it was asked for both. */}
-      <div className="bg-background border-border flex w-full flex-col rounded-lg border">
+      <div className="bg-background border-border flex w-full flex-col rounded-xl border">
         {question ? (
           <div className="flex items-end gap-2 px-3 pt-3 pb-2">
             <textarea
@@ -418,7 +418,6 @@ function AskCard({
               className="text-foreground placeholder:text-muted-foreground max-h-40 min-h-6 flex-1 resize-none bg-transparent text-sm leading-6 outline-none"
             />
             <Button
-              size="sm"
               disabled={!canSend}
               onClick={send}
               aria-label={sendLabel}
@@ -447,7 +446,7 @@ function AskCard({
           ) : null}
           <span className="shrink-0">{t('askedAgo', { time: relativeTime(ask.asked_at) })}</span>
           {fromWorker ? <span className="shrink-0">· {t('fromWorker')}</span> : null}
-          <Button size="xs" variant="ghost" className="text-muted-foreground ml-auto" onClick={onSkip}>
+          <Button variant="ghost" className="text-muted-foreground ml-auto" onClick={onSkip}>
             {t('skip')}
             <Kbd className="ml-1">S</Kbd>
           </Button>

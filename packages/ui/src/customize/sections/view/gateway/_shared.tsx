@@ -41,7 +41,7 @@ export function CopyButton({ text, className }: { text: string; className?: stri
       }}
       aria-label={tI18nComplete.raw('texte21f935f11d7')}
       className={cn(
-        'text-muted-foreground hover:bg-muted hover:text-foreground flex size-7 shrink-0 items-center justify-center rounded-lg transition-colors duration-150',
+        'text-muted-foreground hover:bg-muted hover:text-foreground flex size-7 shrink-0 items-center justify-center rounded-xl transition-colors duration-150',
         className,
       )}
     >
@@ -51,7 +51,7 @@ export function CopyButton({ text, className }: { text: string; className?: stri
 }
 
 /**
- * The gateway surface's one panel shell — `bg-popover rounded-md border`
+ * The gateway surface's one panel shell — `bg-popover rounded-lg border`
  * (replaces the deprecated SectionCard). Header carries title / count /
  * description / action; padding lives on the inner sections, never on the
  * bordered shell.
@@ -75,7 +75,7 @@ export function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <section className="bg-popover overflow-hidden rounded-md border">
+    <section className="bg-popover overflow-hidden rounded-lg border">
       <div className="border-border flex items-start justify-between gap-3 border-b px-4 py-3">
         <div className="min-w-0">
           <h3 className="text-foreground text-sm font-medium">

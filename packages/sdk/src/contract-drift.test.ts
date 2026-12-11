@@ -120,7 +120,10 @@ import type {
   BotMemberPrincipalType,
   BotRun,
   BotUpdateInput,
+  BotCapability,
+  BotLastMessage,
 } from './core/rest/projects-client/bots';
+import type { NeedsYouItem, NeedsYouKind, NeedsYouResponse } from './core/rest/projects-client/needs-you';
 
 declare function fits<Sdk>(contract: Sdk): void;
 /** A parsed JSON body: `readonly` in a server-side type does not reach the wire. */
@@ -246,6 +249,20 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<BotCreateInput, C.BotCreateInput>>();
   fits<C.BotUpdateInput>(wire<BotUpdateInput>());
   fits<C.BotInboxResolveInput>(wire<BotInboxResolveInput>());
+  // Bots v1 (Bots = Agents): the capability ids, the sidebar's last message, and the needs-you feed.
+  fits<BotCapability>(wire<C.BotCapability>());
+  fits<C.BotCapability>(wire<BotCapability>());
+  fits<BotLastMessage>(wire<C.BotLastMessage>());
+  noPhantom<NoPhantom<BotLastMessage, C.BotLastMessage>>();
+  noPhantom<NoPhantom<C.BotLastMessage, BotLastMessage>>();
+  fits<NeedsYouKind>(wire<C.NeedsYouKind>());
+  fits<C.NeedsYouKind>(wire<NeedsYouKind>());
+  fits<NeedsYouItem>(wire<C.NeedsYouItem>());
+  noPhantom<NoPhantom<NeedsYouItem, C.NeedsYouItem>>();
+  noPhantom<NoPhantom<C.NeedsYouItem, NeedsYouItem>>();
+  fits<NeedsYouResponse>(wire<C.NeedsYouResponse>());
+  noPhantom<NoPhantom<NeedsYouResponse, C.NeedsYouResponse>>();
+  noPhantom<NoPhantom<C.NeedsYouResponse, NeedsYouResponse>>();
   // iMessage (flag `kortix_bot`, with a configured provider).
   fits<BotImessagePairing>(wire<C.BotImessagePairing>());
   noPhantom<NoPhantom<BotImessagePairing, C.BotImessagePairing>>();

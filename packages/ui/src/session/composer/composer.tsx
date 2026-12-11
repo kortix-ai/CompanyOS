@@ -570,7 +570,7 @@ export const COMPOSER_SHELL_CLASS = 'relative z-10 mx-auto w-full max-w-210 shri
  * rediscovered by the next notice that gets added.
  */
 export const COMPOSER_INPUT_SLOT_CLASS =
-  'bg-card border-border flex w-full flex-col items-center gap-2 rounded-t-xl border border-b-0 p-1 empty:hidden';
+  'bg-card border-border flex w-full flex-col items-center gap-2 rounded-t-2xl border border-b-0 p-1 empty:hidden';
 
 /**
  * While an ask is docked (a question, an approval, an access request), one
@@ -579,7 +579,7 @@ export const COMPOSER_INPUT_SLOT_CLASS =
  * its outer edges, so the ask never blends into the transcript above it
  * (KRTX-5394): `--card` sits apart from `--background` in every interface
  * palette, where `--sidebar` equals it in most. The card has no shadow. Concentric corners: the tray is
- * `rounded-xl` with a `p-1` inset, so the card inside is `rounded-lg`.
+ * `rounded-2xl` with a `p-1` inset, so the card inside is `rounded-xl`.
  *
  * The session composer draws the tray in two parts, so the underbar (attach,
  * agent, settings) stays outside it: the strip above the card is the top
@@ -587,9 +587,9 @@ export const COMPOSER_INPUT_SLOT_CLASS =
  * only the card. A host that draws the ask and its card itself (the inbox
  * deck) uses the whole tray, `COMPOSER_DOCK_TRAY_CLASS`.
  */
-export const COMPOSER_DOCK_TRAY_CLASS = 'bg-card flex w-full flex-col rounded-xl border p-1';
+export const COMPOSER_DOCK_TRAY_CLASS = 'bg-card flex w-full flex-col rounded-2xl border p-1';
 export const COMPOSER_DOCK_TRAY_BOTTOM_CLASS =
-  'bg-card w-full rounded-b-xl border border-t-0 px-1 pb-1';
+  'bg-card w-full rounded-b-2xl border border-t-0 px-1 pb-1';
 
 /** Stable empty defaults so a fresh `[]` per render never breaks memoization. */
 export const EMPTY_AGENTS: Agent[] = [];

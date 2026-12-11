@@ -109,6 +109,7 @@ import { registerMessageReactionRoutes } from './routes/message-reactions';
 import { registerSessionRemindersRoutes } from './routes/session-reminders';
 import { registerGoalRoutes } from './routes/goals';
 import { registerBotRoutes } from './routes/bots';
+import { registerNeedsYouRoutes } from './routes/needs-you';
 import { registerEvalRoutes } from './routes/evals';
 import { registerRuntimeTriggersRoutes } from './routes/runtime-triggers';
 import { registerProjectSpacesRoutes } from './routes/project-spaces';
@@ -233,6 +234,7 @@ export function registerAllProjectRoutes(): void {
   registerSessionRemindersRoutes();
   registerGoalRoutes();
   registerBotRoutes();
+  registerNeedsYouRoutes();
   registerEvalRoutes();
   registerRuntimeTriggersRoutes();
   registerProjectSpacesRoutes();

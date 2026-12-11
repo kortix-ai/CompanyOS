@@ -314,7 +314,9 @@ describe("the creator's folder does not leave the box: another person's turn is 
     expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
     // Queued: the follow's own pass failed on the same detach, so the drive worker retries it after its backoff.
     expect(await queuedPass(box.sessionId)).toBeInstanceOf(Date);
-    await db.execute(sql`update kortix.drive_mount_revocations set not_before = now() where sandbox_id = ${box.sessionId}::uuid`);
+    // A second in the past: `now()` has microseconds, the worker's `new Date()` only milliseconds, so
+    // `now()` itself can still be ahead of it inside the same millisecond.
+    await db.execute(sql`update kortix.drive_mount_revocations set not_before = now() - interval '1 second' where sandbox_id = ${box.sessionId}::uuid`);
     await retryMountRevocations();
     expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
     platinum.reset();

@@ -165,7 +165,7 @@ export function WorkspaceFramework({ mode: pinned }: { mode?: number } = {}) {
       <div
         role="group"
         aria-label={tMarketing('textdcc839a4015c')}
-        className="bg-muted flex items-center rounded-md p-0.5"
+        className="bg-muted flex items-center rounded-lg p-0.5"
       >
         {MODES.map((m, i) => (
           <button
@@ -173,7 +173,7 @@ export function WorkspaceFramework({ mode: pinned }: { mode?: number } = {}) {
             type="button"
             aria-pressed={mode === i}
             onClick={() => go(firstOf(i))}
-            className="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground outline-ring duration-moderate flex h-7 items-center rounded-sm px-3 text-xs font-medium transition-colors focus-visible:outline-2"
+            className="text-muted-foreground hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground outline-ring duration-moderate flex h-7 items-center rounded-md px-3 text-xs font-medium transition-colors focus-visible:outline-2"
           >
             {m.label}
           </button>
@@ -182,7 +182,7 @@ export function WorkspaceFramework({ mode: pinned }: { mode?: number } = {}) {
 
       <div
         ref={root}
-        className="bg-background/20 ring-border w-full rounded-2xl p-1.5 ring-1 sm:p-2"
+        className="bg-background/20 ring-border w-full rounded-3xl p-1.5 ring-1 sm:p-2"
         role="region"
         aria-roledescription="walkthrough"
         aria-label={tMarketing('text94a8aad616b5', {
@@ -190,7 +190,7 @@ export function WorkspaceFramework({ mode: pinned }: { mode?: number } = {}) {
           step: current.label,
         })}
       >
-        <div className="bg-background overflow-hidden rounded-xl border">
+        <div className="bg-background overflow-hidden rounded-2xl border">
           {/* The stage: every layer stays mounted, the shown one fades in. */}
           <div className="relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>
             {LAYERS.map((layer) => {

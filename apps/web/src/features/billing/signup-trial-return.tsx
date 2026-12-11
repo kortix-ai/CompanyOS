@@ -154,20 +154,19 @@ export function SignupTrialReturnWatcher() {
         </div>
         {screen === 'setting_up' ? <Loading className="size-4" /> : null}
         {screen === 'pending' || screen === 'failed' ? (
-          <Button type="button" size="sm" onClick={retry}>
+          <Button type="button" onClick={retry}>
             {t('retryAction')}
           </Button>
         ) : null}
         {screen === 'offer' ? (
           <div className="flex flex-col items-center gap-1">
-            <Button type="button" size="sm" onClick={startTrial} disabled={starting} aria-busy={starting || undefined}>
+            <Button type="button" onClick={startTrial} disabled={starting} aria-busy={starting || undefined}>
               {starting ? <Loading className="size-3.5" /> : null}
               {t('startAction')}
             </Button>
             {/* The card is required: the way out is to leave, not a workspace without it. */}
             <Button
               type="button"
-              size="sm"
               variant="ghost"
               className="text-muted-foreground hover:text-foreground"
               onClick={() => void signOut()}

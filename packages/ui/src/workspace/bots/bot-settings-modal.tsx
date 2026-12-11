@@ -1,37 +1,34 @@
 'use client';
 
 import type { Bot, BotUpdateInput } from '@kortix/sdk';
-import { useBotImessageHandles, useUpdateBot } from '@kortix/sdk/react';
-import {
-  BrainIcon,
-  ChatCircleTextIcon,
-  GearSixIcon,
-  HashIcon,
-  PencilSimpleIcon,
-  RobotIcon,
-  SquaresFourIcon,
-  UsersThreeIcon,
-} from '@phosphor-icons/react';
+import { useProjectAccountId, useUpdateBot } from '@kortix/sdk/react';
+import { GearSixIcon, LightningIcon, PencilSimpleIcon, SquaresFourIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { type ComponentType, type KeyboardEvent, type ReactNode, type Ref, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { useTranslations } from '../../i18n';
-import { AgentMark } from '../../internal/components/agent-mark';
+import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
+import { useProjectCan } from '../../internal/lib/use-project-can';
+import { uiRoutes } from '../../lib/routes';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { cn } from '../../lib/utils';
 import { ActionBar, ActionBarDock } from '../../primitives/action-bar';
+import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import Hint from '../../primitives/hint';
 import { Input } from '../../primitives/input';
 import { Modal, ModalContent, ModalTitle } from '../../primitives/modal';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { errorToast } from '../../primitives/toast';
+import { UiLink as Link } from '../../providers/ui-provider';
 import { BotApps } from './bot-apps';
-import { BotAgentCard, BotArchiveCard, BotChannelsPane, BotInstructionsField } from './bot-settings';
-import { BotSettingsImessage } from './bot-settings-imessage';
-import { BotSettingsMemory } from './bot-settings-memory';
-import { BotSettingsPeople } from './bot-settings-people';
-import { BotMarkTile, botMarkSlug } from './bot-status';
+import { BotAccessPane } from './bot-modal-access';
+import { BotCapabilitiesPane, useAvailableCapabilities } from './bot-modal-capabilities';
+import { BotDriveRows } from './bot-modal-drive';
+import { BotGeneralRows } from './bot-modal-general';
+import { BotInstructionsField } from './bot-settings';
+import { BOT_SETTINGS_CARD, BotSettingsRow } from './bot-settings-section';
+import { BotMarkTile } from './bot-status';
 
 /** `BOT_LIMITS` in `@kortix/api-contract` bots.ts. */
 const NAME_MAX = 80;
@@ -45,35 +42,33 @@ export function detailsChanges(bot: Pick<Bot, 'name' | 'description'>, draft: { 
   };
 }
 
-export const BOT_SETTINGS_PANES = ['general', 'people', 'channels', 'imessage', 'agent', 'apps', 'memory'] as const;
+export const BOT_SETTINGS_PANES = ['general', 'access', 'apps', 'capabilities'] as const;
 export type BotSettingsPane = (typeof BOT_SETTINGS_PANES)[number];
 
 /**
- * The panes a viewer may open, in `BOT_SETTINGS_PANES` order: every pane with
- * `configure`; People alone with `share` but not `configure`. iMessage joins
- * only with `opts.imessage` (the server offers iMessage, Bot not archived)
- * and `use`, so a person who may only use the Bot still connects their phone.
+ * The panes of the built-in My Kortix: its prompt and model belong to the
+ * platform, so General only shows them.
  */
-/**
- * Whether the iMessage pane is offered for this Bot: not archived, the viewer
- * has `use`, and the handles read says `available` (the server has an iMessage
- * provider). iMessage has no flag of its own: the Bots area renders only under
- * `kortix_bot`. False while the read is pending or refused.
- */
-export function useBotImessageAvailable(projectId: string, bot: Bot): boolean {
-  const handles = useBotImessageHandles(projectId, bot.bot_id, { enabled: !bot.archived_at && bot.access.use });
-  return !bot.archived_at && handles.data?.available === true;
-}
+const BUILTIN_PANES: readonly BotSettingsPane[] = ['general', 'capabilities'];
 
+/**
+ * The panes a viewer may open, in `BOT_SETTINGS_PANES` order. Every pane needs
+ * `configure` (the Personal Bot's owner, or a person who may write agents);
+ * without it there is none and the page shows no gear. The built-in My Kortix
+ * offers General (read only) and Capabilities. Capabilities shows only while
+ * a capability flag is on in the workspace (`capabilities`, default on). Apps
+ * shows only to a viewer who may write agents (`apps`, default on): the
+ * connector grant is the agent's, so a Personal Bot's owner without that
+ * right would get a pane of locked switches. The Drive folder and the link
+ * to the full agent page are rows of General. Pure.
+ */
 export function botSettingsPanes(
-  access: Pick<Bot['access'], 'configure' | 'share' | 'use'>,
-  opts?: { imessage?: boolean },
+  bot: Pick<Bot, 'access' | 'builtin'>,
+  { capabilities = true, apps = true }: { capabilities?: boolean; apps?: boolean } = {},
 ): BotSettingsPane[] {
-  const imessage = !!opts?.imessage && access.use;
-  const allowed = new Set<BotSettingsPane>(access.configure ? BOT_SETTINGS_PANES : access.share ? ['people'] : []);
-  if (imessage) allowed.add('imessage');
-  else allowed.delete('imessage');
-  return BOT_SETTINGS_PANES.filter((pane) => allowed.has(pane));
+  if (!bot.access.configure) return [];
+  const panes = bot.builtin ? BOT_SETTINGS_PANES.filter((pane) => BUILTIN_PANES.includes(pane)) : [...BOT_SETTINGS_PANES];
+  return panes.filter((pane) => (pane !== 'capabilities' || capabilities) && (pane !== 'apps' || apps));
 }
 
 /**
@@ -81,21 +76,29 @@ export function botSettingsPanes(
  * label, `bg-hover` / `bg-active`), as Space settings draws it.
  */
 const RAIL_ROW =
-  'h-8 flex-none gap-2 rounded-md border-0 px-2 has-[>svg]:px-2 text-sm font-medium transition-none max-lg:w-auto lg:w-full lg:justify-start ' +
+  'h-8 flex-none gap-2 rounded-lg border-0 px-2 has-[>svg]:px-2 text-sm font-medium transition-none max-lg:w-auto lg:w-full lg:justify-start ' +
   'data-[state=inactive]:text-sidebar-foreground data-[state=active]:bg-active data-[state=active]:text-foreground hover:data-[state=inactive]:bg-hover [&_svg]:size-4';
-/** A rail group's name: the workspace Settings rail's group label. Hidden below `lg`, where the rail is one scrolling row. */
-const RAIL_GROUP_LABEL = 'text-sidebar-foreground/70 flex h-8 items-center px-2 text-xs font-medium max-lg:hidden';
 
 type Icon = ComponentType<{ className?: string }>;
 
 /**
- * Bot settings: a rail of panes on the left, the open pane on the right.
- * General: the Bot's mark, name and description (each edited in place, saved
- * at once), its instructions, and Archive. Access: People (who uses its one
- * chat) and Channels. Behavior: Agent, Apps, Memory. The instructions draft
- * lives here, above the panes, so a pane switch keeps it; while it differs
- * from the saved Bot, a floating bar offers Discard and Save (⌘Enter in the
- * field saves too), and closing asks before the draft is lost.
+ * The Bot modal: the agent's own configuration, agent first. A rail of panes
+ * on the left, the open pane on the right.
+ *
+ * - General: the mark, name and description (each edited in place, saved at
+ *   once), color and model (saved at once), the instructions, which are
+ *   the agent's own prompt, then the Bot's Drive folder (`BotDriveRows`) and
+ *   the link to the full agent page. The instructions draft lives here, above the
+ *   panes, so a pane switch keeps it; while it differs from the saved Bot a
+ *   floating bar offers Discard and Save (⌘Enter in the field saves too), and
+ *   closing asks before the draft is lost.
+ * - Access: Personal or Team, and sharing (`BotAccessPane`).
+ * - Apps: the agent's connector grant (`BotApps`).
+ * - Capabilities: per-Bot switches behind workspace flags (`BotCapabilitiesPane`),
+ *   only while one of those flags is on.
+ *
+ * My Kortix (`builtin`): General shows its identity without a field, and only
+ * Capabilities changes anything.
  */
 export function BotSettingsModal({
   projectId,
@@ -112,12 +115,22 @@ export function BotSettingsModal({
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useTranslations('botPage.modal');
+  const tModal = useTranslations('bots.modal');
   const tPanel = useTranslations('botPage.panel');
   const update = useUpdateBot(projectId);
   const instructionsId = useId();
   const open = pane !== null;
-  const allowed = botSettingsPanes(bot.access, { imessage: useBotImessageAvailable(projectId, bot) });
+  // While the flags load the pane stays, so the rail does not drop a row and add it back.
+  const capabilities = useAvailableCapabilities(projectId);
+  const accountId = useProjectAccountId(projectId);
+  // Unknown while the permission loads: the pane stays until the answer is no.
+  const writesAgents = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId }).allowed !== false;
+  const allowed = botSettingsPanes(bot, {
+    capabilities: capabilities.loading || capabilities.available.length > 0,
+    apps: writesAgents,
+  });
   const shown: BotSettingsPane = pane && allowed.includes(pane) ? pane : (allowed[0] ?? 'general');
+  const builtin = !!bot.builtin;
 
   // The draft belongs to one Bot and one opening: a fresh draft each time the dialog opens.
   const [draft, setDraft] = useState<{ botId: string; value: string } | null>(null);
@@ -126,8 +139,10 @@ export function BotSettingsModal({
     setOpenedFor([open, bot.bot_id]);
     setDraft(null);
   }
-  const instructions = draft?.botId === bot.bot_id ? draft.value : bot.instructions;
-  const dirty = instructions !== bot.instructions;
+  // The API could not read the agent's prompt file: the field shows what it has, read-only, and never sends instructions.
+  const instructionsUnavailable = bot.instructions_unavailable === true;
+  const instructions = draft?.botId === bot.bot_id && !instructionsUnavailable ? draft.value : bot.instructions;
+  const dirty = !builtin && !instructionsUnavailable && instructions !== bot.instructions;
   const saving = update.isPending;
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // An inline field (name, description) is open: Escape cancels it, not the dialog.
@@ -147,38 +162,22 @@ export function BotSettingsModal({
     else onOpenChange(false);
   };
 
-  type RailGroup = { label: string | null; panes: Array<{ id: BotSettingsPane; label: string; icon: Icon }> };
-  const allGroups: RailGroup[] = [
-    { label: null, panes: [{ id: 'general', label: t('navGeneral'), icon: GearSixIcon }] },
-    {
-      label: t('groupAccess'),
-      panes: [
-        { id: 'people', label: t('navPeople'), icon: UsersThreeIcon },
-        { id: 'channels', label: t('navChannels'), icon: HashIcon },
-        { id: 'imessage', label: t('navImessage'), icon: ChatCircleTextIcon },
-      ],
-    },
-    {
-      label: t('groupBehavior'),
-      panes: [
-        { id: 'agent', label: t('navAgent'), icon: RobotIcon },
-        { id: 'apps', label: t('navApps'), icon: SquaresFourIcon },
-        { id: 'memory', label: t('navMemory'), icon: BrainIcon },
-      ],
-    },
+  const allPanes: Array<{ id: BotSettingsPane; label: string; icon: Icon }> = [
+    { id: 'general', label: t('navGeneral'), icon: GearSixIcon },
+    { id: 'access', label: tModal('nav.access'), icon: UsersThreeIcon },
+    { id: 'apps', label: t('navApps'), icon: SquaresFourIcon },
+    { id: 'capabilities', label: tModal('nav.capabilities'), icon: LightningIcon },
   ];
-  const groups = allGroups
-    .map((group) => ({ ...group, panes: group.panes.filter((entry) => allowed.includes(entry.id)) }))
-    .filter((group) => group.panes.length > 0);
+  const panes = allPanes.filter((entry) => allowed.includes(entry.id));
 
-  const paneTitle = groups.flatMap((group) => group.panes).find((entry) => entry.id === shown)?.label ?? t('navGeneral');
+  const paneTitle = panes.find((entry) => entry.id === shown)?.label ?? t('navGeneral');
   const subtitles: Partial<Record<BotSettingsPane, string>> = {
-    people: t('peopleSubtitle', { name: bot.name }),
-    channels: t('channelsSubtitle', { name: bot.name }),
-    imessage: t('imessageSubtitle', { name: bot.name }),
-    apps: t('appsSubtitle', { name: bot.name }),
+    access: tModal('subtitle.access', { name: bot.name }),
+    apps: tModal('subtitle.apps', { name: bot.name }),
+    capabilities: tModal('subtitle.capabilities', { name: bot.name }),
   };
   const subtitle = subtitles[shown];
+  const agentHref = uiRoutes().admin(projectId, `agents/${encodeURIComponent(bot.bot_id)}`);
   // Focus lands on the pane's title when the dialog opens, not on the first rail row.
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -204,32 +203,21 @@ export function BotSettingsModal({
           )}
         >
           <Tabs value={shown} onValueChange={(next) => onPaneChange(next as BotSettingsPane)} orientation="vertical" className="contents">
-            {/* The rail: whose settings these are, then the panes in their groups. */}
-            {/* One left edge for everything in the rail: the Bot row, the group labels and every row's icon sit at px-2 inside a px-3 column, and the Bot row's centre lines up with the pane title. */}
+            {/* The rail: whose settings these are, then the panes. One left edge for the Bot row and every row's icon (px-2 inside a px-3 column). */}
             <aside className="bg-sidebar flex min-w-0 shrink-0 flex-col gap-4 border-b px-3 pt-5 pb-3 lg:border-r lg:border-b-0">
               <div className="flex h-8 shrink-0 items-center gap-2 px-2">
                 <BotMarkTile bot={bot} />
                 <ModalTitle className="text-foreground min-w-0 truncate text-sm font-medium">{bot.name}</ModalTitle>
               </div>
-              <nav
-                aria-label={t('title')}
-                className="flex min-h-0 flex-row gap-0.5 overflow-x-auto lg:flex-1 lg:flex-col lg:gap-4 lg:overflow-y-auto"
-              >
-                {groups.map((group) => (
-                  <div key={group.label ?? 'general'} className="flex shrink-0 max-lg:items-center">
-                    <div className="w-full">
-                      {group.label ? <div className={RAIL_GROUP_LABEL}>{group.label}</div> : null}
-                      <TabsList orientation="vertical" className="gap-px max-lg:w-auto max-lg:flex-row">
-                        {group.panes.map(({ id, label, icon: PaneIcon }) => (
-                          <TabsTrigger key={id} value={id} className={RAIL_ROW}>
-                            <PaneIcon className="text-muted-foreground" />
-                            {label}
-                          </TabsTrigger>
-                        ))}
-                      </TabsList>
-                    </div>
-                  </div>
-                ))}
+              <nav aria-label={t('title')} className="flex min-h-0 flex-row overflow-x-auto lg:flex-1 lg:flex-col lg:overflow-y-auto">
+                <TabsList orientation="vertical" className="gap-px max-lg:w-auto max-lg:flex-row">
+                  {panes.map(({ id, label, icon: PaneIcon }) => (
+                    <TabsTrigger key={id} value={id} className={RAIL_ROW}>
+                      <PaneIcon className="text-muted-foreground" />
+                      {label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
               </nav>
             </aside>
 
@@ -246,40 +234,52 @@ export function BotSettingsModal({
                 <TabsContent value="general" className="min-h-0 flex-1 overflow-y-auto">
                   {/* Bottom room for the floating Save bar, so it never covers the last row. */}
                   <div className="space-y-6 px-6 pb-24">
-                    <IdentityHero projectId={projectId} bot={bot} onEditingChange={(editing) => (inlineEditing.current = editing)} />
-                    <section className="space-y-2" aria-labelledby={`${instructionsId}-label`}>
-                      <h3 id={`${instructionsId}-label`} className="text-foreground text-sm font-medium">
-                        {t('instructions')}
-                      </h3>
-                      <BotInstructionsField
-                        id={instructionsId}
-                        labelledBy={`${instructionsId}-label`}
-                        value={instructions}
-                        onChange={(value) => setDraft({ botId: bot.bot_id, value })}
-                        onSave={save}
-                        disabled={saving}
-                      />
-                    </section>
-                    <BotArchiveCard projectId={projectId} bot={bot} />
+                    <IdentityHero
+                      projectId={projectId}
+                      bot={bot}
+                      readOnly={builtin}
+                      onEditingChange={(editing) => (inlineEditing.current = editing)}
+                    />
+                    {builtin ? (
+                      <p className="text-muted-foreground text-sm text-pretty">{tModal('builtinNote', { name: bot.name })}</p>
+                    ) : (
+                      <>
+                        <BotGeneralRows projectId={projectId} bot={bot} />
+                        <section className="space-y-2" aria-labelledby={`${instructionsId}-label`}>
+                          <h3 id={`${instructionsId}-label`} className="text-foreground text-sm font-medium">
+                            {t('instructions')}
+                          </h3>
+                          <BotInstructionsField
+                            id={instructionsId}
+                            labelledBy={`${instructionsId}-label`}
+                            value={instructions}
+                            onChange={(value) => setDraft({ botId: bot.bot_id, value })}
+                            onSave={save}
+                            disabled={saving}
+                            readOnly={instructionsUnavailable}
+                          />
+                          {instructionsUnavailable ? (
+                            <p className="text-muted-foreground text-xs text-pretty">{t('instructionsUnavailable')}</p>
+                          ) : null}
+                        </section>
+                        <div className={BOT_SETTINGS_CARD}>
+                          <BotDriveRows projectId={projectId} bot={bot} />
+                          <BotSettingsRow label={tModal('advanced.title')} description={tModal('advanced.hint', { name: bot.name })}>
+                            {agentHref ? (
+                              <Button asChild variant="secondary">
+                                <Link href={agentHref}>{tModal('advanced.open')}</Link>
+                              </Button>
+                            ) : null}
+                          </BotSettingsRow>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </TabsContent>
               ) : null}
-              <PaneContent value="people">
-                <BotSettingsPeople projectId={projectId} bot={bot} />
-              </PaneContent>
-              {allowed.includes('channels') ? (
-                <PaneContent value="channels">
-                  <BotChannelsPane projectId={projectId} bot={bot} />
-                </PaneContent>
-              ) : null}
-              {allowed.includes('imessage') ? (
-                <PaneContent value="imessage">
-                  <BotSettingsImessage projectId={projectId} bot={bot} />
-                </PaneContent>
-              ) : null}
-              {allowed.includes('agent') ? (
-                <PaneContent value="agent">
-                  <BotAgentCard projectId={projectId} bot={bot} />
+              {allowed.includes('access') ? (
+                <PaneContent value="access">
+                  <BotAccessPane projectId={projectId} bot={bot} />
                 </PaneContent>
               ) : null}
               {allowed.includes('apps') ? (
@@ -287,10 +287,10 @@ export function BotSettingsModal({
                   <BotApps projectId={projectId} bot={bot} />
                 </PaneContent>
               ) : null}
-              {allowed.includes('memory') ? (
-                <TabsContent value="memory" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-                  <BotSettingsMemory projectId={projectId} bot={bot} />
-                </TabsContent>
+              {allowed.includes('capabilities') ? (
+                <PaneContent value="capabilities">
+                  <BotCapabilitiesPane projectId={projectId} bot={bot} />
+                </PaneContent>
               ) : null}
 
               {/* Save shows only while there is something to save, over whichever pane is open. */}
@@ -338,10 +338,21 @@ function PaneContent({ value, children }: { value: BotSettingsPane; children: Re
 
 /**
  * The Bot's face: its mark large on a soft fill, then its name and its one-line
- * description. Each opens in place as a field on click (or the pencil):
- * Enter or leaving the field saves at once, Escape cancels.
+ * description (the agent's `title` and `description`). Each opens in place as
+ * a field on click (or the pencil): Enter or leaving the field saves at once,
+ * Escape cancels. `readOnly` (My Kortix) shows both as plain text.
  */
-function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; bot: Bot; onEditingChange: (editing: boolean) => void }) {
+function IdentityHero({
+  projectId,
+  bot,
+  readOnly,
+  onEditingChange,
+}: {
+  projectId: string;
+  bot: Bot;
+  readOnly: boolean;
+  onEditingChange: (editing: boolean) => void;
+}) {
   const t = useTranslations('botPage.modal');
   const tDetails = useTranslations('botPage.details');
   const update = useUpdateBot(projectId);
@@ -351,7 +362,6 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
   // moves focus to the whole dialog and draws a ring around it.
   const nameValue = useRef<HTMLButtonElement>(null);
   const descriptionValue = useRef<HTMLButtonElement>(null);
-  const archived = !!bot.archived_at;
   const setEditing = (next: 'name' | 'description' | null) => {
     setEditingState(next);
     onEditingChange(next !== null);
@@ -378,8 +388,8 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
   };
 
   return (
-    <div className="bg-muted flex flex-col items-center gap-3 rounded-md px-6 pt-6 pb-5 text-center">
-      <AgentMark slug={botMarkSlug(bot)} size={42} label={bot.name} />
+    <div className="bg-muted flex flex-col items-center gap-3 rounded-lg px-6 pt-6 pb-5 text-center">
+      <BotMarkTile bot={bot} size={42} />
       <div className="flex w-full max-w-md min-w-0 flex-col items-center gap-1">
         {editing === 'name' ? (
           <InlineField
@@ -393,7 +403,7 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
         ) : (
           <InlineText
             label={t('editName')}
-            disabled={archived}
+            disabled={readOnly}
             ref={nameValue}
             className="text-foreground h-9 text-xl font-medium"
             onEdit={() => setEditing('name')}
@@ -414,7 +424,7 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
         ) : (
           <InlineText
             label={t('editDescription')}
-            disabled={archived}
+            disabled={readOnly}
             ref={descriptionValue}
             className="text-muted-foreground h-8 text-sm"
             onEdit={() => setEditing('description')}
@@ -453,7 +463,7 @@ function InlineText({
         type="button"
         onClick={onEdit}
         className={cn(
-          'hover:bg-hover focus-visible:ring-ring duration-fast flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 transition-colors outline-none focus-visible:ring-2',
+          'hover:bg-hover focus-visible:ring-ring duration-fast flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 transition-colors outline-none focus-visible:ring-2',
           className,
         )}
       >

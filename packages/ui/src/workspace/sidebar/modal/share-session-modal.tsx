@@ -188,8 +188,7 @@ export function ShareSessionModal({
         </ModalBody>
         <ModalFooter className="sm:justify-between">
           <Button
-            variant="outline-ghost"
-            size="sm"
+            variant="outline"
             className="w-full sm:w-auto"
             onClick={() => onOpenChange(false)}
             disabled={save.isPending}
@@ -198,7 +197,6 @@ export function ShareSessionModal({
           </Button>
           {view.canEdit && (
             <Button
-              size="sm"
               onClick={() => save.mutate()}
               disabled={save.isPending || !isSharingComplete(sharing) || blockedSelection}
               className="w-full sm:w-auto"

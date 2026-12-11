@@ -3,7 +3,7 @@
  * `/projects/[id]` (components/session/ProjectRoutes, ProjectScreen).
  *
  * The stack is `[index]`, `[index, X]`, or `[index, X, page, …]`: X is a
- * covering route (view, sessions, files, artifacts, inbox), and `page` is a sub-page
+ * covering route (view, sessions, files, artifacts, inbox, needs-you), and `page` is a sub-page
  * pushed from the page under it (Settings → project Settings → Schedules, or
  * the thread → Files from the session ··· sheet). A drawer destination
  * replaces a covering route instead of pushing over it, and drops any
@@ -30,6 +30,8 @@ export const PROJECT_FILES_ROUTE = 'files';
 export const PROJECT_ACCOUNT_ROUTE = 'account';
 /** The caller's notifications across every project, opened from the drawer (KRTX-1742). */
 export const PROJECT_INBOX_ROUTE = 'inbox';
+/** What waits on the caller in this project (`kortix_bot`), opened from project home's header. */
+export const PROJECT_NEEDS_YOU_ROUTE = 'needs-you';
 /** The project's artifacts: shared docs and pages, opened from the drawer. */
 export const PROJECT_ARTIFACTS_ROUTE = 'artifacts';
 /**
@@ -66,7 +68,8 @@ export type ProjectDrawerRoute =
   | typeof PROJECT_FILES_ROUTE
   | typeof PROJECT_ARTIFACTS_ROUTE
   | typeof PROJECT_ACCOUNT_ROUTE
-  | typeof PROJECT_INBOX_ROUTE;
+  | typeof PROJECT_INBOX_ROUTE
+  | typeof PROJECT_NEEDS_YOU_ROUTE;
 
 /** A tab-store page the drawer opens: shown in the view route, not a route of its own. */
 export type DrawerPageId = 'page:review' | 'page:apps';

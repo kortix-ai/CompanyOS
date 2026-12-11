@@ -398,7 +398,7 @@ export default function PricingPage() {
                 id={item.id}
                 className="group scroll-mt-16 py-6 first:pt-0 last:pb-0"
               >
-                <summary className="text-foreground outline-ring flex w-full cursor-pointer list-none items-start justify-between rounded-sm text-left text-lg select-none focus-visible:outline-2 focus-visible:outline-offset-4 [&::-webkit-details-marker]:hidden">
+                <summary className="text-foreground outline-ring flex w-full cursor-pointer list-none items-start justify-between rounded-md text-left text-lg select-none focus-visible:outline-2 focus-visible:outline-offset-4 [&::-webkit-details-marker]:hidden">
                   <span className="pr-8 text-pretty">{item.question}</span>
                   <PlusIcon
                     aria-hidden

@@ -358,6 +358,40 @@ export async function denierFromConfig(
 }
 
 /**
+ * The agents and skills whose files `paths` are, by `declared` (each config
+ * a change reads: its base and the config it makes), with the files
+ * {@link buildResourceDenier} hides: an agent's own prompt file and its
+ * legacy prompt files, a skill's whole folder. With `root` (the root
+ * manifest's path, `path_access` on), also the agent of each written agent
+ * file `/Agents/<name>.yaml`, declared or not, as the read scope hides it
+ * ({@link closedAgentFile}). A held suggestion stores them (held-changes.ts):
+ * a reader whose scope closes one of them does not read it.
+ */
+export function resourcesWritten(declared: readonly DeclaredResources[], paths: readonly string[], root?: string): { agents: string[]; skills: string[] } {
+  const written = paths.map(trimPath);
+  const agents = new Set<string>();
+  const skills = new Set<string>();
+  if (root !== undefined) {
+    for (const path of written) {
+      const tree = treePath(path, root);
+      if (tree.startsWith(AGENTS_TREE)) agents.add(tree.slice(AGENTS_TREE.length).replace(/\.ya?ml$/i, ''));
+    }
+  }
+  for (const config of declared) {
+    for (const a of config.agents ?? []) {
+      const files = [a.path, ...legacyAgentPromptFiles(a.name, config.opencodeDir)].map((path) => agentFile(a.name, path)).filter((file): file is string => !!file);
+      if (written.some((path) => files.includes(path))) agents.add(a.name);
+    }
+    for (const s of config.skills ?? []) {
+      const trimmed = trimPath(s.path);
+      const dir = trimmed.slice(0, trimmed.lastIndexOf('/') + 1);
+      if (dir && written.some((path) => path === dir.slice(0, -1) || path.startsWith(dir))) skills.add(skillId(s));
+    }
+  }
+  return { agents: [...agents].sort(), skills: [...skills].sort() };
+}
+
+/**
  * PURE — the path-matching core, split out so it's unit-testable without the DB/
  * engine. Given the member's ACCESSIBLE agent names / skill slugs, returns the
  * denier that blocks the files of everything NOT accessible. Returns null when

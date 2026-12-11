@@ -203,7 +203,7 @@ function RoleLine({
           <button
             type="button"
             onClick={onOpen}
-            className="text-foreground focus-visible:after:ring-ring/50 truncate text-left text-sm outline-none after:absolute after:inset-0 focus-visible:after:rounded-lg focus-visible:after:ring-2"
+            className="text-foreground focus-visible:after:ring-ring/50 truncate text-left text-sm outline-none after:absolute after:inset-0 focus-visible:after:rounded-xl focus-visible:after:ring-2"
           >
             {title}
           </button>
@@ -261,12 +261,7 @@ function RolesSection({ accountId, canManage, rbacEnabled }: RolesTabProps) {
   // `RolesTab` renders this only with the `rbac` entitlement, so the
   // button never needs a disabled, upsold twin.
   const newRoleButton = canManage && (
-    <Button
-      size="sm"
-      variant="ghost"
-      onClick={() => openCreate(null)}
-      className="text-muted-foreground hover:text-foreground gap-1.5"
-    >
+    <Button variant="secondary" onClick={() => openCreate(null)} className="gap-1.5">
       <Plus />
       {tI18nComplete.raw('text500f2f9d3956')}
     </Button>
@@ -293,7 +288,7 @@ function RolesSection({ accountId, canManage, rbacEnabled }: RolesTabProps) {
               title={tI18nComplete.raw('text9813c7409f4b')}
               description={(rolesQuery.error as Error)?.message}
               action={
-                <Button variant="outline" size="sm" onClick={() => rolesQuery.refetch()}>
+                <Button variant="outline" onClick={() => rolesQuery.refetch()}>
                   {tI18nComplete.raw('text942087cc2d41')}
                 </Button>
               }
@@ -767,7 +762,7 @@ function RoleDialog(props: RoleDialogProps) {
           {matrixError ? (
             <div className="space-y-2">
               <Label>{tI18nComplete.raw('text9460f16ac9b5')}</Label>
-              <div className="bg-popover rounded-md border px-4 py-3">
+              <div className="bg-popover rounded-lg border px-4 py-3">
                 <ErrorState
                   size="sm"
                   title={tI18nComplete.raw('text72934bcb9486')}
@@ -775,7 +770,6 @@ function RoleDialog(props: RoleDialogProps) {
                   action={
                     <Button
                       variant="outline"
-                      size="sm"
                       onClick={() => {
                         actionsQuery.refetch();
                         if (hasExistingRole) permsQuery.refetch();
@@ -790,7 +784,7 @@ function RoleDialog(props: RoleDialogProps) {
           ) : matrixLoading ? (
             <div className="space-y-2">
               <Label>{tI18nComplete.raw('text9460f16ac9b5')}</Label>
-              <Skeleton className="h-64 w-full rounded-md" />
+              <Skeleton className="h-64 w-full rounded-lg" />
             </div>
           ) : (
             <RoleCapabilityMatrix
@@ -809,7 +803,7 @@ function RoleDialog(props: RoleDialogProps) {
           <SheetFooter className="sm:justify-between">
             <Button
               type="button"
-              variant="outline-ghost"
+              variant="outline"
               onClick={() => onOpenChange(false)}
               disabled={isPending}
             >

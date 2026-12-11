@@ -16,6 +16,7 @@ import { claimRequestAnswer, requestDeadlineSignal } from '../middleware/request
 import { isHumanCaller } from '../connectors/share';
 import { actorFor } from '../middleware/actor';
 import { usableDriveAgents } from './agent-drives';
+import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { rejectSandboxTokens } from '../middleware/reject-sandbox-tokens';
 import { auth, errors, json, makeOpenApiApp } from '../openapi';
@@ -45,9 +46,9 @@ import {
   type ConfigTreeWrite,
   type ConfigTreeWriter,
 } from '../projects/surface';
-import { CONFIG_TREE_FOLDERS, configTreeFolderOf, pathLevel } from '../iam/path-access';
+import { CONFIG_TREE_FOLDERS, configTreeFolderOf, mayWriteConfigPath, pathLevel } from '../iam/path-access';
 import { FILES_RESERVED_NAME_CODE, reservedDriveName, reservedNameMessage } from './reserved-names';
-import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectFolderOwnsPath } from './project-folder';
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectDriveState, projectFolderOwnsPath } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
 import type { AppEnv } from '../types';
@@ -68,6 +69,7 @@ import {
   type FolderGrant,
   type FolderLevel,
   type FolderSubject,
+  AGENT_MOUNT_PATH,
   FOLDER_MARKER,
   USERS_DIR,
   adminOnlyPersonalFolder,
@@ -338,6 +340,8 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
       human,
       () => usableDriveAgents(actor ?? null, projectId),
       projectRights,
+      // With `kortix_bot` on, writing agents is the key to write every primary agent's own folder.
+      () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action)),
     )),
   };
 }
@@ -1717,8 +1721,13 @@ const AgentMountSchema = z.object({
   /** Where a session sees it, e.g. `/drives/sales`. */
   mountPath: z.string(),
   readOnly: z.boolean(),
-  /** `agent`: a shared Drive added to the agent. `project` is never sent (nothing is shared with the whole project). */
-  via: z.enum(['agent', 'project']),
+  /**
+   * `agent`: a shared Drive added to the agent. `own`: the agent's own folder
+   * (`/Agents/<agent>` at `/drives/agent`, flag `kortix_bot`), mounted by the
+   * platform and never through a grant. `project` is never sent (nothing is
+   * shared with the whole project).
+   */
+  via: z.enum(['agent', 'project', 'own']),
   /** The agent's grant on this folder, to change or remove. */
   grantId: z.string().optional(),
   level: LevelSchema,
@@ -1727,16 +1736,23 @@ const AgentMountSchema = z.object({
 const MountPlanSchema = z.object({ mounts: z.array(AgentMountSchema), skipped: z.array(z.string()), slots: z.number() });
 
 /**
- * The shared Drives a new session of `agentName` mounts, planned as a boot
- * plans them. None without an agent (nothing mounts through the project) or
- * with `shared_drives` off. Lists only folders the caller may see.
+ * The folders a new session of `agentName` mounts, planned as a boot plans
+ * them: the shared Drives added to it (`shared_drives` on) and, with
+ * `kortix_bot` on, its own folder (a primary agent whose switch is on). None
+ * without an agent (nothing mounts through the project). Lists only folders
+ * the caller may see.
  */
 async function mountPlan(c: DriveContext, agentName: string | null) {
   const caller = await loadDrive(c);
   const { drive } = caller;
   const slots = await sandboxMountLimit();
-  if (!agentName || !(await sharedDrivesOn(drive.projectId!))) return { mounts: [], skipped: [], slots };
-  const [grants, agentId] = await Promise.all([listFolderGrants(drive), projectAgentServiceAccount(drive.projectId!, agentName)]);
+  if (!agentName) return { mounts: [], skipped: [], slots };
+  const state = await projectDriveState(drive.projectId!);
+  const agentFolder = state.kortixBot ? await agentOwnFolder(drive.projectId!, agentName) : null;
+  if (!state.sharedDrives && !agentFolder) return { mounts: [], skipped: [], slots };
+  const [grants, agentId]: [FolderGrant[], string | null] = state.sharedDrives
+    ? await Promise.all([listFolderGrants(drive), projectAgentServiceAccount(drive.projectId!, agentName)])
+    : [[], null];
   const candidates = sessionMountCandidates(grants, {
     agentId,
     owner: null,
@@ -1745,6 +1761,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
     channelFolder: null,
     privateChannelFolders: privateFolders(caller),
     projectFolderMade: caller.subject.projectFolderMade,
+    agentFolder,
   });
   const plan = planFolderMounts(candidates, slots, privateFolders(caller));
   const agentGrant = (path: string) =>
@@ -1761,7 +1778,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
           path: m.path,
           mountPath: m.mountPath,
           readOnly: m.readOnly,
-          via: 'agent' as const,
+          via: m.path === agentFolder && m.mountPath === AGENT_MOUNT_PATH ? ('own' as const) : ('agent' as const),
           ...(grant?.grantId ? { grantId: grant.grantId } : {}),
           level,
         };
@@ -1799,7 +1816,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'The folders an agent mounts',
     description:
-      "The Files folders a new session of this agent mounts, where, and read-only or not: the shared Drives added to it (`shared_drives` on), planned the way a session boots (a folder inside a mounted one at the same level or less is not mounted twice). A person's own folder joins a session they start and is not listed; a folder shared with a person or a team never joins their sessions. `skipped` names folders past the sandbox's mount slots.",
+      "The Files folders a new session of this agent mounts, where, and read-only or not: the shared Drives added to it (`shared_drives` on) and, with `kortix_bot` on, its own folder `/Agents/{agentName}` at `/drives/agent` (`via: own`, a primary agent whose folder switch is on), planned the way a session boots (a folder inside a mounted one at the same level or less is not mounted twice). A person's own folder joins a session they start and is not listed; a folder shared with a person or a team never joins their sessions. `skipped` names folders past the sandbox's mount slots.",
     ...auth,
     request: { params: DriveParams.extend({ agentName: z.string().min(1).max(128) }) },
     responses: { 200: json(MountPlanSchema, 'Agent mounts'), ...errors(401, 404) },

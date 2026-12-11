@@ -776,7 +776,7 @@ export const menuRegistry: MenuItemDef[] = [
     href: '/workspaces/{projectId}/bot',
     requiresProject: true,
     requiresFlag: 'kortix_bot',
-    keywords: 'bots bot assistant teammate chat point of contact',
+    keywords: 'bots bot all bots agents assistant teammate chat needs you sessions point of contact',
   },
   {
     // The project's goals (flag `goals`): the sidebar Goals row
@@ -1354,6 +1354,19 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'action',
     actionId: 'toggleSidebar',
     shortcut: 'Ctrl+B',
+  },
+  {
+    // Opens the Customize sidebar modal (`customize-sidebar-modal.tsx`),
+    // mounted by the project sidebar, so it needs a project.
+    id: 'customize-sidebar',
+    label: 'Customize Sidebar',
+    icon: PanelLeftClose,
+    group: 'view',
+    showIn: ['commandPalette'],
+    kind: 'action',
+    actionId: 'customizeSidebar',
+    requiresProject: true,
+    keywords: 'sidebar customize reorder hide show rows',
   },
   {
     id: 'toggle-panel-mode',

@@ -6,6 +6,7 @@ import {
   PROJECT_FILES_ROUTE,
   PROJECT_HOME_ROUTE,
   PROJECT_INBOX_ROUTE,
+  PROJECT_NEEDS_YOU_ROUTE,
   PROJECT_PAGE_ROUTE,
   PROJECT_SESSIONS_ROUTE,
   PROJECT_VIEW_ROUTE,
@@ -41,6 +42,7 @@ const COVERING = [
   PROJECT_FILES_ROUTE,
   PROJECT_ARTIFACTS_ROUTE,
   PROJECT_INBOX_ROUTE,
+  PROJECT_NEEDS_YOU_ROUTE,
 ] as const;
 /** The drawer routes that replace one another (the Settings sheet pushes instead). */
 const DRAWER_ROUTES = [
@@ -48,6 +50,7 @@ const DRAWER_ROUTES = [
   PROJECT_FILES_ROUTE,
   PROJECT_ARTIFACTS_ROUTE,
   PROJECT_INBOX_ROUTE,
+  PROJECT_NEEDS_YOU_ROUTE,
 ] as const;
 const SHEET = PROJECT_ACCOUNT_ROUTE;
 const HOME = PROJECT_HOME_ROUTE;
@@ -63,8 +66,9 @@ describe('route names', () => {
       PROJECT_ARTIFACTS_ROUTE,
       PROJECT_ACCOUNT_ROUTE,
       PROJECT_INBOX_ROUTE,
+      PROJECT_NEEDS_YOU_ROUTE,
       PROJECT_PAGE_ROUTE,
-    ]).toEqual(['index', 'view', 'sessions', 'files', 'artifacts', 'account', 'inbox', 'page']);
+    ]).toEqual(['index', 'view', 'sessions', 'files', 'artifacts', 'account', 'inbox', 'needs-you', 'page']);
   });
 
   test('each has its screen file', () => {

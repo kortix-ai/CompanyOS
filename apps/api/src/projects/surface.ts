@@ -160,6 +160,7 @@ export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/sessio
 // Bots (`kortix_bot`): a Bot's two memory layers (consumed by memory/layers.ts) a Bot turn's memory list (memory/turn-context.ts), and a Bot session's folder mount (drives/service.ts).
 export { botFolderGrantsFor, botMemoryLayer, botSessionFolder, botTurnMemory, parseBotMemoryLayerKey } from './lib/bots/memory';
 export { sweepStaleBotRuns } from './lib/bots/runs';
+export { sweepStaleAgentChatRuns } from './lib/agent-bots/runs';
 // Bots over iMessage (`kortix_bot` + a configured provider): the gate, the `switch` list and the prompt the channel module (channels/imessage) calls per text.
 export { imessageBotGate, imessageSwitchBots, promptBotChatFromImessage } from './lib/bots/imessage';
 export type { ImessageBotGate, ImessagePromptInput, ImessagePromptResult } from './lib/bots/imessage';
@@ -418,6 +419,7 @@ export {
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
 export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
 export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
+// The config write gates with `path_access` on (Drive-style Access Plan PR4): the connector access route's.
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
 export { notifyConfigSourceSwitched } from './lib/config-convergence-triggers';

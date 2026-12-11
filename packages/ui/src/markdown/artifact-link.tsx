@@ -56,7 +56,7 @@ function ResolvedArtifactLink({ href, raw, children }: ArtifactLinkProps) {
   const kind = artifactKindOf(artifact);
   const Glyph = KIND_GLYPH[kind];
   return (
-    <HoverCard openDelay={300} closeDelay={100}>
+    <HoverCard>
       <HoverCardTrigger asChild>
         {children(raw ? artifact.title : undefined, <Glyph className="block size-full" />)}
       </HoverCardTrigger>

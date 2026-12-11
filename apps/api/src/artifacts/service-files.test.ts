@@ -13,9 +13,12 @@ let cssVersion: string;
 let activeStats = 0;
 let peakStats = 0;
 let storageFailure: { endpoint: string; status: number; code?: string } | undefined;
-mock.module('../shared/db', () => ({ db: {} }));
+const realDb = await import('../shared/db');
+mock.module('../shared/db', () => ({ ...realDb, db: {} }));
 mock.module('../drives/limits', () => ({ assertDriveFilesFit() {}, assertDriveWriteFits() {}, driveLimitsFor() {}, forgetDriveUsage() {} }));
+const realDriveService = await import('../drives/service');
 mock.module('../drives/service', () => ({
+  ...realDriveService,
   getDrive: async (id: string) => { expect(id).toBe(drive.driveId); return drive; },
   readDriveVolume: async (row: unknown, read: (v: DriveVolume) => unknown) => { expect(row).toBe(drive); return read(volume); },
   driveVolume: () => volume,

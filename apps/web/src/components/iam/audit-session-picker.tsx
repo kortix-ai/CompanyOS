@@ -74,7 +74,7 @@ export function AuditSessionPicker({
       <CommandPopoverTrigger>
         <button type="button" className={cn(triggerVariants(), 'h-9 w-[220px]')}>
           <span>{label}</span>
-          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.sm)} />
+          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.md)} />
         </button>
       </CommandPopoverTrigger>
       <CommandPopoverContent side="bottom" align="start" className="w-80">

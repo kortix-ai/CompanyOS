@@ -170,7 +170,7 @@ export function PptxRenderer({
           <AlertTriangle className="text-muted-foreground h-4 w-4" />
         </div>
         <p className="text-muted-foreground text-sm">{tI18nComplete.raw('textc6902b467e2d')}</p>
-        <Button size="sm" variant="outline" onClick={handleDownload} disabled={busy}>
+        <Button variant="outline" onClick={handleDownload} disabled={busy}>
           {busy ? <KortixLoader size="small" /> : <Download className="mr-2 h-4 w-4" />}
           {tI18nComplete.raw('texteaef0b00e1d6')}
         </Button>

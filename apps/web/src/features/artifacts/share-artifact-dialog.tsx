@@ -106,7 +106,7 @@ export function ShareArtifactDialog({
             <Label>{mode === 'public' && artifact.visibility === 'public' ? t('publicLink') : t('appLink')}</Label>
             <div className="flex gap-2">
               <Input readOnly value={link ?? ''} className="h-8 font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
-              <Button size="sm" variant="outline" onClick={copy} disabled={!link}>
+              <Button variant="outline" onClick={copy} disabled={!link}>
                 <Copy /> {t('copyLink')}
               </Button>
             </div>
@@ -114,10 +114,10 @@ export function ShareArtifactDialog({
           </div>
         </ModalBody>
         <ModalFooter>
-          <Button variant="outline-ghost" size="sm" onClick={() => onOpenChange(false)} disabled={update.isPending}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={update.isPending}>
             {t('cancel')}
           </Button>
-          <Button size="sm" onClick={save} disabled={!changed || update.isPending} aria-busy={update.isPending}>
+          <Button onClick={save} disabled={!changed || update.isPending} aria-busy={update.isPending}>
             {update.isPending ? <Loading className="size-4 shrink-0" /> : null}
             {t('save')}
           </Button>

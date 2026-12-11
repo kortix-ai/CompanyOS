@@ -12,7 +12,10 @@
  *      INC-2026-09-08-CONNECTOR-GATEWAY: a grant that collapsed to `[]` took
  *      the Slack connector down with everything else and left the agent mute.
  *   3. Kortix Vault, for every agent: the vault accounts' sharing decides
- *      which vault it reaches (`isPerCallerConnectorSlug`).
+ *      which vault it reaches (`isPerCallerConnectorSlug`). With `kortix_bot`
+ *      on, an agent whose own capability list leaves one of these out
+ *      (`withheldCapabilities`, kortix-agent/agent-capabilities.ts) never
+ *      reaches it, whatever its grant, its channel or its spawn line say.
  *   4. The SPAWN LINE. A session spawned by another session (a subagent: a
  *      built-in, a fork, an inline colleague, a named agent) exists to do its
  *      parent's work with the tools the parent handed it, so it inherits what
@@ -35,6 +38,8 @@ import { agentMayUseConnector, agentPolicySet } from '../iam/agent-scope';
 import { canonicalConnectorAlias } from '../shared/connector-alias';
 import type { CallPolicySet } from './gateway';
 import { isPerCallerConnectorSlug } from './kortix-agent/host';
+import type { BotCapability } from '@kortix/api-contract';
+import { capabilityOfConnectorSlug } from './kortix-agent/agent-capabilities';
 
 export interface ConnectorAccessPrincipal {
   agentGrant?: AgentGrant | null;
@@ -43,6 +48,12 @@ export interface ConnectorAccessPrincipal {
   /** The stored agent grant of every ancestor on this session's spawn line,
    *  nearest parent first (see `sessionConnectorLineage`). */
   inheritedGrants?: readonly (AgentGrant | null)[];
+  /**
+   * The capabilities the caller session's agent may not use although their
+   * workspace flag is on (`sessionWithheldCapabilities`,
+   * kortix-agent/agent-capabilities-db.ts). Absent or empty: no per-agent limit.
+   */
+  withheldCapabilities?: readonly BotCapability[];
 }
 
 /** `slug` MUST be canonical (`canonicalConnectorAlias`). */
@@ -52,6 +63,9 @@ export function principalMayUseConnector(
 ): boolean {
   // The platform connectors (the Kortix API, Kortix Toolbox): their own rules decide, never the connector list.
   if (slug === KORTIX_CONNECTOR_SLUG || slug === TOOLBOX_CONNECTOR_SLUG) return true;
+  // A capability the caller's agent does not hold is closed to it before any other rule.
+  const capability = capabilityOfConnectorSlug(slug);
+  if (capability && principal.withheldCapabilities?.includes(capability)) return false;
   if (agentMayUseConnector(principal.agentGrant ?? null, slug)) return true;
   if (principal.channelConnectorSlugs?.includes(slug)) return true;
   // Kortix Vault: the vault accounts' sharing decides who reaches what, so no grant is needed.

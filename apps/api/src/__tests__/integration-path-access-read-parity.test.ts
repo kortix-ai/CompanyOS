@@ -493,7 +493,8 @@ describe("a session never reaches its person's config grants (AD12): per credent
       'session-bound PAT': ['borrowed', []],
       'My Kortix': ['borrowed', []],
       'ungoverned agent session': ['borrowed', []],
-      'activated agent session': ['borrowed', ['/Config/workflows']],
+      // Activated: IAM authorizes it as its service account, so it acts as its agent (PR4 decision on AD26).
+      'activated agent session': ['agent', ['/Config/workflows']],
       'governed agent session': ['agent', ['/Config/workflows']],
       'agent key': ['service_account', ['/Config/workflows']],
       'service account': ['service_account', ['/Config/workflows']],

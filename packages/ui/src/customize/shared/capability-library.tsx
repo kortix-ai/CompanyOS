@@ -351,7 +351,7 @@ export function CapabilityLibrary({
       // Workspace Skills names its own list; an agent's page loads all three at once.
       title={!agent && view === 'skills' ? t('skillsLoadError') : t('loadError')}
       action={
-        <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+        <Button variant="outline" onClick={() => void query.refetch()}>
           {t('retry')}
         </Button>
       }
@@ -363,7 +363,7 @@ export function CapabilityLibrary({
     <EditorList>
       {[0, 1, 2, 3].map((i) => (
         <li key={i} className="flex min-h-12 items-center gap-3 px-4 py-2">
-          <Skeleton className="h-4 w-40 rounded-sm" />
+          <Skeleton className="h-4 w-40 rounded-md" />
         </li>
       ))}
     </EditorList>
@@ -383,7 +383,6 @@ export function CapabilityLibrary({
             placeholder={t(`${view}Search`)}
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            size="sm"
           />
           {search ? <InputGroupSearchClear onClick={() => setSearch('')} /> : null}
         </InputGroupSearch>

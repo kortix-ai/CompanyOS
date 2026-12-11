@@ -131,6 +131,31 @@ export async function isSpawnAncestor(projectId: string, boundCredentialSessionI
   return (await loadSpawnAncestors(projectId, boundCredentialSessionId)).includes(sessionId);
 }
 
+/**
+ * Is the target an earlier session of the caller's own Bot chat (Bots v1, flag
+ * `kortix_bot`)? A rotated chat tells its new session to read the sessions it
+ * replaced (`kortix sessions log <id>`, agent-bots/chat-note.ts). Both rows are
+ * `agent_chat_runs` of trigger `chat` with one `chat_id`, and the target run is
+ * older. A read only, like `isSpawnAncestor`: never a `child` run, never a later
+ * session, never another chat.
+ */
+export async function isEarlierChatGeneration(projectId: string, boundCredentialSessionId: string | null, sessionId: string): Promise<boolean> {
+  if (!boundCredentialSessionId || boundCredentialSessionId === sessionId) return false;
+  const result = await db.execute<{ hit: number }>(sql`
+    SELECT 1 AS hit
+      FROM kortix.agent_chat_runs target
+      JOIN kortix.agent_chat_runs caller ON caller.chat_id = target.chat_id
+      JOIN kortix.agent_chats chat ON chat.chat_id = caller.chat_id
+     WHERE caller.session_id = ${boundCredentialSessionId} AND caller.trigger = 'chat'
+       AND target.session_id = ${sessionId} AND target.trigger = 'chat'
+       AND target.created_at < caller.created_at
+       AND chat.project_id = ${projectId}::uuid
+     LIMIT 1
+  `);
+  const rows = (result as unknown as { rows?: unknown[] }).rows ?? [...(result as unknown as unknown[])];
+  return rows.length > 0;
+}
+
 type TokenTargetRow = {
   sessionId: string;
   accountId: string;
@@ -589,7 +614,10 @@ async function sessionReadAccess(
     opts.spawnAncestorRead === true &&
     (!visible || (agentPrincipal && !agentSessionStanding(boundCredentialSessionId, row, visible).visible)) &&
     spaceVisible &&
-    (await isSpawnAncestor(loaded.row.projectId, boundCredentialSessionId, sessionId));
+    ((await isSpawnAncestor(loaded.row.projectId, boundCredentialSessionId, sessionId)) ||
+      // A Bot chat's session reads the chat's earlier sessions, on the same read routes.
+      (resolveFeatureFlag(loaded.row.metadata, 'kortix_bot') &&
+        (await isEarlierChatGeneration(loaded.row.projectId, boundCredentialSessionId, sessionId))));
   if (ancestor) visible = true;
   // A session token reads what it may message: the `peer-messages` rule, one predicate.
   // Asked only when every rule above refused the row, never across a hidden channel

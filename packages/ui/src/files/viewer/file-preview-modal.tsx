@@ -386,7 +386,7 @@ export function FilePreviewModal({
           >
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={
                 markdownPreview
                   ? tI18nHardcoded.raw("i18nComplete.text6ee818aa2de3")
@@ -394,7 +394,7 @@ export function FilePreviewModal({
               }
               aria-pressed={markdownPreview}
               className={cn(
-                "h-8 w-8 active:scale-[0.96]",
+                "active:scale-[0.96]",
                 markdownPreview
                   ? "text-muted-foreground hover:text-foreground"
                   : "text-foreground bg-muted",
@@ -420,7 +420,7 @@ export function FilePreviewModal({
             >
               <Button
                 variant="secondary"
-                size="icon-sm"
+                size="icon"
                 disabled={!hasPrev}
                 aria-label={tI18nHardcoded.raw(
                   "autoFeaturesFileViewerFilePreviewModalJsxAttrAriaLabel03ab3a76",
@@ -439,7 +439,7 @@ export function FilePreviewModal({
             >
               <Button
                 variant="secondary"
-                size="icon-sm"
+                size="icon"
                 disabled={!hasNext}
                 aria-label={tI18nHardcoded.raw(
                   "autoFeaturesFileViewerFilePreviewModalJsxAttrAriaLabelda6ea7e4",
@@ -456,7 +456,7 @@ export function FilePreviewModal({
           <Hint label={historyLabel} side="bottom">
             <Button
               variant="secondary"
-              size="icon-sm"
+              size="icon"
               aria-label={historyLabel}
               aria-pressed={!!historyPath}
               className={cn("active:scale-[0.96]", historyPath && "bg-accent")}
@@ -474,13 +474,11 @@ export function FilePreviewModal({
                 pdfSource?.type === "text" ? pdfSource.content : undefined
               }
               variant="secondary"
-              className="h-8 w-8"
               iconClassName="h-4 w-4"
             />
           )}
           <Button
             variant="secondary"
-            size="sm"
             className="gap-1.5 active:scale-[0.96]"
             onClick={handleDownload}
             aria-label={tI18nHardcoded.raw("i18nComplete.textd6eafe823591")}
@@ -502,14 +500,14 @@ export function FilePreviewModal({
           >
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={
                 expanded
                   ? tI18nHardcoded.raw("i18nComplete.textde12e3c7c7a8")
                   : "Expand"
               }
               aria-pressed={expanded}
-              className="text-muted-foreground hover:text-foreground h-8 w-8 active:scale-[0.96]"
+              className="text-muted-foreground hover:text-foreground active:scale-[0.96]"
               onClick={() => setExpanded((v) => !v)}
             >
               {expanded ? (
@@ -529,7 +527,7 @@ export function FilePreviewModal({
           >
             <Button
               variant="secondary"
-              size="icon-sm"
+              size="icon"
               aria-label={tI18nHardcoded.raw(
                 "autoFeaturesFileViewerFilePreviewModalJsxAttrTitleClosea40d0510",
               )}
@@ -565,7 +563,7 @@ export function FilePreviewModal({
       </div>
 
       {historyPath && (
-        <div className="bg-popover border-border animate-in slide-in-from-bottom-4 fade-in-0 absolute right-4 bottom-4 z-30 overflow-hidden rounded-md border shadow-md duration-normal">
+        <div className="bg-popover border-border animate-in slide-in-from-bottom-4 fade-in-0 absolute right-4 bottom-4 z-30 overflow-hidden rounded-lg border shadow-md duration-normal">
           <HistoryContent
             filePath={historyPath}
             onClose={() => setHistoryPath(null)}
@@ -627,7 +625,7 @@ export function FilePreviewModal({
           value0: fileName ? `: ${fileName}` : "",
         })}
         tabIndex={-1}
-        className="kx-fullscreen-modal border-border bg-background animate-in fade-in-0 zoom-in-[0.98] pointer-events-auto fixed inset-3 flex flex-col overflow-hidden rounded-xl border shadow-md duration-normal outline-none sm:inset-4"
+        className="kx-fullscreen-modal border-border bg-background animate-in fade-in-0 zoom-in-[0.98] pointer-events-auto fixed inset-3 flex flex-col overflow-hidden rounded-2xl border shadow-md duration-normal outline-none sm:inset-4"
         style={{ zIndex: dialogContentZ(dialogDepth) }}
       >
         {panelInner}

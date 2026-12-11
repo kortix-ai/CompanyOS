@@ -67,7 +67,7 @@ export { bashRowTitle, dedentCommand };
  * tint against, and a square tinted block floating inside the row body's
  * `px-3` gutter reads as a highlight, not a header.
  *
- * One frame, one type rhythm: `border bg-popover rounded-md` around content
+ * One frame, one type rhythm: `border bg-popover rounded-lg` around content
  * panes that share a 12px inset and one `leading-relaxed` line height. That
  * pairing — `[&_code]:text-xs [&_code]:leading-relaxed` over a 12px pane — is
  * the same override `iam/audit-tab.tsx` uses to pull `HighlightedCode` down to
@@ -118,7 +118,7 @@ function CommandBlock({
 
   return (
     // `overflow-hidden` clips the command pane's tint to the rounded frame;
-    // without it the wash pokes square corners past `rounded-md`.
+    // without it the wash pokes square corners past `rounded-lg`.
     <div className={cn('relative overflow-hidden', frame)}>
       {/* The tint rides the scroller, not a wrapper, so no `class="relative"`
           div lands between the card and `max-h-64` — the geometry tests locate

@@ -581,19 +581,23 @@ describe('path_access on: the tree asks the raw config routes\' gates first', ()
     expect(fx.headOf(w)).toBe(head);
   });
 
-  test('a person who writes files without project.gitops.push: the raw route\'s direct-save refusal, nothing saved', async () => {
+  test('a person who writes files without project.gitops.push: the level decides, the raw route and the tree both save (PR4)', async () => {
+    // With `path_access` on a person's level decides between a save and a suggestion (Drive-style Access Plan A3.1):
+    // `project.gitops.push` is not asked (config-versions/service.ts `directApplyRefusal`), on the raw route or in the tree.
     const w = await treeWorkspace(true);
     const { driveId } = await driveOf(w, {});
     const writer = await member(w, ['project.read', 'project.file.read', 'project.file.write']);
-    const head = fx.headOf(w);
-    const edited = `${DAILY}\nBy a writer without push.\n`;
-    const rawSave = await rawWrite(w, writer.token, 'workflows/daily.md', edited);
-    expect([rawSave.status, rawSave.body.action]).toEqual([403, 'project.gitops.push']);
+    const before = fx.headOf(w);
+    const rawSave = await rawWrite(w, writer.token, 'workflows/daily.md', `${DAILY}\nBy a writer without push, raw.\n`);
+    expect([rawSave.status, rawSave.body.status]).toEqual([200, 'applied']);
+    expect(fx.headOf(w)).not.toBe(before);
+    const edited = `${DAILY}\nBy a writer without push, in Files.\n`;
     const treeSave = await files(writer.token, 'PUT', `${driveId}/files/content?path=${q('/Config/workflows/daily.md')}`, { body: edited });
-    expect([treeSave.status, treeSave.json]).toEqual([rawSave.status, rawSave.body]);
+    expect(treeSave.status).toBe(200);
+    expect(fx.fileAtHead(w, 'workflows/daily.md')).toBe(edited);
     const moved = await files(writer.token, 'POST', `${driveId}/files/move`, { json: { from: '/Config/workflows/daily.md', to: '/Config/workflows/weekly.md' } });
-    expect([moved.status, moved.json]).toEqual([rawSave.status, rawSave.body]);
-    expect(fx.headOf(w)).toBe(head);
+    expect(moved.status).toBe(200);
+    expect([fx.fileAtHead(w, 'workflows/daily.md'), fx.fileAtHead(w, 'workflows/weekly.md')]).toEqual([null, edited]);
   });
 
   test('a config folder whose every file is hidden answers as an absent one: 404, the same body', async () => {

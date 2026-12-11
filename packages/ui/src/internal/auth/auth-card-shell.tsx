@@ -195,7 +195,7 @@ export function BackToSignIn() {
   return (
     <Link
       href="/auth"
-      className="text-muted-foreground hover:text-foreground -m-2 inline-flex items-center gap-1 rounded-sm p-2 text-sm transition-colors"
+      className="text-muted-foreground hover:text-foreground -m-2 inline-flex items-center gap-1 rounded-md p-2 text-sm transition-colors"
     >
       <ChevronLeft className="size-4" />
       {t('backToSignIn')}

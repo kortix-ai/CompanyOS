@@ -239,7 +239,7 @@ function RowTile({ item, className }: { item: ReviewItem; className?: string }) 
       ) : (
         <span
           className={cn(
-            'flex size-8 items-center justify-center rounded-md',
+            'flex size-8 items-center justify-center rounded-lg',
             pending ? tile.tint : ROW_TILE_NEUTRAL,
           )}
         >
@@ -434,7 +434,7 @@ function ItemRow({
   // back to the trigger that is about to unmount.
   const enteringSelect = useRef(false);
 
-  const rowClass = 'relative flex items-start gap-3 rounded-md px-2.5 py-2.5';
+  const rowClass = 'relative flex items-start gap-3 rounded-lg px-2.5 py-2.5';
 
   // Select mode: the whole row is the option (trigger-list.tsx), with no
   // open button and no menu inside it to steal the click.
@@ -483,7 +483,7 @@ function ItemRow({
         type="button"
         data-row-open
         onClick={onOpen}
-        className="focus-visible:ring-ring min-w-0 flex-1 rounded-sm text-left focus-visible:ring-2 focus-visible:outline-none"
+        className="focus-visible:ring-ring min-w-0 flex-1 rounded-md text-left focus-visible:ring-2 focus-visible:outline-none"
       >
         {body}
       </button>
@@ -496,7 +496,7 @@ function ItemRow({
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label={tI18nComplete('textcbd7bbfcd257', { value0: item.title })}
                 className="text-muted-foreground"
               >
@@ -562,7 +562,7 @@ function ListSkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <div className="space-y-1 p-1.5">
       {Array.from({ length: rows }).map((_, i) => (
-        <Skeleton key={i} className="h-14 w-full rounded-md" />
+        <Skeleton key={i} className="h-14 w-full rounded-lg" />
       ))}
     </div>
   );
@@ -1474,7 +1474,6 @@ export function ReviewCenter({
     <div className="flex justify-center pb-2">
       <Button
         variant="outline"
-        size="sm"
         disabled={loadMore.isLoading}
         onClick={loadMore.onLoadMore}
       >
@@ -1515,7 +1514,7 @@ export function ReviewCenter({
   const confirmIds = new Set(bulkIds[confirm.verb]);
   // Every item the verb will decide: which app, what it does, to what, how risky.
   const confirmList = (
-    <ul className="border-border divide-border max-h-72 w-full min-w-0 divide-y overflow-y-auto rounded-lg border">
+    <ul className="border-border divide-border max-h-72 w-full min-w-0 divide-y overflow-y-auto rounded-xl border">
       {selectedItems
         .filter((i) => confirmIds.has(i.id))
         .map((i) => {
@@ -1602,7 +1601,7 @@ export function ReviewCenter({
         title={tI18nComplete.raw('text23686ff6ba91')}
         description={tI18nComplete.raw('text481859b689b0')}
         action={
-          <Button variant="outline" size="sm" onClick={onRefresh} disabled={isFetching}>
+          <Button variant="outline" onClick={onRefresh} disabled={isFetching}>
             {isFetching ? <Loading className="size-3.5 shrink-0" /> : null}
             {tI18nComplete.raw('text942087cc2d41')}
           </Button>
@@ -1828,7 +1827,7 @@ export function ReviewCenter({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={cards ? tDeck('showList') : tDeck('showCards')}
                   data-testid="review-view-toggle"
                   className="text-muted-foreground"
@@ -1849,7 +1848,7 @@ export function ReviewCenter({
               <Button
                 type="button"
                 variant={showSearch ? 'secondary' : 'ghost'}
-                size="icon-sm"
+                size="icon"
                 aria-label={tI18nComplete.raw('text49c266baaaa7')}
                 aria-expanded={showSearch}
                 className={cn(!showSearch && 'text-muted-foreground')}
@@ -1873,7 +1872,7 @@ export function ReviewCenter({
                   <Button
                     type="button"
                     variant={filtered ? 'secondary' : 'ghost'}
-                    size="icon-sm"
+                    size="icon"
                     aria-label={tI18nComplete.raw('text638e249f4a15')}
                     className={cn(!filtered && 'text-muted-foreground')}
                   >
@@ -1985,7 +1984,7 @@ export function ReviewCenter({
                   placeholder={tI18nComplete.raw('text49c266baaaa7')}
                   aria-label={tI18nComplete.raw('text49c266baaaa7')}
                   variant="popover"
-                  size="sm"
+                  size="md"
                 />
               </InputGroupSearch>
             ) : null}

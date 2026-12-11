@@ -234,7 +234,8 @@ export interface AgentMount {
   mountPath: string;
   readOnly: boolean;
   /** `agent`: a shared Drive added to the agent. `project`: only from an API older than 2026-11-03. */
-  via: 'agent' | 'project';
+  /** `own`: the agent's own folder (Bots v1, `/drives/agent`). */
+  via: 'agent' | 'project' | 'own';
   /** The agent's grant on the folder, to change or remove. */
   grantId?: string;
   level: FolderLevel;

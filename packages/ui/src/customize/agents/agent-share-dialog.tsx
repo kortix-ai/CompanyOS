@@ -215,8 +215,8 @@ export function AgentShareDialog({
           <ul className="divide-border divide-y">
             {[0, 1].map((i) => (
               <li key={i} className="flex items-center gap-3 py-2.5">
-                <Skeleton className="size-8 rounded-md" />
-                <Skeleton className="h-4 w-40 rounded-sm" />
+                <Skeleton className="size-8 rounded-lg" />
+                <Skeleton className="h-4 w-40 rounded-md" />
               </li>
             ))}
           </ul>
@@ -259,13 +259,12 @@ export function AgentShareDialog({
                     </span>
                   </span>
                   {g.principal_type === 'project' ? (
-                    <Button variant="ghost" size="sm" onClick={() => setStopSharing(g)}>
+                    <Button variant="ghost" onClick={() => setStopSharing(g)}>
                       {tSharing('removeEveryone')}
                     </Button>
                   ) : (
                     <Button
                       variant="ghost"
-                      size="sm"
                       className="gap-1.5"
                       onClick={() => openEdit(g)}
                       disabled={!accountId}
@@ -282,7 +281,7 @@ export function AgentShareDialog({
         </ModalBody>
         {accountId ? (
           <ModalFooter className="pb-5">
-            <Button size="sm" onClick={() => setGrantOpen(true)}>
+            <Button onClick={() => setGrantOpen(true)}>
               <PlusIcon className="size-4" />
               {tI18nComplete.raw('text8693768c7e08')}
             </Button>

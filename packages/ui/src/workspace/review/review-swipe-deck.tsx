@@ -274,7 +274,7 @@ export function ReviewSwipeDeck({ items, allows, onDecide, onOpen, paused }: Rev
             <div
               key={item.id}
               aria-hidden
-              className="bg-card border-border absolute inset-0 rounded-2xl border"
+              className="bg-card border-border absolute inset-0 rounded-3xl border"
               style={{
                 transform: `translateY(${(index + 1) * 8}px) scale(${1 - (index + 1) * 0.03})`,
                 opacity: 1 - (index + 1) * 0.35,
@@ -355,7 +355,7 @@ function SendBackBox({
 }) {
   const t = useTranslations('hardcodedUi.reviewDeck');
   return (
-    <div className="bg-background border-border absolute inset-x-3 bottom-3 z-10 flex flex-col gap-2 rounded-xl border p-3 shadow-md">
+    <div className="bg-background border-border absolute inset-x-3 bottom-3 z-10 flex flex-col gap-2 rounded-2xl border p-3 shadow-md">
       <textarea
         autoFocus
         rows={3}
@@ -370,10 +370,10 @@ function SendBackBox({
         className="text-foreground placeholder:text-muted-foreground min-h-16 w-full resize-none bg-transparent text-sm outline-none"
       />
       <div className="flex items-center justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button type="button" variant="ghost" onClick={onCancel}>
           {t('cancel')}
         </Button>
-        <Button type="button" size="sm" disabled={!value.trim()} onClick={onSend}>
+        <Button type="button" disabled={!value.trim()} onClick={onSend}>
           {t('sendToAgent')}
         </Button>
       </div>
@@ -480,7 +480,7 @@ function SwipeCard({
       data-testid="review-swipe-card"
       aria-label={item.title}
       className={cn(
-        'bg-card border-border absolute inset-0 flex cursor-grab touch-pan-y flex-col overflow-hidden rounded-2xl border shadow-sm select-none',
+        'bg-card border-border absolute inset-0 flex cursor-grab touch-pan-y flex-col overflow-hidden rounded-3xl border shadow-sm select-none',
         dragging && 'cursor-grabbing',
       )}
       style={{
@@ -539,7 +539,7 @@ function CardBody({ item }: { item: ReviewItem }) {
         {who ? (
           <ConnectorAppMark name={who.connector ?? item.title} slug={who.slug} iconUrl={who.iconUrl} size="md" />
         ) : (
-          <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-md', tile.tint)}>
+          <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', tile.tint)}>
             <tile.icon className="size-4" />
           </span>
         )}
@@ -610,7 +610,7 @@ function KindDetail({ item }: { item: ReviewItem }) {
       <div className="flex flex-col gap-3">
         {call.consequence ? <p className="text-foreground text-sm">{call.consequence}</p> : null}
         {args.length > 0 ? (
-          <dl className="bg-muted/50 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg p-3 font-mono text-xs">
+          <dl className="bg-muted/50 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-xl p-3 font-mono text-xs">
             {args.map((arg) => (
               <div key={arg.key} className="contents">
                 <dt className="text-muted-foreground">{arg.key}</dt>
@@ -638,7 +638,7 @@ function KindDetail({ item }: { item: ReviewItem }) {
         <p className="text-foreground text-sm font-medium">{item.detail.question}</p>
         <ul className="flex flex-col gap-1">
           {item.detail.options.slice(0, 4).map((option) => (
-            <li key={option.id} className="border-border text-foreground truncate rounded-md border px-2.5 py-1.5 text-sm">
+            <li key={option.id} className="border-border text-foreground truncate rounded-lg border px-2.5 py-1.5 text-sm">
               {option.label}
             </li>
           ))}

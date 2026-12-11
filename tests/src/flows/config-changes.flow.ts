@@ -1060,3 +1060,112 @@ flow(
     }
   },
 );
+
+// ─── CFGV-11: path_access on: a person who reads suggests, a writer accepts ──
+
+/** One agent, `alpha`, declared in `kortix.yaml`; `path_access` moves it into `agents/alpha.yaml`. */
+const SUGGEST_START: Record<string, string> = {
+  "kortix.yaml": [
+    "project:",
+    "  name: example-org-suggest",
+    "default_agent: alpha",
+    "agents:",
+    "  alpha:",
+    "    description: Answers questions.",
+    "    prompt: You are alpha.",
+    "    kortix_permissions: [project.read, project.file.read]",
+    "",
+  ].join("\n"),
+};
+
+flow(
+  "CFGV-11",
+  {
+    domain: "config-versions",
+    requires: ["database", "configVolume"],
+    timeoutMs: 180_000,
+    routes: [
+      ...CONFIG_ROUTES,
+      `GET ${AGENT_CONFIG}`,
+      `PUT ${AGENT_CONFIG}`,
+      `GET ${CHANGE_REQUEST}`,
+      `GET ${CHANGE_REQUEST}/diff`,
+      `POST ${CHANGE_REQUEST}/merge`,
+      "POST /v1/workspaces/:projectId/resource-grants",
+    ],
+  },
+  async (ctx) => {
+    const { team, project, world } = await openWorld(ctx);
+    const w = new ConfigWorld(ctx, world, project.id, "", {});
+    const operator = asPlatformAdmin(ctx);
+    const agentParams = { projectId: project.id, agentName: "alpha" };
+    try {
+      let split = "";
+      await ctx.step("the config (kortix.yaml with agent alpha) is committed, imported into a config volume, config_volume on, then path_access on → alpha moves into agents/alpha.yaml", async () => {
+        await world.commitToMain(SUGGEST_START, "ke2e: one agent");
+        (await operator.post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has("$.status", "imported");
+        await setFeatureAsOperator(ctx, project.id, "config_volume", true);
+        await setFeatureAsOperator(ctx, project.id, "path_access", true);
+        split = (await w.head()).id;
+        check(((await w.content("agents/alpha.yaml")) ?? "").startsWith("agents:\n  alpha:\n"), "agents/alpha.yaml declares alpha", await w.content("agents/alpha.yaml"));
+      });
+
+      let suggester: Client = w.owner;
+      let suggesterId = "";
+      await ctx.step("OWNER adds a team member with the project role `member` (no project.agent.write) and lets them run alpha", async () => {
+        const member = await team.addMember("member");
+        await team.grantProjectRole(project.id, member.userId!, "member");
+        await world.grantRun("alpha", member);
+        suggester = ctx.client.as(member);
+        suggesterId = member.userId!;
+      });
+
+      let held: Pick<Held, "change_request" | "reason"> | undefined;
+      await ctx.step("the member edits alpha's description → 202 held: true, reason config_level_insufficient naming /Agents/alpha.yaml; nothing saved", async () => {
+        const r = await suggester.put(AGENT_CONFIG, { behavior: { description: "Suggested by a member." } }, { params: agentParams, timeoutMs: 60_000 });
+        r.status(202).body().has("$.held", true);
+        held = ConfigChangeHeldResultSchema.pick({ change_request: true, reason: true }).parse(r.json());
+        check(held.reason?.code === "config_level_insufficient" && held.reason.text.includes("/Agents/alpha.yaml"), "the reason names the level and the path", held.reason);
+        await w.unchanged(split);
+      });
+
+      const crParams = () => ({ projectId: project.id, crId: held!.change_request.cr_id });
+      await ctx.step("the member reads their suggestion → 200: open, head `held:person`, created_by the member, no origin session; its diff changes agents/alpha.yaml", async () => {
+        const r = await suggester.get(CHANGE_REQUEST, { params: crParams() });
+        r.status(200);
+        const cr = r.json<{ change_request: Record<string, unknown> }>().change_request;
+        check(cr.status === "open" && cr.head_ref === "held:person" && cr.created_by === suggesterId && cr.origin_session_id === null, "the member's suggestion", cr);
+        const diff = await suggester.get(`${CHANGE_REQUEST}/diff`, { params: crParams() });
+        diff.status(200);
+        const files = diff.json<{ files: Array<{ path: string; status: string }> }>().files.map((f) => `${f.path}:${f.status}`);
+        check(JSON.stringify(files) === JSON.stringify(["agents/alpha.yaml:modified"]), "the diff names agents/alpha.yaml", files);
+      });
+
+      await ctx.step("the member merges their own suggestion → 403 config_level_insufficient (they read the path); nothing saved", async () => {
+        (await suggester.post(`${CHANGE_REQUEST}/merge`, {}, { params: crParams() })).status(403).body().has("$.code", "config_level_insufficient");
+        await w.unchanged(split);
+      });
+
+      await ctx.step("OWNER (write on the path) merges it → 200 merged: one version on the split, authored by the member, merged_by OWNER", async () => {
+        (await w.owner.post(`${CHANGE_REQUEST}/merge`, {}, { params: crParams() })).status(200).body().has("$.change_request.status", "merged");
+        const head = await w.head();
+        check(head.parent_id === split && JSON.stringify(head.paths) === '["agents/alpha.yaml"]', "one version with agents/alpha.yaml on the split", head);
+        check(head.author.kind === "person" && head.author.id === suggesterId, "the author is the member", head.author);
+        const read = await w.owner.get(CHANGE_REQUEST, { params: crParams() });
+        read.status(200);
+        const cr = read.json<{ change_request: Record<string, unknown> }>().change_request;
+        check(cr.status === "merged" && cr.merged_by === ctx.P.OWNER.userId, "the request records OWNER as the merger", cr);
+      });
+
+      await ctx.step("GET /agents/alpha/config reads the suggested description", async () => {
+        const r = await w.owner.get(AGENT_CONFIG, { params: agentParams, timeoutMs: 60_000 });
+        r.status(200);
+        const description = r.json<{ block: { behavior: { description?: string } } }>().block.behavior.description;
+        check(description === "Suggested by a member.", "alpha's description", description);
+      });
+    } finally {
+      await setFeatureAsOperator(ctx, project.id, "path_access", null).catch(() => undefined);
+      await w.close();
+    }
+  },
+);

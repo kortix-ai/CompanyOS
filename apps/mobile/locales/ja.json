@@ -1482,5 +1482,31 @@
     "restoreFailed": "バージョンを復元できませんでした",
     "revertFailed": "バージョンを元に戻せませんでした",
     "openReviewHint": "Review を開きます"
+  },
+  "bots": {
+    "section": "ボット",
+    "needsYouLabel_other": "{{name}}、対応が必要な項目 {{count}} 件",
+    "workingLabel": "{{name}}、作業中",
+    "askLabel": "{{title}}、対応が必要",
+    "openFailed": "{{name}} を開けませんでした。もう一度お試しください。",
+    "needsYou": {
+      "title": "対応待ち",
+      "buttonLabel_other": "対応待ち、{{count}} 件",
+      "empty": "対応待ちの項目はありません",
+      "partial": "一部の項目を読み込めませんでした",
+      "resolvedToday": "今日解決済み",
+      "loadFailed": "読み込めませんでした。",
+      "tryAgain": "再試行",
+      "rowLabel": "{{kind}}、{{title}}、{{time}}",
+      "kind": {
+        "question": "質問",
+        "permission": "権限",
+        "approval": "操作の承認",
+        "access": "アクセス",
+        "review": "レビュー",
+        "change_request": "変更リクエスト",
+        "goal": "目標"
+      }
+    }
   }
 }

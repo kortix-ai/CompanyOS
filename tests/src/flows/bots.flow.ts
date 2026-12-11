@@ -75,6 +75,8 @@ const MANIFEST = [
   '    primary: true',
   '    prompt: You keep the books.',
   '    tools: "*"',
+  // Its task sessions call the plan route with their own token: the agent rules must let them.
+  '    kortix_permissions: all',
   '  helper:',
   '    prompt: You help.',
   '    kortix_permissions: all',
@@ -171,7 +173,9 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       if (!rows[0]?.last_read_at) throw new Error('last_read_at not set');
     });
 
-    // A seeded chat: the local profile cannot create its sessions.
+    // A seeded chat: the local profile cannot create its sessions. The Bot creates above wrote
+    // their agent blocks into kortix.yaml, so the grant resolves at the branch's new head.
+    await world.adoptManifestHead();
     const chatSession = await world.mintAgentSession({ agent: 'ledger', launcher: member });
     const task = await world.mintAgentSession({ agent: 'ledger', launcher: member });
     await world.db.query('UPDATE kortix.agent_chats SET current_session_id = $2, generation = 1 WHERE chat_id = $1', [chatIds[0], chatSession.sessionId]);

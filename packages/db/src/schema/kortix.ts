@@ -4991,6 +4991,12 @@ export const oauthRefreshTokens = kortixSchema.table(
   (table) => [
     uniqueIndex('idx_oauth_refresh_token_hash').on(table.tokenHash),
     index('idx_oauth_refresh_tokens_client').on(table.clientId),
+    // The password-change trigger revokes a person's live refresh tokens
+    // inside GoTrue's password write; rotation leaves every used row behind,
+    // so without this the revoke scans the whole table.
+    index('idx_oauth_refresh_tokens_user_live')
+      .on(table.userId)
+      .where(sql`${table.revokedAt} is null`),
   ],
 );
 
@@ -8425,6 +8431,22 @@ export const accountSessionActivity = kortixSchema.table(
   ],
 );
 
+/**
+ * When a person's password last changed. The `auth.users` trigger
+ * `revoke_login_credentials_on_password_change` writes it in the same
+ * transaction as the password write, and revokes the credentials that have a
+ * row there. A credential with no row (the App access cookie, the preview
+ * cookie, an open Chrome extension socket) is refused when it predates this
+ * time (apps/api/src/shared/password-change.ts).
+ */
+export const passwordChanges = kortixSchema.table(
+  'password_changes',
+  {
+    userId: uuid('user_id').primaryKey(),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull(),
+  },
+).enableRLS();
+
 // Claim-value → IAM group mapping. A SAML user with claim "Engineers" in
 // their token gets added to whichever IAM group is mapped to that claim.
 // Missing on the way IN: claim removed → group dropped on next sign-in.
@@ -11832,6 +11854,9 @@ export const botHandleThrottle = kortixSchema.table(
  * whether its own Drive folder `/Agents/<agent_name>` mounts, and which
  * experimental capabilities it may use. A missing row means the defaults
  * (no owner, Drive folder on, no capabilities).
+ *
+ * SQL-managed: agent_profiles_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
  */
 export const agentProfiles = kortixSchema.table(
   'agent_profiles',
@@ -11866,6 +11891,9 @@ export const agentProfiles = kortixSchema.table(
  * per (project, agent, person). The chat runs on one session at a time; the API
  * replaces it when it can no longer continue (`generation` + 1, compare-and-set)
  * and the older sessions stay readable as its history.
+ *
+ * SQL-managed: agent_chats_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
  */
 export const agentChats = kortixSchema.table(
   'agent_chats',

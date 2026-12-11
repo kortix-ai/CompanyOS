@@ -115,6 +115,7 @@ const PatchBody = z.object({
   visibility: VisibilityEnum.optional(),
   kind: KindInput,
   shared_with_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'People who may view a private artifact. Replaces the list.' }),
+  edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped.' }),
   ...BindingFields,
 });
 
@@ -131,6 +132,7 @@ const ArtifactSchema = z.object({
   entry: z.string(),
   visibility: VisibilityEnum,
   shared_with_user_ids: z.array(z.string()),
+  edit_user_ids: z.array(z.string()).openapi({ description: 'The people shared with who may also edit it.' }),
   pinned: z.boolean(),
   created_by: PersonSchema,
   created_by_session_id: z.string().nullable(),
@@ -161,7 +163,7 @@ const ParticipantsSchema = z.object({
 });
 
 const ArtifactDetailSchema = ArtifactSchema.extend({
-  can_edit: z.boolean().openapi({ description: 'May write its files: write access to its path in Files.' }),
+  can_edit: z.boolean().openapi({ description: 'May write its files: write access to its path in Files, or named in edit_user_ids.' }),
   entry_version: z.string().nullable().openapi({ description: 'The entry file version now. Pass it as base_version when you save.' }),
   version: z.object({
     id: z.string().nullable().openapi({ description: 'The commit shown, null for the current state.' }),
@@ -194,6 +196,7 @@ async function serialize(rows: ArtifactRow[], viewer: Viewer) {
       entry: row.entry,
       visibility: row.visibility as z.infer<typeof VisibilityEnum>,
       shared_with_user_ids: row.sharedWithUserIds,
+      edit_user_ids: row.editUserIds,
       pinned: row.pinnedByUserIds.includes(viewer.userId),
       created_by: person(row.createdByUserId),
       created_by_session_id: row.createdBySessionId,

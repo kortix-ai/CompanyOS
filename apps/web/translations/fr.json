@@ -26718,7 +26718,12 @@
     "deleteHint": "Il quitte Artefacts et ses liens cessent de fonctionner. Ses fichiers restent dans Fichiers.",
     "deleted": "Supprimé",
     "renameFailed": "Impossible de renommer l’artefact. Réessayez.",
-    "artifactName": "Nom"
+    "artifactName": "Nom",
+    "access": {
+      "view": "Peut consulter",
+      "edit": "Peut modifier"
+    },
+    "accessFor": "Accès pour {name}"
   },
   "emailConnect": {
     "homeTitle": "Où se trouve la boîte",

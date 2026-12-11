@@ -2178,6 +2178,13 @@
       "when": 1796895810801,
       "tag": "20261210094330_agent_bots",
       "breakpoints": true
+    },
+    {
+      "idx": 311,
+      "version": "7",
+      "when": 1796990562018,
+      "tag": "20261211120242_artifact_edit_user_ids",
+      "breakpoints": true
     }
   ]
 }

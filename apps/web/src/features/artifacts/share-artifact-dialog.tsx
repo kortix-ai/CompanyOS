@@ -1,7 +1,8 @@
 'use client';
 
-import type { Artifact, ArtifactVisibility } from '@kortix/sdk';
-import { useArtifactMutations } from '@kortix/sdk/react';
+import { listProjectAccess, type Artifact, type ArtifactVisibility } from '@kortix/sdk';
+import { contract, qk, useArtifactMutations } from '@kortix/sdk/react';
+import { AccessRow } from '@kortix/ui/access';
 import { ShareOption, SubjectPicker } from '@kortix/ui/access/sharing-picker';
 import { Button } from '@kortix/ui/button';
 import { Input } from '@kortix/ui/input';
@@ -9,14 +10,19 @@ import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
 import { Modal, ModalBody, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@kortix/ui/modal';
 import { RadioGroup } from '@kortix/ui/radio-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kortix/ui/select';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
 import { Copy } from '@kortix/ui/icons';
+import { UserAvatar } from '@kortix/ui/user-avatar';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
 const MODES: ArtifactVisibility[] = ['private', 'project', 'public'];
+type Access = 'view' | 'edit';
+const ACCESS: Access[] = ['view', 'edit'];
 
 /** Who may open an artifact: only the people added, the whole project, or anyone with the link. */
 export function ShareArtifactDialog({
@@ -37,7 +43,24 @@ export function ShareArtifactDialog({
   const modes = MODES.filter((value) => value !== 'public' || canPublic || artifact.visibility === 'public');
   const [mode, setMode] = useState<ArtifactVisibility>(artifact.visibility);
   const [people, setPeople] = useState<string[]>(artifact.shared_with_user_ids);
-  const changed = mode !== artifact.visibility || people.join() !== artifact.shared_with_user_ids.join();
+  // Of the people added, who may also edit (an older API sends no list: none).
+  const savedEditors = artifact.edit_user_ids ?? [];
+  const [editors, setEditors] = useState<string[]>(savedEditors);
+  const keptEditors = editors.filter((id) => people.includes(id));
+  const changed =
+    mode !== artifact.visibility ||
+    people.join() !== artifact.shared_with_user_ids.join() ||
+    keptEditors.join() !== savedEditors.join();
+  // The names of the people added: the same project roster the picker reads.
+  const roster = useQuery({
+    queryKey: qk.project.access(projectId),
+    queryFn: () => listProjectAccess(projectId),
+    enabled: open && mode === 'private' && people.length > 0,
+    ...contract('inventory'),
+  });
+  const personOf = (id: string) => roster.data?.members.find((m) => m.user_id === id);
+  const setAccess = (id: string, access: Access) =>
+    setEditors((now) => (access === 'edit' ? [...now.filter((x) => x !== id), id] : now.filter((x) => x !== id)));
   const link = artifact.visibility === 'public' && mode === 'public' ? artifact.public_url : artifact.web_url;
 
   const copy = async () => {
@@ -57,6 +80,7 @@ export function ShareArtifactDialog({
         artifactId: artifact.artifact_id,
         visibility: mode,
         shared_with_user_ids: mode === 'private' ? people : [],
+        edit_user_ids: mode === 'private' ? keptEditors : [],
       });
     } catch {
       // The API client toasts the error; the dialog stays open with the choice.
@@ -100,6 +124,36 @@ export function ShareArtifactDialog({
                 excludeUserIds={[artifact.created_by.user_id]}
                 onChange={(members) => setPeople(members)}
               />
+              {people.length > 0 ? (
+                <ul className="space-y-2" data-testid="artifact-share-people">
+                  {people.map((id) => {
+                    const person = personOf(id);
+                    const name = person?.name || person?.email || id;
+                    return (
+                      <AccessRow
+                        key={id}
+                        leading={<UserAvatar name={name} email={person?.email ?? id} avatarUrl={person?.avatar_url} colorKey={id} size="md" />}
+                        title={name}
+                        meta={person?.name && person.email ? person.email : undefined}
+                        trailing={
+                          <Select value={editors.includes(id) ? 'edit' : 'view'} onValueChange={(v) => setAccess(id, v as Access)} disabled={update.isPending}>
+                            <SelectTrigger size="md" className="w-36 shrink-0" aria-label={t('accessFor', { name })}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {ACCESS.map((a) => (
+                                <SelectItem key={a} value={a}>
+                                  {t(`access.${a}`)}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        }
+                      />
+                    );
+                  })}
+                </ul>
+              ) : null}
             </div>
           ) : null}
           <div className="space-y-2">

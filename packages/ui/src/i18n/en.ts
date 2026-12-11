@@ -9991,7 +9991,12 @@ const catalog = {
     "deleteHint": "It leaves Artifacts and its links stop working. Its files stay in Files.",
     "deleted": "Deleted",
     "renameFailed": "Could not rename the artifact. Try again.",
-    "artifactName": "Name"
+    "artifactName": "Name",
+    "access": {
+      "view": "Can view",
+      "edit": "Can edit"
+    },
+    "accessFor": "Access for {name}"
   },
   "emailConnect": {
     "homeTitle": "Where the inbox lives",

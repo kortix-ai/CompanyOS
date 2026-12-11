@@ -26718,7 +26718,12 @@
     "deleteHint": "Es verschwindet aus den Artefakten, und seine Links funktionieren nicht mehr. Die Dateien bleiben in Dateien erhalten.",
     "deleted": "Gelöscht",
     "renameFailed": "Das Artefakt konnte nicht umbenannt werden. Versuche es erneut.",
-    "artifactName": "Name"
+    "artifactName": "Name",
+    "access": {
+      "view": "Kann ansehen",
+      "edit": "Kann bearbeiten"
+    },
+    "accessFor": "Zugriff für {name}"
   },
   "emailConnect": {
     "homeTitle": "Wo das Postfach liegt",

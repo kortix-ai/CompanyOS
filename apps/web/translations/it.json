@@ -26718,7 +26718,12 @@
     "deleteHint": "Esce da Artefatti e i suoi link smettono di funzionare. I suoi file restano in File.",
     "deleted": "Eliminato",
     "renameFailed": "Impossibile rinominare l’artefatto. Riprova.",
-    "artifactName": "Nome"
+    "artifactName": "Nome",
+    "access": {
+      "view": "Può vedere",
+      "edit": "Può modificare"
+    },
+    "accessFor": "Accesso per {name}"
   },
   "emailConnect": {
     "homeTitle": "Dove si trova la casella",

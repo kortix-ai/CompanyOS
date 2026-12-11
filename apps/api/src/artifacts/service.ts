@@ -10,7 +10,8 @@
 //   view   the creator, anyone in shared_with_user_ids, every project member
 //          when visibility is `project` or `public`, anyone with the link
 //          when `public` (the content server)
-//   edit   who may write the path in Files (the folder rules of the drive)
+//   edit   who may write the path in Files (the folder rules of the drive),
+//          and a person in edit_user_ids who may view it (never a session)
 //   share  the creator, or project.artifact.manage (public: project.artifact.public)
 //
 // A private channel's folder (`/Channels/<space_id>`, `<space_id>` a private
@@ -36,6 +37,7 @@ import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { normalizeDrivePath } from '../drives/access';
 import { folderAccessAtLeast, grantReachesSessions, pathWithinFolder, PRIVATE_CHANNELS_DIR, privateChannelFolderOf, type FolderLevel } from '../drives/folders';
 import { pathLevel } from '../iam/path-access';
+import { editorsWithin, namedEditor } from './share-edit';
 import { PROJECT_FOLDER_DIR } from '@kortix/shared';
 import { projectDriveState, projectFolderOwnsPath, type ProjectFolderRight } from '../drives/project-folder';
 import {
@@ -461,9 +463,19 @@ async function driveOf(row: ArtifactRow): Promise<DriveRow> {
   return drive;
 }
 
-/** May the viewer change the artifact's files? Who may write its path in Files. */
+/**
+ * May the viewer change the artifact's files? Who may write its path in Files,
+ * or a person its creator shared it with to edit (`edit_user_ids`): through the
+ * artifact only, never a session-bound credential.
+ */
 export async function mayWrite(row: ArtifactRow, viewer: Viewer): Promise<boolean> {
+  if (sharedToEdit(row, viewer)) return true;
   return accessAt(await driveOf(row), sharedPath(row), viewer, 'write');
+}
+
+/** A person named in `edit_user_ids` of a private artifact they may view; never a session. */
+function sharedToEdit(row: ArtifactRow, viewer: Viewer): boolean {
+  return !viewer.boundSessionId && namedEditor(row, viewer.userId) && canView(row, viewer);
 }
 
 /** Storage ETags are content identities. Old storage without them hashes bytes, never timestamps. */
@@ -728,7 +740,7 @@ export function canManage(row: ArtifactRow, viewer: Viewer): boolean {
 
 export async function updateArtifactMeta(
   row: ArtifactRow,
-  patch: { title?: string; description?: string | null; visibility?: ArtifactVisibility; kind?: ArtifactKind; shared_with_user_ids?: string[] } & Binding,
+  patch: { title?: string; description?: string | null; visibility?: ArtifactVisibility; kind?: ArtifactKind; shared_with_user_ids?: string[]; edit_user_ids?: string[] } & Binding,
 ): Promise<ArtifactRow> {
   refuseKindMismatch(patch.kind, row.type, row.entry);
   if (patch.visibility && patch.visibility !== 'private') refuseWiderThanChannel(await artifactPrivateFolder(row), patch.visibility);
@@ -736,9 +748,13 @@ export async function updateArtifactMeta(
   // row has, or a new recipient, is a share, refused as `share` refuses it.
   // Postgres answers uuids in lower case; a caller may send upper case.
   const known = new Set(row.sharedWithUserIds.map((id) => id.toLowerCase()));
+  const shared = patch.shared_with_user_ids ?? row.sharedWithUserIds;
+  const editors = patch.edit_user_ids || patch.shared_with_user_ids ? editorsWithin(patch.edit_user_ids ?? row.editUserIds, shared) : null;
+  const knownEditors = new Set(row.editUserIds.map((id) => id.toLowerCase()));
   const widens =
     (!!patch.visibility && VISIBILITY_RANK[patch.visibility] > VISIBILITY_RANK[row.visibility as ArtifactVisibility]) ||
-    !!patch.shared_with_user_ids?.some((id) => !known.has(id.toLowerCase()));
+    !!patch.shared_with_user_ids?.some((id) => !known.has(id.toLowerCase())) ||
+    !!editors?.some((id) => !knownEditors.has(id.toLowerCase()));
   if (widens) await refuseProjectFolderShare(row.projectId, sharedPath(row));
   const meta = {
     ...(patch.title?.trim() ? { title: patch.title.trim() } : {}),
@@ -746,6 +762,7 @@ export async function updateArtifactMeta(
     ...(patch.visibility ? { visibility: patch.visibility } : {}),
     ...(patch.kind && row.type !== 'file' ? { kind: patch.kind } : {}),
     ...(patch.shared_with_user_ids ? { sharedWithUserIds: [...new Set(patch.shared_with_user_ids)] } : {}),
+    ...(editors ? { editUserIds: editors } : {}),
   };
   const binding = {
     ...(patch.folder_id !== undefined ? { galleryFolderId: patch.folder_id } : {}),

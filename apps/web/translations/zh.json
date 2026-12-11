@@ -26718,7 +26718,12 @@
     "deleteHint": "它将从“工件”中移除，其链接将失效。其文件仍保留在“文件”中。",
     "deleted": "已删除",
     "renameFailed": "无法重命名工件。请重试。",
-    "artifactName": "名称"
+    "artifactName": "名称",
+    "access": {
+      "view": "可查看",
+      "edit": "可编辑"
+    },
+    "accessFor": "{name} 的访问权限"
   },
   "emailConnect": {
     "homeTitle": "收件箱所在位置",

@@ -26718,7 +26718,12 @@
     "deleteHint": "Ele sai de Artefatos e seus links deixam de funcionar. Os arquivos continuam em Arquivos.",
     "deleted": "Excluído",
     "renameFailed": "Não foi possível renomear o artefato. Tente novamente.",
-    "artifactName": "Nome"
+    "artifactName": "Nome",
+    "access": {
+      "view": "Pode ver",
+      "edit": "Pode editar"
+    },
+    "accessFor": "Acesso para {name}"
   },
   "emailConnect": {
     "homeTitle": "Onde a caixa fica",

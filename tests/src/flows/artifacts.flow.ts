@@ -226,6 +226,19 @@ flow(
       (await asMember.patch(ONE, { visibility: 'public' }, one())).status(403);
     });
 
+    await ctx.step("shared with the member to edit (edit_user_ids): can_edit, their save passes the gate (a stale base → 409), still no manage; an editor not shared with is dropped; edit removed → 403 again", async () => {
+      const r = (await owner.patch(ONE, { shared_with_user_ids: [member.userId], edit_user_ids: [member.userId, ctx.P.NONMEMBER.userId] }, one())).status(200).json<{ edit_user_ids: string[] }>();
+      if (JSON.stringify(r.edit_user_ids) !== JSON.stringify([member.userId])) throw new Error(JSON.stringify(r.edit_user_ids));
+      const a = (await asMember.get(ONE, one())).status(200).json<Detail>();
+      if (!a.can_edit || a.can_manage) throw new Error(JSON.stringify({ can_edit: a.can_edit, can_manage: a.can_manage }));
+      // Past the edit gate without a new version (the versions step below counts them): a stale base → 409, not 403.
+      (await asMember.put(ONE, { base_version: 'stale-version', files: { 'index.md': { content: 'edited by the member' } } }, one())).status(409).body().has('$.code', 'version_conflict');
+      (await asMember.patch(ONE, { edit_user_ids: [member.userId] }, one())).status(403).body().has('$.code', 'artifact_read_only');
+      (await owner.patch(ONE, { edit_user_ids: [] }, one())).status(200);
+      if ((await asMember.get(ONE, one())).status(200).json<Detail>().can_edit) throw new Error('can_edit after the edit right was removed');
+      (await asMember.put(ONE, { files: { 'index.md': { content: 'x' } } }, one())).status(403).body().has('$.code', 'artifact_read_only');
+    });
+
     await ctx.step("visibility project: every member lists it; the member cannot share a path in OWNER's folder (404)", async () => {
       (await owner.patch(ONE, { visibility: 'project', shared_with_user_ids: [] }, one())).status(200);
       const list = (await asMember.get(LIST, { params: p })).status(200).json<{ artifacts: Detail[] }>().artifacts;

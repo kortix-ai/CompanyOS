@@ -26718,7 +26718,12 @@
     "deleteHint": "Sale de Artefactos y sus enlaces dejan de funcionar. Sus archivos siguen en Archivos.",
     "deleted": "Eliminado",
     "renameFailed": "No se pudo cambiar el nombre del artefacto. Inténtalo de nuevo.",
-    "artifactName": "Nombre"
+    "artifactName": "Nombre",
+    "access": {
+      "view": "Puede ver",
+      "edit": "Puede editar"
+    },
+    "accessFor": "Acceso para {name}"
   },
   "emailConnect": {
     "homeTitle": "Dónde vive el buzón",

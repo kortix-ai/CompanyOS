@@ -26718,7 +26718,12 @@
     "deleteHint": "アーティファクトから外れ、リンクは使えなくなります。ファイルはファイルに残ります。",
     "deleted": "削除しました",
     "renameFailed": "アーティファクトの名前を変更できませんでした。もう一度お試しください。",
-    "artifactName": "名前"
+    "artifactName": "名前",
+    "access": {
+      "view": "閲覧可",
+      "edit": "編集可"
+    },
+    "accessFor": "{name} のアクセス権"
   },
   "emailConnect": {
     "homeTitle": "受信箱の場所",

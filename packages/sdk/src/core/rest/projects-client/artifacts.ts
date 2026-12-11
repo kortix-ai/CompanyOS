@@ -59,6 +59,8 @@ export interface Artifact {
   entry: string;
   visibility: ArtifactVisibility;
   shared_with_user_ids: string[];
+  /** The people in `shared_with_user_ids` who may also edit it. Absent from an older API: none. */
+  edit_user_ids?: string[];
   /** Pinned by the caller. */
   pinned: boolean;
   created_by: ArtifactPerson;
@@ -202,6 +204,8 @@ export interface UpdateArtifactInput extends ArtifactBindingInput {
   kind?: ArtifactKind;
   /** People who may view a private artifact. Replaces the list. */
   shared_with_user_ids?: string[];
+  /** The people in `shared_with_user_ids` who may also edit it. Replaces the list. */
+  edit_user_ids?: string[];
 }
 
 const base = (projectId: string) => `/workspaces/${projectId}/artifacts`;

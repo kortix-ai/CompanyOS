@@ -76,12 +76,14 @@ function sandboxCsp(c: Context): string {
  * element with no close tag is cut to the end of the page.
  */
 function cutElements(html: string, tag: string, match: (openTag: string) => boolean): string {
-  const open = new RegExp(`<${tag}\\b[^>]*>`, 'gi');
+  // A quoted attribute value may hold `>`: it does not end the tag.
+  const attrs = `(?:[^>"']|"[^"]*"|'[^']*')*`;
+  const open = new RegExp(`<${tag}\\b${attrs}>`, 'gi');
   let out = '';
   let from = 0;
   for (let m = open.exec(html); m; m = open.exec(html)) {
     if (!match(m[0])) continue;
-    const scan = new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi');
+    const scan = new RegExp(`<(/?)${tag}\\b${attrs}>`, 'gi');
     scan.lastIndex = m.index + m[0].length;
     let depth = 1;
     let end = html.length;

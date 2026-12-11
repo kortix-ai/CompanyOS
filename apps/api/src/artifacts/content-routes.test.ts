@@ -168,3 +168,9 @@ test('a Range read of the public entry through another path reads it whole and c
   expect(await res.text()).toBe('<body><section class="slide"><p>Kept</p></section></body>');
   expect(reads.filter((r) => r.path === 'index.html').map((r) => r.range)).toEqual([undefined]);
 });
+
+test('a quoted attribute value with > does not hide a notes aside from the cut', async () => {
+  files.set('index.html', '<body><section class="slide"><aside title="a>b" class="notes">quoted-note</aside><p>Kept</p></section></body>');
+  const pub = await (await artifactContentApp.request(`http://api.example.test/p/${artifactId}/index.html`)).text();
+  expect(pub).toBe('<body><section class="slide"><p>Kept</p></section></body>');
+});

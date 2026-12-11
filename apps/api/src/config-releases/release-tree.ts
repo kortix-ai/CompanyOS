@@ -1047,6 +1047,36 @@ export async function agentReleaseFiles(mirror: string, rootTree: string, input:
   return agentReleaseFilesFrom(gitTreeView(mirror, rootTree), input, budget);
 }
 
+/** The folders of `skillFolders` as path prefixes (`skills/a/`), each one inside the repository. */
+function skillFolderPrefixes(skillFolders: readonly string[]): string[] {
+  return skillFolders.flatMap((folder) => {
+    const clean = posix.normalize(folder.trim()).replace(/^(\.\/)+/, '').replace(/\/+$/, '');
+    return !clean || clean === '.' || clean.startsWith('../') || clean === '..' || clean.startsWith('/') ? [] : [`${clean}/`];
+  });
+}
+
+/**
+ * Whether {@link agentReleaseFilesFrom} takes a path because `input` names
+ * it: one of `rootFiles`, a file under a skill folder or under a package
+ * source that is a folder, a package source that is a file, one of
+ * `toolModules`. False for a path it takes only by following something: a
+ * skill text's link, a tool module's import, the folder of a package that is
+ * one module, the `folders` scope's folders and resolution files. A view
+ * ships a followed path only where it reads it (`viewUseKeeps`,
+ * volume-release.ts). Pure.
+ */
+export function namedByInput(input: AgentFileListInput): (path: string) => boolean {
+  const exact = new Set<string>([...input.rootFiles, ...input.toolModules]);
+  const prefixes = skillFolderPrefixes(input.skillFolders);
+  for (const source of input.packageSources) {
+    const clean = resolveRelative('', source);
+    if (!clean) continue;
+    exact.add(clean);
+    prefixes.push(`${clean}/`);
+  }
+  return (path) => exact.has(path) || prefixes.some((prefix) => path.startsWith(prefix));
+}
+
 /** {@link agentReleaseFiles} over any {@link ReleaseTreeView}. */
 export async function agentReleaseFilesFrom(view: ReleaseTreeView, input: AgentFileListInput, budget = new ListBudget()): Promise<ConfigReleaseFile[]> {
   const tree = await view.files();
@@ -1090,10 +1120,7 @@ export async function agentReleaseFilesFrom(view: ReleaseTreeView, input: AgentF
 
   for (const path of input.rootFiles) take(tree.get(path));
 
-  const skillPrefixes = input.skillFolders.flatMap((folder) => {
-    const clean = posix.normalize(folder.trim()).replace(/^(\.\/)+/, '').replace(/\/+$/, '');
-    return !clean || clean === '.' || clean.startsWith('../') || clean === '..' || clean.startsWith('/') ? [] : [`${clean}/`];
-  });
+  const skillPrefixes = skillFolderPrefixes(input.skillFolders);
   // The skill text files are collected as their folders are walked: no file is compared with every
   // skill folder, and a file under two nested skill folders counts once.
   const textsByPath = new Map<string, ConfigReleaseFile>();

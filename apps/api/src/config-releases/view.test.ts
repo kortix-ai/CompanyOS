@@ -12,6 +12,8 @@ import { pathAccessSeedOf } from '../iam/path-access';
 import { SLUG_RE } from '@kortix/manifest-schema';
 import { PromptDeliveryRefused, throwIfPromptRefused } from '../projects/session-lifecycle/prompt-delivery-refusal';
 import { cutViewGovernance } from './builder';
+import { agentReleaseFilesFrom, namedByInput, type AgentFileListInput, type ConfigReleaseFile, type ReleaseTreeView } from './release-tree';
+import { viewUseKeeps } from './volume-release';
 import { LEDGER_VARIANT_MAX_LENGTH, ledgerVariant } from './desired';
 import { viewSessionAgent, viewVariantFor, type DeclaredAgentRoster } from './session-agent';
 import {
@@ -408,6 +410,66 @@ describe('the other named switches', () => {
     expect([refused.readsProject, viewMayClone(refused, 'kortix.yaml')]).toEqual([false, false]);
     expect([viewOf(owner()).readsProject, viewMayClone(viewOf(owner()), 'kortix.yaml')]).toEqual([true, true]);
     expect([viewOf(owner({ fileRead: false })).readsProject, viewMayClone(viewOf(owner({ fileRead: false })), 'kortix.yaml')]).toEqual([false, false]);
+  });
+});
+
+describe("the use set ships what the agent's config names; what its files reach ships only where the view reads it (#14190)", () => {
+  /** One synthetic tree: a skill text that links out, a tool that imports out, a one-file package beside a private file. */
+  const TREE: Record<string, string> = {
+    'AGENTS.md': '# Rules\n',
+    'apps/site/index.html': 'APP\n',
+    'memory/notes.md': 'MEMORY\n',
+    'pkg/index.ts': 'export {}\n',
+    'pkg/private.md': 'PKG-PRIVATE\n',
+    'prompts/key.ts': 'export const key = 1\n',
+    'prompts/plan.md': 'The plan.\n',
+    'prompts/private.md': 'PRIVATE\n',
+    'shared/pack/a.md': 'A\n',
+    'skills/research/SKILL.md':
+      'See [vault](../vault), [private](../../prompts/private.md), [plan](../../prompts/plan.md), [memory](../../memory/notes.md), [app](../../apps/site/index.html).\n',
+    'skills/vault/SKILL.md': 'VAULT\n',
+    'tools/lib/http.ts': 'export const http = 1\n',
+    'tools/search.ts': "import { key } from '../prompts/key'\nimport { http } from './lib/http'\nexport default { key, http }\n",
+  };
+  const treeView = (): ReleaseTreeView => {
+    const files = new Map<string, ConfigReleaseFile>(Object.keys(TREE).sort().map((path) => [path, [path, '100644', `blob:${path}`]]));
+    return {
+      files: async () => files,
+      read: async (blobs) => new Map(blobs.map((blob) => [blob, Buffer.from(TREE[blob.slice('blob:'.length)] ?? '')])),
+      memo: { imports: new Map(), references: new Map() },
+    };
+  };
+  const INPUT: AgentFileListInput = {
+    toolModules: ['tools/search.ts'],
+    skillFolders: ['skills/research'],
+    packageSources: ['pkg/index.ts', './shared/pack/'],
+    rootFiles: ['AGENTS.md', 'CLAUDE.md'],
+    scope: 'exact',
+  };
+  const selected = async () => (await agentReleaseFilesFrom(treeView(), INPUT)).map(([path]) => path);
+
+  test("the selection of a release that is no view is today's: every link target, import and package folder", async () => {
+    expect(await selected()).toEqual(Object.keys(TREE).sort());
+  });
+
+  test('named: the root files, every file of a skill folder or a package source, each tool module; never a path only reached', () => {
+    const named = namedByInput(INPUT);
+    expect(Object.keys(TREE).sort().filter(named)).toEqual(['AGENTS.md', 'pkg/index.ts', 'shared/pack/a.md', 'skills/research/SKILL.md', 'tools/search.ts']);
+  });
+
+  test("a view keeps a reached path only where it reads it, and never workspace content (`memory/`, `apps/<slug>/`)", async () => {
+    // The view reads the plan and the tool's helper; it "reads" workspace content too, which still never ships.
+    const reads = new Set(['prompts/plan.md', 'tools/lib/http.ts', 'memory/notes.md', 'apps/site/index.html']);
+    const keep = viewUseKeeps(INPUT, (path) => reads.has(path));
+    expect((await selected()).filter(keep)).toEqual([
+      'AGENTS.md',
+      'pkg/index.ts',
+      'prompts/plan.md',
+      'shared/pack/a.md',
+      'skills/research/SKILL.md',
+      'tools/lib/http.ts',
+      'tools/search.ts',
+    ]);
   });
 });
 

@@ -6,9 +6,12 @@
  * view(session, version) = U ∪ R:
  * - U, the use set: the files the session agent's own compile uses (its
  *   granted skills, its allowed tool modules, local pi packages, the root
- *   `AGENTS.md` / `CLAUDE.md`): today's `agent:<name>` file set. It ships
- *   whatever the agent's read level is ({@link VIEW_SHIPS_USE_SET}). A
- *   `view:*` session has no agent and no use set.
+ *   `AGENTS.md` / `CLAUDE.md`). What its config names ships whatever the
+ *   agent's read level is ({@link VIEW_SHIPS_USE_SET}); what today's
+ *   `agent:<name>` selection only reaches from there (a skill text's link,
+ *   a tool's import, a one-module package's folder) ships only where R
+ *   reads it, never workspace content (`viewUseKeeps`, volume-release.ts,
+ *   #14190). A `view:*` session has no agent and no use set.
  * - R, the read set: every file of the version the principal reads at read
  *   or above, by PR5's read rule with IAM's answers:
  *   - an agent (the session's agent; AD12: the person who launched it is no
@@ -84,10 +87,10 @@ export { viewModeOn } from './view-mode';
 
 /**
  * Decision OQ1 / AD31 (decided 2026-12-11: the recommended answer). An
- * agent's own skills, tools and root `AGENTS.md` (the use set U) ship in its
- * view even where its read level is none. Today's `agent:` release ships
- * them, and changing an agent's skill or tool lines already needs manage
- * (AD13). False: the view is R alone (trap T29: a seeded agent without
+ * agent's own skills, tools and root `AGENTS.md` (the use set U, as its
+ * config names them: `viewUseKeeps`) ship in its view even where its read
+ * level is none. Today's `agent:` release ships them, and changing an
+ * agent's skill or tool lines already needs manage (AD13). False: the view is R alone (trap T29: a seeded agent without
  * `project.file.read` then loses its own skills).
  */
 export const VIEW_SHIPS_USE_SET = true;
@@ -125,14 +128,20 @@ export const AGENT_SWITCH_NEEDS_NEW_SESSION_CODE = 'agent_switch_needs_new_sessi
 export const CLONE_NEEDS_WHOLE_CONFIG_READ = true;
 
 /**
- * Decision Q3 (2026-12-11, AD11/AD27): an agent's box holds every agent's
- * file (`/Agents`: the agent files and the prompts beside them) even when
- * IAM refuses the agent `project.file.read`. The seed gives every agent read
- * on `/Agents` whatever its rule (`agentSeedLevels`), and a key that may not
- * read files keeps `/Agents` the same way (`grantWithinScope`). This is the
- * one config path a view holds that the raw read routes refuse such a
- * session (their gate asks `project.file.read` first, 403), besides the use
- * set (AD31). False: such an agent's view is its use set alone.
+ * Decision AD11 (kept 2026-12-11, with AD27 and Q3): an agent's box holds
+ * every agent's file (`/Agents`: the agent files and the prompts beside
+ * them) even when IAM refuses the agent `project.file.read`. AD11: turning
+ * `path_access` on changes nothing here, because today every box gets every
+ * agent's file. The seed gives every agent read on `/Agents` whatever its
+ * rule (`agentSeedLevels`), and a key that may not read files keeps
+ * `/Agents` the same way (`grantWithinScope`).
+ *
+ * This is the one allowed exception to raw-route parity of the read set R:
+ * the raw read routes refuse such a session these files (their gate asks
+ * `project.file.read` first, 403). The use set U ships by its own decision
+ * (AD31, {@link VIEW_SHIPS_USE_SET}), and only what the agent's config names
+ * (`viewUseKeeps`, volume-release.ts). False: such an agent's view is its
+ * use set alone.
  */
 export const AGENT_FILES_WITHOUT_FILE_READ = true;
 

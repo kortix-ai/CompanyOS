@@ -765,6 +765,58 @@ describe('view mode: a view holds no config file the raw read routes refuse the 
   });
 });
 
+/**
+ * Skill texts that link out of their skill (#14190): `research` links to the other agent's skill and to two prompts;
+ * `vault` links to workspace content and to a prompt. The agents and their grants are the main suite's.
+ */
+const LINK_VERSION = {
+  'kortix.yaml': MANIFEST,
+  'AGENTS.md': '# Rules\n',
+  'skills/research/SKILL.md':
+    '---\nname: research\ndescription: Research.\n---\nSee [vault](../vault), [private](../../prompts/private.md) and [plan](../../prompts/plan.md).\n',
+  'skills/vault/SKILL.md':
+    '---\nname: vault\ndescription: Vault.\n---\nVAULT-MARKER. See [memory](../../memory/notes.md), [app](../../apps/site/index.html) and [private](../../prompts/private.md).\n',
+  'prompts/plan.md': 'The plan.\n',
+  'prompts/private.md': 'PRIVATE-MARKER\n',
+  'memory/notes.md': 'MEMORY-MARKER\n',
+  'apps/site/index.html': 'APP-MARKER\n',
+};
+
+describe('a link in a skill text reaches only what the view reads (#14190)', () => {
+  const ALPHA_LINKED = ['AGENTS.md', 'prompts/plan.md', 'skills/research/SKILL.md'];
+  const BETA_LINKED = ['AGENTS.md', 'kortix.yaml', 'prompts/plan.md', 'prompts/private.md', 'skills/vault/SKILL.md'];
+
+  test("a link to another agent's skill or a prompt the view does not read ships nowhere; a link to a file the view reads ships; a link into `memory/` or `apps/<slug>/` never ships", async () => {
+    const w = await setUp('crv-links', ON, 'member', LINK_VERSION);
+    await grant(w, w.sa.alpha, '/Config/prompts/plan.md', 'read');
+    await grant(w, w.sa.beta, '/Config', 'read');
+    const alpha = await viewDesired(w, 'alpha');
+    const beta = await viewDesired(w, 'beta');
+    expect([alpha.variant, beta.variant]).toEqual(['view:alpha', 'view:beta']);
+    // (a) and (b): `alpha` reads the plan alone.
+    expect(paths(alpha.descriptor.files)).toEqual(ALPHA_LINKED);
+    // (b) and (c): `beta` reads /Config, so its link to the private prompt ships; workspace content never does.
+    expect(paths(beta.descriptor.files)).toEqual(BETA_LINKED);
+    for (const [release, expected] of [[alpha, ALPHA_LINKED], [beta, BETA_LINKED]] as const) {
+      const members = await archiveMembers(archiveOf(w.projectId, release.descriptor.config_tree_id!)!);
+      expect([...members.keys()].sort()).toEqual(expected);
+    }
+    for (const hidden of ['skills/vault', 'VAULT-MARKER', 'prompts/private.md', 'PRIVATE-MARKER', 'memory/', 'apps/site']) expect(JSON.stringify(alpha.descriptor)).not.toContain(hidden);
+    for (const hidden of ['memory/', 'MEMORY-MARKER', 'apps/site', 'APP-MARKER']) expect(JSON.stringify(beta.descriptor)).not.toContain(hidden);
+    // The box: the descriptor route serves the session's own sandbox the same files.
+    const served = await postDescriptor(w, w.alpha.sessionId, w.alpha.token);
+    expect(served.status).toBe(200);
+    expect(paths(((await served.json()) as { files: Parameters<typeof paths>[0] }).files)).toEqual(ALPHA_LINKED);
+  });
+
+  test("(d) the flag off: the same skill keeps today's selection, every link target included", async () => {
+    const w = await setUp('crv-links-off', OFF, 'member', LINK_VERSION);
+    const alpha = await viewDesired(w, 'alpha', false);
+    expect(alpha.variant).toBe('agent:alpha');
+    expect(paths(alpha.descriptor.files)).toEqual(['AGENTS.md', 'prompts/plan.md', 'prompts/private.md', 'skills/research/SKILL.md', 'skills/vault/SKILL.md']);
+  });
+});
+
 describe("view mode, a workspace with no agents: the owner's view reads by `project.file.read` (F2)", () => {
   test('an owner without `project.file.read` gets no /Config or /Skills file and no compiled config; one with it reads them', async () => {
     const member = await setUp('crv-owner-member', ON, 'member', NO_AGENTS_VERSION);

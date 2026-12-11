@@ -52,6 +52,7 @@ import { logger } from '../lib/logger';
 import {
   ConfigVersionInvalidError,
   findConfigVolume,
+  isContentPath,
   readConfigFileBytes,
   readConfigTree,
   volumeReadUnavailable,
@@ -65,6 +66,7 @@ import {
   ListBudget,
   MAX_CONFIG_ARCHIVE_BYTES,
   MAX_CONFIG_TAR_BYTES,
+  namedByInput,
   type AgentFileListInput,
   type ConfigReleaseFile,
   type ReleaseTreeMemo,
@@ -403,10 +405,25 @@ export async function readVolumeAgentFiles(
 }
 
 /**
+ * Which files of a view's use-set selection ship (#14190): every path the
+ * agent's config names (`namedByInput`: its skill folders, tool modules,
+ * local packages, the root `AGENTS.md` / `CLAUDE.md`), whatever the view
+ * reads (OQ1 / AD31); a path the selection only reached (a skill text's
+ * link, a tool module's import, the folder of a one-module package) only
+ * where `readable` admits it, and never workspace content (`memory/`,
+ * `apps/<slug>/`). So a link written into a skill the agent may change
+ * brings no file the view does not read. Pure.
+ */
+export function viewUseKeeps(input: AgentFileListInput, readable: (path: string) => boolean): (path: string) => boolean {
+  const named = namedByInput(input);
+  return (path) => named(path) || (!isContentPath(path) && readable(path));
+}
+
+/**
  * The files of a session's view at `version` (Drive-style Access Plan A5.1,
  * `view.ts`): the use set `input` selects, as {@link readVolumeAgentFiles}
- * selects it (null: none), plus every listed file `readable` admits (the
- * read set). With exact bytes, mode and blob id, in path byte order. A view
+ * selects it (null: none) and {@link viewUseKeeps} keeps it, plus every
+ * listed file `readable` admits (the read set). With exact bytes, mode and blob id, in path byte order. A view
  * of more than half the version reads through {@link readVolumeTree}, so
  * every view of one version shares one set of bytes in memory; a smaller one
  * reads only its own files. The bounds of {@link readVolumeAgentFiles} apply.
@@ -420,7 +437,8 @@ export async function readVolumeViewFiles(
 ): Promise<Array<{ file: ConfigReleaseFile; bytes: Buffer }>> {
   const { cv, entries } = await budget.outside(() => listVersion(project, version));
   const listing = listedView(project, version, cv, entries);
-  const paths = new Set(input ? (await agentReleaseFilesFrom(listing.view, input, budget)).map(([path]) => path) : []);
+  const used = input ? (await agentReleaseFilesFrom(listing.view, input, budget)).map(([path]) => path).filter(viewUseKeeps(input, readable)) : [];
+  const paths = new Set(used);
   for (const entry of entries) if (readable(entry.path)) paths.add(entry.path);
   const chosen = entries.filter((entry) => paths.has(entry.path));
   checkListedSize(version, chosen);

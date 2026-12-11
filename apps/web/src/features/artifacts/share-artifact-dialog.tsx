@@ -1,7 +1,7 @@
 'use client';
 
 import { listProjectAccess, type Artifact, type ArtifactVisibility } from '@kortix/sdk';
-import { contract, qk, useArtifactMutations, useFeatureFlag } from '@kortix/sdk/react';
+import { contract, qk, useArtifact, useArtifactMutations, useFeatureFlag } from '@kortix/sdk/react';
 import { AccessRow } from '@kortix/ui/access';
 import { ShareOption, SubjectPicker } from '@kortix/ui/access/sharing-picker';
 import { Button } from '@kortix/ui/button';
@@ -45,9 +45,11 @@ export function ShareArtifactDialog({
   const [people, setPeople] = useState<string[]>(artifact.shared_with_user_ids);
   // Can view / Can edit per person is part of `artifact_feature_flag`. The API also refuses a new
   // editor from anyone without write access to the path in Files: the choice shows only for them
-  // (a detail without `can_edit_files` comes from an older API, which has no share to edit).
+  // (a list item has no `can_edit_files`: read the detail while the dialog is open).
   const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
-  const canGrantEdit = editorsOn && (artifact as Artifact & { can_edit_files?: boolean }).can_edit_files !== false;
+  const own = (artifact as Artifact & { can_edit_files?: boolean }).can_edit_files;
+  const detail = useArtifact(projectId, editorsOn && open && own === undefined ? artifact.artifact_id : null);
+  const canGrantEdit = editorsOn && (own ?? detail.data?.can_edit_files) === true;
   // Of the people added, who may also edit (an older API sends no list: none).
   const savedEditors = artifact.edit_user_ids ?? [];
   const [editors, setEditors] = useState<string[]>(savedEditors);

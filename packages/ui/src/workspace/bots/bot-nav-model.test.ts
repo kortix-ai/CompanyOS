@@ -2,13 +2,9 @@ import type { Bot, BotRun } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import {
-  BOT_MORE_ROWS,
-  BOT_NAV_ROWS,
   botIdForAgentChat,
   botRowSignal,
   chatSidebarLayout,
-  PLAIN_NAV_ROWS,
-  sidebarNavRows,
   tasksNavCount,
   botRowPreview,
   botsInTab,
@@ -177,27 +173,7 @@ describe('ownBotCount', () => {
   });
 });
 
-describe('sidebar nav rows by kortix_bot', () => {
-  test('flag off: the nav rows keep today\'s order, Bots last', () => {
-    expect([...sidebarNavRows(false)]).toEqual(['review', 'customize', 'files', 'apps', 'goals', 'memory', 'bots']);
-    expect(sidebarNavRows(false)).toBe(PLAIN_NAV_ROWS);
-  });
-
-  test('flag on: Tasks and Review lead, then Files, Apps and More; no Bots row among them', () => {
-    expect([...sidebarNavRows(true)]).toEqual(['tasks', 'review', 'files', 'apps', 'more']);
-    expect(sidebarNavRows(true)).toBe(BOT_NAV_ROWS);
-    expect(BOT_NAV_ROWS).not.toContain('bots' as never);
-  });
-
-  test('flag on: More holds Customize, Goals, Memory and Bot templates', () => {
-    expect([...BOT_MORE_ROWS]).toEqual(['customize', 'goals', 'memory', 'botTemplates']);
-  });
-
-  test('every row of the plain layout except Bots still has one home with the flag on', () => {
-    const on = new Set<string>([...BOT_NAV_ROWS, ...BOT_MORE_ROWS]);
-    expect(PLAIN_NAV_ROWS.filter((row) => row !== 'bots' && !on.has(row))).toEqual([]);
-  });
-
+describe('sidebar layout by kortix_bot', () => {
   test('chat layout: only with chat on and kortix_bot off', () => {
     expect(chatSidebarLayout({ chat: true, kortixBot: false })).toBe(true);
     expect(chatSidebarLayout({ chat: true, kortixBot: true })).toBe(false);

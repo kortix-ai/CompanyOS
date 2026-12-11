@@ -53,29 +53,6 @@ export function ownBotCount(
   ).length;
 }
 
-/** The sidebar's nav rows under New session with `kortix_bot` off: today's order, unchanged. */
-export const PLAIN_NAV_ROWS = ['review', 'customize', 'files', 'apps', 'goals', 'memory', 'bots'] as const;
-
-/**
- * The sidebar's nav rows under New session with `kortix_bot` on: Tasks and
- * Review first (each counts what waits on the person), the two places work
- * lands, then More. The Bots block follows the rows in its own group, before
- * Pinned and Sessions. One order in every host.
- */
-export const BOT_NAV_ROWS = ['tasks', 'review', 'files', 'apps', 'more'] as const;
-
-/** The rows inside More with `kortix_bot` on. Each one keeps its own flag and permission gate. */
-export const BOT_MORE_ROWS = ['customize', 'goals', 'memory', 'botTemplates'] as const;
-
-export type PlainNavRow = (typeof PLAIN_NAV_ROWS)[number];
-export type BotNavRow = (typeof BOT_NAV_ROWS)[number];
-export type BotMoreRow = (typeof BOT_MORE_ROWS)[number];
-
-/** The nav rows under New session for the flag's state. */
-export function sidebarNavRows(kortixBot: boolean): readonly (PlainNavRow | BotNavRow)[] {
-  return kortixBot ? BOT_NAV_ROWS : PLAIN_NAV_ROWS;
-}
-
 /**
  * Whether the sidebar draws the `chat` layout (the Spaces list). With
  * `kortix_bot` on the sidebar has one layout, and `/chat` and `/dm/<agent>`

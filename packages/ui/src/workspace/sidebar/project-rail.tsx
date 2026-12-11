@@ -19,7 +19,7 @@ import { SidebarMenu, useSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { botIdFromPath } from '../bots/bot-sidebar-list';
 import { BotMarkTile } from '../bots/bot-status';
-import { chatSidebarLayout, PLAIN_NAV_ROWS } from '../bots/bot-nav-model';
+import { chatSidebarLayout } from '../bots/bot-nav-model';
 import { CountBadge } from '../../primitives/count-badge';
 import { useTasksHref, useTasksNavCount } from './footer/project-tasks-nav';
 import { ProjectNavItems } from './project-nav-items';
@@ -253,8 +253,6 @@ export function ProjectRail({
               customize={false}
               pin={railPins}
               counts={false}
-              // Bots on: the template library joins More (it has no rail button).
-              rows={botOn ? [...PLAIN_NAV_ROWS, 'botTemplates'] : undefined}
             />
           </SidebarMenu>
         </PopoverContent>

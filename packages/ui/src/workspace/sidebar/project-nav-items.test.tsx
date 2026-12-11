@@ -348,33 +348,24 @@ test('kortix_bot on: a Bot row shows only an unread dot or nothing, never a need
   expect(ledger.textContent).toBe('Ledger');
 });
 
-test('kortix_bot on: Tasks leads with needs you + ready for review, then the library, then More (closed)', async () => {
+test('kortix_bot on: Tasks leads with needs you + ready for review, then the flag-off rows and their More menu', async () => {
   botFlag = true;
   taskCounts = { needs_you: 2, ready: 1, working: 5, scheduled: 1 };
   artifacts = [doc];
   const host = await mountNav(<ProjectBotNavItems projectId="p1" />);
+  const off = await mountNav();
   const hrefs = Array.from(host.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
-  expect(hrefs).toEqual(['/workspaces/p1/tasks', '/workspaces/p1/apps']);
+  const offHrefs = Array.from(off.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
+  // Tasks first, then exactly the rows "Customize sidebar" draws with the flag off.
+  expect(hrefs).toEqual(['/workspaces/p1/tasks', ...offHrefs.filter((href) => !href?.startsWith('/workspaces/p1/bot'))]);
   // Working and Scheduled are not counted: only what waits on the person.
   expect(host.querySelector('a[href="/workspaces/p1/tasks"]')?.textContent).toBe('Tasks3');
-  const more = Array.from(host.querySelectorAll('button')).find((button) => button.textContent?.includes('More'));
-  expect(more?.getAttribute('aria-expanded')).toBe('false');
+  // More is the flag-off menu (rows moved under it, then "Customize sidebar"), not a fold.
+  const mores = Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.includes('More'));
+  expect(mores).toHaveLength(1);
+  expect(mores[0]!.getAttribute('aria-haspopup')).toBe('menu');
   // No Bots row among the nav rows: the Bots block has its own place after them.
   expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
-});
-
-test('kortix_bot on: More opens on one of its pages and lists Agent templates', async () => {
-  botFlag = true;
-  window.history.pushState({}, '', '/workspaces/p1/bot-templates');
-  try {
-    const host = await mountNav(<ProjectBotNavItems projectId="p1" />);
-    const templates = host.querySelector('a[href="/workspaces/p1/bot-templates"]');
-    expect(templates?.textContent).toBe('Agent templates');
-    expect(templates?.getAttribute('data-active')).toBe('true');
-  } finally {
-    window.history.pushState({}, '', '/workspaces/p1/sessions');
-    localStorage.clear();
-  }
 });
 
 test('kortix_bot on: no task waits on the person, the Tasks row has no count', async () => {

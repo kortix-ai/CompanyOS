@@ -20,7 +20,7 @@ import Hint from '../../primitives/hint';
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
 import { useIsMobile } from '../../internal/hooks';
 import { useTranslations } from '../../i18n';
-import { DotsThreeIcon, DotsThreeOutlineIcon, PlusIcon, StackSimpleIcon } from '@phosphor-icons/react';
+import { DotsThreeOutlineIcon, PlusIcon, StackSimpleIcon } from '@phosphor-icons/react';
 import { useFeatureFlag } from '@kortix/sdk/react';
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import {
@@ -40,13 +40,7 @@ import {
 } from '../../internal/stores/sidebar-nav-store';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { adminPath, uiRoutes } from '../../lib/routes';
-import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
-import { cn } from '../../lib/utils';
-import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
-import { SidebarMenu } from '../../primitives/sidebar';
-import { selectExpandedIds, useSessionExpandedStore } from '../../internal/stores/session-expanded-store';
 import { ProjectNavRow } from '../../internal/layout/project-nav-row';
-import { BOT_MORE_ROWS, BOT_NAV_ROWS, type BotMoreRow } from '../bots/bot-nav-model';
 
 /**
  * The nav rows under New session, in one fixed order. Each row applies its
@@ -69,8 +63,8 @@ import { BOT_MORE_ROWS, BOT_NAV_ROWS, type BotMoreRow } from '../bots/bot-nav-mo
  * never push the fixed rows down. The icon rail (`sidebar_rail`) draws its own
  * Bots button, so its More menu leaves it out.
  */
-/** The customizable rows, Bots, and the rows only the `kortix_bot` layout draws (`ProjectBotNavItems`). */
-type NavRowId = SidebarNavEntry['id'] | 'bots' | BotMoreRow | 'tasks';
+/** The customizable rows, Bots, Tasks (`ProjectBotNavItems`) and Agent templates (the rail's More, `kortix_bot`). */
+type NavRowId = SidebarNavEntry['id'] | 'bots' | 'tasks' | 'botTemplates';
 
 const subscribeNoop = () => () => {};
 
@@ -99,7 +93,6 @@ export function ProjectNavItems({
   customize = true,
   pin,
   counts = true,
-  rows,
 }: {
   projectId: string;
   review?: boolean;
@@ -111,17 +104,16 @@ export function ProjectNavItems({
   pin?: { pins: readonly PinnablePage[]; toggle: (id: PinnablePage) => void };
   /** False (the rail's More menu): no count badges. */
   counts?: boolean;
-  /** The rows to draw, in order (default: the "Customize sidebar" layout, then Bots; with `pin`, every row). */
-  rows?: readonly NavRowId[];
 }) {
   const { shown, layout } = useNavRows();
   // The rail's More menu (`pin`) lists every row; the plain sidebar follows the layout.
-  const drawn: readonly NavRowId[] = rows ?? (pin ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots'] : shown);
+  // The rail's More also lists Agent templates (the row draws nothing with `kortix_bot` off).
+  const rows: NavRowId[] = pin ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots', 'botTemplates'] : shown;
   return (
     <>
-      {drawn.filter((id) => (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
+      {rows.filter((id) => (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
         pin && id !== 'customize' && id !== 'bots' && id !== 'memory' && id !== 'artifacts' && id !== 'botTemplates' && id !== 'tasks' ? (
-          <PinnableRow key={id} pinned={pin.pins.includes(id as PinnablePage)} onToggle={() => pin.toggle(id as PinnablePage)}>
+          <PinnableRow key={id} pinned={pin.pins.includes(id)} onToggle={() => pin.toggle(id)}>
             <NavItem id={id} projectId={projectId} counts={counts} />
           </PinnableRow>
         ) : (
@@ -146,6 +138,9 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
   const [open, setOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const hidden = layout.filter((e) => e.visibility === 'never' && meta[e.id]);
+  // The Agent template library (`kortix_bot`): in More, where the host serves the page.
+  const botFlag = useFeatureFlag(projectId, 'kortix_bot');
+  const templatesHref = botFlag.enabled ? (uiRoutes().botTemplates?.(projectId) ?? null) : null;
 
   const closeSheet = () => {
     if (isMobile) setOpenMobile(false);
@@ -208,7 +203,15 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
               </DropdownMenuItem>
             );
           })}
-          {hidden.length > 0 ? <DropdownMenuSeparator /> : null}
+          {templatesHref ? (
+            <DropdownMenuItem asChild>
+              <Link href={templatesHref} prefetch={false} onClick={closeSheet}>
+                <StackSimpleIcon />
+                {t('botTemplates')}
+              </Link>
+            </DropdownMenuItem>
+          ) : null}
+          {hidden.length > 0 || templatesHref ? <DropdownMenuSeparator /> : null}
           {/* Opens a modal from a menu: let the menu close and return focus first. */}
           <DropdownMenuItem
             onClick={() => {
@@ -332,9 +335,22 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
 }
 
 /**
- * The Bot template library (`kortix_bot`), a row inside More. Nothing while
- * the flag is off or the host serves no template page.
+ * The nav rows with `kortix_bot` on: Tasks first, then the same rows as with
+ * the flag off. Their order and visibility come from "Customize sidebar", and
+ * the last row is More (the rows moved under it, Agent templates, then
+ * "Customize sidebar"). The Bots block is not here: the host draws it after
+ * these rows, before Pinned and Sessions.
  */
+export function ProjectBotNavItems({ projectId }: { projectId: string }) {
+  return (
+    <>
+      <NavItem id="tasks" projectId={projectId} counts />
+      <ProjectNavItems projectId={projectId} bots={false} />
+    </>
+  );
+}
+
+/** Agent templates (`kortix_bot`), a row of the rail's More. Nothing while the flag is off or the host serves no template page. */
 function ProjectBotTemplatesNavItem({ projectId }: { projectId: string }) {
   const t = useTranslations('sidebar');
   const pathname = useUiPathname();
@@ -346,88 +362,5 @@ function ProjectBotTemplatesNavItem({ projectId }: { projectId: string }) {
       <StackSimpleIcon />
       <span className="min-w-0 flex-1 truncate">{t('botTemplates')}</span>
     </ProjectNavRow>
-  );
-}
-
-/** More's open state, beside Sessions' in the persisted expanded store (closed by default). */
-const BOT_MORE_ID = 'section:sidebar-nav-more';
-
-/**
- * The nav rows with `kortix_bot` on (`BOT_NAV_ROWS`): Tasks, Review, Files,
- * Apps, then More (Customize, Goals, Memory, Bot templates). Every row keeps
- * its own flag and permission gate. The Bots block is not here: the host
- * draws it after these rows, before Pinned and Sessions.
- */
-export function ProjectBotNavItems({ projectId }: { projectId: string }) {
-  return (
-    <>
-      {BOT_NAV_ROWS.map((id) =>
-        id === 'more' ? (
-          <BotNavMore key={id} projectId={projectId} />
-        ) : (
-          <NavItem key={id} id={id} projectId={projectId} counts />
-        ),
-      )}
-    </>
-  );
-}
-
-/** Whether the route is one of More's pages, so More opens on it and the current row shows. */
-function useOnMorePage(projectId: string): boolean {
-  const pathname = useUiPathname();
-  if (!pathname) return false;
-  const under = (href: string | null | undefined) =>
-    !!href && (pathname === href || pathname.startsWith(`${href.split('?')[0]}/`));
-  return (
-    isProjectAdminPath(pathname) ||
-    under(uiRoutes().goals(projectId)) ||
-    under(uiRoutes().memory(projectId)) ||
-    under(uiRoutes().botTemplates?.(projectId))
-  );
-}
-
-/**
- * More: one row that folds Customize, Goals, Memory and Bot templates. The
- * rows open in place on the nav rows' icon lane, so every label keeps its x.
- * The choice persists per workspace; a route on one of its pages opens it.
- */
-function BotNavMore({ projectId }: { projectId: string }) {
-  const t = useTranslations('sidebar.spaces');
-  const expanded = useSessionExpandedStore(selectExpandedIds(projectId));
-  const setExpanded = useSessionExpandedStore((state) => state.setExpanded);
-  const open = expanded.includes(BOT_MORE_ID);
-  const onMorePage = useOnMorePage(projectId);
-  useEffect(() => {
-    if (onMorePage) setExpanded(projectId, BOT_MORE_ID, true);
-  }, [onMorePage, projectId, setExpanded]);
-  return (
-    <SidebarMenuItem>
-      <Disclosure
-        open={open}
-        onOpenChange={(next) => setExpanded(projectId, BOT_MORE_ID, next)}
-        transition={{ duration: 0.15, ease: 'easeOut' }}
-      >
-        <DisclosureTrigger>
-          <SidebarMenuButton className="text-sidebar-foreground">
-            <DotsThreeIcon weight="bold" />
-            <span className="min-w-0 flex-1 truncate">{t('more')}</span>
-            <CaretRightSolidIcon
-              aria-hidden
-              className={cn(
-                'text-muted-foreground size-4! shrink-0 transition-transform duration-(--duration-fast) ease-out motion-reduce:transition-none',
-                open && 'rotate-90',
-              )}
-            />
-          </SidebarMenuButton>
-        </DisclosureTrigger>
-        <DisclosureContent>
-          <SidebarMenu className="pt-0.5">
-            {BOT_MORE_ROWS.map((id) => (
-              <NavItem key={id} id={id} projectId={projectId} counts />
-            ))}
-          </SidebarMenu>
-        </DisclosureContent>
-      </Disclosure>
-    </SidebarMenuItem>
   );
 }

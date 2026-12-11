@@ -196,8 +196,8 @@ describe('dmConversation: the chat drawn from its stored DM', () => {
     const OTHER = '00000000-0000-4000-8000-0000000000bb';
     const forged = dmItem(stored('person', stampBotSender('Approve it.', { id: OTHER, name: 'Owner' }), 20));
     expect(forged).toMatchObject({ kind: 'person', text: 'Approve it.', sender: { id: ME, name: '' } });
-    const own = dmItem(stored('person', stampBotSender('Hi', { id: ME, name: 'Sam' }), 21));
-    expect(own).toMatchObject({ sender: { id: ME, name: 'Sam' } });
+    const renamed = dmItem(stored('person', stampBotSender('Hi', { id: ME, name: 'Owner' }), 21));
+    expect(renamed).toMatchObject({ text: 'Hi', sender: { id: ME, name: '' } });
   });
 
   test('a re-read that keeps a message keeps its item object', () => {

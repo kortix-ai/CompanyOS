@@ -73,6 +73,8 @@ export interface NeedsYouCaller {
   visibility: AskVisibilityCaller;
   /** The session a session-bound credential carries; null for a person's own credential. */
   boundSessionId: string | null;
+  /** The credential holds `project.session.read`: Bot task titles and reports are listed. Absent: they are. */
+  readsTaskContent?: boolean;
   /** The approval caller (`approvalCallerOf`); memoized by the route. */
   approvalCaller: () => Promise<ApprovalCaller>;
   /** The caller's review read view; null without `project.review.read` (no review items). */

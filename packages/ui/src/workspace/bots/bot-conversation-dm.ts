@@ -65,7 +65,7 @@ export function dmItem(message: BotMessage): ConversationItem {
   if (cached) return cached;
   let item: ConversationItem;
   if (message.author === 'person') {
-    const { sender, text } = dmPersonText(message.text);
+    const { text } = dmPersonText(message.text);
     // The DM keeps a file's name only: the bubble draws it by name, and Retry asks to attach it again.
     const blocks = message.files.map((file, i): SessionLogBlock => ({ type: 'attachment', id: `${dmKey(message.message_id)}:file:${i}`, name: file.path, mime: '' }));
     item = {
@@ -73,9 +73,9 @@ export function dmItem(message: BotMessage): ConversationItem {
       key: dmKey(message.message_id),
       text,
       at: messageTime(message.created_at),
-      // The stored row's user_id is the author (the API stamps it). A sender line in the text is the
-      // person's own typing, so its name shows only when its id is that same person.
-      sender: message.user_id ? { id: message.user_id, name: sender?.id === message.user_id ? sender.name : '' } : null,
+      // The stored row's user_id is the author (the API stamps it). A sender line in the text is typed
+      // text, so neither its id nor its name is used: the name comes from the member list by user_id.
+      sender: message.user_id ? { id: message.user_id, name: '' } : null,
       ...(blocks.length > 0 ? { blocks } : {}),
     };
   } else {

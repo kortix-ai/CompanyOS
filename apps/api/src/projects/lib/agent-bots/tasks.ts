@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 /**
  * Bot tasks (v1, flag `kortix_bot`): one unit of Bot work a person sees,
  * opens, replies to and closes. One `agent_chat_tasks` row per task, in one
@@ -7,7 +8,7 @@
  * task's run, the open asks of its session and its active reminders.
  *
  * - A person's task (`createAgentChatTask`, `origin: person`): a child session
- *   of the chat's current session, created with the key `agent-task:<task_id>`,
+ *   of the chat's current session, created with the key `taskSessionKey(chat_id, task_id)`,
  *   so a retried create makes one session. Session create records the child
  *   run and links it to the task (`recordAgentChatChildRun`, `botTaskId`), and
  *   applies the child cap of the chat session (`409 bot_task_limit`). The chat
@@ -346,9 +347,17 @@ export function agentChatTaskNote(title: string, taskId: string): string {
   return `${BOT_HANDOFF_OPEN}\n${body.join('\n')}\n${BOT_HANDOFF_CLOSE}`;
 }
 
-/** Queue the hidden note into the chat session, once per task (`agent-task-note:<task_id>`). Never throws. */
+/**
+ * The create key of a task's session. The task id comes from the client, and session create keys share one
+ * namespace, so the key hashes in the private chat id: no other caller's create can name it.
+ */
+export function taskSessionKey(chatId: string, taskId: string): string {
+  return `agent-task:${createHash('sha256').update(`${chatId}:${taskId}`).digest('hex').slice(0, 40)}`;
+}
+
+/** Queue the hidden note into the chat session, once per task and chat session. Never throws. */
 async function queueTaskNote(project: ProjectRow, userId: string, chatSessionId: string, title: string, taskId: string): Promise<void> {
-  const idempotencyKey = `agent-task-note:${taskId}`;
+  const idempotencyKey = `agent-task-note:${chatSessionId}:${taskId}`;
   try {
     await db
       .insert(sessionLifecycleCommands)
@@ -397,7 +406,7 @@ async function dropSessionlessTask(taskId: string): Promise<void> {
 /**
  * A person adds a task for a Bot (`POST /bots/:botId/tasks`). Needs `use`; a session credential
  * never creates one. Opens (or creates) the person's chat, writes the task (`started`, `person`),
- * then creates its child session of the chat session with the key `agent-task:<task_id>`. A repeat
+ * then creates its child session of the chat session with the key `taskSessionKey`. A repeat
  * with the same `task_id` returns the same task. The chat session's child cap answers
  * `409 bot_task_limit` with `retry_at`, and the task is not kept.
  */
@@ -433,7 +442,7 @@ export async function createAgentChatTask(
       inSession: false,
       callerSessionId: chat.session_id,
       botTaskId: row.taskId,
-      idempotencyKey: `agent-task:${row.taskId}`,
+      idempotencyKey: taskSessionKey(chatRow.chatId, row.taskId),
     });
     const sessionId = result.row?.sessionId ?? result.sessionId ?? null;
     if (result.error || (!sessionId && result.status !== 'queued' && result.status !== 'pending')) {

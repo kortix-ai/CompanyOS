@@ -81,6 +81,8 @@ interface Scope {
   actor: BotActor;
   /** The person's own credential (`personUserId`): only a person's create counts as `prompt_sent`. */
   person: boolean;
+  /** The credential holds `project.session.read`: it may see chat text, plans and reports. Memoized. */
+  readsContent: () => Promise<boolean>;
 }
 
 /**
@@ -115,10 +117,13 @@ async function scopeOf(c: BotContextC, tier: BotTier = 'session'): Promise<Scope
   const visibility = { callerSessionId: (c.get('sessionId') as string | undefined) ?? null, boundCredentialSessionId: bound };
   const visibleSessions = (ids: readonly string[]) => visibleAskSessionIds(loaded, ids, visibility);
   const mayStopSessions = () => projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, 'project.session.stop');
+  let reads: Promise<boolean> | null = tier === 'content' ? Promise.resolve(true) : null;
+  const readsContent = () => (reads ??= projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, 'project.session.read'));
   return {
     project: loaded.row,
     actor: { userId: loaded.userId, iam: loaded.actor, mayWriteAgents, sessionId, sessionBound: bound !== null, needsYouByBot: needsYouByBotOf, visibleSessions, mayStopSessions },
     person: personUserId(c, loaded) !== null,
+    readsContent,
   };
 }
 
@@ -154,6 +159,14 @@ function handler(fn: (c: BotContextC, scope: Scope) => Promise<Response>, tier: 
 }
 
 const param = (c: BotContextC, name: string) => c.req.param(name) ?? '';
+
+const CONTENT_FORBIDDEN = { error: 'This credential may not read session content.', code: 'bot_forbidden' } as const;
+
+/** A Bot without its chat preview: the read for a credential that may not read session content. */
+const withoutPreview = <T extends { last_message?: unknown }>(bot: T): T => ({ ...bot, last_message: null });
+
+/** A run lists its plan steps: session content. A session's own token reads only its own chat's runs. */
+const runsReadable = async (scope: Scope) => scope.actor.sessionBound || (await scope.readsContent());
 
 /** The v0 routes with no v1 meaning: `410 bot_route_retired` with the flag on, `403 feature_disabled` with it off. */
 const RETIRED_ROUTES: ReadonlyArray<{ method: 'get' | 'post' | 'put' | 'delete'; path: string; operationId: string; summary: string }> = [
@@ -220,7 +233,8 @@ function registerBotReadRoutes(): void {
     }),
     handler(async (c, scope) => {
       const archived = ['1', 'true'].includes(c.req.query('archived') ?? '');
-      return c.json({ bots: await bots.listAgentBots(scope.project, scope.actor, { archived }) }, 200);
+      const list = await bots.listAgentBots(scope.project, scope.actor, { archived });
+      return c.json({ bots: (await scope.readsContent()) ? list : list.map(withoutPreview) }, 200);
     }),
   );
 
@@ -238,7 +252,10 @@ function registerBotReadRoutes(): void {
       request: { params: botParams },
       responses: { 200: json(BotSchema, 'The Bot'), ...BOT_ERRORS },
     }),
-    handler(async (c, scope) => c.json(await bots.getAgentBot(scope.project, scope.actor, param(c, 'botId')), 200)),
+    handler(async (c, scope) => {
+      const bot = await bots.getAgentBot(scope.project, scope.actor, param(c, 'botId'));
+      return c.json((await scope.readsContent()) ? bot : withoutPreview(bot), 200);
+    }),
   );
 
   projectsApp.openapi(
@@ -255,7 +272,10 @@ function registerBotReadRoutes(): void {
       request: { params: botParams },
       responses: { 200: json(BotRunListResponseSchema, 'The runs'), ...BOT_ERRORS },
     }),
-    handler(async (c, scope) => c.json({ runs: await bots.listAgentBotRuns(scope.project, scope.actor, param(c, 'botId')) }, 200)),
+    handler(async (c, scope) => {
+      if (!(await runsReadable(scope))) return c.json(CONTENT_FORBIDDEN, 403);
+      return c.json({ runs: await bots.listAgentBotRuns(scope.project, scope.actor, param(c, 'botId')) }, 200);
+    }),
   );
 
   projectsApp.openapi(
@@ -272,7 +292,10 @@ function registerBotReadRoutes(): void {
       request: { params: projectParams },
       responses: { 200: json(BotRunListResponseSchema, 'The runs'), ...BOT_ERRORS },
     }),
-    handler(async (c, scope) => c.json({ runs: await bots.listAllAgentBotRuns(scope.project, scope.actor) }, 200)),
+    handler(async (c, scope) => {
+      if (!(await runsReadable(scope))) return c.json(CONTENT_FORBIDDEN, 403);
+      return c.json({ runs: await bots.listAllAgentBotRuns(scope.project, scope.actor) }, 200);
+    }),
   );
 }
 
@@ -486,7 +509,7 @@ function registerBotTaskRoutes(): void {
       // A person's own credential only: a service account or a session token would be recorded as the person.
       if (!scope.person) return c.json({ error: 'Only a person adds a task for an agent.', code: 'bot_forbidden' }, 403);
       return c.json(await botTasks.createAgentChatTask(scope.project, scope.actor, param(c, 'botId'), body, {}, { source: analyticsSource(c) }), 201);
-    }),
+    }, 'content'),
   );
 
   projectsApp.openapi(
@@ -509,7 +532,7 @@ function registerBotTaskRoutes(): void {
       const body = await parseBody(c, BotTaskUpdateInputSchema);
       if (body instanceof Response) return body;
       return c.json(await botTasks.updateBotTask(scope.project, scope.actor, param(c, 'taskId'), body), 200);
-    }),
+    }, 'content'),
   );
 }
 

@@ -5,7 +5,7 @@
  * People: OWNER (account owner), A and B (members with a grant on `ledger`).
  *
  * - Create (session creates faked: the real ones need a model and a sandbox):
- *   a child session of A's chat session, keyed `agent-task:<task_id>`; a
+ *   a child session of A's chat session, keyed `taskSessionKey(chat_id, task_id)`; a
  *   repeat with the same `task_id` returns the same task and makes no second
  *   session; one hidden note goes into the chat.
  * - A background child of the chat session is a Bot-started task.
@@ -28,7 +28,7 @@ import type { AgentChatDeps } from '../projects/lib/agent-bots/chat';
 import { grantBotToPerson } from '../projects/lib/agent-bots/grants';
 import { finishAgentChatRun, recordAgentChatChildRun } from '../projects/lib/agent-bots/runs';
 import { AGENT_CHAT_VERSION_CONTEXT_KEY } from '../projects/lib/agent-bots/session-hooks';
-import { createAgentChatTask, type BotTaskDeps } from '../projects/lib/agent-bots/tasks';
+import { createAgentChatTask, taskSessionKey, type BotTaskDeps } from '../projects/lib/agent-bots/tasks';
 import { AgentBotPassthroughError, type BotActor } from '../projects/lib/agent-bots/types';
 import { insertSessionReminder, newReminderId, reminderSpec } from '../projects/lib/session-reminders';
 import { invalidateIamCacheForProjectResources } from '../iam/cache-invalidation';
@@ -179,19 +179,21 @@ let taskSession = '';
 let chatSession = '';
 
 describe('create', () => {
-  test('a task starts in a child session of the chat session, keyed agent-task:<task_id>, with one hidden note', async () => {
+  test('a task starts in a child session of the chat session, keyed by its chat and task ids, with one hidden note', async () => {
     const task = await createAgentChatTask(await projectRow(), actorOf(A), 'ledger', { task_id: TASK, title: 'Total the invoices', brief: 'Total the invoices of last month.' }, taskDeps);
     expect(task).toMatchObject({ kind: 'task', task_id: TASK, bot_id: 'ledger', title: 'Total the invoices', state: 'started', origin: 'person', status: 'working' });
-    expect(taskCreates).toEqual([`agent-task:${TASK}`]);
     taskSession = task.session_id!;
     const [row] = await db.select().from(agentChatTasks).where(eq(agentChatTasks.taskId, TASK));
+    // The key hashes in the private chat id: it is not the client's task id.
+    expect(taskCreates).toEqual([taskSessionKey(row!.chatId, TASK)]);
+    expect(taskCreates[0]).not.toContain(TASK);
     const [chat] = await db.select().from(agentChats).where(eq(agentChats.chatId, row!.chatId));
     chatSession = chat!.currentSessionId!;
     expect(chat).toMatchObject({ userId: A, agentName: 'ledger' });
     expect(row).toMatchObject({ sessionId: taskSession, brief: 'Total the invoices of last month.' });
     const [run] = await db.select().from(agentChatRuns).where(eq(agentChatRuns.sessionId, taskSession));
     expect(run).toMatchObject({ runId: row!.runId, parentSessionId: chatSession, trigger: 'child', status: 'running' });
-    const notes = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, `agent-task-note:${TASK}`));
+    const notes = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, `agent-task-note:${chatSession}:${TASK}`));
     expect(notes).toHaveLength(1);
     expect(notes[0]!.sessionId).toBe(chatSession);
     expect(JSON.stringify(notes[0]!.payload)).toContain(TASK);
@@ -203,8 +205,8 @@ describe('create', () => {
     const again = await createAgentChatTask(await projectRow(), actorOf(A), 'ledger', { task_id: TASK, title: 'Total the invoices' }, taskDeps);
     expect(again.task_id).toBe(TASK);
     expect(again.session_id).toBe(taskSession);
-    expect(taskCreates).toEqual([`agent-task:${TASK}`]);
-    expect(await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, `agent-task-note:${TASK}`))).toHaveLength(1);
+    expect(taskCreates).toHaveLength(1);
+    expect(await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, `agent-task-note:${chatSession}:${TASK}`))).toHaveLength(1);
   });
 
   test("a task_id of another person's chat is 409 bot_task_exists", async () => {

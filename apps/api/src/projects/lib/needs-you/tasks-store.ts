@@ -32,11 +32,11 @@ function taskItem(fact: NeedsYouTaskFact, resolved: boolean): SourceItem {
 const iamOf = (project: ProjectRow, caller: NeedsYouCaller) => caller.actor ?? actorForUser(caller.userId, project.accountId);
 
 export async function readOpenTasks(project: ProjectRow, caller: NeedsYouCaller): Promise<SourceItem[]> {
-  if (caller.boundSessionId) return [];
+  if (caller.boundSessionId || caller.readsTaskContent === false) return [];
   return (await readyBotTasksOf(project, caller.userId, iamOf(project, caller))).map((fact) => taskItem(fact, false));
 }
 
 export async function readResolvedTasks(project: ProjectRow, caller: NeedsYouCaller, dayStart: Date): Promise<SourceItem[]> {
-  if (caller.boundSessionId) return [];
+  if (caller.boundSessionId || caller.readsTaskContent === false) return [];
   return (await doneBotTasksSince(project, caller.userId, iamOf(project, caller), dayStart, RESOLVED_TASKS_LIMIT)).map((fact) => taskItem(fact, true));
 }

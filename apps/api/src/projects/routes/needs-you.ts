@@ -14,7 +14,7 @@ import { requireFeatureFlag } from '../../feature-flags/gate';
 import { actorOf } from '../../iam/actor';
 import { auth, errors, json, queryText } from '../../openapi';
 import { workspaceIdParam } from '../../shared/route-params';
-import { loadProjectForUser } from '../lib/access';
+import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { isMobileClient, isTimeZone, startOfDay, withoutTaskItems } from '../lib/needs-you/map';
 import { listNeedsYou } from '../lib/needs-you/service';
@@ -67,7 +67,7 @@ export function registerNeedsYouRoutes(): void {
         dayStart: startOfDay(new Date(), tz),
         bot,
         // The request's own actor gates which Bots an item may name (a session credential's agent scope included).
-        caller: { ...caller, actor },
+        caller: { ...caller, actor, readsTaskContent: await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, 'project.session.read') },
       });
       // The mobile app has no Tasks page yet: it reads a ready task as a review of the task's session.
       return c.json(isMobileClient(c.req.header('x-kortix-client-version')) ? withoutTaskItems(body) : body, 200);

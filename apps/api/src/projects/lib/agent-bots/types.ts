@@ -82,9 +82,12 @@ export const botInvalid = (message: string) => new AgentBotError(400, 'bot_inval
 export const botTaskNotFound = () => new AgentBotError(404, 'bot_task_not_found', 'Task not found.');
 
 /**
- * An error as a log line may carry it: a database error without its statement
- * or bound values (a prompt, a task note), else the error's own message.
+ * An error as a log line may carry it: a database error as its SQLSTATE only (no statement,
+ * values or driver text, which can quote a prompt or a task note), else the error's own message.
  */
 export function loggedError(error: unknown): string {
-  return databaseErrorSummary(error) ?? (error instanceof Error ? error.message : String(error));
+  // A database error keeps its SQLSTATE only: the driver's own message can quote a stored value.
+  const summary = databaseErrorSummary(error);
+  if (summary !== null) return summary.slice(0, summary.indexOf(':'));
+  return error instanceof Error ? error.message : String(error);
 }

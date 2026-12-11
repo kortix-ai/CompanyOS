@@ -52,6 +52,7 @@ const PINS: Record<string, Pin> = {
   approvals: [2, '65b3a5675a051f2a856d00c24e56d5214a0905bb653ed7ac3724678c77de3fd8', 2],
   cp: [2, 'd7a53a21e6591c386a5af4c868dc69cff0ec084f2e76fd5f6b641fff1b5a0ec9', 2, 'help'],
   stop: [2, 'd7f06d7a478438a30a1f30136969082e740a0cf197ba650a9435a24436248738', 2],
+  resize: [2, '6222f387af4bc959f07b75da773e04df30b9ed6d38af49596e30a3b16af753a3', 2, 'help'],
   start: [2, 'fc37a9895a4033ce54aac8cfe7279c937dbe1e7e746d51de062dad5ee32af342', 2],
   restore: [2, '4ef80b50c8cd6ab9e2ca1523a8dc863c7af7dfcab6bc0b9770e1fd7fb23369ee', 2],
   recover: [2, '830ab1b89ca9a3907a29e2329b3b04f5dc6c61c97a9f39aa2d41157fdda35080', 2],
@@ -71,8 +72,8 @@ const PINS: Record<string, Pin> = {
 /** The group help's sha: bare `sessions`, `<sub> --help` behind the group
  *  guard and the group's own `--help` all print the same bytes. */
 // PR #12798 added space-related session flags to the group help. The terminal
-// protocol with resume added `shell -- <command>`.
-const GROUP_HELP_SHA = 'b63de58ef14a79369a1e20ebd570d25118dc0f5888cd919e25c5ad08df2d07e9';
+// protocol with resume added `shell -- <command>`. `resize` added its line.
+const GROUP_HELP_SHA = '87f9bf6d23ec8687b6b7b2f5fa83c2818af98c1844476f46d8f82f7aa9fccc96';
 
 async function runCli(args: string[]) {
   const env: Record<string, string | undefined> = {

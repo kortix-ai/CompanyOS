@@ -712,7 +712,8 @@ export class PlatinumProvider implements SandboxProvider {
       createBody.name = dedup.name;
     }
     if (opts.resourceSpec) {
-      // An App machine is sized at create, so a resize never rebuilds its image.
+      // Sized at create (an App machine, a session with its own size), so a
+      // size never rebuilds its image. A template's size is the floor.
       createBody.cpu = opts.resourceSpec.cpuCores;
       createBody.ram_mb = Math.round(opts.resourceSpec.memoryGb * 1024);
       createBody.disk_gb = opts.resourceSpec.diskGb;
@@ -1296,6 +1297,31 @@ export class PlatinumProvider implements SandboxProvider {
       // `PlatinumSandboxNotRunningError` (409 `sandbox_not_running`), matched by name: this module
       // takes only the request helpers from shared/platinum.
       if ((err as Error | undefined)?.name === 'PlatinumSandboxNotRunningError') return 'not-running';
+      throw err;
+    }
+  }
+
+  /**
+   * `POST /v1/sandboxes/:id/resize` with `cpu`, `ram_mb` and `disk_gb`, only
+   * the fields given. On a stopped box Platinum discards the stop's memory
+   * image and cold-boots the box at once at the new size (`starting`). A
+   * running template box takes only a bigger disk: Kortix stops it first.
+   * `400 no_change` (the box has that size) is a success. Every other refusal
+   * throws `PlatinumHttpError` with its `status` and `code`:
+   * `below_template_minimum`, `spec_over_tier_cap`, `disk_shrink_unsupported`,
+   * `insufficient_credits`, `operation_in_progress`, `sandbox_not_resizable`,
+   * `capacity`.
+   */
+  async resize(externalId: string, size: { cpuCores?: number; memoryGb?: number; diskGb?: number }): Promise<void> {
+    const body: Record<string, number> = {};
+    if (size.cpuCores !== undefined) body.cpu = size.cpuCores;
+    if (size.memoryGb !== undefined) body.ram_mb = Math.round(size.memoryGb * 1024);
+    if (size.diskGb !== undefined) body.disk_gb = size.diskGb;
+    try {
+      await platinumJson(`/v1/sandboxes/${externalId}/resize`, { method: 'POST', body: JSON.stringify(body) });
+    } catch (err) {
+      const http = platinumHttp(err);
+      if (http.status === 400 && http.code === 'no_change') return;
       throw err;
     }
   }

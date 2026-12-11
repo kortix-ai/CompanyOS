@@ -1416,6 +1416,10 @@
           "name": "Ciclo di vita delle richieste di modifica",
           "description": "Kortix rifiuta una richiesta di modifica di un agente quando il suo kortix.yaml non è valido o il suo branch è in conflitto con il branch di base. Una sessione dell'agente mantiene una sola richiesta di modifica aperta: aprirla di nuovo la aggiorna, e Kortix la chiude dopo 7 giorni senza attività. Kortix la attiva, uno spazio di lavoro alla volta."
         },
+        "path_access": {
+          "name": "Accesso stile Drive",
+          "description": "Persone, team e agenti ottengono lettura, scrittura o gestione su singoli file e cartelle della configurazione e dei File di questo workspace, come in Google Drive. Richiede il volume di configurazione. Kortix lo attiva, un workspace alla volta."
+        },
         "agent_rail": {
           "name": "Barra degli agenti",
           "description": "Su desktop, la barra elenca il workspace, My Kortix e gli agenti principali, le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e Personalizza. Un agente apre la propria barra laterale: Nuova sessione, subito sotto le sue impostazioni (Istruzioni, Trigger, Connettori, Skill, Altro) e le sue sessioni."
@@ -23903,7 +23907,7 @@
     "viewFolderAccess": "Vedi accesso",
     "myDrive": "My drive",
     "allFiles": "All files",
-    "drivesSection": "Drive",
+    "users": "Utenti",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",
     "adminSection": "Admin",
@@ -29736,17 +29740,20 @@
   },
   "signupTrial": {
     "startedTitle": "La tua prova gratuita è iniziata",
-    "startedDescription": "Apertura della tua prima chat con Kortix.",
+    "startedDescription": "Il tuo workspace è pronto. Scrivi il tuo primo prompt.",
     "pendingTitle": "La tua prova è ancora in configurazione",
-    "pendingDescription": "Può richiedere un minuto. Riprova per aprire la tua prima chat.",
+    "pendingDescription": "Può richiedere un minuto. Riprova.",
     "canceledTitle": "La tua prova non è iniziata",
     "canceledDescription": "Non è stato addebitato nulla. Avvia la prova gratuita di 7 giorni quando vuoi.",
     "startAction": "Inizia la prova gratuita",
     "retryAction": "Riprova",
-    "onboardingFailed": "Impossibile aprire la tua prima chat. Avviane una dalla barra laterale.",
     "offerTitle": "Inizia la tua prova gratuita di {days} giorni",
     "offerDescription": "Ottieni {credits} crediti e i modelli gestiti. È richiesta una carta. Nessun addebito oggi; dopo {days} giorni, {price} al mese finché non annulli.",
-    "offerFailed": "Impossibile aprire il pagamento della prova. Riprova."
+    "offerFailed": "Impossibile aprire il pagamento della prova. Riprova.",
+    "setupTitle": "Configurazione del tuo workspace",
+    "setupDescription": "La tua prova di 7 giorni è iniziata. Ci vogliono pochi secondi.",
+    "setupFailedTitle": "Il tuo workspace non è ancora pronto",
+    "setupFailedDescription": "La tua prova è attiva e non hai perso nulla. Riprova per completare la configurazione."
   },
   "connectorRulesDraft": {
     "unsaved": "Non salvato",

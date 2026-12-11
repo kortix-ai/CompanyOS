@@ -1416,6 +1416,10 @@
           "name": "Lebenszyklus von Änderungsanfragen",
           "description": "Kortix lehnt eine Änderungsanfrage eines Agenten ab, wenn ihre kortix.yaml nicht gültig ist oder ihr Branch mit dem Basis-Branch in Konflikt steht. Eine Agentensitzung behält eine offene Änderungsanfrage: Erneutes Öffnen aktualisiert sie, und Kortix schließt sie nach 7 Tagen ohne Aktivität. Kortix schaltet es ein, Workspace für Workspace."
         },
+        "path_access": {
+          "name": "Zugriff wie in Drive",
+          "description": "Personen, Teams und Agenten erhalten Lesen, Schreiben oder Verwalten für einzelne Dateien und Ordner der Konfiguration und der Dateien dieses Workspaces, wie in Google Drive. Benötigt Konfigurations-Volume. Kortix schaltet es ein, Workspace für Workspace."
+        },
         "agent_rail": {
           "name": "Agenten-Leiste",
           "description": "Auf dem Desktop zeigt die Leiste den Workspace, My Kortix und die primären Agenten, die gemeinsamen Seiten (Prüfen, Alle Sitzungen, Drive, Apps, Ziele) und Anpassen. Ein Agent öffnet seine eigene Seitenleiste: Neue Sitzung, direkt darunter seine Einstellungen (Anweisungen, Trigger, Konnektoren, Skills, Mehr) und seine Sitzungen."
@@ -23903,7 +23907,7 @@
     "viewFolderAccess": "Zugriff ansehen",
     "myDrive": "My drive",
     "allFiles": "All files",
-    "drivesSection": "Drives",
+    "users": "Benutzer",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",
     "adminSection": "Admin",
@@ -29736,17 +29740,20 @@
   },
   "signupTrial": {
     "startedTitle": "Ihre kostenlose Testphase hat begonnen",
-    "startedDescription": "Ihr erster Chat mit Kortix wird geöffnet.",
+    "startedDescription": "Dein Workspace ist bereit. Gib deinen ersten Prompt ein.",
     "pendingTitle": "Ihre Testphase wird noch eingerichtet",
-    "pendingDescription": "Das kann eine Minute dauern. Versuchen Sie es erneut, um Ihren ersten Chat zu öffnen.",
+    "pendingDescription": "Das kann eine Minute dauern. Versuche es erneut.",
     "canceledTitle": "Ihre Testphase hat nicht begonnen",
     "canceledDescription": "Es wurde nichts abgebucht. Starten Sie die 7-tägige kostenlose Testphase, wann immer Sie bereit sind.",
     "startAction": "Kostenlos testen",
     "retryAction": "Erneut versuchen",
-    "onboardingFailed": "Ihr erster Chat konnte nicht geöffnet werden. Starten Sie einen über die Seitenleiste.",
     "offerTitle": "Starte deine {days}-tägige kostenlose Testphase",
     "offerDescription": "Erhalte {credits} Credits und verwaltete Modelle. Eine Karte ist erforderlich. Heute keine Abbuchung; nach {days} Tagen {price} pro Monat, bis du kündigst.",
-    "offerFailed": "Der Checkout für die Testphase konnte nicht geöffnet werden. Versuche es erneut."
+    "offerFailed": "Der Checkout für die Testphase konnte nicht geöffnet werden. Versuche es erneut.",
+    "setupTitle": "Dein Workspace wird eingerichtet",
+    "setupDescription": "Deine 7-tägige Testphase hat begonnen. Das dauert ein paar Sekunden.",
+    "setupFailedTitle": "Dein Workspace ist noch nicht bereit",
+    "setupFailedDescription": "Deine Testphase ist aktiv, und nichts ist verloren. Versuche es erneut, um die Einrichtung abzuschließen."
   },
   "connectorRulesDraft": {
     "unsaved": "Nicht gespeichert",

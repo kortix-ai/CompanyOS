@@ -18,6 +18,7 @@ import {
   type TriggerSource,
 } from './events/capability-events';
 import { configPathClass, configReferences, isContentPath } from './config-source/config-paths';
+import { agentFilesFolder } from './agent-files';
 import { describeSecretFindings, type SecretFinding, type SecretScan } from './secret-scan';
 
 // The git proxy reads the capability events through this module
@@ -186,12 +187,33 @@ export const MANIFEST_WRITE_ACTIONS = [
 const SECTION_ACTION = new Map(MANIFEST_SECTION_ACTIONS);
 
 /**
+ * Whether `imports` moves from `before` to `after` only by the one entry
+ * `entry` (the agent folder, `agents/`), added or removed, every other entry
+ * the same and in the same order. An absent key is an empty list.
+ */
+function onlyAgentFolderImport(before: unknown, after: unknown, entry: string): boolean {
+  const list = (value: unknown): unknown[] | null => (value === undefined || value === null ? [] : Array.isArray(value) ? value : null);
+  const [was, now] = [list(before), list(after)];
+  if (!was || !now || Math.abs(was.length - now.length) !== 1) return false;
+  const [longer, shorter] = was.length > now.length ? [was, now] : [now, was];
+  return longer.some((value, i) => value === entry && canonicalJson([...longer.slice(0, i), ...longer.slice(i + 1)]) === canonicalJson(shorter));
+}
+
+/**
  * Which of `MANIFEST_WRITE_ACTIONS` moving the manifest from `baseText` to
  * `headText` needs. Compared on parsed values, so formatting and key order do
  * not count. `null` = no manifest on that side. A side that does not parse
  * needs every one of them: the check fails closed.
+ *
+ * An `imports` change that only adds or removes the exact entry of the agent
+ * folder beside the manifest (`agents/` for `kortix.yaml`; `manifestPath`
+ * names another root) is an agent write, `project.agent.write`: with
+ * `path_access` on, the first agent a writer creates adds it and the last one
+ * it removes drops it (projects/agent-files.ts). The files that entry imports
+ * take their own rights (the `agents` folder, and each section they change).
+ * Any other `imports` change needs `project.settings.write`.
  */
-export function requiredManifestActions(baseText: string | null, headText: string | null): string[] {
+export function requiredManifestActions(baseText: string | null, headText: string | null, manifestPath?: string | null): string[] {
   const read = (text: string | null): Record<string, unknown> | null => {
     if (text === null || !text.trim()) return {};
     try {
@@ -204,9 +226,14 @@ export function requiredManifestActions(baseText: string | null, headText: strin
   const after = read(headText);
   if (before === null || after === null) return [...MANIFEST_WRITE_ACTIONS];
   const required = new Set<string>();
+  const agentFolderEntry = `${agentFilesFolder(manifestPath || 'kortix.yaml')}/`;
   for (const section of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (section === 'triggers') continue;
     if (canonicalJson(before[section]) === canonicalJson(after[section])) continue;
+    if (section === 'imports' && onlyAgentFolderImport(before.imports, after.imports, agentFolderEntry)) {
+      required.add(SECTION_ACTION.get('agents')!);
+      continue;
+    }
     required.add(SECTION_ACTION.get(section) ?? UNLISTED_SECTION_ACTION);
   }
   if (agentFieldChanged(before.agents, after.agents, 'policy_sets')) required.add('project.connector.write');

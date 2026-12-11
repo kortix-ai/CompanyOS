@@ -73,7 +73,7 @@ import { Sidebar, type SidebarNavItem, useRefreshSessions } from './features/sid
 import { ComputerPanel } from './features/computer/computer-panel.tsx';
 import { useAttention } from './lib/attention.ts';
 import { ComputerGateSheet, ComputerRequestSheet } from './features/computer/computer-sheet.tsx';
-import { computerGate, computerRequestLine, remoteMachine } from './features/computer/offer.ts';
+import { computerGate, computerRequestLine, remoteMachine, remoteRequests } from './features/computer/offer.ts';
 import {
   type ComputerAccessRequest,
   defaultDeps as computerDeps,
@@ -628,7 +628,7 @@ export function App({
   const [gateSkipped, setGateSkipped] = useState(false);
   const [gateBusy, setGateBusy] = useState(false);
   const [here, setHere] = useState(() => computerHere(host.backendUrl));
-  const computers = useTunnelConnections({ refetchInterval: gateApplies && !gateSkipped ? 5_000 : false });
+  const computers = useTunnelConnections({ refetchInterval: gateApplies ? 5_000 : false });
   const gate = computerGate({
     here,
     computers: gateApplies ? computers.data : undefined,
@@ -642,6 +642,18 @@ export function App({
     const timer = setInterval(() => setHere(computerHere(host.backendUrl)), 2_000);
     return () => clearInterval(timer);
   }, [gate, host.backendUrl]);
+  // "Ask each time" on another of your computers (your Mac while the TUI runs
+  // on a PTXP box): only that computer can allow it, so say where, once.
+  const toldRequests = useRef(new Set<string>());
+  useEffect(() => {
+    const hereTunnelId = here.kind === 'connected' ? here.tunnelId : null;
+    for (const request of remoteRequests(computers.data, hereTunnelId)) {
+      if (toldRequests.current.has(request.key)) continue;
+      toldRequests.current.add(request.key);
+      pushToast(request.line);
+      notify('Kortix', request.line);
+    }
+  }, [computers.data, here, pushToast, notify]);
   const refetchComputers = computers.refetch;
   const gatePrimary = useCallback(() => {
     if (gate === 'connect') {

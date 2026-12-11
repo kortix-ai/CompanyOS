@@ -1116,6 +1116,7 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "GET|v1|projects|:workspaceId|sessions|:sessionId|reminders|:reminderId",
   "PATCH|v1|projects|:workspaceId|sessions|:sessionId|reminders|:reminderId",
   "POST|v1|projects|:workspaceId|sessions|:sessionId|reminders|:reminderId|run",
+  "POST|v1|projects|:workspaceId|sessions|:sessionId|resize",
   "POST|v1|projects|:workspaceId|sessions|:sessionId|restart",
   "POST|v1|projects|:workspaceId|sessions|:sessionId|restore",
   "GET|v1|projects|:workspaceId|sessions|:sessionId|scope",
@@ -1953,6 +1954,7 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "GET|v1|workspaces|:workspaceId|sessions|:sessionId|reminders|:reminderId",
   "PATCH|v1|workspaces|:workspaceId|sessions|:sessionId|reminders|:reminderId",
   "POST|v1|workspaces|:workspaceId|sessions|:sessionId|reminders|:reminderId|run",
+  "POST|v1|workspaces|:workspaceId|sessions|:sessionId|resize",
   "POST|v1|workspaces|:workspaceId|sessions|:sessionId|restart",
   "POST|v1|workspaces|:workspaceId|sessions|:sessionId|restore",
   "GET|v1|workspaces|:workspaceId|sessions|:sessionId|scope",
@@ -2046,6 +2048,7 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "POST|v1|workspaces|github|user-token",
   "POST|v1|workspaces|link-repository",
   "GET|v1|workspaces|managed-git|status",
+  "POST|v1|workspaces|trial",
 ] as const;
 
 export const AUDIT_HTTP_ROUTES = AUDIT_HTTP_ROUTE_KEYS.map((key) => {

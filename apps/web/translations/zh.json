@@ -1416,6 +1416,10 @@
           "name": "变更请求生命周期",
           "description": "当智能体的变更请求中 kortix.yaml 未通过校验，或其分支与基础分支冲突时，Kortix 会拒绝该请求。每个智能体会话只保留一个打开的变更请求：再次打开会更新该请求，7 天无活动后由 Kortix 关闭。由 Kortix 按工作区逐个开启。"
         },
+        "path_access": {
+          "name": "Drive 式访问",
+          "description": "与 Google Drive 一样，人员、团队和智能体可获得此工作区配置和文件中单个文件和文件夹的查看、编辑或管理权限。需要配置卷。Kortix 按工作区逐个开启。"
+        },
         "agent_rail": {
           "name": "智能体栏",
           "description": "在桌面端，侧栏列出工作区、My Kortix 和主要智能体、共享页面（审阅、所有会话、Drive、应用、目标）以及自定义。点击智能体会打开它自己的侧边栏：新建会话，紧接其下是它的设置（指令、触发器、连接器、技能、更多），然后是它的会话。"
@@ -23903,7 +23907,7 @@
     "viewFolderAccess": "查看访问权限",
     "myDrive": "My drive",
     "allFiles": "All files",
-    "drivesSection": "云盘",
+    "users": "用户",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",
     "adminSection": "Admin",
@@ -29736,17 +29740,20 @@
   },
   "signupTrial": {
     "startedTitle": "你的免费试用已开始",
-    "startedDescription": "正在打开你与 Kortix 的第一次对话。",
+    "startedDescription": "你的工作区已就绪。输入你的第一个提示。",
     "pendingTitle": "你的试用仍在设置中",
-    "pendingDescription": "可能需要一分钟。请重试以打开你的第一次对话。",
+    "pendingDescription": "可能需要一分钟。请重试。",
     "canceledTitle": "你的试用尚未开始",
     "canceledDescription": "未产生任何扣款。准备好后随时开始 7 天免费试用。",
     "startAction": "开始免费试用",
     "retryAction": "重试",
-    "onboardingFailed": "无法打开你的第一次对话。请从侧边栏开始一个。",
     "offerTitle": "开始你的 {days} 天免费试用",
     "offerDescription": "获得 {credits} 积分和托管模型。需要绑定银行卡。今天不扣款；{days} 天后每月 {price}，直到你取消。",
-    "offerFailed": "无法打开试用结账页面，请重试。"
+    "offerFailed": "无法打开试用结账页面，请重试。",
+    "setupTitle": "正在设置你的工作区",
+    "setupDescription": "你的 7 天免费试用已开始。只需几秒钟。",
+    "setupFailedTitle": "你的工作区尚未就绪",
+    "setupFailedDescription": "你的试用已生效，没有任何内容丢失。请重试以完成设置。"
   },
   "connectorRulesDraft": {
     "unsaved": "未保存",

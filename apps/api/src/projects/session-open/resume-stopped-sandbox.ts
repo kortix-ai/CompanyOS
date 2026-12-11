@@ -38,6 +38,7 @@ import {
 import { STOP_CLAIM_KEY } from '../session-lifecycle/stop-claim';
 import { sandboxStopClaimLeaseMs } from '../sandbox-deadline-policy';
 import type { OpenSessionRow } from './session-open-context';
+import { RESIZED_SIZE_KEY, resizedSizeOf } from '../../platform/services/session-box-size';
 
 /**
  * Keys a WAKE CLAIM drops. The readiness clocks are appended, so a re-attempt
@@ -80,6 +81,8 @@ const RUNTIME_WAKE_FINALIZE_CLEARED_KEYS = [
   'runtimeWakeLateStartProviderStatus',
   'runtimeWakeLateStartStoppedAt',
   'runtimeWakeProgressAt',
+  // One-shot: the first window after a resize bills the new size (projects/session-resize).
+  RESIZED_SIZE_KEY,
   ...RUNTIME_START_FAILURE_KEYS,
 ] as const;
 
@@ -286,6 +289,8 @@ export async function resumeStoppedSandbox(
         row.sessionId,
         null,
         row.provider as SandboxProviderName,
+        // A box the provider just resized bills its new size, not its last window's.
+        resizedSizeOf(row.metadata),
       ).catch((err) => console.warn(`[projects] compute reopen failed for ${row.sandboxId}:`, err));
       await markComputeSessionAlive(row.sandboxId, confirmedAt).catch((err) =>
         console.warn(`[projects] compute liveness stamp failed for ${row.sandboxId}:`, err),

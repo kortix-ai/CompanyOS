@@ -12917,6 +12917,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/resize",
+    "typed": true,
+    "operation_id": "sessions.resize",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Resize a session's computer",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/restart",
     "typed": true,
     "operation_id": "sessions.restart",
@@ -13355,6 +13367,18 @@
     "action": "project.create",
     "exposure": "agent",
     "summary": "Link an existing repository as a workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/trial",
+    "typed": true,
+    "operation_id": "workspaces.trial.start",
+    "action": "project.create",
+    "exposure": "human",
+    "summary": "Start the first workspace on the signup trial",
     "tags": [
       "workspaces"
     ]

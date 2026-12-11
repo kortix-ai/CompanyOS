@@ -242,6 +242,7 @@ export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGrou
   change_request_lifecycle: 'platform',
   config_volume: 'platform',
   evals: 'platform',
+  path_access: 'platform',
   platinum_cache: 'platform',
   program_agents: 'platform',
   shared_drives: 'platform',

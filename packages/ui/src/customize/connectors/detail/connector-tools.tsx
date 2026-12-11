@@ -503,6 +503,22 @@ export function ConnectorTools({
     runCount > 0 ? t('toolsSummaryRun', { count: runCount }) : null,
     outsideCount > 0 ? t('toolsSummaryOutsideRole', { count: outsideCount }) : null,
   ].filter(Boolean);
+  const listError = (
+    <ErrorState
+      size="sm"
+      title={tI18nComplete.raw('textff6065190563')}
+      description={
+        listQuery.error instanceof Error
+          ? listQuery.error.message
+          : tI18nComplete.raw('texta47c08d35337')
+      }
+      action={
+        <Button variant="outline" onClick={() => void listQuery.refetch()}>
+          {tI18nComplete.raw('text942087cc2d41')}
+        </Button>
+      }
+    />
+  );
 
   return (
     // Room under the last row while the save bar floats over the bottom.
@@ -556,11 +572,15 @@ export function ConnectorTools({
       ) : null}
 
       {isKortix && agent?.otherAgents && part === 'agents' && !loaded ? (
-        <div className="space-y-2">
-          {[0, 1, 2].map((row) => (
-            <Skeleton key={row} className="h-12 rounded-md" />
-          ))}
-        </div>
+        listQuery.isError ? (
+          listError
+        ) : listQuery.isLoading ? (
+          <div className="space-y-2">
+            {[0, 1, 2].map((row) => (
+              <Skeleton key={row} className="h-12 rounded-md" />
+            ))}
+          </div>
+        ) : null
       ) : null}
 
       {isKortix && agent?.otherAgents && loaded && part !== 'operations' ? (
@@ -600,20 +620,7 @@ export function ConnectorTools({
           ))}
         </div>
       ) : listQuery.isError ? (
-        <ErrorState
-          size="sm"
-          title={tI18nComplete.raw('textff6065190563')}
-          description={
-            listQuery.error instanceof Error
-              ? listQuery.error.message
-              : tI18nComplete.raw('texta47c08d35337')
-          }
-          action={
-            <Button variant="outline" onClick={() => void listQuery.refetch()}>
-              {tI18nComplete.raw('text942087cc2d41')}
-            </Button>
-          }
-        />
+        listError
       ) : !hasTools ? (
         // The connector exists but has reported no tools — a failed or pending
         // sync. That is a different statement from "nothing matched your

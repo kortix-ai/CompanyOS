@@ -353,6 +353,7 @@ describe('useFeatureFlags', () => {
     'config_volume',
     'change_request_automerge',
     'change_request_lifecycle',
+    'path_access',
     'agent_vault',
     'agent_payments',
     'platinum_browser',

@@ -598,29 +598,20 @@ export function DriveGridView(props: DriveListingProps) {
   } = props;
   const { onRename, onDelete, onCopy, onCut, onDropMove, onDropUpload } = listingWriteHandlers(props);
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const tDrives = useTranslations('drives');
-  // Drives first, in a section of their own: a drive is never one of the folders.
-  const drives = isDrive ? dirs.filter((node) => isDrive(node.path)) : [];
-  const folders = drives.length > 0 ? dirs.filter((node) => !isDrive?.(node.path)) : dirs;
-  const sections = [
-    { key: 'drives', label: tDrives('drivesSection'), nodes: drives, drive: true },
-    { key: 'folders', label: tI18nComplete.raw('textc4d6bb200f4c'), nodes: folders, drive: false },
-  ];
   return (
     <div className="space-y-7 p-5">
-      {sections.map((section) =>
-        section.nodes.length > 0 ? (
-        <section key={section.key} className="space-y-2">
-          <SectionHeader label={section.label} count={section.nodes.length} />
+      {dirs.length > 0 && (
+        <section className="space-y-2">
+          <SectionHeader label={tI18nComplete.raw('textc4d6bb200f4c')} count={dirs.length} />
           <div
             className="grid gap-x-4 gap-y-5"
             style={{ gridTemplateColumns: "repeat(auto-fill, minmax(168px, 1fr))" }}
           >
-            {section.nodes.map((node) => (
+            {dirs.map((node) => (
               <FolderCard
                 key={node.path}
                 node={node}
-                drive={section.drive}
+                drive={isDrive?.(node.path)}
                 onClick={onNavigateToDir}
                 onDownload={onDownloadDir}
                 isDownloadingItem={isDirDownloading(node.path)}
@@ -636,7 +627,6 @@ export function DriveGridView(props: DriveListingProps) {
             ))}
           </div>
         </section>
-        ) : null,
       )}
 
       {files.length > 0 && (

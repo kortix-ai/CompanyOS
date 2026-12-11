@@ -207,16 +207,17 @@ describe('native theme persistence', () => {
   });
 
   it('chooses a launch background without drawing a theme flash', () => {
-    // No stored palettes = the defaults, Kortix light / Kortix dark.
-    expect(themeState.backgroundForTheme?.('light', true)).toBe('#F0F0F0');
+    // No stored palettes = the defaults, Pure light / Kortix dark.
+    expect(themeState.backgroundForTheme?.('light', true)).toBe('#FFFFFF');
     expect(themeState.backgroundForTheme?.('dark', false)).toBe('#090909');
-    expect(themeState.backgroundForTheme?.('system', false)).toBe('#F0F0F0');
+    expect(themeState.backgroundForTheme?.('system', false)).toBe('#FFFFFF');
     expect(themeState.backgroundForTheme?.('system', true)).toBe('#090909');
   });
 
   it('matches the canvas of the stored light or dark palette', () => {
-    const choice = { light: 'pure-light', dark: 'pure-dark' };
-    expect(themeState.backgroundForTheme?.('light', true, choice)).toBe('#FFFFFF');
+    const choice = { light: 'light', dark: 'pure-dark' };
+    // An explicit Kortix light choice keeps its own canvas.
+    expect(themeState.backgroundForTheme?.('light', true, choice)).toBe('#F0F0F0');
     expect(themeState.backgroundForTheme?.('dark', false, choice)).toBe('#0A0A0A');
     // Generated Kortix themes resolve from kortix-theme-backgrounds.json.
     expect(themeState.backgroundForTheme?.('light', false, { light: 'catppuccin-latte' })).toBe(
@@ -246,14 +247,14 @@ describe('native theme persistence', () => {
       dark: 'dark',
     });
     expect(themeState.normalizeChoice?.(undefined)).toEqual({
-      light: 'light',
+      light: 'pure-light',
       dark: 'dark',
     });
     // Prototype keys are not palettes.
-    expect(themeState.normalizeChoice?.({ light: 'toString' }).light).toBe('light');
+    expect(themeState.normalizeChoice?.({ light: 'toString' }).light).toBe('pure-light');
     // The legacy `jellybean` id aliases to its terminal-theme replacement.
     expect(themeState.normalizeChoice?.({ dark: 'jellybean' })).toEqual({
-      light: 'light',
+      light: 'pure-light',
       dark: 'jellybeans-default',
     });
     // A generated terminal-theme id is a known palette.

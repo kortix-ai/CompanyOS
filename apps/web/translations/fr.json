@@ -1416,6 +1416,10 @@
           "name": "Cycle de vie des demandes de modification",
           "description": "Kortix refuse une demande de modification d'un agent quand son kortix.yaml n'est pas valide ou que sa branche entre en conflit avec la branche de base. Une session d'agent garde une seule demande de modification ouverte : l'ouvrir à nouveau la met à jour, et Kortix la ferme après 7 jours sans activité. Kortix l'active, un espace de travail à la fois."
         },
+        "path_access": {
+          "name": "Accès façon Drive",
+          "description": "Les personnes, les équipes et les agents obtiennent la lecture, l'écriture ou la gestion sur des fichiers et dossiers précis de la configuration et des Fichiers de cet espace de travail, comme dans Google Drive. Nécessite le volume de configuration. Kortix l'active, un espace de travail à la fois."
+        },
         "agent_rail": {
           "name": "Barre des agents",
           "description": "Sur ordinateur, la barre liste l'espace de travail, My Kortix et les agents principaux, les pages partagées (Révision, Toutes les sessions, Drive, Apps, Objectifs) et Personnaliser. Un agent ouvre sa propre barre latérale : Nouvelle session, juste dessous ses réglages (Instructions, Déclencheurs, Connecteurs, Compétences, Plus) et ses sessions."
@@ -23903,7 +23907,7 @@
     "viewFolderAccess": "Voir l’accès",
     "myDrive": "My drive",
     "allFiles": "All files",
-    "drivesSection": "Drives",
+    "users": "Utilisateurs",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",
     "adminSection": "Admin",
@@ -29736,17 +29740,20 @@
   },
   "signupTrial": {
     "startedTitle": "Votre essai gratuit a commencé",
-    "startedDescription": "Ouverture de votre premier chat avec Kortix.",
+    "startedDescription": "Votre espace de travail est prêt. Saisissez votre premier prompt.",
     "pendingTitle": "Votre essai est encore en cours de configuration",
-    "pendingDescription": "Cela peut prendre une minute. Réessayez pour ouvrir votre premier chat.",
+    "pendingDescription": "Cela peut prendre une minute. Réessayez.",
     "canceledTitle": "Votre essai n’a pas commencé",
     "canceledDescription": "Rien n’a été prélevé. Lancez l’essai gratuit de 7 jours quand vous voulez.",
     "startAction": "Commencer l’essai gratuit",
     "retryAction": "Réessayer",
-    "onboardingFailed": "Impossible d’ouvrir votre premier chat. Lancez-en un depuis la barre latérale.",
     "offerTitle": "Démarrez votre essai gratuit de {days} jours",
     "offerDescription": "Obtenez {credits} crédits et les modèles gérés. Une carte est requise. Aucun prélèvement aujourd'hui ; après {days} jours, {price} par mois jusqu'à l'annulation.",
-    "offerFailed": "Impossible d'ouvrir le paiement de l'essai. Réessayez."
+    "offerFailed": "Impossible d'ouvrir le paiement de l'essai. Réessayez.",
+    "setupTitle": "Configuration de votre espace de travail",
+    "setupDescription": "Votre essai de 7 jours a commencé. Cela prend quelques secondes.",
+    "setupFailedTitle": "Votre espace de travail n’est pas encore prêt",
+    "setupFailedDescription": "Votre essai est actif et rien n’est perdu. Réessayez pour terminer la configuration."
   },
   "connectorRulesDraft": {
     "unsaved": "Non enregistré",

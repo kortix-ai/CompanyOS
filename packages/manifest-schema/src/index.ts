@@ -31,7 +31,7 @@ import { MANIFEST_SYNTAX_ISSUE_PATH, yamlErrorSummary } from './format';
 import { legacyFormatMessage, legacyFormatOf } from './legacy';
 import { areValidConditions, isValidMatcher, MAX_CONDITIONS_PER_POLICY } from './policy-rules';
 import { parseConnectorHeaders } from './connector-headers';
-import { normalizeImportPath } from './imports';
+import { type ManifestSourceFile, normalizeImportPath } from './imports';
 import { appDisplayIssues, appReleaseConfigIssues, resolveAppReleaseConfig } from '@kortix/shared/app-config';
 import { appReleaseInputFromBlock } from './app-config';
 import { parseChangeRequestFilter, parseTriggerFilter } from './trigger-filter';
@@ -132,7 +132,9 @@ export {
 
 export {
   MANIFEST_FILENAME,
+  MANIFEST_DOCUMENT_OPTIONS,
   MANIFEST_SYNTAX_ISSUE_PATH,
+  MANIFEST_YAML_OPTIONS,
   ManifestSyntaxError,
   isManifestSyntaxError,
   yamlErrorSummary,
@@ -873,6 +875,46 @@ export function deprecationIssues(text: string): ManifestIssue[] {
   const issues = applyDeprecations(doc).map(deprecationIssue);
   locateIssues(text, issues);
   return issues;
+}
+
+/** The directory of agent files, beside the root manifest: `agents/<name>.yaml` holds agent `<name>`. */
+export const AGENT_FILES_DIR = 'agents';
+
+/**
+ * One file per agent. An imported file at `agents/<name>.yaml` (or `.yml`),
+ * beside the root manifest, declares exactly one agent, keyed `<name>`, and
+ * no other key: the file is the whole agent, prompt and permission lines
+ * included, so it can be shared on its own. Warnings only: agents in the root
+ * manifest, and imported files outside `agents/`, stay valid. `files` is
+ * `ResolvedManifest.files` (the root first). Each issue carries the `file`
+ * that holds it, as `files` names it, and its line when that file's `text`
+ * was read.
+ */
+export function agentFileIssues(files: readonly ManifestSourceFile[]): Array<ManifestIssue & { file: string }> {
+  const [root, ...imported] = files;
+  if (!root) return [];
+  const dir = `${root.path.slice(0, root.path.lastIndexOf('/') + 1)}${AGENT_FILES_DIR}/`;
+  const out: Array<ManifestIssue & { file: string }> = [];
+  for (const file of imported) {
+    const match = file.path.startsWith(dir) ? /^([^/]+)(\.ya?ml)$/i.exec(file.path.slice(dir.length)) : null;
+    if (!match) continue;
+    const stem = match[1]!;
+    const ext = match[2]!;
+    const issues: ManifestIssue[] = [];
+    const lead = `${file.path} is an agent file: it holds one agent, keyed "${stem}".`;
+    const warn = (path: string, fix: string): void => void issues.push({ path, message: `${lead} ${fix}`, severity: 'warning' });
+    for (const key of Object.keys(file.raw)) {
+      if (key !== 'agents') warn(key, `Move \`${key}\` to ${root.path}.`);
+    }
+    const agents = isTable(file.raw.agents) ? Object.keys(file.raw.agents) : [];
+    const others = agents.filter((agent) => agent !== stem);
+    if (agents.length === 0) warn('agents', `Declare \`agents: { ${stem}: … }\` in it, or move the file out of ${dir}.`);
+    else if (others.length === 1 && agents.length === 1) warn(`agents.${others[0]}`, `Rename agent "${others[0]}" to "${stem}", or rename the file to ${dir}${others[0]}${ext}.`);
+    else for (const agent of others) warn(`agents.${agent}`, `Move agent "${agent}" to its own file, ${dir}${agent}${ext}.`);
+    if (file.text !== undefined) locateIssues(file.text, issues);
+    out.push(...issues.map((issue) => ({ ...issue, file: file.path })));
+  }
+  return out;
 }
 
 /** The current manifest reference, named in every retired-format error. */

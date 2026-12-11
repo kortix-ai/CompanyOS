@@ -7,9 +7,18 @@
 import type { FeatureFlagKey } from '@kortix/api-contract';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
-import { flushConfigExportBeforeOff, importConfigForSwitch, metadataClearSubtreeKey, metadataMergeSubtree, settleConfigImportAfterSwitch } from '../projects/surface';
-import { RENAMED_FROM, resolveFeatureFlag } from './registry';
+import {
+  flushConfigExportBeforeOff,
+  importConfigForSwitch,
+  loadProjectRow,
+  metadataClearSubtreeKey,
+  metadataMergeSubtree,
+  settleConfigImportAfterSwitch,
+  splitAgentsForPathAccess,
+} from '../projects/surface';
+import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
+import { deleteOldPeopleGrants } from '../drives/service';
 import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
 
 /**
@@ -25,6 +34,19 @@ import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
  * ({@link importBeforeConfigVolumeOn}); an import that refuses throws its
  * error (projects/config-volume/import.ts `configImportHttpAnswer` maps it),
  * and nothing is written. `actorUserId` names the operator in its audit event.
+ *
+ * A flag that builds on another (registry `requires`: `path_access` on
+ * `config_volume`) is refused on while that flag resolves off
+ * ({@link FeatureFlagRequiresError}), and nothing is written.
+ *
+ * A write after which `path_access` resolves on, while it resolved off
+ * before, first moves every agent into its own file
+ * ({@link splitBeforePathAccessOn}); a split that refuses throws
+ * (projects/agent-split.ts `agentSplitHttpAnswer` maps it), and nothing is
+ * written. Then it deletes the workspace's Drive shares with a person or a
+ * team made before 2026-11-03 (Drive-style Access Plan A2.8), which must
+ * never count once the flag is on; a delete that fails throws, and the flag
+ * stays off.
  */
 export async function writeProjectFeatureFlag(
   projectId: string,
@@ -33,8 +55,10 @@ export async function writeProjectFeatureFlag(
   opts: { actorUserId?: string | null } = {},
 ) {
   const actorUserId = opts.actorUserId ?? null;
+  await refuseWithoutRequiredFlag(projectId, feature, enabled);
   if (feature === 'config_volume') await flushBeforeConfigVolumeOff(projectId, enabled);
   const switchImport = feature === 'config_volume' ? await importBeforeConfigVolumeOn(projectId, enabled, actorUserId) : null;
+  await splitBeforePathAccessOn(projectId, feature, enabled);
   // A flag's earlier keys go with every write, so a reset returns it to its default (registry.ts RENAMED_FROM).
   const earlier = RENAMED_FROM[feature] ?? [];
   const metadataExpr =
@@ -103,15 +127,61 @@ async function flushBeforeConfigVolumeOff(projectId: string, enabled: boolean | 
  */
 async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | null, actorUserId: string | null): Promise<{ gitSha: string } | null> {
   const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-  if (!row || !configVolumeAfterWrite(row.metadata, enabled)) return null;
+  if (!row || !resolveFeatureFlag(metadataAfterWrite(row.metadata, 'config_volume', enabled), 'config_volume')) return null;
   return importConfigForSwitch(projectId, { wasOn: resolveFeatureFlag(row.metadata, 'config_volume'), actorUserId });
 }
 
-/** What `config_volume` resolves to once `enabled` is written over `metadata`. */
-function configVolumeAfterWrite(metadata: unknown, enabled: boolean | null): boolean {
+/**
+ * A write after which `path_access` resolves on, while it resolved off
+ * before: every agent moves into its own file `agents/<name>.yaml` first, in
+ * one config volume version (projects/agent-split.ts). It runs after the
+ * import of a `config_volume` switch, so a write that turns `config_volume`
+ * on under a stored `path_access` on splits the tree it just imported. The
+ * split reads the project as it will be after the write (its `metadata`):
+ * the volume serves it then. It throws its refusal, and nothing is written.
+ * After the split, the workspace's Drive shares with a person or a team made
+ * before 2026-11-03 go (drives/service.ts `deleteOldPeopleGrants`, decision
+ * AD16): with the flag on, a share with a person counts, and those must not.
+ * A write that turns `path_access` off moves nothing back.
+ */
+async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
+  // Only these two keys decide what `path_access` resolves to (registry `requires`).
+  if (feature !== 'path_access' && feature !== 'config_volume') return;
+  const row = await loadProjectRow(projectId);
+  if (!row || resolveFeatureFlag(row.metadata, 'path_access')) return;
+  const metadata = metadataAfterWrite(row.metadata, feature, enabled);
+  if (!resolveFeatureFlag(metadata, 'path_access')) return;
+  await splitAgentsForPathAccess({ ...row, metadata });
+  await deleteOldPeopleGrants(projectId);
+}
+
+/** `metadata` once `enabled` is written for `feature` (and its earlier keys cleared), as the SQL merge writes it. */
+function metadataAfterWrite(metadata: unknown, feature: FeatureFlagKey, enabled: boolean | null): Record<string, unknown> {
   const base = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>) : {};
   const experimental = { ...(base.experimental && typeof base.experimental === 'object' ? (base.experimental as Record<string, unknown>) : {}) };
-  if (enabled === null) delete experimental.config_volume;
-  else experimental.config_volume = enabled;
-  return resolveFeatureFlag({ ...base, experimental }, 'config_volume');
+  for (const key of RENAMED_FROM[feature] ?? []) delete experimental[key];
+  if (enabled === null) delete experimental[feature];
+  else experimental[feature] = enabled;
+  return { ...base, experimental };
+}
+
+/** A flag turned on while the flag it builds on resolves off: the route answers 409 `feature_requires_flag`. */
+export class FeatureFlagRequiresError extends Error {
+  readonly status = 409 as const;
+  readonly code = 'feature_requires_flag' as const;
+  constructor(
+    readonly feature: FeatureFlagKey,
+    readonly requires: FeatureFlagKey,
+  ) {
+    super(`'${feature}' needs '${requires}' on first.`);
+    this.name = 'FeatureFlagRequiresError';
+  }
+}
+
+/** Throws {@link FeatureFlagRequiresError} when `enabled` is true and the flag `feature` builds on resolves off. */
+async function refuseWithoutRequiredFlag(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
+  const requires = requiredFeatureFlag(feature);
+  if (!requires || enabled !== true) return;
+  const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+  if (row && !resolveFeatureFlag(row.metadata, requires)) throw new FeatureFlagRequiresError(feature, requires);
 }

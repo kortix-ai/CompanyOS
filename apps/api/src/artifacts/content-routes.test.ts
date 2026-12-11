@@ -159,3 +159,12 @@ test('a nested close tag inside the comments or notes does not end the cut early
   const pub = await (await artifactContentApp.request(`http://api.example.test/p/${artifactId}/index.html`)).text();
   expect(pub).toBe('<body><section class="slide"><p>Kept</p></section></body>');
 });
+
+test('a Range read of the public entry through another path reads it whole and cuts the notes', async () => {
+  files.set('index.html', '<body><section class="slide"><aside class="notes">ranged-note</aside><p>Kept</p></section></body>');
+  reads.length = 0;
+  const res = await artifactContentApp.request(`http://api.example.test/p/${artifactId}/index`, { headers: { range: 'bytes=40-200' } });
+  expect(res.status).toBe(200);
+  expect(await res.text()).toBe('<body><section class="slide"><p>Kept</p></section></body>');
+  expect(reads.filter((r) => r.path === 'index.html').map((r) => r.range)).toEqual([undefined]);
+});

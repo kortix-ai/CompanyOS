@@ -47,11 +47,15 @@ function restOf(c: Context, key: string): string | null {
   }
 }
 
-/** Read one file of the artifact, trying `x/index.html` and `x.html` for a path without one. Null when none exists. */
+/**
+ * Read one file of the artifact, trying `x/index.html` and `x.html` for a path without one. Null
+ * when none exists. The entry page is always read whole, whatever path names it: a public deck is
+ * cut from the whole page, so a Range read must never reach it.
+ */
 async function readFirst(row: ArtifactRow, paths: string[], at: string | null, range?: string) {
   for (const path of paths) {
     try {
-      return { path, response: await readArtifactFile(row, path, at, range) };
+      return { path, response: await readArtifactFile(row, path, at, path === row.entry ? undefined : range) };
     } catch (err) {
       if (!(err instanceof DriveStorageError && err.status === 404)) throw err;
     }
@@ -109,10 +113,8 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
   if (!row || !driveStorageAvailable() || !(await contentServed(row))) return notFound(c);
   const wanted = rest === '' ? row.entry : normalizeArtifactPath(rest.endsWith('/') ? `${rest}index.html` : rest);
   if (!wanted) return notFound(c);
-  const isEntry = wanted === row.entry;
-  // A Range read (a video seeking) passes through; the entry page is always read whole.
-  const range = isEntry ? undefined : c.req.header('range');
-  const found = await readFirst(row, /\.[a-z0-9]+$/i.test(wanted) ? [wanted] : [wanted, `${wanted}/index.html`, `${wanted}.html`], at, range);
+  // A Range read (a video seeking) passes through; the entry page is always read whole (`readFirst`).
+  const found = await readFirst(row, /\.[a-z0-9]+$/i.test(wanted) ? [wanted] : [wanted, `${wanted}/index.html`, `${wanted}.html`], at, c.req.header('range'));
   if (!found) return notFound(c);
   const headers: Record<string, string> = {
     'Content-Type': contentTypeFor(found.path),

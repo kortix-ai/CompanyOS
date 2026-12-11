@@ -39,7 +39,7 @@ const { app } = await import('../index');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { clearWorkspaceFacts } = await import('../iam/workspace-facts');
 const { createAccountToken } = await import('../repositories/account-tokens');
-const { ensureProjectDrive, getDrive, planSessionDrives, setFolderGrant } = await import('../drives/service');
+const { ensurePersonalFolder, ensureProjectDrive, getDrive, planSessionDrives, setFolderGrant } = await import('../drives/service');
 const { PEOPLE_GRANTS_FROM } = await import('../drives/folders');
 const { bustVolumeListCache } = await import('../drives/volumes');
 const { upsertResourceGrant } = await import('../iam');
@@ -394,6 +394,20 @@ describe('path_access on: a Files folder is shared with a person or a team (A2.1
     expect((await d.remove(w.token, '/Library')).status).toBe(204);
     expect(await folderShares(w)).toEqual([]);
     expect(await d.read(ana.token, '/Library/Crew/b.md')).toBe(404);
+  });
+
+  test('a share never replaces the access Kortix gave the person there (their own folder): 409, nothing written, and they keep manage', async () => {
+    const { w, driveId } = await peopleWorkspace({ pathAccess: true });
+    const d = on(driveId);
+    const ana = await person(w);
+    const own = await ensurePersonalFolder((await getDrive(driveId))!, ana.userId);
+    const before = await d.access(ana.token, own);
+    expect([before.status, before.json.access]).toEqual([200, 'manage']);
+    const self = await d.share(ana.token, own, 'user', ana.userId, 'read');
+    expect([self.status, self.json.code, self.json.message]).toEqual([409, undefined, `Kortix gives this person their access to ${own}, and a share does not change it.`]);
+    expect(await folderShares(w)).toEqual([]);
+    expect((await d.access(ana.token, own)).json.access).toBe('manage');
+    expect((await d.write(ana.token, `${own}/b.md`)).status).toBe(200);
   });
 
   test('a share made before 2026-11-03 (it never counts, AD16) shared again: a new row, dated now, that counts', async () => {

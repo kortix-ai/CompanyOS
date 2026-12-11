@@ -1773,7 +1773,8 @@ async function granteeInWorkspace(drive: DriveRow, principal: { type: 'user' | '
  * a session (403 `session_cannot_share`, as on a config path); a folder a
  * grant may name (400) outside a reserved name (409); manage there (403
  * `share_needs_manage`; an owner or admin has it); a principal of the
- * workspace (400 `grantee_not_in_workspace`). No running session changes:
+ * workspace (400 `grantee_not_in_workspace`); never over the access Kortix
+ * gave them there (409: their own folder, the project folder). No running session changes:
  * a share with a person never reaches a session (AD12).
  */
 async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: string, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
@@ -1782,7 +1783,10 @@ async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: stri
   await refuseReservedName(caller, path);
   need(caller, path, 'manage');
   const principal = await granteeInWorkspace(caller.drive, { type: body.principalType as 'user' | 'group', id: body.principalId.trim() });
-  return { grantId: await shareFolderWithPeople({ drive: caller.drive, path, principal, level: body.level, grantedBy: caller.userId }) };
+  const grantId = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: body.level, grantedBy: caller.userId });
+  // Kortix gave them their access here (their own folder, the project folder): a share would replace it.
+  if (!grantId) fail(409, `Kortix gives ${principal.type === 'user' ? 'this person' : 'this team'} their access to ${path}, and a share does not change it.`);
+  return { grantId };
 }
 
 /** DELETE access for a config grant; an agent never drops below read at the path (409, T15). */
@@ -1990,6 +1994,7 @@ drivesApp.openapi(
       'A path in `/Config/agents` takes the access of its agent\'s file (`/Agents/<name>.yaml`): 400 `config_path_follows_agent` names it. ' +
       'With `path_access` on, a Files folder (a Bot\'s folder `/Agents/<agent>` too) is also shared with a person or a team at `read`, `write` or `manage`: the caller needs manage there (403 `share_needs_manage`), a session never shares (403 `session_cannot_share`), ' +
       'and the share counts for its person or team at once but never reaches a session of theirs: a session sees its agent\'s folders and its person\'s own folder. ' +
+      'A share never replaces the access Kortix gives a person (their own folder, the project folder\'s repository access): 409. ' +
       'A person must reach the workspace (an account owner or admin, a member of an account whose one workspace this is, a project member, or a member of a team with a project grant) and a team must be one of the account: 400 `grantee_not_in_workspace` otherwise. An unknown agent name answers 404. ' +
       'With `path_access` off, a person or team share answers the 400 validation error, as a Files folder takes an agent only. ' +
       'With `path_access` on, a top-level Drive folder whose name looks like `Agents`, `Skills` or `Config` (another case, a lookalike) is the config tree\'s: 409 `files_reserved_name_taken`.',
@@ -2053,6 +2058,7 @@ drivesApp.openapi(
     summary: 'Stop sharing a folder with someone',
     description:
       'Running sessions that no longer reach the folder lose it at once; later ones never mount it. The caller needs manage where the grant is (403 `share_needs_manage`). ' +
+      'With `path_access` on, a share of a Files folder with a person or a team is removed the same way, and counts for them no more on their next request. ' +
       'With `path_access` on, a config grant (a path of `/Agents`, `/Skills`, `/Config`) is removed the same way; removing the grant that gives an agent its read access there answers 409 `agent_view_follows_release`.',
     ...auth,
     request: { params: z.object({ driveId: z.string(), grantId: z.string() }) },

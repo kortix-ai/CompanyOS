@@ -669,7 +669,11 @@ export async function setFolderGrant(input: {
  * session of theirs (decision AD12, `grantReachesSessions`). A row of theirs
  * on the path made before {@link PEOPLE_GRANTS_FROM} goes first, one audited
  * revoke each: the store's upsert would keep its date, and the share would
- * never count (AD16). The caller checked who may share and who may receive.
+ * never count (AD16). Null, and nothing written, when Kortix gave them their
+ * access there (a `system` row: a person's own folder, the project folder's
+ * repository access): a share would replace it ({@link setFolderGrant} keeps
+ * one level per principal and folder). The caller checked who may share and
+ * who may receive.
  */
 export async function shareFolderWithPeople(input: {
   drive: DriveRow;
@@ -677,11 +681,11 @@ export async function shareFolderWithPeople(input: {
   principal: { type: 'user' | 'group'; id: string };
   level: FolderLevel;
   grantedBy: string;
-}): Promise<string> {
+}): Promise<string | null> {
   const { drive } = input;
   if (!drive.projectId) throw new Error('only a project drive has folder grants');
-  const stale = await db
-    .select({ id: roleAssignments.assignmentId })
+  const held = await db
+    .select({ id: roleAssignments.assignmentId, source: roleAssignments.source, createdAt: roleAssignments.createdAt })
     .from(roleAssignments)
     .where(
       and(
@@ -692,11 +696,12 @@ export async function shareFolderWithPeople(input: {
         eq(roleAssignments.objectId, input.path),
         eq(roleAssignments.principalType, input.principal.type),
         eq(roleAssignments.principalId, input.principal.id),
-        eq(roleAssignments.source, 'manual'),
-        lt(roleAssignments.createdAt, PEOPLE_GRANTS_FROM),
       ),
     );
-  for (const row of stale) await revokeAssignment(SYSTEM_ACTOR, drive.accountId, row.id, { skipWriterAuthz: true });
+  if (held.some((row) => row.source === 'system')) return null;
+  for (const row of held) {
+    if (row.createdAt < PEOPLE_GRANTS_FROM) await revokeAssignment(SYSTEM_ACTOR, drive.accountId, row.id, { skipWriterAuthz: true });
+  }
   return setFolderGrant({ ...input, source: 'manual' });
 }
 

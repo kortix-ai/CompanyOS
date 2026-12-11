@@ -38,6 +38,7 @@ import {
   MinusIcon,
   NavigationArrowIcon,
   NoteBlankIcon,
+  PaintBrushIcon,
   PencilSimpleIcon,
   PlusIcon,
   SquareIcon,
@@ -331,6 +332,7 @@ export function CanvasSelectionBar({
   onOps,
   onDuplicate,
   onInteract,
+  onDesign,
   openUrl,
   onAsk,
 }: {
@@ -343,6 +345,8 @@ export function CanvasSelectionBar({
   onOps: (ops: CanvasOp[]) => void;
   onDuplicate: () => void;
   onInteract: (id: string) => void;
+  /** Open the board's HTML in the design editor. */
+  onDesign?: (id: string) => void;
   openUrl: (file: string) => string;
   onAsk?: (text: string) => void;
 }) {
@@ -431,6 +435,12 @@ export function CanvasSelectionBar({
             ) : null}
             {board ? (
               <>
+                {onDesign ? (
+                  <Button size="sm" variant="ghost" onClick={() => onDesign(selection[0]!)}>
+                    <PaintBrushIcon aria-hidden />
+                    {t('editDesign')}
+                  </Button>
+                ) : null}
                 <Hint label={t('interact')} side="top">
                   <Button size="icon-sm" variant="ghost" aria-label={t('interact')} onClick={() => onInteract(selection[0]!)}><CursorClickIcon aria-hidden /></Button>
                 </Hint>

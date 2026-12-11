@@ -33,6 +33,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useTranslations } from '@/i18n/use-translations';
 
 import { CanvasPageBar, CanvasSelectionBar, CanvasToolbar, CanvasZoom, type CanvasTool } from './canvas-chrome';
+import { BoardDesigner } from './html/board-designer';
 
 export type FileInput = { content: string } | { content_base64: string };
 
@@ -150,6 +151,9 @@ export function CanvasStage({
   const [selection, setSelection] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [live, setLive] = useState<string | null>(null);
+  /** The board whose HTML is open in the design editor. */
+  const [designing, setDesigning] = useState<string | null>(null);
+  const [designHost, setDesignHost] = useState<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState<CanvasDoc | null>(null);
   const [gestureView, setGestureView] = useState<Gesture | null>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -162,11 +166,11 @@ export function CanvasStage({
     return { x: (clientX - rect.left - c.x) / c.z, y: (clientY - rect.top - c.y) / c.z };
   }, []);
 
-  const fit = useCallback((box?: Box | null) => {
+  const fit = useCallback((box?: Box | null, rightInset = 0) => {
     const el = root.current;
     if (!el) return;
     const target = box ?? contentBounds(docRef.current, pageId);
-    const W = el.clientWidth, H = el.clientHeight;
+    const W = el.clientWidth - rightInset, H = el.clientHeight;
     if (!target || target.w <= 0) return setCam({ x: W / 2, y: H / 2, z: 1 });
     const pad = 72;
     const z = Math.min(1, Math.max(MIN_Z, Math.min((W - pad * 2) / target.w, (H - pad * 2 - 64) / target.h)));
@@ -203,6 +207,15 @@ export function CanvasStage({
     return () => el.removeEventListener('wheel', onWheel);
   }, [zoomAt, live]);
 
+  // A board opened for design comes into view, left of the design panel (288 px and its margin).
+  useEffect(() => {
+    if (!designing) return;
+    const box = itemBox(docRef.current, designing);
+    if (box) fit({ x: box.x, y: box.y - 28, w: box.w, h: box.h + 28 }, 312);
+    // Only when a board is opened: later edits keep the view where the person put it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [designing]);
+
   // Drop selection of items that are gone (an agent removed them, undo).
   useEffect(() => {
     setSelection((sel) => {
@@ -211,7 +224,8 @@ export function CanvasStage({
     });
     if (editing && !(editing in doc.notes)) setEditing(null);
     if (live && !(live in doc.boards)) setLive(null);
-  }, [doc, editing, live]);
+    if (designing && !(designing in doc.boards)) setDesigning(null);
+  }, [doc, editing, live, designing]);
 
   const ids = useMemo(() => itemsOnPage(view, pageId), [view, pageId]);
   const hitId = (target: EventTarget | null): string | null => {
@@ -369,6 +383,8 @@ export function CanvasStage({
     setPreview(null);
     if (!g) return;
     const p = toWorld(e.clientX, e.clientY);
+    // Pointer capture names the canvas as the target: read what is under the pointer.
+    const under = document.elementFromPoint(e.clientX, e.clientY) ?? e.target;
     switch (g.kind) {
       case 'move': {
         if (!g.moved) return;
@@ -405,7 +421,7 @@ export function CanvasStage({
         return addNote({ type: g.tool, ...(dragged ? { x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h) } : { x: Math.round(g.x0 - 100), y: Math.round(g.y0 - 60) }) }, true);
       }
       case 'link': {
-        const to = hitId(e.target);
+        const to = hitId(under);
         const toNote = to ? docRef.current.notes[to] : null;
         const joinTo = to && to !== g.from && !(toNote && ['arrow', 'line', 'pen'].includes(noteKind(toNote))) ? to : null;
         if (!g.from && !joinTo && Math.hypot(g.x1 - g.x0, g.y1 - g.y0) < 8) return;
@@ -432,14 +448,18 @@ export function CanvasStage({
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
-    const id = hitId(e.target);
+    if ((e.target as HTMLElement).closest('.cv-ui, textarea')) return;
+    // The canvas captured the pointer on press, so the event names the canvas: read what is under the pointer.
+    const id = hitId(document.elementFromPoint(e.clientX, e.clientY) ?? e.target);
     if (!id) {
       if (editable && tool === 'select') addNote({ type: 'text', ...(() => { const p = toWorld(e.clientX, e.clientY); return { x: Math.round(p.x), y: Math.round(p.y - 12) }; })(), text: '' }, true);
       return;
     }
     if (docRef.current.boards[id]) {
-      setLive(id);
       setSelection([id]);
+      // Double-click opens a board's HTML for design, as in Claude's canvas; a viewer interacts with it.
+      if (editable) setDesigning(id);
+      else setLive(id);
       return;
     }
     const note = docRef.current.notes[id];
@@ -490,7 +510,7 @@ export function CanvasStage({
   // ── Keys ────────────────────────────────────────────────────────────────
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || !root.current) return;
+      if (isTyping(e.target) || !root.current || designing) return;
       // Only while the canvas is what the person works on (not a dialog, not the chat).
       if (document.activeElement && document.activeElement !== document.body && !root.current.contains(document.activeElement)) return;
       const mod = e.metaKey || e.ctrlKey;
@@ -579,10 +599,11 @@ export function CanvasStage({
     const drawn = inkSvg(view, id);
     if (drawn) inks.push({ id, ...drawn });
   }
-  const selBoxes = selection.map((id) => ({ id, box: itemBox(view, id) })).filter((s): s is { id: string; box: Box } => !!s.box);
+  // The board being designed shows its elements' selection, not its own.
+  const selBoxes = selection.filter((id) => id !== designing).map((id) => ({ id, box: itemBox(view, id) })).filter((s): s is { id: string; box: Box } => !!s.box);
   const single = selection.length === 1 ? selection[0]! : null;
   const singleNote = single ? view.notes[single] : null;
-  const resizable = editable && single && !(view.boards[single] ?? view.notes[single])?.locked && (!!view.boards[single] || (singleNote && !['arrow', 'line', 'pen'].includes(noteKind(singleNote))));
+  const resizable = editable && single && single !== designing && !(view.boards[single] ?? view.notes[single])?.locked && (!!view.boards[single] || (singleNote && !['arrow', 'line', 'pen'].includes(noteKind(singleNote))));
   const z = cam.z;
   const cursor = tool === 'hand' || space.current ? 'grab' : tool === 'select' ? 'default' : 'crosshair';
   const empty = ids.length === 0;
@@ -617,14 +638,18 @@ export function CanvasStage({
                 key={id}
                 data-id={id}
                 className="cv-item cv-board"
-                data-live={live === id ? '' : undefined}
+                data-live={live === id || designing === id ? '' : undefined}
                 style={{ left: board.x, top: board.y, width: board.w, height: board.h, borderRadius: board.radius ?? 0 }}
               >
                 <div className="cv-name" style={{ transform: `scale(${Math.min(4, 1 / z)})` }}>
                   {board.is_interactive ? <span className="cv-play" /> : null}
                   <b>{board.title ?? id.replace(/\.html$/, '')}</b>
                 </div>
-                <BoardFrame src={fileUrl(id)} title={board.title ?? id} />
+                {designing === id ? (
+                  <div ref={setDesignHost} className="absolute inset-0" style={{ borderRadius: 'inherit' }} />
+                ) : (
+                  <BoardFrame src={fileUrl(id)} title={board.title ?? id} />
+                )}
                 <div className="cv-shield" />
               </div>
             );
@@ -727,7 +752,17 @@ export function CanvasStage({
         onPage={(id) => { setPage(id); setSelection([]); }}
         onOps={(ops) => { const made = run(ops); const added = ops.find((o) => o.op === 'page.add'); if (made && added) setPage(made[made.length - 1]!); }}
       />
-      {selection.length && !gestureView && !preview && !editing ? (
+      {designing ? (
+        <BoardDesigner
+          key={designing}
+          file={designing}
+          host={designHost}
+          fileUrl={fileUrl}
+          writeFiles={writeFiles}
+          onExit={() => setDesigning(null)}
+        />
+      ) : null}
+      {selection.length && !gestureView && !preview && !editing && !designing ? (
         <CanvasSelectionBar
           doc={doc}
           selection={selection}
@@ -737,6 +772,7 @@ export function CanvasStage({
           onOps={(ops) => run(ops)}
           onDuplicate={() => void duplicate(selection)}
           onInteract={(id) => setLive(id)}
+          onDesign={editable ? (id) => setDesigning(id) : undefined}
           openUrl={fileUrl}
           onAsk={onAsk ?? askInChat}
         />
@@ -766,11 +802,17 @@ function NoteText({ doc, id, onDone }: { doc: CanvasDoc; id: string; onDone: (te
   const ref = useRef<HTMLTextAreaElement>(null);
   const [value, setValue] = useState(note.text ?? '');
   const done = useRef(false);
+  const latestValue = useRef(value);
+  latestValue.current = value;
   const finish = () => {
     if (done.current) return;
     done.current = true;
-    onDone(value);
+    onDone(latestValue.current);
   };
+  // Editing can end without a blur (a click elsewhere unmounts the box): commit then too.
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  useEffect(() => () => finishRef.current(), []);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;

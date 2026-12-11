@@ -459,10 +459,8 @@ export function setSkip(src: DeckSource, id: string, skip: boolean): DeckOpResul
 export function setNotes(src: DeckSource, id: string, text: string): DeckOpResult {
   return slideEdit(src, id, (slide, doc) => {
     let notes = notesOf(slide);
-    if (!text) {
-      if (notes) detach(notes);
-      return;
-    }
+    // Cleared notes keep an empty aside, as every slide a layout makes has one.
+    if (!notes && !text) return;
     if (!notes) {
       notes = doc.createElement('aside');
       notes.className = 'notes';
@@ -559,7 +557,9 @@ export function applyLayout(src: DeckSource, id: string, layoutHtml: string): De
     const taken = collectIds(doc);
     const order: Element[] = [];
     let changed = !(oldClasses.length === 1 && oldClasses[0] === layoutClass) && !!layoutClass;
-    for (const slot of [...layout.children]) {
+    // The layout's notes aside is not a slot: the slide keeps its own notes (or gets an empty aside).
+    const layoutHasNotes = [...layout.children].some(isNotes);
+    for (const slot of [...layout.children].filter((c) => !isNotes(c))) {
       const role = slotRole(slot);
       const match = role ? free.find((c) => !used.has(c) && slotRole(c) === role) : undefined;
       if (match) {
@@ -609,6 +609,11 @@ export function applyLayout(src: DeckSource, id: string, layoutHtml: string): De
       const last = slide.lastChild;
       if (!(last && last.nodeType === 3 && /\n\s*$/.test(last.textContent ?? '')))
         slide.appendChild(doc.createTextNode('\n'));
+      if (layoutHasNotes) {
+        const aside = doc.createElement('aside');
+        aside.className = 'notes';
+        appendContent(slide, aside, true);
+      }
     }
     return { slides: [id] };
   });
@@ -619,6 +624,22 @@ export function renameSlide(src: DeckSource, id: string, name: string): DeckOpRe
   return slideEdit(src, id, (slide) => {
     if (name.trim()) slide.setAttribute('data-name', name.trim());
     else slide.removeAttribute('data-name');
+  });
+}
+
+/**
+ * Write the deck's name into `<title>` (made in `<head>` when missing). A blank or unchanged
+ * name changes nothing. Touches no slide: callers use the html (rename runs it on every undo step).
+ */
+export function setTitle(src: DeckSource, title: string): DeckOpResult {
+  const next = title.trim();
+  return edit(src, (doc) => {
+    if (!next) return null;
+    let el = doc.querySelector('title');
+    if (el?.textContent === next) return null;
+    if (!el) el = doc.head.appendChild(doc.createElement('title'));
+    el.textContent = next;
+    return { slides: [] };
   });
 }
 
@@ -774,7 +795,13 @@ export function setElementClass(
  * inline property.
  */
 export function setBox(src: DeckSource, elId: string, box: ElementBox): DeckOpResult {
+  if (!finiteBox(box)) return edit(src, () => null);
   return elementEdit(src, elId, (el) => writeBox(el, box));
+}
+
+/** A box a measurement got wrong (NaN, Infinity) is never written: the file would hold `NaNpx`. */
+function finiteBox(box: ElementBox): boolean {
+  return [box.x, box.y, box.w, box.h, box.rotate ?? 0].every(Number.isFinite);
 }
 
 /** Append elements to a slide, before its notes. New and colliding ids are assigned. */
@@ -974,7 +1001,7 @@ export function setBoxes(src: DeckSource, entries: readonly BoxEntry[]): DeckOpR
     const slides = new Set<string>();
     for (const { id, box, style } of entries) {
       const el = findElement(doc, id);
-      if (!el) continue;
+      if (!el || !finiteBox(box)) continue;
       if (style) patchStyle(el, style);
       writeBox(el, box);
       const slide = slideIdOf(el);

@@ -36,6 +36,8 @@ export const HANDLE_DIR: Record<Handle, { x: -1 | 0 | 1; y: -1 | 0 | 1 }> = {
 };
 
 export const MIN_SIZE = 1;
+/** Screen px from a selection frame's top edge to its rotate handle's center line. */
+export const ROTATE_GAP = 24;
 
 const RAD = Math.PI / 180;
 

@@ -44,6 +44,25 @@ export function stageSrcdoc(deck: Deck, baseUrl: string, slideId: string | null)
   return serializeDeck(doc);
 }
 
+/** How long the stage waits for the deck's linked stylesheets before it shows the slide anyway. */
+export const STAGE_STYLES_WAIT_MS = 3000;
+
+/**
+ * The stage document is ready to show once the srcdoc page is parsed and its linked stylesheets
+ * have arrived (a slide without its theme is a flash of the wrong slide), or once `waitedMs`
+ * reaches {@link STAGE_STYLES_WAIT_MS}. Waiting for the load event also waits for every image and
+ * font, which keeps a heavy deck blank for seconds; the load event then only re-measures. The
+ * frame's first `about:blank` page is never the deck.
+ */
+export function stageReady(
+  doc: Pick<Document, 'URL' | 'readyState' | 'querySelectorAll'> | null | undefined,
+  waitedMs = 0,
+): boolean {
+  if (!doc || doc.URL !== 'about:srcdoc' || doc.readyState === 'loading') return false;
+  if (waitedMs >= STAGE_STYLES_WAIT_MS) return true;
+  return [...doc.querySelectorAll('link[rel~="stylesheet"]')].every((l) => !!(l as HTMLLinkElement).sheet);
+}
+
 /** Show `slideId` in a stage document. */
 export function showStageSlide(doc: Document, slideId: string | null): void {
   let style = doc.getElementById(STAGE_STYLE_ID);

@@ -432,20 +432,6 @@ function agentFolderEntry(configPath: string, root: string): string | null {
 }
 
 /**
- * The action whose rule decides the level at config path `configPath` with
- * `path_access` on: `project.agent.write` for every path whose level an
- * agent file or `/Agents` decides ({@link levelTreePath}), the agents folder
- * beside a root in a folder (`config/agents/<n>.yaml`) included; else the
- * action that writes the path today ({@link configWriteAction}). So an
- * agent's live rule and its seed rows agree at every path. Flag off, check 2
- * still asks {@link configWriteAction}: `project.file.write` for
- * `config/agents/<n>.yaml`.
- */
-export function configLevelAction(configPath: string, root: string): ConfigWriteAction {
-  return levelAction(configPath, levelTreePath(configPath, root), root);
-}
-
-/**
  * The action whose rule decides config path `configPath` at its level tree
  * path `tree`: `project.agent.write` in `/Agents`, else the action that
  * writes the path beside root manifest `root` ({@link configWriteAction},
@@ -579,34 +565,6 @@ export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'wr
         : roleRule(may, path, tree, fileRead, access.root);
   const granted = grantWithinScope(grantLevel(access.grants, tree), levelAction(path, tree, access.root), access.keyScopes);
   return RANK[granted] > RANK[rule] ? granted : rule;
-}
-
-/**
- * {@link loadConfigWriteFacts} with `path_access` on: asks IAM each path's
- * level action ({@link configLevelAction}) once, in the order of `targets`,
- * and stops at the first path below write by {@link configAccessLevel}
- * (rule and grants). With no grant, it asks what today's load asks and stops
- * where it stops, except in the agents folder beside a root in a folder,
- * where it asks `project.agent.write`.
- */
-export async function loadConfigAccessFacts(
-  targets: readonly string[],
-  ask: (action: ConfigWriteAction) => Promise<Verdict>,
-  access: ConfigAccessFacts,
-): Promise<{ facts: ConfigPathFacts; verdicts: ReadonlyMap<string, Verdict> }> {
-  const verdicts = new Map<string, Verdict>();
-  const writes = new Set<string>();
-  const facts: ConfigPathFacts = { writes, hidden: null, access };
-  for (const path of targets) {
-    const action = configLevelAction(path, access.root);
-    if (!verdicts.has(action)) {
-      const verdict = await ask(action);
-      verdicts.set(action, verdict);
-      if (verdict.allowed) writes.add(action);
-    }
-    if (!pathLevelAtLeast(configAccessLevel(path, facts, access), 'write')) break;
-  }
-  return { facts, verdicts };
 }
 
 const LEVEL_BY_ROLE: Record<string, FolderLevel> = { 'folder-reader': 'read', 'folder-writer': 'write', 'folder-manager': 'manage' };

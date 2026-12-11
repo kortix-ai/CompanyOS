@@ -447,3 +447,48 @@ describe('buildResourceDenier — with a closed agent name, an archive that hold
     expect(buildResourceDenier(declared, new Set(['open']), new Set(), { access: access('kortix.yaml') })).toBeNull();
   });
 });
+
+describe('buildResourceDenier — a seeded agent reads by its config grants only (Q5), whatever IAM lets it use', () => {
+  const declared = { agents: [{ name: 'worker', path: 'config/agents/worker.yaml' }], skills: [{ name: 'triage', path: 'config/skills/triage/SKILL.md' }] };
+  const all = { agents: new Set(['worker']), skills: new Set(['triage']) };
+  const grant = (path: string): FolderGrant => ({ path, level: 'read', principalType: 'service_account', principalId: 'worker-sa' });
+  const agent = (grants: FolderGrant[], seeded = true): ConfigAccessFacts => ({ kind: 'agent', root: 'config/kortix.yaml', grants, seeded });
+
+  test('grants on /Agents and /Config: every skill path is denied, the skills folders beside the root and at the top included; an archive that holds one is refused', () => {
+    const denier = buildResourceDenier(declared, all.agents, all.skills, { access: agent([grant('/Agents'), grant('/Config')]) })!;
+    const files = ['config/skills/triage/SKILL.md', 'skills/notes/SKILL.md', 'config/agents/worker.yaml', 'config/agents/worker.md', 'agents/worker.md', 'config/kortix.yaml', 'config/workflows/daily.md'];
+    expect(files.map((p) => [p, denier.isDenied(p)])).toEqual([
+      ['config/skills/triage/SKILL.md', true],
+      ['skills/notes/SKILL.md', true],
+      ['config/agents/worker.yaml', false],
+      ['config/agents/worker.md', false],
+      ['agents/worker.md', false],
+      ['config/kortix.yaml', false],
+      ['config/workflows/daily.md', false],
+    ]);
+    const subtrees = ['', 'config', 'config/skills', 'skills', 'config/agents', 'config/workflows', 'agents'];
+    expect(subtrees.map((s) => [s, denier.containsDenied(s)])).toEqual([
+      ['', true],
+      ['config', true],
+      ['config/skills', true],
+      ['skills', true],
+      ['config/agents', false],
+      ['config/workflows', false],
+      ['agents', false],
+    ]);
+  });
+
+  test('grants on /Skills and /Config only: the agents folders are denied, and so is a folder that holds one', () => {
+    const denier = buildResourceDenier(declared, all.agents, all.skills, { access: agent([grant('/Skills'), grant('/Config')]) })!;
+    expect(['config/agents/worker.yaml', 'agents/worker.md', 'config/skills/triage/SKILL.md'].map((p) => denier.isDenied(p))).toEqual([true, true, false]);
+    expect(['config', 'config/agents', 'agents', 'config/skills', 'config/workflows'].map((s) => denier.containsDenied(s))).toEqual([true, true, true, false, false]);
+  });
+
+  test('no denier: a grant on every top folder, not seeded, a person, or a write', () => {
+    const every = [grant('/Agents'), grant('/Skills'), grant('/Config')];
+    expect(buildResourceDenier(declared, all.agents, all.skills, { access: agent(every) })).toBeNull();
+    expect(buildResourceDenier(declared, all.agents, all.skills, { access: agent([grant('/Agents')], false) })).toBeNull();
+    expect(buildResourceDenier(declared, all.agents, all.skills, { access: { ...agent([grant('/Agents')]), kind: 'person' } })).toBeNull();
+    expect(buildResourceDenier(declared, all.agents, all.skills, { access: agent([grant('/Agents')]), need: 'write' })).toBeNull();
+  });
+});

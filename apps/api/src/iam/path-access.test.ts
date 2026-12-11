@@ -30,7 +30,6 @@ import {
   agentSeedLevels,
   type ConfigAccessFacts,
   configAccessLevel,
-  configLevelAction,
   configShareLevel,
   configWriteTargets as writeTargetsOf,
   configPathOf,
@@ -43,7 +42,6 @@ import {
   grantWithinScope,
   levelTreeOf,
   levelTreePath,
-  loadConfigAccessFacts,
   loadConfigTreeWrites,
   loadConfigWriteFacts,
   NO_CONFIG_WRITES,
@@ -323,11 +321,6 @@ describe('roleRule: today\'s write action decides, per top folder', () => {
 
   test('root in a folder: an agent file beside it takes project.agent.write, as agents/<n>.yaml does; flag off, check 2 still asks project.file.write', () => {
     expect(configWriteAction('config/agents/alpha.yaml')).toBe(FILE);
-    expect(configLevelAction('config/agents/alpha.yaml', 'config/kortix.yaml')).toBe(AGENT);
-    expect(configLevelAction('config/agents/alpha/prompt.md', 'config/kortix.yaml')).toBe(AGENT);
-    expect(configLevelAction('config/agents', 'config/kortix.yaml')).toBe(AGENT);
-    expect(configLevelAction('config/workflows/x.md', 'config/kortix.yaml')).toBe(FILE);
-    expect(configLevelAction('agents/alpha.md', 'kortix.yaml')).toBe(AGENT);
     expect(roleRule(holds(AGENT), 'config/agents/alpha.yaml', '/Agents/alpha.yaml')).toBe('manage');
     expect(roleRule(holds(FILE), 'config/agents/alpha.yaml', '/Agents/alpha.yaml')).toBe('read');
   });
@@ -537,41 +530,6 @@ describe('flag off: today\'s function, untouched; flag on with no grant: the sam
         }
       }
     }
-  });
-});
-
-describe('loadConfigAccessFacts asks IAM as today\'s load does, and a grant lets it go on', () => {
-  const iam = (refused: string[]) => {
-    const asked: string[] = [];
-    const ask = async (action: string): Promise<Verdict> => {
-      asked.push(action);
-      return refused.includes(action) ? { allowed: false, reason: 'project_role_insufficient' } : { allowed: true, reason: 'role' };
-    };
-    return { asked, ask };
-  };
-  const targets = ['skills/a/SKILL.md', 'agents/x.yaml', 'skills/b/SKILL.md', 'tools/t.ts', 'agents'];
-  const access = (grants: FolderGrant[] = []): ConfigAccessFacts => ({ kind: 'person', root: 'kortix.yaml', grants });
-
-  test('no grant: the same questions, in the same order, and the same first path below write', async () => {
-    for (const refused of [[], [AGENT], [SKILL], [FILE], [AGENT, FILE]]) {
-      const today = iam(refused);
-      const on = iam(refused);
-      const was = await loadConfigWriteFacts(targets, today.ask);
-      const now = await loadConfigAccessFacts(targets, on.ask, access());
-      expect([refused, on.asked]).toEqual([refused, today.asked]);
-      const below = (facts: ConfigPathFacts) => targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'));
-      expect([refused, below(now.facts)]).toEqual([refused, below(was.facts)]);
-      expect([...now.verdicts]).toEqual([...was.verdicts]);
-    }
-  });
-
-  test('a grant on the refused path: it reaches write, the load goes on to the next path', async () => {
-    const { asked, ask } = iam([AGENT]);
-    const { facts, verdicts } = await loadConfigAccessFacts(targets, ask, access([{ path: '/Agents/x.yaml', level: 'write', principalType: 'user', principalId: 'ana' }]));
-    expect(asked).toEqual([SKILL, AGENT, FILE]);
-    expect(verdicts.get(AGENT)).toEqual({ allowed: false, reason: 'project_role_insufficient' });
-    // `agents` (a file named as the folder) has no grant: the first path below write.
-    expect(targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'))).toBe('agents');
   });
 });
 

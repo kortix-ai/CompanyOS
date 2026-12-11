@@ -360,6 +360,45 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
     expect(await daily()).toBe(200);
   });
 
+  test('a seeded workspace (Q5): the raw file routes read an agent session by its config grants only, as the tree does', async () => {
+    const w = await treeWorkspace(true);
+    // Its list holds project.file.read: the live rule reads /Skills and /Config.
+    const session = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE_WRITE]);
+    const read = async (path: string) => (await rawRead(w, session.bearer.token, `files/content?path=${q(path)}`)).status;
+    const archive = async (path: string) => (await rawRead(w, session.bearer.token, `files/archive?path=${q(path)}`)).status;
+    const reads = async () => ({ skill: await read('skills/triage/SKILL.md'), daily: await read('workflows/daily.md'), agent: await read('agents/worker.yaml'), root: await read('kortix.yaml') });
+    // Not seeded: the live rule reads every path.
+    expect(await reads()).toEqual({ skill: 200, daily: 200, agent: 200, root: 200 });
+    expect((await rawRead(w, session.bearer.token, 'files?path=skills/triage')).paths).toEqual(['skills/triage/SKILL.md']);
+
+    // Seeded, with grants on /Agents and /Config but none on /Skills: its list's project.file.read opens no skill.
+    await db
+      .update(projects)
+      .set({ metadata: { experimental: { config_volume: true, path_access: true }, path_access_seed: { version: 'synthetic', at: new Date(0).toISOString() } } })
+      .where(eq(projects.projectId, w.projectId));
+    const serviceAccount = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+    const grant = (path: string) => db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
+      select ${w.accountId}, 'service_account', ${serviceAccount}, r.role_id, 'project', ${w.projectId}, 'config', ${path}, 'manual'
+        from kortix.roles r where r.account_id is null and r.key = 'folder-reader'`);
+    await grant('/Agents');
+    await grant('/Config');
+    expect(await reads()).toEqual({ skill: 404, daily: 200, agent: 200, root: 200 });
+    // A listing leaves the skill out; an archive that holds it is refused, one inside the grants is not.
+    expect((await rawRead(w, session.bearer.token, 'files?path=skills/triage')).paths).toEqual([]);
+    expect(await archive('skills')).toBe(403);
+    expect(await archive('')).toBe(403);
+    expect(await archive('workflows')).toBe(200);
+    // The Files tree agrees: no /Skills.
+    const { driveId } = await driveOf(w, {});
+    expect(configTops(await files(session.bearer.token, 'GET', `${driveId}/files?path=/`)).map((t) => t.path)).toEqual(['/Agents', '/Config']);
+
+    // A grant on /Skills: every top folder reads, and the skill reads again.
+    await grant('/Skills');
+    expect(await reads()).toEqual({ skill: 200, daily: 200, agent: 200, root: 200 });
+    expect(await archive('')).toBe(200);
+  });
+
   test('writes go through the config write path: a writer saves a version, an agent session\'s change is held (202, unchanged)', async () => {
     const w = await treeWorkspace(true);
     const { driveId } = await driveOf(w, { 'team/a.md': 'team notes\n' });

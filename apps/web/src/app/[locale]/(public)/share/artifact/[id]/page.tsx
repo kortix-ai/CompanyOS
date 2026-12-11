@@ -13,7 +13,15 @@ import { SHARE_FILE_IFRAME_CLASS } from '../../session/[token]/share-layout';
 import { ShareChrome, ShareHeader, ShareUnavailable } from '../../share-chrome';
 
 import { loadPublicArtifact } from './public-artifact';
-import { PublicArtifactDeck, PublicArtifactDownload, PublicArtifactFile, PublicArtifactUpdated } from './public-artifact-file';
+import {
+  PublicArtifactDeck,
+  PublicArtifactDownload,
+  PublicArtifactFile,
+  PublicArtifactUpdated,
+  PublicPptxPresent,
+  PublicPptxProvider,
+  PublicPptxView,
+} from './public-artifact-file';
 
 type PublicArtifactRouteProps = {
   params: Promise<{ locale: string; id: string }>;
@@ -63,6 +71,8 @@ export default async function PublicArtifactPage({ params }: PublicArtifactRoute
   const file = artifact.type === 'file' && artifact.entry ? artifact.entry : null;
   // An HTML deck opens in the deck viewer: one slide at a time, the grid, and Present.
   const deck = !file && artifact.kind === 'slides';
+  // A PowerPoint file opens as slides too, with the same Present.
+  const pptx = !!file && /\.pptx$/i.test(file);
   const page = (
     <ShareChrome
       header={
@@ -72,7 +82,7 @@ export default async function PublicArtifactPage({ params }: PublicArtifactRoute
           meta={<PublicArtifactUpdated at={artifact.updated_at} />}
           actions={
             <div className="flex items-center gap-2">
-              {deck ? <PublicDeckControls /> : null}
+              {deck ? <PublicDeckControls /> : pptx ? <PublicPptxPresent /> : null}
               <ButtonGroup>
                 {artifact.entry ? (
                   <PublicArtifactDownload contentUrl={artifact.content_url} entry={artifact.entry} files={artifact.files} />
@@ -87,7 +97,9 @@ export default async function PublicArtifactPage({ params }: PublicArtifactRoute
       }
       sheetClassName="bg-background border-border relative min-h-0 flex-1 overflow-hidden rounded-t-lg border-x border-t"
     >
-      {file ? (
+      {pptx && file ? (
+        <PublicPptxView contentUrl={artifact.content_url} entry={file} />
+      ) : file ? (
         <PublicArtifactFile contentUrl={artifact.content_url} entry={file} />
       ) : deck ? (
         <PublicDeckBody
@@ -113,5 +125,6 @@ export default async function PublicArtifactPage({ params }: PublicArtifactRoute
       )}
     </ShareChrome>
   );
-  return deck ? <PublicDeckProvider contentUrl={artifact.content_url}>{page}</PublicDeckProvider> : page;
+  if (deck) return <PublicDeckProvider contentUrl={artifact.content_url}>{page}</PublicDeckProvider>;
+  return pptx ? <PublicPptxProvider>{page}</PublicPptxProvider> : page;
 }

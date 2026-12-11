@@ -142,6 +142,18 @@ export async function settleConfigImportAfterSwitch(
   return settle(...args);
 }
 
+// The switch of `path_access` to on first moves every agent into its own file (Drive-style Access Plan A1.2;
+// consumed by feature-flags/write.ts and the two `features` routes, which answer `agentSplitHttpAnswer`).
+export async function splitAgentsForPathAccess(
+  ...args: Parameters<typeof import('./agent-split').splitAgentsForPathAccess>
+): ReturnType<typeof import('./agent-split').splitAgentsForPathAccess> {
+  const { splitAgentsForPathAccess: split } = await import('./agent-split');
+  return split(...args);
+}
+export function loadAgentSplit(): Promise<typeof import('./agent-split')> {
+  return import('./agent-split');
+}
+
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 

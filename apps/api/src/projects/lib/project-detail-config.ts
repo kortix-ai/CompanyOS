@@ -80,7 +80,7 @@ export async function loadProjectDetailConfig(
   }
   // Per-resource scoping: hide the agents/skills IAM closes to this caller
   // (owner/admins/SAs see everything), with the request's own actor.
-  const denierCtx = { actor: loaded.actor, projectId };
+  const denierCtx = { actor: loaded.actor, projectId, row: loaded.row };
   const filteredConfig = await filterConfigResourcesForUser(rawConfig, denierCtx);
   // My Kortix (slug `mykortix`) is listed first when kortix.yaml sets
   // `builtin_agents.my_kortix: true`. Off: the config is exactly the

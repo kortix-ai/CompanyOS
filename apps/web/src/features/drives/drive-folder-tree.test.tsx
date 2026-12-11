@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import type { Drive, DriveEntry } from '@kortix/sdk';
 import { createFilesStore, FilesStoreProvider } from '@kortix/ui/internal/stores/files-store';
 import { qk } from '@kortix/sdk/react';
@@ -11,6 +12,7 @@ Object.defineProperty(globalThis, 'window', { value: win, configurable: true });
 Object.defineProperty(globalThis, 'document', { value: win.document, configurable: true });
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 let entries: DriveEntry[] = [];
+const folderEntries = new Map<string, DriveEntry[]>();
 let status = { isLoading: false, isError: false, isSuccess: true, isFetching: false };
 const { getFileIcon } =
   await import('../../../../../packages/ui/src/files/project/components/file-icon');
@@ -22,7 +24,7 @@ const files = await import('@kortix/ui/files');
 mock.module('@kortix/ui/files', () => ({
   ...files,
   getFileIcon,
-  useDriveFolder: () => ({ data: { entries }, ...status, refetch: () => {} }),
+  useDriveFolder: (_: string, path: string) => ({ data: { entries: path === '/' ? entries : folderEntries.get(path) ?? [] }, ...status, refetch: () => {} }),
 }));
 const store = createFilesStore();
 const { createRoot } = await import('react-dom/client');
@@ -47,13 +49,14 @@ let root: ReturnType<typeof createRoot> | undefined;
 afterEach(async () => {
   await act(async () => root?.unmount());
   document.body.innerHTML = '';
+  folderEntries.clear();
   status = { isLoading: false, isError: false, isSuccess: true, isFetching: false };
   store.getState().goBackToBrowser();
 });
 function entry(name: string, type: DriveEntry['type']): DriveEntry {
   return { name, path: `/${name}`, type, size: 0, mtime: 0, access: 'manage' };
 }
-async function render(items: DriveEntry[], state = status, client = new QueryClient()) {
+async function render(items: DriveEntry[], state = status, client = new QueryClient(), currentDrive = drive, repo?: ComponentProps<typeof DriveFolderTree>['repo']) {
   status = state;
   entries = items;
   const host = document.createElement('div');
@@ -63,21 +66,20 @@ async function render(items: DriveEntry[], state = status, client = new QueryCli
     root?.render(
       <QueryClientProvider client={client}>
         <FilesStoreProvider store={store}>
-          <DriveFolderTree drive={drive} rootLabel="Test drive" path="/" onOpen={() => {}} />
+          <DriveFolderTree drive={currentDrive} path="/" onOpen={() => {}} repo={repo} />
         </FilesStoreProvider>
       </QueryClientProvider>,
     ),
   );
 }
-test('files-only directories render file children and retain their collapse control', async () => {
-  await render([entry('notes.txt', 'file')]);
+test('a folder containing only files retains its collapse control', async () => {
+  folderEntries.set('/Folder', [{ ...entry('notes.txt', 'file'), path: '/Folder/notes.txt' }]);
+  await render([entry('Folder', 'dir')]);
+  const toggle = document.querySelector<HTMLButtonElement>('button[aria-label="Open Folder"]');
+  await act(async () => toggle?.click());
   expect(document.querySelector('button[title="notes.txt"]')).not.toBeNull();
-  expect(document.querySelector('[role="treeitem"][aria-expanded="true"]')).not.toBeNull();
-  const collapse = document.querySelector<HTMLButtonElement>(
-    '[role="treeitem"][aria-expanded="true"] > div > button[aria-label]',
-  );
-  expect(collapse).not.toBeNull();
-  await act(async () => collapse?.click());
+  expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+  await act(async () => toggle?.click());
   expect(document.querySelector('button[title="notes.txt"]')).toBeNull();
 });
 test('mixed directories show folders before alphabetically ordered visible files', async () => {
@@ -88,14 +90,14 @@ test('mixed directories show folders before alphabetically ordered visible files
     entry('.hidden', 'file'),
   ]);
   const names = Array.from(
-    document.querySelectorAll('[role="tree"] > li > ul > li button[title]'),
+    document.querySelectorAll('nav button[title]'),
     (button) => button.getAttribute('title'),
   );
   expect(names).toEqual(['Folder', 'a.txt', 'z.txt']);
 });
 test('empty directories do not claim they can expand', async () => {
   await render([]);
-  expect(document.querySelector('[role="treeitem"][aria-expanded]')).toBeNull();
+  expect(document.querySelector('button[aria-expanded]')).toBeNull();
 });
 
 test('selecting a file opens the shared preview with its sibling file list', async () => {
@@ -108,25 +110,58 @@ test('selecting a file opens the shared preview with its sibling file list', asy
   expect(store.getState().view).toBe('viewer');
 });
 
-test('the top lists the drives a holder folder holds, never the holder', async () => {
-  const client = new QueryClient();
-  const person: DriveEntry = { name: 'Ana Lima', path: '/Users/ana', type: 'dir', size: 0, mtime: 0, access: 'manage' };
-  client.setQueryData(qk.drives.files('synthetic-drive', '/Users'), { entries: [person], access: 'manage' });
-  await render([entry('Company', 'dir'), entry('Users', 'dir')], status, client);
-  const names = [...document.querySelectorAll('[role="treeitem"] button[title]')].map((b) => b.getAttribute('title'));
-  expect(names).toContain('Company');
-  expect(names).toContain('Ana Lima');
-  expect(names).not.toContain('Users');
+test('Users groups people and disambiguates names without merging identities', async () => {
+  const person = entry('Sample Person', 'dir');
+  folderEntries.set('/Users', [
+    { ...person, path: '/Users/sample.a' },
+    { ...person, path: '/Users/sample.b' },
+  ]);
+  await render([entry('Company', 'dir'), entry('Users', 'dir')]);
+  const names = () => [...document.querySelectorAll('nav button[title]')].map((b) => b.getAttribute('title'));
+  expect(names()).toEqual(['Company', 'Users']);
+  const expand = document.querySelector<HTMLButtonElement>('button[aria-label="Open Users"]');
+  await act(async () => expand?.click());
+  expect(names()).toEqual(['Company', 'Users', 'Sample Person (sample.a)', 'Sample Person (sample.b)']);
 });
 
 for (const state of [
   { isLoading: true, isError: false, isSuccess: false, isFetching: true },
   { isLoading: false, isError: true, isSuccess: false, isFetching: false },
-  { isLoading: false, isError: false, isSuccess: true, isFetching: true },
 ]) {
-  test(`unknown or refreshing listings retain a folder chevron: ${JSON.stringify(state)}`, async () => {
+  test(`unknown root does not hide navigation: ${JSON.stringify(state)}`, async () => {
     await render([], state);
-    expect(document.querySelector('[role="treeitem"][aria-expanded="true"]')).not.toBeNull();
-    expect(document.querySelector('[role="treeitem"] > div > button[aria-label]')).not.toBeNull();
+    expect(document.querySelector('nav')?.textContent).toContain('All files');
   });
 }
+
+test('members see one navigation without a separate share shelf or unrelated folders', async () => {
+  const client = new QueryClient();
+  const person = { ...entry('Sample Person', 'dir'), path: '/Users/sample', access: 'write' as const };
+  client.setQueryData(qk.drives.files(drive.driveId, '/Users'), { entries: [person], access: 'none' });
+  await render([entry('Users', 'dir'), entry('Marketing', 'dir')], status, client, {
+    ...drive, personalFolder: person.path, access: 'none', sharedWithMe: [{ path: '/Marketing', access: 'read' }],
+  });
+  const nav = document.querySelector('nav');
+  expect(nav?.textContent).toContain('My files');
+  expect(nav?.textContent).toContain('Users');
+  expect(nav?.textContent).not.toContain('Company');
+  expect(nav?.textContent).not.toContain('Repo');
+  expect(nav?.querySelectorAll('button[title="Marketing"]')).toHaveLength(1);
+});
+
+
+test('Repo is an optional source in the same navigation and opens independently', async () => {
+  const onOpen = mock(() => {});
+  await render([entry('Marketing', 'dir')], status, new QueryClient(), drive, { active: true, onOpen });
+  const row = Array.from(document.querySelectorAll('nav button')).find((button) => button.textContent === 'Repo');
+  expect(row?.getAttribute('aria-current')).toBe('location');
+  if (!(row instanceof window.HTMLButtonElement)) throw new Error('Missing Repo button');
+  await act(async () => row.click());
+  expect(onOpen).toHaveBeenCalledTimes(1);
+});
+
+test('a private channel folder shows its name once, beside the channel glyph', async () => {
+  await render([{ ...entry('#synthetic-channel', 'dir'), path: '/Channels/synthetic-id' }]);
+  const names = [...document.querySelectorAll('nav button[title]')].map((b) => b.getAttribute('title'));
+  expect(names).toEqual(['synthetic-channel']);
+});

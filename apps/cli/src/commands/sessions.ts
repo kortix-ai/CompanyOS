@@ -69,6 +69,7 @@ import {
 import { runSessionsQueue, wireMessageId } from './sessions-queue.ts';
 import { runSessionsUsage } from './sessions-usage.ts';
 import { runSessionsNetwork } from './sessions-network.ts';
+import { runSessionsResize } from './sessions-resize.ts';
 import { runSessionsAttachments } from './sessions-attachments.ts';
 import { sessionListQuery, startedByLabel, takeSessionListFlags, type SessionListFlags } from './sessions-list.ts';
 import { runSessionsListState } from './sessions-pin.ts';
@@ -272,6 +273,11 @@ Subcommands:
                                     --status only reports whether the session
                                     is behind, changing nothing. --json.
   restart <session-id>              Restart (re-provision) a session.
+  resize [<session-id>]             Give a session's computer another size:
+                                    --cpu <n>, --memory <gb>, --disk <gb>.
+                                    A running computer restarts at it;
+                                    /workspace is kept. Without an id it
+                                    resizes $KORTIX_SESSION_ID. --json.
   stop <session-id>                 Pause a session — the sandbox stops in
                                     place, disk kept. --json.
   start <session-id>                Wake a session (provision or resume) and
@@ -410,6 +416,9 @@ export async function runSessions(argv: string[]): Promise<number> {
   }
   if (sub === 'stop' || sub === 'pause') {
     return runSessionsStop(argv.slice(1));
+  }
+  if (sub === 'resize') {
+    return runSessionsResize(argv.slice(1));
   }
   if (sub === 'start' || sub === 'wake') {
     return runSessionsStart(argv.slice(1));

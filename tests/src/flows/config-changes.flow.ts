@@ -900,3 +900,163 @@ flow(
     }
   },
 );
+
+// ─── CFGV-10: path_access on moves every agent into its own file ─────────────
+
+const AGENT_CONFIG = "/v1/workspaces/:projectId/agents/:agentName/config";
+const DETAIL = "/v1/workspaces/:projectId/detail";
+
+/** Two agents whose prompts live in `.md` files, one under `agents/` and one elsewhere. */
+const SPLIT_START: Record<string, string> = {
+  "kortix.yaml": [
+    "# The workspace's own comment stays.",
+    "project:",
+    "  name: example-org-split",
+    "default_agent: alpha",
+    "agents:",
+    "  alpha:",
+    "    description: Answers questions.",
+    "    prompt_file: agents/alpha.md",
+    '    tools: "*"',
+    "    kortix_permissions: all",
+    "  beta:",
+    "    description: Writes notes.",
+    "    prompt_file: prompts/beta.md",
+    '    tools: "*"',
+    "    kortix_permissions: [project.read, project.file.read]",
+    "",
+  ].join("\n"),
+  "agents/alpha.md": "You are alpha.\n\nAnswer in one line.\n",
+  "prompts/beta.md": "You are beta.\nKeep notes short.\n",
+};
+
+/** An agent config read without `block.file`, the prompt file it names: the split moves the prompt inline and nothing else. */
+const withoutPromptFile = (read: Record<string, unknown>): string => {
+  const block = { ...(read.block as Record<string, unknown>) };
+  delete block.file;
+  return JSON.stringify({ ...read, block });
+};
+
+flow(
+  "CFGV-10",
+  {
+    domain: "config-versions",
+    requires: ["database", "configVolume"],
+    timeoutMs: 180_000,
+    routes: [...CONFIG_ROUTES, `GET ${AGENT_CONFIG}`, `PUT ${AGENT_CONFIG}`, `GET ${DETAIL}`],
+  },
+  async (ctx) => {
+    const { project, world } = await openWorld(ctx);
+    const w = new ConfigWorld(ctx, world, project.id, "", {});
+    const owner = w.owner;
+    const operator = asPlatformAdmin(ctx);
+    const agentConfig = async (agentName: string) => {
+      const r = await owner.get(AGENT_CONFIG, { params: { projectId: project.id, agentName }, timeoutMs: 60_000 });
+      r.status(200);
+      return r.json<Record<string, unknown>>();
+    };
+    try {
+      await ctx.step("the config (kortix.yaml with alpha and beta, agents/alpha.md, prompts/beta.md) is committed to main", async () => {
+        await world.commitToMain(SPLIT_START, "ke2e: two agents with prompt files");
+      });
+
+      await ctx.step("path_access on while config_volume is off → 409 feature_requires_flag naming config_volume; the flag reads off", async () => {
+        (await operator.put(FEATURES, { feature: "path_access", enabled: true }, { params: { id: project.id } }))
+          .status(409)
+          .body()
+          .has("$.code", "feature_requires_flag")
+          .has("$.requires", "config_volume");
+      });
+
+      let imported = "";
+      await ctx.step("the operator imports the config into a config volume → 200 imported, then turns config_volume on → 200", async () => {
+        const r = await operator.post(IMPORT, undefined, { params: { id: project.id } });
+        r.status(200).body().has("$.status", "imported");
+        imported = r.json<{ version_id: string }>().version_id;
+        await setFeatureAsOperator(ctx, project.id, "config_volume", true);
+        check((await w.head()).id === imported, "the head is the import", await w.head());
+      });
+
+      const before: Record<string, unknown> = {};
+      await ctx.step("OWNER reads alpha's and beta's config → 200 each, the prompt text of its .md file", async () => {
+        for (const name of ["alpha", "beta"]) before[name] = await agentConfig(name);
+        const prompt = (name: string) => ((before[name] as { block: { behavior: { prompt?: string } } }).block.behavior.prompt ?? "").trim();
+        check(prompt("alpha") === "You are alpha.\n\nAnswer in one line.", "alpha's prompt", prompt("alpha"));
+        check(prompt("beta") === "You are beta.\nKeep notes short.", "beta's prompt", prompt("beta"));
+      });
+
+      let split = "";
+      await ctx.step("the operator turns path_access on → 200: one new version on the import, author system, message `Move each agent into its own file`", async () => {
+        (await operator.put(FEATURES, { feature: "path_access", enabled: true }, { params: { id: project.id } })).status(200).body().has("$.enabled", true);
+        const head = await w.head();
+        check(head.parent_id === imported, "the split's parent is the import", head);
+        check(head.author.kind === "system", "the author is Kortix", head.author);
+        check(head.message === "Move each agent into its own file", "the message", head.message);
+        split = head.id;
+      });
+
+      await ctx.step("the split's diff: agents/alpha.yaml and agents/beta.yaml added, kortix.yaml changed, agents/alpha.md and prompts/beta.md removed", async () => {
+        const detail = await w.detail(split);
+        const got = detail.diff.map((d) => `${d.path} ${d.status}`).sort();
+        const want = ["agents/alpha.md removed", "agents/alpha.yaml added", "agents/beta.yaml added", "kortix.yaml changed", "prompts/beta.md removed"];
+        check(JSON.stringify(got) === JSON.stringify(want), `the diff is ${want.join(", ")}`, got);
+      });
+
+      await ctx.step("agents/alpha.yaml holds alpha with its prompt inline as a literal block; kortix.yaml keeps its comment and default_agent, imports agents/, and declares no agent", async () => {
+        const alpha = (await w.content("agents/alpha.yaml")) ?? "";
+        check(alpha.startsWith("agents:\n  alpha:\n"), "agents/alpha.yaml declares alpha", alpha);
+        check(alpha.includes("prompt: |") && alpha.includes("      You are alpha.\n") && alpha.includes("      Answer in one line.\n"), "the prompt is a literal block", alpha);
+        check(!alpha.includes("prompt_file") && alpha.includes("kortix_permissions: all"), "no prompt_file, the permissions kept", alpha);
+        const beta = (await w.content("agents/beta.yaml")) ?? "";
+        check(beta.startsWith("agents:\n  beta:\n") && beta.includes("      You are beta.\n") && !beta.includes("prompt_file"), "agents/beta.yaml declares beta, prompt inline", beta);
+        const root = (await w.content("kortix.yaml")) ?? "";
+        check(root.includes("# The workspace's own comment stays.") && root.includes("default_agent: alpha"), "the root keeps its comment and default_agent", root);
+        check(/^imports:\n {2}- agents\/$/m.test(root) && !/^agents:/m.test(root), "the root imports agents/ and declares no agent", root);
+        check((await w.content("agents/alpha.md")) === null && (await w.content("prompts/beta.md")) === null, "the old prompt files are gone", null);
+      });
+
+      await ctx.step("OWNER reads alpha's and beta's config again → the same answer as before the split, but `block.file` (the prompt file) is gone", async () => {
+        for (const [name, file] of [["alpha", "agents/alpha.md"], ["beta", "prompts/beta.md"]] as const) {
+          const after = await agentConfig(name);
+          check((before[name] as { block: { file?: string } }).block.file === file, `${name}'s config named ${file} before`, before[name]);
+          check((after as { block: { file?: string } }).block.file === undefined, `${name}'s config names no prompt file after`, after);
+          const a = withoutPromptFile(before[name] as Record<string, unknown>);
+          const b = withoutPromptFile(after);
+          check(a === b, `${name}'s config reads the same`, { before: a, after: b });
+        }
+      });
+
+      await ctx.step("GET /detail lists alpha and beta with their own file as the source: agents/alpha.yaml#agents.alpha, agents/beta.yaml#agents.beta", async () => {
+        const r = await owner.get(DETAIL, { params: { projectId: project.id }, timeoutMs: 60_000 });
+        r.status(200);
+        const agents = (r.json<{ config?: { agents?: Array<{ name: string; path: string }> } }>().config?.agents ?? []).map((a) => `${a.name} ${a.path}`).sort();
+        check(JSON.stringify(agents) === JSON.stringify(["alpha agents/alpha.yaml#agents.alpha", "beta agents/beta.yaml#agents.beta"]), "each agent's source is its own file", agents);
+      });
+
+      await ctx.step("path_access off then on again → 200 each; no version is saved", async () => {
+        await setFeatureAsOperator(ctx, project.id, "path_access", null);
+        await setFeatureAsOperator(ctx, project.id, "path_access", true);
+        await w.unchanged(split);
+      });
+
+      await ctx.step("OWNER creates agent delta with a prompt → 200: one version whose only path is agents/delta.yaml, prompt inline; kortix.yaml unchanged", async () => {
+        const rootBefore = await w.content("kortix.yaml");
+        (
+          await owner.put(
+            AGENT_CONFIG,
+            { behavior: { description: "Drafts replies.", prompt: "You are delta.\nDraft one reply.\n" } },
+            { params: { projectId: project.id, agentName: "delta" }, timeoutMs: 60_000 },
+          )
+        ).status(200);
+        const head = await w.head();
+        check(head.parent_id === split && JSON.stringify(head.paths) === '["agents/delta.yaml"]', "one version with agents/delta.yaml", head);
+        const delta = (await w.content("agents/delta.yaml")) ?? "";
+        check(delta.startsWith("agents:\n  delta:\n") && delta.includes("prompt: |") && delta.includes("      You are delta.\n"), "agents/delta.yaml holds delta, prompt inline", delta);
+        check((await w.content("kortix.yaml")) === rootBefore, "kortix.yaml unchanged", await w.content("kortix.yaml"));
+      });
+    } finally {
+      await setFeatureAsOperator(ctx, project.id, "path_access", null).catch(() => undefined);
+      await w.close();
+    }
+  },
+);

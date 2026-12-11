@@ -76,8 +76,12 @@ flow(
   async (ctx) => {
     const team = await ctx.fixtures.team();
     const project = await team.project();
+    // A managed-Git project for the read-only-folder step: its starter agents give a member read access to a folder.
+    // Created before the member joins the account, so the member reaches it as well.
+    const folderProject = ctx.env.capabilities.managedGit ? await team.project({ managedGit: true }) : null;
     const member = await team.addMember('member');
     await team.grantProjectRole(project.id, member.userId!, 'user');
+    if (folderProject) await team.grantProjectRole(folderProject.id, member.userId!, 'user');
     const owner = ctx.client.as(ctx.P.OWNER);
     const asMember = ctx.client.as(member);
     const p = { projectId: project.id };
@@ -246,38 +250,44 @@ flow(
       // Write through the share only: can_edit_files false (the web hides Ask Kortix: a session writes only what Files lets it).
       if (!a.can_edit || a.can_edit_files !== false || a.can_manage) throw new Error(JSON.stringify({ can_edit: a.can_edit, can_edit_files: a.can_edit_files, can_manage: a.can_manage }));
       // Past the edit gate without a new version (the versions step below counts them): a stale base → 409, not 403.
-      (await asMember.put(ONE, { base_version: 'stale-version', files: { 'index.md': { content: 'edited by the member' } } }, one())).status(409).body().has('$.code', 'version_conflict');
+      // A real version of another file: storage refuses a malformed one with 400 before the If-Match check.
+      const stale = (await owner.get(ONE, one(page))).status(200).json<Detail>().entry_version;
+      (await asMember.put(ONE, { base_version: stale, files: { 'index.md': { content: 'edited by the member' } } }, one())).status(409).body().has('$.code', 'version_conflict');
       (await asMember.patch(ONE, { edit_user_ids: [member.userId] }, one())).status(403).body().has('$.code', 'artifact_read_only');
       (await owner.patch(ONE, { edit_user_ids: [] }, one())).status(200);
       if ((await asMember.get(ONE, one())).status(200).json<Detail>().can_edit) throw new Error('can_edit after the edit right was removed');
       (await asMember.put(ONE, { files: { 'index.md': { content: 'x' } } }, one())).status(403).body().has('$.code', 'artifact_read_only');
     });
 
-    await ctx.step("a member who can only read a folder in Files shares it: naming themselves an editor → 400 self_edit_grant, naming OWNER → 403 edit_grant_needs_files_write; the artifact stays read-only for them", async () => {
-      const driveId = (await owner.get('/v1/drives', { query: p })).status(200).json<{ drives: { driveId: string }[] }>().drives[0]!.driveId;
-      const files = (path: string) => ({ params: { driveId }, query: { path } });
-      const folder = '/Finance';
-      (await owner.put('/v1/drives/:driveId/files/content', '<!doctype html><title>Plan</title><p>Plan</p>', { ...files(`${folder}/plan/index.html`), raw: true })).status([200, 201]);
-      // Read access to /Finance through an agent the member may use (the Files rule for a shared folder).
-      const catalog = (await owner.get('/v1/workspaces/:projectId/resource-grants', { params: p })).status(200);
-      const agent = catalog.json<{ resources: { agents: Array<{ id: string }> } }>().resources.agents.map((x) => x.id).find((x) => x !== 'mykortix' && x !== 'meta');
-      if (!agent) throw new Error(`no agent to grant: ${catalog.text().slice(0, 400)}`);
-      (await owner.put('/v1/drives/:driveId/access', { path: folder, principalType: 'agent', principalId: agent, level: 'read' }, { params: { driveId } })).status(200);
-      (await owner.post('/v1/workspaces/:projectId/resource-grants', { resource_type: 'agent', resource_id: agent, principal_type: 'member', principal_id: member.userId }, { params: p })).status(201);
-      // Access caches per API process for up to 15 s: read until the member reads the folder.
-      const deadline = Date.now() + 45_000;
-      for (let streak = 0; streak < 6; ) {
-        if (Date.now() > deadline) throw new Error(`member never read ${folder}`);
-        const r = await asMember.get('/v1/drives/:driveId/files', files(folder));
-        streak = r.statusCode === 200 && r.json<{ access?: string }>().access === 'read' ? streak + 1 : 0;
-        if (streak === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+    await ctx.step("a member who reads a folder in Files only through an agent cannot share it (404 not_found): an artifact follows the person's own Files access, so no edit grant starts from read-only access (the grant rule is unit-tested in share-edit.test.ts)", async () => {
+      const fp = folderProject;
+      if (!fp) throw new Error('ART-1 needs managed Git for the read-only-folder step');
+      const q = { projectId: fp.id };
+      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'artifact_feature_flag', enabled: true }, { params: q })).status(200);
+      const driveId = (await owner.get('/v1/drives', { query: q })).status(200).json<{ drives: { driveId: string }[] }>().drives[0]!.driveId;
+      const folderVolume = `kd-${driveId.replace(/-/g, '').slice(0, 20)}`;
+      try {
+        const files = (path: string) => ({ params: { driveId }, query: { path } });
+        const folder = '/Finance';
+        (await owner.put('/v1/drives/:driveId/files/content', '<!doctype html><title>Plan</title><p>Plan</p>', { ...files(`${folder}/plan/index.html`), raw: true })).status([200, 201]);
+        // Read access to /Finance through an agent the member may use (the Files rule for a shared folder).
+        const catalog = (await owner.get('/v1/workspaces/:projectId/resource-grants', { params: q })).status(200);
+        const agent = catalog.json<{ resources: { agents: Array<{ id: string }> } }>().resources.agents.map((x) => x.id).find((x) => x !== 'mykortix' && x !== 'meta');
+        if (!agent) throw new Error(`no agent to grant: ${catalog.text().slice(0, 400)}`);
+        (await owner.put('/v1/drives/:driveId/access', { path: folder, principalType: 'agent', principalId: agent, level: 'read' }, { params: { driveId } })).status(200);
+        (await owner.post('/v1/workspaces/:projectId/resource-grants', { resource_type: 'agent', resource_id: agent, principal_type: 'member', principal_id: member.userId }, { params: q })).status(201);
+        // Access caches per API process for up to 15 s: read until the member reads the folder.
+        const deadline = Date.now() + 45_000;
+        for (let streak = 0; streak < 6; ) {
+          if (Date.now() > deadline) throw new Error(`member never read ${folder}`);
+          const r = await asMember.get('/v1/drives/:driveId/files', files(folder));
+          streak = r.statusCode === 200 && r.json<{ access?: string }>().access === 'read' ? streak + 1 : 0;
+          if (streak === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        (await asMember.post(SHARE, { path: `${folder}/plan` }, { params: q })).status(404).body().has('$.code', 'not_found');
+      } finally {
+        if (!storageDisabled) await provider('DELETE', `/v1/volumes/${folderVolume}?missing_ok=true`);
       }
-      const shared = (await asMember.post(SHARE, { path: `${folder}/plan` }, { params: p })).status(201).json<Detail>().artifact_id;
-      (await asMember.patch(ONE, { shared_with_user_ids: [member.userId], edit_user_ids: [member.userId] }, one(shared))).status(400).body().has('$.code', 'self_edit_grant');
-      (await asMember.patch(ONE, { shared_with_user_ids: [ctx.P.OWNER.userId], edit_user_ids: [ctx.P.OWNER.userId] }, one(shared))).status(403).body().has('$.code', 'edit_grant_needs_files_write');
-      const d = (await asMember.get(ONE, one(shared))).status(200).json<Detail & { edit_user_ids: string[] }>();
-      if (d.can_edit || d.edit_user_ids.length) throw new Error(JSON.stringify({ can_edit: d.can_edit, edit_user_ids: d.edit_user_ids }));
-      (await asMember.put(ONE, { files: { 'index.html': { content: 'x' } } }, one(shared))).status(403).body().has('$.code', 'artifact_read_only');
     });
 
     await ctx.step("visibility project: every member lists it; the member cannot share a path in OWNER's folder (404)", async () => {

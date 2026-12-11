@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import { act, create } from 'react-test-renderer';
 import { NextIntlClientProvider } from '@/i18n/use-translations';
 import messages from '../../../../../translations/en.json';
+import { inputOtpMock } from '@/test-utils/input-otp-mock';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 Object.defineProperty(globalThis, 'window', {
@@ -80,6 +81,7 @@ mock.module('@/lib/env-config', () => ({
 }));
 const uiToastMock = () => ({ errorToast: () => {} });
 mock.module('@kortix/ui/toast', uiToastMock);
+mock.module('@kortix/ui/input-otp', inputOtpMock);
 const { default: AuthPage } = await import('./page');
 
 
@@ -95,9 +97,9 @@ test('email code verifies the sent address on the server, adopts the public sess
   try {
     await act(async () => tree.root.findByProps({ autoComplete: 'email' }).props.onChange({ target: { value: 'synthetic@example.test' } }));
     await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
-    const digits = tree.root.findAllByType('input').filter(n => n.props.inputMode === 'numeric');
-    expect(digits).toHaveLength(6);
-    await act(async () => digits[0].props.onChange({ target: { value: '123456' } }));
+    const code = tree.root.findAllByType('input').filter(n => n.props.inputMode === 'numeric');
+    expect(code).toHaveLength(1);
+    await act(async () => code[0].props.onChange({ target: { value: '123456' } }));
     await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
     expect(calls[0]).toEqual({ email: 'synthetic@example.test', token: '123456', mobileCallbackState: null });
     expect(adopted[0]).toEqual(SESSION);
@@ -115,7 +117,7 @@ test('the sixth digit verifies the code without a submit', async () => {
     const digits = () => tree.root.findAllByType('input').filter(n => n.props.inputMode === 'numeric');
     await act(async () => digits()[0].props.onChange({ target: { value: '12345' } }));
     expect(calls).toHaveLength(0);
-    await act(async () => digits()[5].props.onChange({ target: { value: '6' } }));
+    await act(async () => digits()[0].props.onChange({ target: { value: '123456' } }));
     expect(calls[0]).toEqual({ email: 'synthetic@example.test', token: '123456', mobileCallbackState: null });
     expect(calls.filter((c) => (c as { token?: string }).token)).toHaveLength(1);
     expect(destination).toBe('/workspaces/start');
@@ -129,9 +131,9 @@ test(`${mode} code failure stays on the form with safe copy and permits retry`, 
   try {
     await act(async () => tree.root.findByProps({ autoComplete: 'email' }).props.onChange({ target: { value: 'synthetic@example.test' } }));
     await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
-    const digits = tree.root.findAllByType('input').filter(n => n.props.inputMode === 'numeric');
-    expect(digits).toHaveLength(6);
-    await act(async () => digits[0].props.onChange({ target: { value: '123456' } }));
+    const code = tree.root.findAllByType('input').filter(n => n.props.inputMode === 'numeric');
+    expect(code).toHaveLength(1);
+    await act(async () => code[0].props.onChange({ target: { value: '123456' } }));
     await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
     expect(JSON.stringify(tree.toJSON())).toContain(mode === 'network' ? 'The request could not be sent' : 'Invalid or expired code');
     expect(JSON.stringify(tree.toJSON())).not.toContain('private upstream detail');
@@ -168,7 +170,7 @@ for (const target of ['/workspaces/existing', '/invites/synthetic', '/workspaces
       await act(async () => digits()[0].props.onChange({ target: { value: '01234' } }));
       await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
       expect(calls).toHaveLength(0);
-      await act(async () => digits()[5].props.onChange({ target: { value: '5' } }));
+      await act(async () => digits()[0].props.onChange({ target: { value: '012345' } }));
       await act(async () => tree.root.findByType('form').props.onSubmit({ preventDefault() {} }));
       expect(calls[0]).toEqual({ email: 'synthetic@example.test', token: '012345', mobileCallbackState: null });
       expect(destination).toBe(target);

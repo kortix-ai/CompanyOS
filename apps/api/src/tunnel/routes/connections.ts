@@ -67,7 +67,7 @@ const SAFE_CONNECTION_COLUMNS = {
   updatedAt: tunnelConnections.updatedAt,
 };
 
-function serializeConnection(conn: Omit<typeof tunnelConnections.$inferSelect, 'setupTokenHash'>) {
+function serializeConnection(conn: Omit<typeof tunnelConnections.$inferSelect, 'setupTokenHash' | 'setupTokenLastUsedAt'>) {
   const isLive = isTunnelConnectionLive(conn);
   return {
     ...conn,
@@ -294,7 +294,7 @@ export function createConnectionsRouter() {
 
       const [rotated] = await db
         .update(tunnelConnections)
-        .set({ setupTokenHash: newTokenHash, updatedAt: new Date() })
+        .set({ setupTokenHash: newTokenHash, setupTokenLastUsedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(tunnelConnections.tunnelId, tunnelId), ownerClause))
         .returning({ tunnelId: tunnelConnections.tunnelId });
       if (!rotated) return c.json({ error: 'Tunnel connection not found' }, 404);

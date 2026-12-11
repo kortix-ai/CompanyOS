@@ -1,6 +1,7 @@
 import { config, KNOWN_PROVIDERS } from '../../config';
 import type { ProviderName, SandboxProvider } from './contract';
 import { PlatinumProvider } from './platinum';
+import { ManagedPiProvider } from './managed-pi/provider';
 
 export * from './contract';
 
@@ -11,7 +12,7 @@ const providers = new Map<ProviderName, SandboxProvider>();
  * `e2b`) to a live provider name. A row on a removed provider returns false.
  */
 export function isProviderName(name: string): name is ProviderName {
-  return (KNOWN_PROVIDERS as readonly string[]).includes(name);
+  return name === 'managed_pi' || (KNOWN_PROVIDERS as readonly string[]).includes(name);
 }
 
 export function getProvider(name: ProviderName): SandboxProvider {
@@ -26,6 +27,12 @@ export function getProvider(name: ProviderName): SandboxProvider {
         throw new Error('Platinum provider requires PLATINUM_API_KEY to be set.');
       }
       provider = new PlatinumProvider();
+      break;
+    case 'managed_pi':
+      if (!config.isManagedPiAvailable()) {
+        throw new Error('Managed PI is off here: it needs a Platinum key (MANAGED_PI_API_KEY or PLATINUM_API_KEY) and KORTIX_MANAGED_PI not off.');
+      }
+      provider = new ManagedPiProvider();
       break;
     default: {
       const exhaustive: never = name;

@@ -225,7 +225,11 @@ export async function restartSession(
   input: RestartSessionInput,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   const { session, sessionId } = input;
-  const allowedProviders = config.ALLOWED_SANDBOX_PROVIDERS as readonly string[];
+  // A Managed PI session (flag `managed_pi`) restarts on Managed PI while it can run here.
+  const allowedProviders = [
+    ...(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]),
+    ...(config.isManagedPiAvailable() ? ['managed_pi'] : []),
+  ] as readonly string[];
   // A session on a provider this deployment no longer runs (Daytona, E2B)
   // restarts on a fresh box on the default provider, as its open does
   // (`allocateRuntimeOnOpen`).

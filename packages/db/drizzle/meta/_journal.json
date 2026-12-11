@@ -2199,6 +2199,13 @@
       "when": 1797008126968,
       "tag": "20261211165526_tunnel_setup_token_last_used",
       "breakpoints": true
+    },
+    {
+      "idx": 314,
+      "version": "7",
+      "when": 1797027410758,
+      "tag": "20261211221650_sandbox_provider_add_managed_pi",
+      "breakpoints": true
     }
   ]
 }

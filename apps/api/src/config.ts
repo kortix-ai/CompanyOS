@@ -49,7 +49,10 @@ process.env.GIT_NO_LAZY_FETCH = '1';
 // Platinum is the only sandbox provider. Daytona (removed 2026-12) and E2B
 // (removed 2026-10) remain in the DB enum only so old rows stay readable; a
 // session on either opens on a fresh Platinum box (`allocateRuntimeOnOpen`).
-export type SandboxProviderName = 'platinum';
+// `managed_pi` is not a box: the session's runtime is a Platinum Managed PI
+// session (flag `managed_pi`). It is never picked by the balancer or listed
+// in ALLOWED_SANDBOX_PROVIDERS; session-create chooses it for a flagged project.
+export type SandboxProviderName = 'platinum' | 'managed_pi';
 type InternalKortixEnv = 'dev' | 'staging' | 'prod' | 'preview';
 
 // ─── Zod Helpers ────────────────────────────────────────────────────────────
@@ -964,8 +967,11 @@ const envSchema = z.object({
   // Managed PI (flag `managed_pi`): sessions on Platinum's /v1/agents and
   // /v1/sessions instead of kortixd. `off` is the kill switch: the flag then
   // resolves off for every project. Unset or `on` leaves it to each project
-  // (default off). It uses PLATINUM_API_URL and PLATINUM_API_KEY.
+  // (default off). It uses PLATINUM_API_URL and PLATINUM_API_KEY unless the
+  // two overrides below name another Platinum (a local control plane in dev).
   KORTIX_MANAGED_PI: optStr,
+  MANAGED_PI_API_URL: optStr,
+  MANAGED_PI_API_KEY: optStr,
   // Local development switch. `local` points the provider at a Platinum
   // control plane on this machine (PLATINUM_API_URL_LOCAL / _KEY_LOCAL);
   // unset or `prod` keeps PLATINUM_API_URL / PLATINUM_API_KEY above.
@@ -1255,7 +1261,9 @@ type EnvIssue = { var: string; message: string; level: 'error' | 'warn' };
 // ALLOWED_SANDBOX_PROVIDERS — adding a new provider is a one-place change
 // here plus a case in `getProvider()` in platform/providers/index.ts.
 // `daytona` and `e2b` are not listed: both were removed, so an entry is ignored.
-export const KNOWN_PROVIDERS: readonly SandboxProviderName[] = ['platinum'] as const;
+// `managed_pi` is not listed: it builds no templates and is never in
+// ALLOWED_SANDBOX_PROVIDERS; providers/index.ts `isProviderName` accepts it.
+export const KNOWN_PROVIDERS: readonly Exclude<SandboxProviderName, 'managed_pi'>[] = ['platinum'] as const;
 
 /**
  * Providers this API once ran. A deployment whose secrets still name one
@@ -1286,6 +1294,9 @@ export function parseAllowedProviders(
     .filter(Boolean);
   const valid: SandboxProviderName[] = [];
   for (const n of names) {
+    // Managed PI is chosen per project (flag `managed_pi`), never by the list
+    // or the balancer: a session on it has no box to fail over from. Ignored here.
+    if (n === 'managed_pi') continue;
     if ((KNOWN_PROVIDERS as readonly string[]).includes(n)) {
       const known = n as SandboxProviderName;
       if (!valid.includes(known)) valid.push(known);
@@ -1848,6 +1859,8 @@ export const config = {
   PLATINUM_TEMPLATE_QUOTA: env.PLATINUM_TEMPLATE_QUOTA,
   PLATINUM_WEBHOOK_SECRET: env.PLATINUM_WEBHOOK_SECRET,
   KORTIX_MANAGED_PI: env.KORTIX_MANAGED_PI,
+  MANAGED_PI_API_URL: env.MANAGED_PI_API_URL,
+  MANAGED_PI_API_KEY: env.MANAGED_PI_API_KEY,
   // ─── Sandbox Provisioning (Platform) ──────────────────────────────────────
   KORTIX_URL: env.KORTIX_URL,
   ARTIFACT_CONTENT_URL: env.ARTIFACT_CONTENT_URL.replace(/\/+$/, ''),
@@ -2008,6 +2021,8 @@ export const config = {
   // ─── Helper Methods ────────────────────────────────────────────────────────
 
   isProviderEnabled(name: SandboxProviderName): boolean {
+    // Managed PI is chosen per project (flag `managed_pi`), never from the list.
+    if (name === 'managed_pi') return this.isManagedPiAvailable();
     if (!this.ALLOWED_SANDBOX_PROVIDERS.includes(name)) return false;
     switch (name) {
       case 'platinum':
@@ -2027,6 +2042,12 @@ export const config = {
    */
   getDefaultProvider(): SandboxProviderName {
     return this.ALLOWED_SANDBOX_PROVIDERS[0] ?? 'platinum';
+  },
+
+  /** Managed PI can run here: a Platinum key to call it with, and the kill switch not off. */
+  isManagedPiAvailable(): boolean {
+    if ((this.KORTIX_MANAGED_PI ?? '').trim().toLowerCase() === 'off') return false;
+    return !!(this.MANAGED_PI_API_KEY || this.PLATINUM_API_KEY) && !!(this.MANAGED_PI_API_URL || this.PLATINUM_API_URL);
   },
 
   isPlatinumEnabled(): boolean {

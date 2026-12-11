@@ -68,7 +68,8 @@ export function canvasOutline(doc: CanvasDoc, opts: { page?: string | null; now?
       lines.push('', 'Tasks:');
       for (const id of tasks) {
         const n = doc.notes[id]!;
-        const owner = n.owner ? ` ${claimLive(n, now) ? 'claimed by' : 'was'} ${n.owner}${leaseLeft(n, now)}` : ' unclaimed';
+        // An owner with no lease is an assignment (a person's work); with a lease, a claim.
+        const owner = !n.owner ? ' unclaimed' : !n.lease_until && n.status !== 'doing' ? ` assigned to ${n.owner}` : ` ${claimLive(n, now) ? 'claimed by' : 'was'} ${n.owner}${leaseLeft(n, now)}`;
         lines.push(`- ${id} [${n.status ?? 'todo'}]${owner} @${round(n.x)},${round(n.y)} "${short(n.text)}"${n.due ? ` due ${n.due}` : ''}${n.link ? ` → ${n.link}` : ''}`);
       }
     }

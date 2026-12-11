@@ -647,7 +647,7 @@ export function CanvasStage({
                 data-live={live === id || designing === id ? '' : undefined}
                 style={{ left: board.x, top: board.y, width: board.w, height: board.h, borderRadius: board.radius ?? 0 }}
               >
-                <div className="cv-name" style={{ transform: `scale(${Math.min(4, 1 / z)})`, maxWidth: board.w / Math.min(4, 1 / z) }}>
+                <div className="cv-name" style={{ transform: `scale(${Math.min(2.5, 1 / z)})`, maxWidth: board.w / Math.min(2.5, 1 / z) }}>
                   {board.is_interactive ? <span className="cv-play" /> : null}
                   <b>{board.title ?? id.replace(/\.html$/, '')}</b>
                 </div>

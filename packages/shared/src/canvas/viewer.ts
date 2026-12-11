@@ -49,7 +49,7 @@ const SCRIPT = `
 (()=>{const root=document.querySelector('.kx-canvas'),world=root.querySelector('.cv-world'),thumb=root.dataset.thumb==='1';
 const pages=JSON.parse(root.dataset.pages||'[]');let page=pages[0]?pages[0].id:'';
 let cam={x:0,y:0,z:1};const apply=()=>{world.style.transform='translate('+cam.x+'px,'+cam.y+'px) scale('+cam.z+')';
-root.querySelectorAll('.cv-name').forEach(n=>{const s=Math.min(4,1/cam.z);n.style.transform='scale('+s+')';n.style.maxWidth=(n.parentElement.offsetWidth/s)+'px'});const z=root.querySelector('[data-zoom]');if(z)z.textContent=Math.round(cam.z*100)+'%';};
+root.querySelectorAll('.cv-name').forEach(n=>{const s=Math.min(2.5,1/cam.z);n.style.transform='scale('+s+')';n.style.maxWidth=(n.parentElement.offsetWidth/s)+'px'});const z=root.querySelector('[data-zoom]');if(z)z.textContent=Math.round(cam.z*100)+'%';};
 const visible=el=>(el.dataset.page||'')===(page||'')||(!el.dataset.page&&!page);
 function showPage(){world.querySelectorAll('[data-page]').forEach(el=>{el.style.display=visible(el)?'':'none'});
 world.querySelectorAll('.cv-board').forEach(b=>{const f=b.querySelector('iframe');if(visible(b)&&!f.src)f.src=f.dataset.src});
@@ -79,6 +79,7 @@ const sel=root.querySelector('select');if(sel)sel.addEventListener('change',()=>
 const UI_CSS = `
 .cv-ui{position:absolute;display:flex;align-items:center;gap:2px;padding:4px;background:var(--cv-card);border-radius:10px;box-shadow:0 0 0 1px var(--cv-line),0 4px 12px -4px rgba(0,0,0,.15);font-size:12px;z-index:2}
 .cv-ui button,.cv-ui select{all:unset;cursor:pointer;height:26px;min-width:26px;padding:0 6px;border-radius:6px;text-align:center;color:var(--cv-ink);box-sizing:border-box}
+.cv-ui select{padding:0 26px 0 8px;font-weight:500}
 .cv-ui button:hover{background:color-mix(in oklab,var(--cv-muted) 14%,transparent)}
 .cv-ui [data-zoom]{min-width:44px;text-align:center;color:var(--cv-muted);font-variant-numeric:tabular-nums}
 `;
@@ -91,7 +92,7 @@ export function renderCanvasPage(doc: CanvasDoc, opts: { thumb?: boolean; now?: 
   const firstPage = launchPage && pages.some((p) => p.id === launchPage) ? launchPage : pages[0]?.id;
   const orderedPages = firstPage ? [pages.find((p) => p.id === firstPage)!, ...pages.filter((p) => p.id !== firstPage)] : pages;
   const pagePicker = pages.length > 1
-    ? `<div class="cv-ui" style="left:12px;top:12px"><select aria-label="Page">${pages.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>`
+    ? `<div class="cv-ui" style="left:12px;top:12px"><select aria-label="Page">${pages.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select><span aria-hidden="true" style="margin-left:-22px;pointer-events:none;color:var(--cv-muted)">▾</span></div>`
     : '';
   const controls = opts.thumb ? '' : `${pagePicker}<div class="cv-ui" style="right:12px;bottom:12px"><button data-act="out" aria-label="Zoom out">−</button><span data-zoom>100%</span><button data-act="in" aria-label="Zoom in">+</button><button data-act="fit" aria-label="Zoom to fit">Fit</button></div>`;
   return `<!doctype html>

@@ -136,6 +136,12 @@ describe('tasks', () => {
     expect(() => applyOps(done, [{ op: 'task.claim', id: 't1', by: 'agent:b' }], { now: NOW })).toThrow(/is done/);
   });
 
+  test('an owner without a lease is an assignment, not an expired claim', () => {
+    const doc = applyOps(withTask(), [{ op: 'update', id: 't1', set: { owner: 'Mia' } }], { now: NOW }).doc;
+    expect(canvasOutline(doc, { now: NOW })).toContain('- t1 [todo] assigned to Mia');
+    expect(renderCanvasPage(doc, { now: NOW })).not.toContain('lease over');
+  });
+
   test('finishing a task nobody held names who finished it', () => {
     const done = applyOps(withTask(), [{ op: 'task.status', id: 't1', status: 'done', by: 'agent:b' }], { now: NOW }).doc;
     expect(done.notes.t1).toMatchObject({ status: 'done', owner: 'agent:b' });

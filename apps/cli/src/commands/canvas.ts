@@ -62,7 +62,8 @@ Change (each prints the new outline; --json for the raw result):
   rm <canvas> <id>…            Remove items.
 
 Tasks (people and agents coordinate work on the canvas):
-  task add <canvas> "<title>"  --details "<text>", --due <date>, --near <id>, --link <url>
+  task add <canvas> "<title>"  --details "<text>", --due <date>, --owner <person> (assign it;
+                               no lease), --near <id>, --link <url>
   task claim <canvas> <task>   Take it for a lease (--lease 15m; s, m or h). Exit 3 when
                                someone else holds it. Renew before it runs out.
   task renew <canvas> <task>   Extend your lease. --lease
@@ -161,6 +162,7 @@ export async function runCanvas(argv: string[]): Promise<number> {
     link: takeFlagValue(args, ['--link']),
     note: takeFlagValue(args, ['--note']),
     alt: takeFlagValue(args, ['--alt']),
+    owner: takeFlagValue(args, ['--owner']),
     lease: takeFlagValue(args, ['--lease']),
     baseVersion: takeFlagValue(args, ['--base-version']),
     board: takeFlagValue(args, ['--board']),
@@ -313,7 +315,7 @@ export async function runCanvas(argv: string[]): Promise<number> {
           const id = await canvasArg();
           const text = args.shift();
           if (!text) return fail('give the task\'s title: kortix canvas task add <canvas> "Migrate billing"');
-          return apply(id, [{ op: 'add', item: { type: 'task', text, ...(flags.details ? { details: flags.details } : {}), ...(flags.due ? { due: flags.due } : {}), ...(flags.link ? { link: flags.link } : {}), ...(flags.fill ? { fill: flags.fill } : {}), ...place(), ...near() } }]);
+          return apply(id, [{ op: 'add', item: { type: 'task', text, ...(flags.details ? { details: flags.details } : {}), ...(flags.due ? { due: flags.due } : {}), ...(flags.link ? { link: flags.link } : {}), ...(flags.owner ? { owner: flags.owner } : {}), ...(flags.fill ? { fill: flags.fill } : {}), ...place(), ...near() } }]);
         }
         case 'task claim':
         case 'task renew': {

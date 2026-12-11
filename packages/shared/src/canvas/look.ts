@@ -51,7 +51,7 @@ export function defaultFill(note: CanvasNote): string | undefined {
 export function noteFontPx(note: CanvasNote): number {
   const kind = noteKind(note);
   if (kind === 'title1') return textSize(note.size, 72);
-  if (kind === 'section') return textSize(note.size, 14);
+  if (kind === 'section') return textSize(note.size, 20);
   if (kind === 'sticky') return textSize(note.size, 15);
   return textSize(note.size, 16);
 }
@@ -78,11 +78,11 @@ export const CANVAS_CSS = `
 .kx-canvas .cv-play{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--cv-accent);margin-right:6px;vertical-align:1px}
 .kx-canvas .cv-sticky{padding:16px 18px;box-shadow:0 1px 1px rgba(0,0,0,.08),0 6px 14px -6px rgba(0,0,0,.18);color:#1f1f1d;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
 .kx-canvas .cv-text{white-space:pre-wrap;overflow-wrap:anywhere}
-.kx-canvas .cv-title1{font-weight:650;letter-spacing:-.02em;line-height:1.1;white-space:nowrap}
+.kx-canvas .cv-title1{font-weight:700;letter-spacing:-.02em;line-height:1.1;white-space:nowrap}
 .kx-canvas .cv-shape{display:flex;align-items:center;justify-content:center;text-align:center;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .kx-canvas .cv-shape>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;z-index:-1}
 .kx-canvas .cv-section{border-radius:12px;border:1px solid var(--cv-line);background:color-mix(in oklab,var(--cv-card) 55%,transparent)}
-.kx-canvas .cv-section>.cv-section-name{position:absolute;left:0;bottom:100%;padding:0 0 6px 2px;font-weight:600;color:var(--cv-ink);white-space:nowrap}
+.kx-canvas .cv-section>.cv-section-name{position:absolute;left:0;bottom:100%;padding:0 0 8px 2px;font-weight:650;letter-spacing:-.01em;color:var(--cv-ink);white-space:nowrap}
 .kx-canvas .cv-task{background:var(--cv-card);border-radius:10px;padding:12px 14px;box-shadow:0 0 0 1px var(--cv-line),0 2px 6px -2px rgba(0,0,0,.12);display:flex;flex-direction:column;gap:8px;overflow:hidden}
 .kx-canvas .cv-task-title{font-weight:550;white-space:pre-wrap;overflow-wrap:anywhere}
 .kx-canvas .cv-task[data-status=done] .cv-task-title{text-decoration:line-through;color:var(--cv-muted)}

@@ -66,8 +66,10 @@ Work out each place from the one before: regular rows and columns keep
 arrows straight and make every place a simple sum.
 
 **Screens and flows.** Boards in a row, 80 apart (x = 0, 1520, 3040, … for
-1440-wide boards), rows 120 apart (plus the board's height). Number titles
-in reading order: `1 · Cart`, `2 · Pay`. A `title1` at y −260 spans the row.
+1440-wide boards; 200 apart for 390-wide phones), rows 120 apart (plus the
+board's height). Number titles in reading order: `1 · Cart`, `2 · Pay`.
+A `title1` at y −400 spans the row, its summary `text` at y −290 (three
+lines at most): keep 120 clear above the boards, where their names stand.
 Notes about a board stand in a column left of the first board (x −460,
 `w` 380) or right of the last, level with the board they explain, never on
 a board. Join screens with `connect` (label = the action: "Continue").
@@ -196,8 +198,10 @@ claim it; when it runs out (the agent stopped or crashed) the task is free.
     kortix canvas task block <canvas> t3 --note "Needs the API key"
     kortix canvas task release <canvas> t3                # give it back unfinished
 
-In a session, claims are signed `agent:<your agent>`; `--by` names someone
-else. Claim one task at a time, and leave a `--note` on done and blocked.
+**Assign or claim.** Work for a person is assigned: `task add … --owner
+Mia` (or `owner` in the op), no lease, and the card shows "Mia". Work you
+do yourself is claimed: `task claim` signs it `agent:<your agent>` with a
+lease. Claim one task at a time, and leave a `--note` on done and blocked.
 
 ## Hand it over
 

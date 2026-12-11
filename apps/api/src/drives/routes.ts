@@ -18,6 +18,7 @@ import { actorFor } from '../middleware/actor';
 import { usableDriveAgents } from './agent-drives';
 import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
+import { pathAccessSwitch } from '../feature-flags/registry';
 import { rejectSandboxTokens } from '../middleware/reject-sandbox-tokens';
 import { impersonationDeniedError } from '../middleware/impersonation';
 import { getImpersonationContext } from '../shared/impersonation';
@@ -43,7 +44,6 @@ import {
   moveConfigTreePath,
   projectCapabilityAllowed,
   readConfigTreeFile,
-  removalDropsAgentRead,
   removeConfigTreePath,
   resolveUserIdentities,
   shareConfigPath,
@@ -55,7 +55,19 @@ import {
   type ConfigTreeWriter,
 } from '../projects/surface';
 import { CONFIG_TREE_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, mayWriteConfigPath, pathLevel } from '../iam/path-access';
-import { FILES_RESERVED_NAME_CODE, reservedDriveName, reservedNameMessage } from './reserved-names';
+import {
+  FILES_RESERVED_NAME_CODE,
+  agentsDrivePath,
+  botFolderOf,
+  botFoldersInAgents,
+  listAgentsDir,
+  reservedDriveName,
+  reservedNameMessage,
+  reservedNamesIn,
+  reservedNamesMessage,
+  strayAgentsEntry,
+  strayAgentsMessage,
+} from './reserved-names';
 import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectDriveState, projectFolderOwnsPath } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
@@ -63,6 +75,7 @@ import type { AppEnv } from '../types';
 import {
   dismissConflict,
   driveConflict,
+  peopleReachingWorkspace,
   principalNames,
   projectAgentServiceAccount,
   projectNames,
@@ -77,6 +90,7 @@ import {
   type FolderLevel,
   type FolderSubject,
   AGENT_MOUNT_PATH,
+  AGENTS_DIR,
   FOLDER_MARKER,
   USERS_DIR,
   adminOnlyPersonalFolder,
@@ -118,6 +132,7 @@ import {
   projectPrivateChannelFolders,
   sessionFilesScopeFor,
   setFolderGrant,
+  shareFolderWithPeople,
   toDriveJson,
   userEmails,
   sharedDrivesOn,
@@ -428,7 +443,8 @@ function need(caller: Caller, path: string, level: FolderLevel): FolderAccess {
   if (!folderVisible(path, caller.grants, caller.subject)) fail(404, 'File or folder not found');
   if (!folderAccessAtLeast(access, level)) {
     if (level === 'manage') fail(403, 'You cannot change who has access to this folder', SHARE_NEEDS_MANAGE);
-    fail(403, level === 'write' ? 'You can only view this folder' : 'You cannot open this folder');
+    if (level === 'write') fail(403, 'You can only view this folder', LEVEL_INSUFFICIENT);
+    fail(403, 'You cannot open this folder');
   }
   noteAdminOpen(caller, path, level);
   return access;
@@ -534,6 +550,20 @@ const PROJECT_FOLDER_NOT_SHAREABLE = 'project_folder_not_shareable';
  * `status`).
  */
 const SHARE_NEEDS_MANAGE = 'share_needs_manage';
+
+/**
+ * 409: a person or a team named on `/Project` or a path in it while
+ * `path_access` is on. Its people's access is their repository access
+ * (A2.7); a share would outrank it. An agent is still shared there.
+ */
+const PROJECT_FOLDER_FOLLOWS_REPOSITORY = 'project_folder_follows_repository';
+
+/**
+ * 403: a Files write where the caller only reads (the name `@kortix/sdk`
+ * gives it, `DRIVE_ACCESS_REFUSAL_CODES`). The body is otherwise as before
+ * the code (`error`, `message`, `status`).
+ */
+const LEVEL_INSUFFICIENT = 'level_insufficient';
 
 function drivePath(raw: string | undefined, opts: { allowRoot: boolean }): string {
   const path = normalizeDrivePath(raw);
@@ -647,6 +677,78 @@ async function configTreeReadGate(c: DriveContext, caller: Caller, tree: ConfigT
   if (!tree.repository) await assertAgentSessionWorkspaceAllowsRepository(c, caller.project.row.accountId, caller.project.row.projectId);
 }
 
+/** One entry of a Files listing (`DriveEntrySchema`). */
+interface FilesEntry {
+  path: string;
+  name: string;
+  type: 'file' | 'dir' | 'symlink';
+  size: number;
+  mtime: number;
+  access: FolderAccess;
+  shared?: boolean;
+}
+
+/**
+ * `GET …/files?path=/Agents` while Bot folders share it (decision AD36): the
+ * config tree's definitions at the caller's config level, and the Bot
+ * folders the caller sees on the Drive ({@link botFolderEntries}), in byte
+ * order, one entry per path. `access` is the config level at `/Agents` (a
+ * new definition's). Neither seen: the config tree's own answer (an agent
+ * session without repository access: 403; else 404).
+ */
+async function agentsFolderListing(c: DriveContext, caller: Caller, tree: ConfigTree): Promise<{ access: FolderAccess; entries: FilesEntry[] }> {
+  const [config, bots] = await Promise.all([tree.repository ? withStorage(() => listConfigTreeFolder(tree, AGENTS_DIR)) : null, botFolderEntries(caller)]);
+  if (!config && bots.length === 0) {
+    await configTreeReadGate(c, caller, tree);
+    notFound();
+  }
+  const entries = new Map<string, FilesEntry>();
+  for (const e of [...bots, ...(config?.entries ?? [])]) entries.set(e.path, e);
+  return { access: config?.access ?? 'none', entries: [...entries.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)) };
+}
+
+/**
+ * The Bot folders in the Drive's `/Agents` that the caller sees (AD36),
+ * under the Drive's rules (the grants Kortix computes for an agent's own
+ * folder, `agentFolderGrants`; admins; folder grants): a folder on the volume
+ * whose name is a Bot folder's (drives/reserved-names.ts `botFolderOf`), or
+ * one that exists only as a grant so far (an agent's own folder before its
+ * first write). A file or another folder in `/Agents` is never listed. One
+ * listing of `/Agents`, only for a caller who sees it.
+ */
+async function botFolderEntries(caller: Caller): Promise<FilesEntry[]> {
+  const { drive, grants, subject } = caller;
+  if (!folderVisible(AGENTS_DIR, grants, subject)) return [];
+  const counting = countingGrants(caller);
+  const listed = await withStorage(() => readDriveVolume(drive, (volume) => listAgentsDir(volume), () => []));
+  const folders = new Map<string, { size: number; mtime: number }>();
+  for (const e of listed) if (e.type === 'dir' && botFolderOf(e.path) === e.path) folders.set(e.path, { size: Number(e.size ?? 0), mtime: Number(e.mtime ?? 0) });
+  for (const g of counting) {
+    const folder = botFolderOf(g.path);
+    if (folder && !folders.has(folder)) folders.set(folder, { size: 0, mtime: 0 });
+  }
+  const shared = new Set(counting.filter((g) => g.source !== 'system').map((g) => g.path));
+  return [...folders]
+    .filter(([path]) => folderVisible(path, grants, subject))
+    .map(([path, at]) => ({ path, name: baseName(path), type: 'dir' as const, ...at, access: levelAt(caller, path), ...(shared.has(path) ? { shared: true } : {}) }));
+}
+
+/**
+ * The Files root with the config tree: the Drive's entries without the
+ * config tree's top folders, then those the caller sees
+ * (`configTreeTopEntries`). While Bot folders share `/Agents` (AD36), a
+ * caller who sees a Bot folder there but no definition still finds `/Agents`
+ * (the Drive's entry, at the config level `none`).
+ */
+function rootWithConfigTree(caller: Caller, tree: ConfigTree, listed: FilesEntry[]): FilesEntry[] {
+  const tops = configTreeTopEntries(tree);
+  const bots =
+    botFoldersInAgents(caller.project.row.metadata) && !tops.some((e) => e.path === AGENTS_DIR)
+      ? listed.filter((e) => e.path === AGENTS_DIR && e.type === 'dir').map((e) => ({ ...e, access: 'none' as const }))
+      : [];
+  return [...listed.filter((e) => !CONFIG_TREE_FOLDERS.includes(e.path)), ...bots, ...tops];
+}
+
 /**
  * The writer of a config tree write, or the answer `POST /config/changes`
  * gives where it refuses one (projects/routes/config-versions.ts
@@ -672,9 +774,27 @@ async function configTreeWriterFor(c: DriveContext, caller: Caller, tree: Config
   return gate.ok ? gate.writer : configTreeAnswer(c, gate.refused, () => notFound());
 }
 
-/** {@link configTreeOf} when Files path `path` is in a config tree folder (exact case); null for every other path, with no query. */
+/** {@link configTreeOf} when Files path `path` is in a config tree folder ({@link configFolderAt}); null for every other path, with no query. */
 async function configTreeAt(c: DriveContext, caller: Caller, path: string): Promise<ConfigTree | null> {
-  return configTreeFolderOf(path) ? configTreeOf(c, caller) : null;
+  return configFolderAt(caller, path) ? configTreeOf(c, caller) : null;
+}
+
+/**
+ * The config tree folder that holds Files path `path` (exact case), or null:
+ * the path is the Drive's. While Bot folders share `/Agents` (`kortix_bot`
+ * on, decision AD36), only `/Agents` itself and a definition directly in it
+ * (`<name>.yaml`) are the config tree's there; every other path below it is
+ * the Drive's (drives/reserved-names.ts `agentsDrivePath`). Reads the loaded
+ * row: no query.
+ */
+function configFolderAt(caller: Caller, path: string): string | null {
+  const folder = configTreeFolderOf(path);
+  return folder && agentsDrivePath(path) && botFoldersInAgents(caller.project.row.metadata) ? null : folder;
+}
+
+/** A path the share routes send to the config grants: `path_access` on and a config tree path the Drive does not keep (AD36, {@link configFolderAt}). */
+function configSharePath(caller: Caller, path: string): boolean {
+  return caller.subject.pathAccess === true && isConfigTreePath(path) && !(agentsDrivePath(path) && botFoldersInAgents(caller.project.row.metadata));
 }
 
 /** What the write path reads of this request beyond the actor, as `POST /config/changes` reads it. */
@@ -729,18 +849,38 @@ async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigT
 /**
  * 409 `files_reserved_name_taken` (decision AD30, drives/reserved-names.ts):
  * while the config tree shows, a Drive route does not create, rename, move
- * or share into a top-level name it takes, in any case. Reads nothing for
- * any other path.
+ * or share into a top-level name it takes, in any case. While Bot folders
+ * share `/Agents` (AD36), a path below it is the Drive's when it is in a Bot
+ * folder; the entry directly in `/Agents` it would make otherwise is named
+ * (`file`: a file at `path`, so a Bot folder's own place takes none). Reads
+ * nothing for any other path.
  */
-async function refuseReservedName(caller: Caller, path: string): Promise<void> {
+async function refuseReservedName(caller: Caller, path: string, kind: 'file' | 'folder' = 'folder'): Promise<void> {
   const name = reservedDriveName(path);
   if (!name || !(await configTreeShown(caller.project.row))) return;
+  if (agentsDrivePath(path) && botFoldersInAgents(caller.project.row.metadata)) {
+    const stray = strayAgentsEntry(path, kind);
+    if (stray) fail(409, strayAgentsMessage(stray), FILES_RESERVED_NAME_CODE, { folders: [stray] });
+    return;
+  }
   fail(409, reservedNameMessage([name]), FILES_RESERVED_NAME_CODE, { folders: [name] });
+}
+
+/**
+ * While Bot folders share `/Agents` (AD36), a Bot folder's own place
+ * (`/Agents/<agent>`) takes a folder only: a move of a file there answers
+ * 409 `files_reserved_name_taken`, naming it. One stat of `from`, only for
+ * such a destination.
+ */
+async function refuseFileAsBotFolder(caller: Caller, from: string, to: string): Promise<void> {
+  if (botFolderOf(to) !== to || !botFoldersInAgents(caller.project.row.metadata) || !(await configTreeShown(caller.project.row))) return;
+  const stat = await withStorage(() => readDriveVolume(caller.drive, (volume) => statVolumeFile(volume, from), notFound));
+  if (stat.type !== 'dir') fail(409, strayAgentsMessage(to), FILES_RESERVED_NAME_CODE, { folders: [to] });
 }
 
 /** 409 `files_move_crosses_config`: a move between the config tree and the Drive, while the config tree shows. */
 async function refuseMoveAcrossConfig(caller: Caller, from: string, to: string): Promise<void> {
-  if (!configTreeFolderOf(from) === !configTreeFolderOf(to) || !(await configTreeShown(caller.project.row))) return;
+  if (!configFolderAt(caller, from) === !configFolderAt(caller, to) || !(await configTreeShown(caller.project.row))) return;
   fail(
     409,
     `${CONFIG_TREE_FOLDERS.join(', ')} hold the workspace config, which keeps its own versions: nothing moves between them and the rest of Files. Copy the file instead.`,
@@ -1004,6 +1144,8 @@ drivesApp.openapi(
     // With `path_access` on, the config tree folders list the config volume's head at the caller's level.
     const tree = path === '/' ? await configTreeOf(c, caller) : await configTreeAt(c, caller, path);
     if (tree && path !== '/') {
+      // One `/Agents` (AD36): the definitions and the Bot folders the caller sees on the Drive.
+      if (path === AGENTS_DIR && botFoldersInAgents(caller.project.row.metadata)) return c.json(await agentsFolderListing(c, caller, tree));
       await configTreeReadGate(c, caller, tree);
       const listed = await withStorage(() => listConfigTreeFolder(tree, path));
       return listed ? c.json(listed) : notFound();
@@ -1067,7 +1209,7 @@ drivesApp.openapi(
     return c.json({
       access: folderAccess(path, grants, subject),
       // The config tree's top folders take their names in the root: every route sends them to the config.
-      entries: tree ? [...listed.filter((e) => !CONFIG_TREE_FOLDERS.includes(e.path)), ...configTreeTopEntries(tree)] : listed,
+      entries: tree ? rootWithConfigTree(caller, tree, listed) : listed,
     });
   },
 );
@@ -1160,7 +1302,7 @@ drivesApp.openapi(
     const tree = await configTreeAt(c, caller, path);
     // The write path's answers (a 202 held change, its refusals) are not this route's typed bodies.
     if (tree) return (await saveConfigTreeFile(c, caller, tree, path)) as never;
-    await refuseReservedName(caller, path);
+    await refuseReservedName(caller, path, 'file');
     need(caller, path, 'write');
     const declared = Number(c.req.header('content-length') ?? NaN);
     if (Number.isFinite(declared) && declared > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(declared);
@@ -1230,10 +1372,10 @@ async function callerUpload(c: DriveContext): Promise<{ caller: Caller; upload: 
  * top-level name of the Drive 409 `files_reserved_name_taken`.
  */
 async function refuseBlockUploadIntoConfig(caller: Caller, path: string): Promise<void> {
-  if (configTreeFolderOf(path) && (await configTreeShown(caller.project.row))) {
+  if (configFolderAt(caller, path) && (await configTreeShown(caller.project.row))) {
     fail(400, 'A config file is saved whole: send it with PUT …/files/content.', 'config_tree_block_upload');
   }
-  await refuseReservedName(caller, path);
+  await refuseReservedName(caller, path, 'file');
 }
 
 // POST /v1/drives/:driveId/files/upload
@@ -1390,7 +1532,7 @@ drivesApp.openapi(
     const path = drivePath((c.req.valid('json') as { path: string }).path, { allowRoot: false });
     if (parentOf(path) === USERS_DIR) fail(400, 'People’s folders are made by Kortix');
     // Inside a config tree folder: no empty folder. The top folder's own name, in any case: the reserved name (409).
-    if (configTreeFolderOf(path) && !CONFIG_TREE_FOLDERS.includes(path) && (await configTreeShown(caller.project.row))) {
+    if (configFolderAt(caller, path) && !CONFIG_TREE_FOLDERS.includes(path) && (await configTreeShown(caller.project.row))) {
       fail(400, 'A config folder holds config files: save a file in it (PUT …/files/content) and the folder is there.', 'config_tree_folder_needs_file');
     }
     await refuseReservedName(caller, path);
@@ -1436,8 +1578,9 @@ drivesApp.openapi(
     const to = drivePath(body.to, { allowRoot: false });
     if (to === from || to.startsWith(`${from}/`)) fail(400, 'A folder cannot be moved into itself');
     // A destination that takes a top folder's name (any case), or a reserved name outside the config tree: 409.
-    if (!configTreeFolderOf(to) || CONFIG_TREE_FOLDERS.includes(to)) await refuseReservedName(caller, to);
+    if (!configFolderAt(caller, to) || CONFIG_TREE_FOLDERS.includes(to)) await refuseReservedName(caller, to);
     await refuseMoveAcrossConfig(caller, from, to);
+    await refuseFileAsBotFolder(caller, from, to);
     const tree = await configTreeAt(c, caller, from);
     if (tree) {
       const writer = await configTreeWriterFor(c, caller, tree, [from, to]);
@@ -1606,35 +1749,65 @@ async function shareConfig(c: DriveContext, caller: Caller, path: string, body: 
     if (!declared.includes(id) && !existing) fail(404, 'No agent by that name in this project');
     principal = { type: 'agent', id: existing ?? (await ensureAgentServiceAccount({ accountId: drive.accountId, projectId, agentName: id })) };
   } else {
-    const grantee = { type: body.principalType, id };
-    // Only a person of the workspace or a team of the account: a grant to anyone else would count for nothing.
-    if (!(await configGranteeInWorkspace(drive.accountId, projectId, grantee))) {
-      fail(
-        400,
-        body.principalType === 'user'
-          ? 'This person has no access to this workspace. Add them to the workspace first, then share.'
-          : 'No team by that id in this account.',
-        'grantee_not_in_workspace',
-      );
-    }
-    principal = grantee;
+    principal = await granteeInWorkspace(drive, { type: body.principalType, id });
   }
   const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: body.level, grantedBy: caller.userId });
   return { grantId };
 }
 
-/** DELETE access for a config grant; an agent never drops below read at the path (409, T15). */
-async function unshareConfig(c: DriveContext, caller: Caller, grant: Awaited<ReturnType<typeof configGrantById>> & object): Promise<void> {
-  await mayShareConfig(c, caller, grant.path);
-  const projectId = caller.drive.projectId!;
-  if (await removalDropsAgentRead(projectId, grant)) {
+/**
+ * `principal` when a grant to it can count in the drive's workspace: a person
+ * who reaches the workspace or a team of the account (projects/config-share.ts
+ * `configGranteeInWorkspace`); else 400 `grantee_not_in_workspace`. A config
+ * share and a Files share (A2.10) take the same principals.
+ */
+async function granteeInWorkspace(drive: DriveRow, principal: { type: 'user' | 'group'; id: string }): Promise<{ type: 'user' | 'group'; id: string }> {
+  // Only a person of the workspace or a team of the account: a grant to anyone else would count for nothing.
+  if (!(await configGranteeInWorkspace(drive.accountId, drive.projectId!, principal))) {
     fail(
-      409,
-      `A session reads the config its agent started with, so taking away the agent's read access to ${grant.path} would not reach its running sessions yet. Change the agent's access to read instead.`,
-      'agent_view_follows_release',
+      400,
+      principal.type === 'user' ? 'This person has no access to this workspace. Add them to the workspace first, then share.' : 'No team by that id in this account.',
+      'grantee_not_in_workspace',
     );
   }
-  await unshareConfigGrant(caller.drive.accountId, projectId, grant.grantId);
+  return principal;
+}
+
+/**
+ * PUT access naming a person or a team on a Files folder (`path_access` on,
+ * Drive-style Access Plan A2.10): a Files grant, as for an agent. Never from
+ * a session (403 `session_cannot_share`, as on a config path); a folder a
+ * grant may name (400) outside a reserved name (409) and outside `/Project`
+ * (409 `project_folder_follows_repository`); manage there (403
+ * `share_needs_manage`; an owner or admin has it); a principal of the
+ * workspace (400 `grantee_not_in_workspace`); never over the access Kortix
+ * gave them there (409: their own folder). No running session changes:
+ * a share with a person never reaches a session (AD12).
+ */
+async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: string, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
+  await refuseSessionShare(c, caller);
+  if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
+  await refuseReservedName(caller, path);
+  // `/Project` follows repository access (A2.7), made or not yet: a share would outrank a person's repository level there.
+  if (pathWithinFolder(path, PROJECT_FOLDER_DIR)) {
+    fail(
+      409,
+      `${PROJECT_FOLDER_DIR} follows repository access: a person or a team reaches it at their repository level. Share the folder with an agent, or change their repository access.`,
+      PROJECT_FOLDER_FOLLOWS_REPOSITORY,
+    );
+  }
+  need(caller, path, 'manage');
+  const principal = await granteeInWorkspace(caller.drive, { type: body.principalType as 'user' | 'group', id: body.principalId.trim() });
+  const grantId = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: body.level, grantedBy: caller.userId });
+  // Kortix gave them their access here (a `system` row: their own folder): a share would replace it.
+  if (!grantId) fail(409, `Kortix gives ${principal.type === 'user' ? 'this person' : 'this team'} their access to ${path}, and a share does not change it.`);
+  return { grantId };
+}
+
+/** DELETE access for a config grant. An agent's running sessions take their narrower view (iam/assignments.ts `followAssignment`, A5.2). */
+async function unshareConfig(c: DriveContext, caller: Caller, grant: Awaited<ReturnType<typeof configGrantById>> & object): Promise<void> {
+  await mayShareConfig(c, caller, grant.path);
+  await unshareConfigGrant(caller.drive.accountId, caller.drive.projectId!, grant.grantId);
 }
 
 // GET /v1/drives/:driveId/access?path=
@@ -1671,7 +1844,7 @@ drivesApp.openapi(
   async (c) => {
     const caller = await loadDrive(c);
     const path = drivePath(c.req.query('path'), { allowRoot: true });
-    if (caller.subject.pathAccess && isConfigTreePath(path)) return c.json(await configAccessOf(c, caller, path));
+    if (configSharePath(caller, path)) return c.json(await configAccessOf(c, caller, path));
     const access = path === '/' ? folderAccess('/', caller.grants, caller.subject) : need(caller, path, 'read');
     const covering = grantsCovering(path, caller.grants, privateFolders(caller)).filter((g) => g.principalId !== caller.session?.principalId);
     const labels = await grantLabels(caller.drive, covering);
@@ -1742,8 +1915,8 @@ drivesApp.openapi(
 const ShareBody = z.object({
   path: z.string(),
   /**
-   * A Files folder: only an agent (a person reaches a folder through an agent they may use). A config tree path
-   * (`path_access` on): a person (`user`), a team (`group`) or an agent.
+   * With `path_access` on, any shareable path: a person (`user`), a team (`group`) or an agent. Off: an agent only
+   * (a person reaches a Files folder through an agent they may use).
    */
   principalType: z.enum(['user', 'group', 'agent']),
   /** The agent's name; a person's user id; a team's group id. */
@@ -1751,35 +1924,50 @@ const ShareBody = z.object({
   level: LevelSchema,
 });
 
-/** The body a share of a Files folder takes (an agent only): the route's whole schema before config shares. */
+/** The body a share takes with `path_access` off (an agent only): the route's whole schema before config shares. */
 const FolderShareBody = ShareBody.extend({ principalType: z.literal('agent') });
 
 /**
- * The validation of `PUT access`. The schema names every principal a config
- * share takes, but only a config tree path takes a person or a team, and
- * only with `path_access` on. Any other body answers as the route answered
- * before config shares, with no read: {@link FolderShareBody}'s 400. A body
- * with a person or a team on a config tree path goes on: the handler knows
- * the flag, and answers that same 400 while it is off.
+ * The validation of `PUT access`. The schema names every principal a share
+ * takes with `path_access` on: a person, a team or an agent. A body with a
+ * person or a team goes on: the handler knows the flag, and answers
+ * {@link FolderShareBody}'s 400 while it is off ({@link sharePerson}). Any
+ * other invalid body answers that 400 here, with no read.
  */
 function shareBodyHook(result: { success: boolean; data?: unknown; error?: { issues: readonly unknown[] }; target?: string }, c: DriveContext) {
   if (result.target !== 'json') return defaultHook(result, c);
   const folder = FolderShareBody.safeParse(result.data);
-  if (folder.success) return undefined;
-  if (result.success && isConfigTreePath(normalizeDrivePath((result.data as { path: string }).path) ?? '')) return undefined;
+  if (folder.success || result.success) return undefined;
   return defaultHook(folder, c);
 }
 
 /**
- * PUT access naming a person or a team: a config grant, only with
- * `path_access` on and a config tree path. Any other outcome answers as the
- * route answered before config shares: {@link FolderShareBody}'s 400. So does
+ * Whether the Drive of the request's `driveId` takes people and teams on a
+ * Files folder: its project resolves `path_access` on (A2.10). One read of
+ * the drive and one of its project's flags, and no caller is loaded, so the
+ * answer while it is off is the one the route gave before. No read under the
+ * kill switch (`KORTIX_PATH_ACCESS=off`).
+ */
+async function folderPeopleSharesOn(c: DriveContext): Promise<boolean> {
+  if (pathAccessSwitch() === 'off') return false;
+  const driveId = c.req.param('driveId') ?? '';
+  const drive = isUuid(driveId) ? await getDrive(driveId) : null;
+  return !!drive?.projectId && (await projectDriveState(drive.projectId)).pathAccess;
+}
+
+/**
+ * PUT access naming a person or a team, only with `path_access` on: on a
+ * config tree path a config grant ({@link shareConfig}), on a Files folder a
+ * Files grant ({@link shareFolderWithPerson}). Any other outcome answers as
+ * the route answered before config shares: {@link FolderShareBody}'s 400. A
+ * Files folder with the flag off answers it after the flag read only. So does
  * a Drive or a path the caller cannot load (a 4xx of `loadDrive` or of the
  * path parse): that 400 came before any read, so it tells nothing new.
  */
-async function sharePersonConfig(c: DriveContext, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
+async function sharePerson(c: DriveContext, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
   const folderOnly = () => new HTTPException(400, { res: defaultHook(FolderShareBody.safeParse(body), c) });
   const clientError = (err: unknown) => err instanceof HTTPException && err.status < 500;
+  if (!isConfigTreePath(normalizeDrivePath(body.path) ?? '') && !(await folderPeopleSharesOn(c))) throw folderOnly();
   let caller: Caller;
   let path: string;
   try {
@@ -1788,8 +1976,9 @@ async function sharePersonConfig(c: DriveContext, body: z.infer<typeof ShareBody
   } catch (err) {
     throw clientError(err) ? folderOnly() : err;
   }
-  if (!caller.subject.pathAccess || !isConfigTreePath(path)) throw folderOnly();
-  return shareConfig(c, caller, path, body);
+  if (configSharePath(caller, path)) return shareConfig(c, caller, path, body);
+  if (caller.subject.pathAccess !== true) throw folderOnly();
+  return shareFolderWithPerson(c, caller, path, body);
 }
 
 // PUT /v1/drives/:driveId/access
@@ -1804,14 +1993,17 @@ drivesApp.openapi(
     summary: 'Share a folder',
     description:
       'Adds an agent to a shared Drive (a folder) at `read`, `write` or `manage`: every session of the agent mounts it, and everyone who may use the agent reaches it. The caller needs manage on the folder (403 `share_needs_manage`; moving or deleting a shared folder needs it too). 403 `feature_disabled` while `shared_drives` is off. ' +
-      'Sharing again changes the level. Running sessions pick the change up at once. A Files folder is not shared with a person, a team or the whole project (400). ' +
+      'Sharing again changes the level. Running sessions pick the change up at once. With `path_access` off a Files folder is not shared with a person, a team or the whole project (400); the whole project never is. ' +
       '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on and `path_access` is off: its access follows repository access. ' +
       'With `path_access` on, a path of the config tree (`/Agents`, `/Skills`, `/Config` and below) is shared with a person, a team or an agent: it must exist in the served config (404), ' +
       'the caller needs manage there or must be a workspace owner or admin (403 `share_needs_manage`, as on a Files folder), a workspace key shares only where its scope holds the path\'s write action (403 `key_scope_insufficient`), ' +
       'and a session never shares (403 `session_cannot_share`). A path of an agent or a skill the caller cannot see answers 404. ' +
       'A path in `/Config/agents` takes the access of its agent\'s file (`/Agents/<name>.yaml`): 400 `config_path_follows_agent` names it. ' +
+      'With `path_access` on, a Files folder (a Bot\'s folder `/Agents/<agent>` too) is also shared with a person or a team at `read`, `write` or `manage`: the caller needs manage there (403 `share_needs_manage`), a session never shares (403 `session_cannot_share`), ' +
+      'and the share counts for its person or team at once but never reaches a session of theirs: a session sees its agent\'s folders and its person\'s own folder. ' +
+      'A share never replaces the access Kortix gives a person (their own folder): 409. `/Project` and every path in it follow repository access: a person or team share there answers 409 `project_folder_follows_repository`; share it with an agent instead. ' +
       'A person must reach the workspace (an account owner or admin, a member of an account whose one workspace this is, a project member, or a member of a team with a project grant) and a team must be one of the account: 400 `grantee_not_in_workspace` otherwise. An unknown agent name answers 404. ' +
-      'Any other person or team share answers the 400 validation error, as a Files folder takes an agent only. ' +
+      'With `path_access` off, a person or team share answers the 400 validation error, as a Files folder takes an agent only. ' +
       'With `path_access` on, a top-level Drive folder whose name looks like `Agents`, `Skills` or `Config` (another case, a lookalike) is the config tree\'s: 409 `files_reserved_name_taken`.',
     ...auth,
     request: { params: DriveParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
@@ -1822,10 +2014,10 @@ drivesApp.openapi(
   }),
   async (c) => {
     const body = c.req.valid('json') as z.infer<typeof ShareBody>;
-    if (body.principalType !== 'agent') return c.json(await sharePersonConfig(c, body));
+    if (body.principalType !== 'agent') return c.json(await sharePerson(c, body));
     const caller = await loadDrive(c);
     const path = drivePath(body.path, { allowRoot: false });
-    if (caller.subject.pathAccess && isConfigTreePath(path)) return c.json(await shareConfig(c, caller, path, body));
+    if (configSharePath(caller, path)) return c.json(await shareConfig(c, caller, path, body));
     if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
     await refuseReservedName(caller, path);
     // Read only for a path in the project folder: sharing elsewhere runs no new query. With `path_access` on it is shared like any folder (A2.7).
@@ -1873,7 +2065,8 @@ drivesApp.openapi(
     summary: 'Stop sharing a folder with someone',
     description:
       'Running sessions that no longer reach the folder lose it at once; later ones never mount it. The caller needs manage where the grant is (403 `share_needs_manage`). ' +
-      'With `path_access` on, a config grant (a path of `/Agents`, `/Skills`, `/Config`) is removed the same way; removing the grant that gives an agent its read access there answers 409 `agent_view_follows_release`.',
+      'With `path_access` on, a share of a Files folder with a person or a team is removed the same way, and counts for them no more on their next request. ' +
+      'With `path_access` on, a config grant (a path of `/Agents`, `/Skills`, `/Config`) is removed the same way; a removed agent grant narrows the config of the agent\'s running sessions to their new view.',
     ...auth,
     request: { params: z.object({ driveId: z.string(), grantId: z.string() }) },
     responses: {
@@ -2030,7 +2223,8 @@ drivesApp.openapi(
     'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Who a folder can be shared with',
-    description: 'The account’s people and teams the caller may see, and the project’s agents.',
+    description:
+      'The account’s people and teams the caller may see, and the project’s agents. With `path_access` on, only the people who reach the workspace: the ones a share takes (`grantee_not_in_workspace` otherwise).',
     ...auth,
     request: { params: DriveParams },
     responses: {
@@ -2046,13 +2240,16 @@ drivesApp.openapi(
     },
   }),
   async (c) => {
-    const { drive } = await loadDrive(c);
+    const { drive, subject } = await loadDrive(c);
     const [principals, visible] = await Promise.all([
       shareablePrincipals(drive),
       visibleDirectory(await actorOf(c, drive.accountId)),
     ]);
     const { agentNames } = principals;
-    const members = principals.members.filter((id) => !visible.userIds || visible.userIds.has(id));
+    const seen = principals.members.filter((id) => !visible.userIds || visible.userIds.has(id));
+    // With `path_access` on a share takes only a person who reaches the workspace (A2.10): list those.
+    const reach = subject.pathAccess ? await peopleReachingWorkspace(drive, seen) : null;
+    const members = reach ? seen.filter((id) => reach.has(id)) : seen;
     const teams = principals.teams.filter((t) => !visible.groupIds || visible.groupIds.has(t.id));
     const emails = await userEmails(members);
     const agents = [...new Set([...(await projectAgentNames(drive.projectId!)), ...agentNames].filter(Boolean))].sort();
@@ -2170,8 +2367,14 @@ async function refuseRestoreAcrossPrivateChannels(caller: Caller, versionId: str
 async function refuseRestoreOfReservedNames(caller: Caller, versionId: string): Promise<void> {
   if (!(await configTreeShown(caller.project.row))) return;
   const top = await withStorage(() => readDriveVolume(caller.drive, (volume) => listVolumeFiles(volume, '/', false, undefined, versionId), () => []));
-  const folders = [...new Set(top.flatMap((e) => reservedDriveName(e.path) ?? []))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  if (folders.length) fail(409, reservedNameMessage(folders), FILES_RESERVED_NAME_CODE, { folders });
+  // With Bot folders in `/Agents` (AD36), the version's `/Agents` may hold them, and nothing else (one more listing, then).
+  const folders = await reservedNamesIn({
+    top,
+    grants: [],
+    botFolders: botFoldersInAgents(caller.project.row.metadata),
+    listAgents: () => withStorage(() => readDriveVolume(caller.drive, (volume) => listAgentsDir(volume, versionId), () => [])),
+  });
+  if (folders.length) fail(409, reservedNamesMessage(folders), FILES_RESERVED_NAME_CODE, { folders });
 }
 
 /**

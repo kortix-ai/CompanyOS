@@ -147,7 +147,7 @@ export function ShareArtifactDialog({
                         trailing={
                           canGrantEdit ? (
                           <Select value={editors.includes(id) ? 'edit' : 'view'} onValueChange={(v) => setAccess(id, v as Access)} disabled={update.isPending}>
-                            <SelectTrigger size="md" className="w-36 shrink-0" aria-label={t('accessFor', { name })}>
+                            <SelectTrigger size="md" className="w-auto min-w-28 shrink-0" aria-label={t('accessFor', { name })}>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>

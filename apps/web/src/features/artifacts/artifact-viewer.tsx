@@ -938,7 +938,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               ) : null}
               {canMakeEditable && !compact ? (
                 <Hint label={t('makeEditableHint')} side="bottom">
-                  <Button size="xs" variant="secondary" onClick={makeEditable}>
+                  <Button variant="secondary" onClick={makeEditable}>
                     <PencilSimpleLineIcon className="size-3.5" aria-hidden /> {t('makeEditable')}
                   </Button>
                 </Hint>

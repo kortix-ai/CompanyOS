@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { accountMembers, connectorCalls, connectorHeldCalls, connectorProjectPolicies, projectSecrets, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { createAccountToken } from '../repositories/account-tokens';
 import { createServiceAccount, ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { db } from '../shared/db';
-import { operationById } from '../shared/operation-registry';
+import { allOperations, operationById } from '../shared/operation-registry';
 import { deleteFromView, insertIntoView } from './helpers/compat-views';
 import { localTestDatabaseUrl, removeSeeded, seedProject, type SeededProject } from './helpers/integration-fixtures';
 
@@ -30,11 +32,28 @@ type Caller = typeof callers[number];
 type Role = typeof roles[number];
 const projects: SeededProject[] = [];
 const people: string[] = [];
+const cases: Array<{
+  caller: Caller;
+  personRole: Role;
+  policy: typeof policies[number];
+  operation: typeof READ | typeof CREDENTIAL;
+  agentPolicyApplies: boolean;
+  result: 'pass' | 'fail' | 'not-run';
+}> = [];
 
 beforeAll(() => { localTestDatabaseUrl(); });
 afterAll(async () => {
-  await removeSeeded(projects);
-  for (const id of people) await db.execute(sql`delete from auth.users where id = ${id}::uuid`);
+  try {
+    await removeSeeded(projects);
+    for (const id of people) await db.execute(sql`delete from auth.users where id = ${id}::uuid`);
+  } finally {
+    const output = resolve(import.meta.dir, '../../../../tests/test-results');
+    const uncovered = allOperations().map(({ operation }) => operation.id)
+      .filter(id => id !== READ && id !== CREDENTIAL).sort();
+    await mkdir(output, { recursive: true });
+    // Identifiers and verdicts only: no responses, credentials or fixture IDs.
+    await writeFile(resolve(output, 'authorization-http-matrix.json'), JSON.stringify({ cases, uncovered }, null, 2));
+  }
 });
 
 async function grantWorkspaceRole(workspace: SeededProject, principal: 'user' | 'service_account', id: string, role: 'member' | 'manager') {
@@ -116,9 +135,14 @@ const request = (method: string, path: string, token: string, body?: unknown) =>
 });
 
 for (const caller of callers) for (const role of roles) for (const policy of policies) {
+  const sessionCaller = caller !== 'person' && caller !== 'service-account';
+  const cell = { caller, personRole: role, policy, agentPolicyApplies: sessionCaller };
+  const readResult: typeof cases[number] = { ...cell, operation: READ, result: 'not-run' };
+  const writeResult: typeof cases[number] = { ...cell, operation: CREDENTIAL, result: 'not-run' };
+  cases.push(readResult, writeResult);
   test(`${caller}/${role}/${policy}`, async () => {
+    readResult.result = 'fail';
     const { projectId, person, token, revoke } = await fixture(caller, role, policy);
-    const sessionCaller = caller !== 'person' && caller !== 'service-account';
     const resolve = (executionId: string, decision: 'approve' | 'deny', credential = person) =>
       request('POST', `/v1/workspaces/${projectId}/approvals/${executionId}`, credential, { decision });
     const decision = policy === 'ask-deny' ? 'deny' : 'approve';
@@ -144,61 +168,68 @@ for (const caller of callers) for (const role of roles) for (const policy of pol
       }
     }
 
-    const attempts = await request(...route(CREDENTIAL, projectId), token, { secret_name: 'MATRIX_PRIMARY', name: 'matrix-primary', role: 'member' });
-    const stored = () => db.select({ id: projectSecrets.secretId, name: projectSecrets.identifier }).from(projectSecrets).where(eq(projectSecrets.projectId, projectId));
-    expect(await stored()).toEqual([]);
-    if (!sessionCaller) {
-      expect(attempts.status).toBe(403);
-      return;
-    }
-    if (policy === 'deny') {
-      expect(attempts.status).toBe(403);
-      expect(await attempts.json()).toMatchObject({ code: 'policy_block', operation: CREDENTIAL });
-      return;
-    }
-    const id = await approvalId(attempts, CREDENTIAL); // Critical writes ask even with Allow.
-    expect((await resolve(id, decision, token)).status).toBe(403);
-    expect(await held(id)).toMatchObject({ state: 'held' });
-    const response = await resolve(id, decision);
-    if (role === 'none') {
-      expect(response.status).toBe(403);
-      expect(await held(id)).toMatchObject({ state: 'held' });
+    readResult.result = 'pass';
+    writeResult.result = 'fail';
+    await assertCredential();
+    writeResult.result = 'pass';
+
+    async function assertCredential() {
+      const attempts = await request(...route(CREDENTIAL, projectId), token, { secret_name: 'MATRIX_PRIMARY', name: 'matrix-primary', role: 'member' });
+      const stored = () => db.select({ id: projectSecrets.secretId, name: projectSecrets.identifier }).from(projectSecrets).where(eq(projectSecrets.projectId, projectId));
       expect(await stored()).toEqual([]);
-      return;
-    }
-    expect(response.status).toBe(200);
-    if (decision === 'deny') {
-      expect(await held(id)).toMatchObject({ state: 'cancelled' });
-      expect(await stored()).toEqual([]);
-      return;
-    }
-    expect(await held(id)).toMatchObject({ state: 'queued' });
-    await runHeldCall(id);
-    const final = await stored();
-    // The local connector transport answers 200; its envelope records the
-    // real route response. Assert the route result, not the transport status.
-    expect(await held(id)).toMatchObject(role === 'owner'
-      ? { state: 'ok', outcome: { output_preview: expect.stringContaining('"status":201') } }
-      : { state: 'error', outcome: { message: expect.stringContaining('answered HTTP 403') } });
-    expect(final.map(row => row.name)).toEqual(role === 'owner' ? ['MATRIX_PRIMARY'] : []);
-    await runHeldCall(id);
-    expect(await stored()).toEqual(final);
-    expect((await resolve(id, 'approve')).status).toBe(409);
-    if (role === 'owner') {
-      const second = await request(...route(CREDENTIAL, projectId), token, { secret_name: 'MATRIX_REVOKED', name: 'matrix-revoked', role: 'member' });
-      const nextId = await approvalId(second, CREDENTIAL);
-      expect((await resolve(nextId, 'approve')).status).toBe(200);
-      expect(await held(nextId)).toMatchObject({ state: 'queued' });
-      await revoke();
-      await runHeldCall(nextId);
-      const revoked = await held(nextId);
-      if (revoked?.state === 'refused') {
-        expect(revoked.outcome).toMatchObject({ reason: 'caller_revoked' });
-      } else {
-        expect(revoked).toMatchObject({ state: 'error', outcome: { message: expect.stringMatching(/answered HTTP (403|404)/) } });
+      if (!sessionCaller) {
+        expect(attempts.status).toBe(403);
+        return;
       }
+      if (policy === 'deny') {
+        expect(attempts.status).toBe(403);
+        expect(await attempts.json()).toMatchObject({ code: 'policy_block', operation: CREDENTIAL });
+        return;
+      }
+      const id = await approvalId(attempts, CREDENTIAL); // Critical writes ask even with Allow.
+      expect((await resolve(id, decision, token)).status).toBe(403);
+      expect(await held(id)).toMatchObject({ state: 'held' });
+      const response = await resolve(id, decision);
+      if (role === 'none') {
+        expect(response.status).toBe(403);
+        expect(await held(id)).toMatchObject({ state: 'held' });
+        expect(await stored()).toEqual([]);
+        return;
+      }
+      expect(response.status).toBe(200);
+      if (decision === 'deny') {
+        expect(await held(id)).toMatchObject({ state: 'cancelled' });
+        expect(await stored()).toEqual([]);
+        return;
+      }
+      expect(await held(id)).toMatchObject({ state: 'queued' });
+      await runHeldCall(id);
+      const final = await stored();
+      // The local connector transport answers 200; its envelope records the
+      // real route response. Assert the route result, not the transport status.
+      expect(await held(id)).toMatchObject(role === 'owner'
+        ? { state: 'ok', outcome: { output_preview: expect.stringContaining('"status":201') } }
+        : { state: 'error', outcome: { message: expect.stringContaining('answered HTTP 403') } });
+      expect(final.map(row => row.name)).toEqual(role === 'owner' ? ['MATRIX_PRIMARY'] : []);
+      await runHeldCall(id);
       expect(await stored()).toEqual(final);
-      expect((await db.select({ status: connectorCalls.status }).from(connectorCalls).where(eq(connectorCalls.executionId, nextId)))[0]?.status).toBe('approved');
+      expect((await resolve(id, 'approve')).status).toBe(409);
+      if (role === 'owner') {
+        const second = await request(...route(CREDENTIAL, projectId), token, { secret_name: 'MATRIX_REVOKED', name: 'matrix-revoked', role: 'member' });
+        const nextId = await approvalId(second, CREDENTIAL);
+        expect((await resolve(nextId, 'approve')).status).toBe(200);
+        expect(await held(nextId)).toMatchObject({ state: 'queued' });
+        await revoke();
+        await runHeldCall(nextId);
+        const revoked = await held(nextId);
+        if (revoked?.state === 'refused') {
+          expect(revoked.outcome).toMatchObject({ reason: 'caller_revoked' });
+        } else {
+          expect(revoked).toMatchObject({ state: 'error', outcome: { message: expect.stringMatching(/answered HTTP (403|404)/) } });
+        }
+        expect(await stored()).toEqual(final);
+        expect((await db.select({ status: connectorCalls.status }).from(connectorCalls).where(eq(connectorCalls.executionId, nextId)))[0]?.status).toBe('approved');
+      }
     }
   }, 30_000);
 }

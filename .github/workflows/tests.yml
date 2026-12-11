@@ -337,6 +337,12 @@ jobs:
           npm_config_engine_strict: 'false'
       - name: Run the isolated authorization fixture
         run: pnpm test -- --db-only integration-authorization-http-matrix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: authorization-http-matrix
+          path: tests/test-results/authorization-http-matrix.json
+          if-no-files-found: error
 
   trunk-report:
     name: trunk verdict

@@ -6,6 +6,7 @@ import { activeHostName, getHost, listHosts } from '../api/config.ts';
 import type { ProjectSecretsResponse, ProjectSummary } from '../api/types.ts';
 import { takeFlags } from '../command-argv.ts';
 import { fail, takeFlagBool, takeFlagValue, tokenRejectedLine } from '../command-helpers.ts';
+import { readState } from '../config-sync.ts';
 import {
   commitIfNeeded,
   currentBranch,
@@ -68,6 +69,12 @@ First ship vs. after:
 Branches:
   Ship pushes whatever branch you're on to the matching remote branch — on
   \`main\` it pushes main; checked out on a \`feature\` branch, it pushes feature.
+
+A workspace served from its config volume:
+  Ship never runs git there. Run it in the folder \`kortix config pull\` wrote
+  (the folder names its workspace): it runs step 1, saves the files you changed
+  as one config version (\`kortix config push\`), then steps 3, 5 and 6. A
+  change that waits for a person prints its change request and exits 3.
 
 Where it backs the workspace (origin is inferred, never asked):
   * Existing GitHub \`origin\` (e.g. github.com/you/repo) → links it directly,
@@ -163,17 +170,15 @@ export async function runShip(argv: string[]): Promise<number> {
     );
     return 1;
   }
-  if (!run(['rev-parse', '--is-inside-work-tree']).ok) {
-    process.stderr.write(
-      `${status.err('Not inside a git repository.')}\n` +
-        `  ${C.dim}Run ${C.reset}${C.cyan}kortix init${C.reset}${C.dim} (it runs git init for you).${C.reset}\n`,
-    );
-    return 1;
-  }
+  // A folder `kortix config pull` wrote from a config volume need not be a git
+  // checkout: its workspace decides, once ship has read it (shipExisting).
+  const pulled = pulledWorkspace();
+  const inGit = run(['rev-parse', '--is-inside-work-tree']).ok;
+  if (!inGit && !pulled) return notInGit();
 
   // An older CLI wrote the link into .kortix/link.json and committed it. Move it
   // into the git config before the commit below, so the commit deletes the file.
-  if (!flags.dryRun && migrateLegacyLink()) {
+  if (inGit && !flags.dryRun && migrateLegacyLink()) {
     process.stdout.write(`  ${C.dim}moved the workspace link from .kortix/link.json to ${LINK_LOCATION}${C.reset}\n`);
   }
 
@@ -228,11 +233,11 @@ export async function runShip(argv: string[]): Promise<number> {
   if (!prepared.ok) return 1;
 
   // ── Resolve state: already linked (sync) vs first ship (create) ───────────
-  const linkedId = flags.project ?? link?.project_id ??
+  const linkedId = flags.project ?? link?.project_id ?? pulled ??
     (hostName ? getHost(hostName)?.default_project?.project_id : undefined);
   try {
     if (linkedId) {
-      return await shipExisting(client, auth, linkedId, flags, prepared.env);
+      return await shipExisting(client, auth, linkedId, flags, prepared.env, inGit);
     }
     return await shipFirstTime(client, auth, hostName, flags, prepared.env);
   } catch (err) {
@@ -524,6 +529,7 @@ async function shipExisting(
   projectId: string,
   flags: ShipFlags,
   env: EnvSpec,
+  inGit: boolean,
 ): Promise<number> {
   let project: ProjectSummary;
   try {
@@ -533,6 +539,15 @@ async function shipExisting(
     if (handled !== null) return handled;
     throw err;
   }
+  // The flag off sends no other request. On, the probe `kortix config push` runs
+  // decides: the volume serves (200), or the config is still in git (409).
+  if (project.experimental?.config_volume === true) {
+    const { servedFromConfigVolume } = await import('./config.ts');
+    const served = await servedFromConfigVolume(client, auth, projectId);
+    if (served === null) return 1;
+    if (served) return shipConfigVolume(client, auth, project, flags, env);
+  }
+  if (!inGit) return notInGit();
   // A workspace linked to the person's own GitHub repository keeps their
   // `origin`: when it already names that repository, push there with their
   // own git credentials. Kortix reads the repository from GitHub either way,
@@ -573,6 +588,58 @@ async function shipExisting(
   if (target.credentialMode === 'kortix-token') configureProjectGitAuth(process.cwd(), repoUrl);
 
   return finishShip(client, auth, project, projectId, target, cred, env, flags);
+}
+
+/**
+ * Ship to a workspace served from its config volume: `kortix config push` of
+ * this folder, then the env, template and connector steps. Ship never runs
+ * git here: the volume is the config, and once `path_access` is on git is for
+ * admins only (owner decision M1). A refusal or a conflict exits 1, a change
+ * that waits for a person exits 3, as `kortix config push` does.
+ */
+async function shipConfigVolume(client: ApiClient, auth: Auth, project: ProjectSummary, flags: ShipFlags, env: EnvSpec): Promise<number> {
+  const projectId = project.project_id;
+  const name = terminalSafe(project.name);
+  process.stdout.write(
+    `\n  ${C.bold}kortix ship${C.reset}  ${C.dim}sync${C.reset}\n` +
+      `  ${C.dim}workspace ${C.reset}${name} ${C.faded}(${projectId})${C.reset}\n` +
+      `  ${C.dim}config  ${C.reset}its config volume, as kortix config push saves it\n\n`,
+  );
+  const pulled = readState(process.cwd());
+  if (!pulled) {
+    process.stderr.write(
+      `${status.err(`${name} keeps its config in its config volume, so ship never pushes git there.`)}\n` +
+        `  ${C.dim}This folder holds no pulled config: run ${C.reset}${C.cyan}kortix config pull <new folder>${C.reset}${C.dim}, make your changes there and run ${C.reset}${C.cyan}kortix ship${C.reset}${C.dim} in it.${C.reset}\n`,
+    );
+    return 1;
+  }
+  if (flags.noCommit) {
+    process.stderr.write(
+      `${status.err('--no-commit is for a workspace whose config is in git: here ship saves the files you changed as one config version.')}\n` +
+        `  ${C.dim}See them with ${C.reset}${C.cyan}kortix config status${C.reset}${C.dim}.${C.reset}\n`,
+    );
+    return 1;
+  }
+  if (flags.dryRun) {
+    process.stdout.write(
+      `  ${C.dim}[dry-run] would: save the files changed since version ${terminalSafe(pulled.version)} as one config version (kortix config push); git is not pushed${C.reset}\n\n`,
+    );
+    return 0;
+  }
+  await ensureProjectEnv(client, projectId, env, flags);
+  const { pushPulledConfig } = await import('./config.ts');
+  const code = await pushPulledConfig(client, auth, projectId, process.cwd(), flags.message);
+  if (code !== 0) return code;
+  await reconcileShippedManifest(client, projectId);
+  await buildShippedTemplates(client, projectId);
+  await ensureConnectorsConnected(client, projectId, flags);
+  const url = projectWebUrl(auth.api_base, projectId, project.dashboard_url);
+  process.stdout.write(
+    `\n${status.ok(`Shipped ${C.bold}${name}${C.reset}`)}\n` +
+      `  ${C.dim}version  ${C.reset}${terminalSafe(readState(process.cwd())?.version ?? pulled.version)}\n` +
+      `  ${C.dim}live     ${C.reset}${C.cyan}${url}${C.reset}\n\n`,
+  );
+  return 0;
 }
 
 /**
@@ -682,6 +749,23 @@ function reportShipped(auth: Auth, project: ProjectSummary, repoUrl: string): vo
 }
 
 // ── plumbing ─────────────────────────────────────────────────────────────────
+
+function notInGit(): number {
+  process.stderr.write(
+    `${status.err('Not inside a git repository.')}\n` +
+      `  ${C.dim}Run ${C.reset}${C.cyan}kortix init${C.reset}${C.dim} (it runs git init for you).${C.reset}\n`,
+  );
+  return 1;
+}
+
+/** The workspace `.kortix/config-state.json` names: a folder `kortix config pull` wrote from a config volume. */
+function pulledWorkspace(): string | undefined {
+  try {
+    return readState(process.cwd())?.workspace_id;
+  } catch {
+    return undefined; // Not a state file `config pull` wrote: the folder is no pulled config.
+  }
+}
 
 function surface(err: unknown): number {
   if (err instanceof ApiError) {

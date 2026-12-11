@@ -402,6 +402,8 @@ After a clone, commit and push with plain git. `kortix ship` runs these steps in
 
 `-n` / `--dry-run` prints the plan and changes nothing. `kortix deploy` is an alias.
 
+On a workspace served from its [config volume](#config-versions), `kortix ship` never runs git. Run it in the folder `kortix config pull` wrote: the folder names its workspace. Ship runs the checks, saves the files you changed as one config version, as `kortix config push` does, then runs steps 3 and 5. A change that waits for a person prints its change request and exits `3`. In a folder with no pulled config, and with `--no-commit`, ship stops with exit `1` and changes nothing.
+
 #### The first ship
 
 A folder with no `.kortix/link.json` gets a new workspace, unless the CLI has a default workspace. `kortix login` and `kortix workspaces use` set one. Ship then pushes to the default workspace instead. `kortix workspaces unset` clears the default.
@@ -799,7 +801,7 @@ kortix config log                                   # the newest versions
 kortix config restore vc_… agents/support.md -m "Bring back the old prompt"
 ```
 
-`push` sends only the files you changed, as one version on the version you pulled. When a file you changed also changed on the server, `push` keeps yours as `<path>.mine`, writes the server's copy and exits `1`: merge the two and push again. An agent session's change that waits for a person prints its change request and exits `3`. With `path_access` on, a change to a path you may only read is held whole as a suggestion: `push` prints its change request and why it waits, and exits `3`. `pull` then writes only the files you may read: a file you may no longer read stays in your folder as you pulled it, and `pull` names it and never counts it as removed. On a workspace whose config is in Git, the same commands clone the repository, commit, push the session branch and open a change request.
+`push` sends only the files you changed, as one version on the version you pulled. When a file you changed also changed on the server, `push` keeps yours as `<path>.mine`, writes the server's copy and exits `1`: merge the two and push again. An agent session's change that waits for a person prints its change request and exits `3`. With `path_access` on, a change to a path you may only read is held whole as a suggestion: `push` prints its change request and why it waits, and exits `3`. `pull` then writes only the files you may read: a file you may no longer read stays in your folder as you pulled it, and `pull` names it and never counts it as removed. `kortix ship` in the pulled folder saves the same way and never pushes git. On a workspace whose config is in Git, the same commands clone the repository, commit, push the session branch and open a change request.
 
 In the web app, **Settings › Infrastructure › Versions** lists every version, shows a version's diff, restores a whole version or one file, and reverts a version. Changes that wait for a person come first, with their reason and a link to Review.
 

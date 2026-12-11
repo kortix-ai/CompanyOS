@@ -11,10 +11,13 @@
  * is refused (exit 1: their suggestion holds it); a push of `kortix.yaml`, a
  * path they read, is held whole into the same suggestion (exit 3). The
  * member's `kortix cr merge` is refused (exit 1); OWNER's accepts it with the
- * revision it read.
+ * revision it read. `kortix ship` in a folder `kortix config pull` wrote saves
+ * OWNER's edit as one config version and never pushes git; the member's ship
+ * is held as a suggestion (exit 3).
  * Every fixture is synthetic.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { flow } from '../core/flow';
 import { waitForStatus } from '../core/poll';
@@ -98,6 +101,9 @@ flow(
 
       await ctx.step('OWNER and a member log in to the CLI with their own tokens; the member may run scout and read files (a custom role: project.read, project.file.read), never write an agent', async () => {
         await world.grantRun('scout', member);
+        // Workaround for an API gap, task A2.11 (general access stored per folder): the config read
+        // routes need project.file.read, which the project role member lacks, though general access
+        // says every member reads config paths. Until A2.11, a custom role gives the member that read.
         // A custom role needs Enterprise: the demo turns it on for this synthetic account.
         await enableEnterpriseDemo(ctx, team.id);
         const key = `cfgread_${team.id.replace(/-/g, '').slice(0, 10)}`;
@@ -200,6 +206,45 @@ flow(
         check(r.exitCode === 0 && r.stdout.includes(`Merged CR #${number}`), 'merged', r.all);
         check((await fileAtHead('agents/scout.yaml')) === scoutWith('Finds sources, suggested by a member.'), "the member's put at the head", await fileAtHead('agents/scout.yaml'));
         check((await fileAtHead('kortix.yaml')) === `${SPLIT['kortix.yaml']}${comment}`, "the member's push at the head", await fileAtHead('kortix.yaml'));
+      });
+
+      // The workspace's git repository: ship on a config volume never moves it.
+      const repo = await world.localRepoPath();
+      const gitMain = () => (repo ? spawnSync('git', ['--git-dir', repo, 'rev-parse', 'main'], { encoding: 'utf8' }).stdout.trim() : null);
+      const mainBefore = gitMain();
+      const shipArgs = ['ship', '-y', '--no-env', '--no-connect'];
+      await ctx.step("OWNER's kortix ship in the folder kortix config pull wrote (no --workspace: the folder names it) → exit 0: one new config version holds the edit; git is not pushed", async () => {
+        const pulled = await ownerCli.run(['config', 'pull', 'ship-owner', ...at]);
+        check(pulled.exitCode === 0, 'OWNER pulls', pulled.all);
+        const file = join(ownerCli.cwd, 'ship-owner', 'agents', 'worker.yaml');
+        const edited = SPLIT['agents/worker.yaml']!.replace('The sessions agent.', 'The sessions agent, shipped from the CLI.');
+        writeFileSync(file, edited);
+        const before = await head();
+        const r = await ownerCli.run([...shipArgs, '-m', 'Ship from the CLI'], { cwd: join(ownerCli.cwd, 'ship-owner') });
+        check(r.exitCode === 0, 'exit 0', r.all);
+        const saved = /Saved version (vc_\w+): 1 written, 0 removed\./.exec(r.stdout)?.[1] ?? fail('the saved version', r.all);
+        check(r.stdout.includes('Shipped') && r.stdout.includes(`version  ${saved}`), 'the ship report names the version', r.all);
+        const now = await head();
+        check(now === saved && now !== before, 'the head is the shipped version', { before, now, saved });
+        check((await fileAtHead('agents/worker.yaml')) === edited, 'the edit at the head', await fileAtHead('agents/worker.yaml'));
+        const newest = (await owner.get(VERSIONS, { params: { projectId: project.id }, query: { limit: 1 } })).status(200).json<{ versions: Array<{ message: string }> }>();
+        check(newest.versions[0]?.message === 'Ship from the CLI', 'the version message is -m', newest.versions[0]);
+        check(gitMain() === mainBefore, 'the git default branch did not move', { mainBefore, now: gitMain() });
+      });
+
+      await ctx.step("the member's edit of kortix.yaml and kortix ship in their pulled folder → exit 3: held as a suggestion, its change request printed; the head and git unchanged", async () => {
+        const pulled = await memberCli.run(['config', 'pull', 'ship-member', ...at]);
+        check(pulled.exitCode === 0, 'the member pulls', pulled.all);
+        const root = join(memberCli.cwd, 'ship-member', 'kortix.yaml');
+        writeFileSync(root, `${readFileSync(root, 'utf8')}# Shipped by a member.\n`);
+        const before = await head();
+        const r = await memberCli.run(shipArgs, { cwd: join(memberCli.cwd, 'ship-member') });
+        check(r.exitCode === 3, 'exit 3', r.all);
+        const held = /Nothing was saved yet\. A person must merge change request #(\d+)/.exec(r.stdout)?.[1] ?? fail('the change request number', r.all);
+        check(Number(held) !== number, 'a new suggestion: the first one was merged', { held, number });
+        check(r.stdout.includes('Why:') && !r.stdout.includes('Shipped'), 'why it waits, and no ship report', r.all);
+        check((await head()) === before, 'the head is unchanged', await head());
+        check(gitMain() === mainBefore, 'the git default branch did not move', { mainBefore, now: gitMain() });
       });
     } finally {
       ownerCli.dispose();

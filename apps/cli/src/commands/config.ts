@@ -528,6 +528,16 @@ async function volumeMode(ctx: Ctx): Promise<boolean | null> {
   }
 }
 
+/** For `kortix ship`: is the workspace served from its config volume? The probe `config push` runs; null when it failed (printed). */
+export function servedFromConfigVolume(client: ApiClient, auth: Auth, projectId: string): Promise<boolean | null> {
+  return volumeMode({ client, auth, projectId });
+}
+
+/** For `kortix ship`: `kortix config push` of `dir`, with its output and exit codes (1 refused or a conflict, 3 held). */
+export function pushPulledConfig(client: ApiClient, auth: Auth, projectId: string, dir: string, message: string | undefined): Promise<number> {
+  return volumePush({ client, auth, projectId }, dir, message, false);
+}
+
 export async function runConfig(argv: string[]): Promise<number> {
   const helpCode = splitHelp(argv, HELP);
   if (helpCode !== null) return helpCode;

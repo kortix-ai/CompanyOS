@@ -1,0 +1,265 @@
+// `kortix ship` on a workspace served from its config volume (Drive-style
+// Access Plan A4.3): ship runs `kortix config push` on the folder `kortix
+// config pull` wrote and never runs git. The flag off, and the flag on before
+// the volume serves (409 `config_volume_off`), keep today's git ship.
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const CLI = resolve(import.meta.dir, '../index.ts');
+const WS = 'ws_volume';
+const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const MANIFEST = 'name: synthetic-workspace\n';
+const BEFORE = 'agents:\n  a: {}\n';
+const AFTER = 'agents:\n  a:\n    description: Edited.\n';
+
+let root: string;
+let cwd: string;
+let bareRepo: string;
+let configFile: string;
+let server: ReturnType<typeof Bun.serve>;
+let hits: string[];
+let posted: Array<{ files: Array<{ path: string; content: string }>; removes: string[]; base: string; message: string }>;
+/** The workspace's flag `config_volume` (`experimental.config_volume`). */
+let flagOn: boolean;
+/** The config routes serve the volume; false answers 409 `config_volume_off`. */
+let served: boolean;
+let answer: 'applied' | 'held' | 'overlap';
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'kortix-ship-volume-'));
+  cwd = join(root, 'work');
+  mkdirSync(cwd);
+  bareRepo = join(root, 'remote.git');
+  hits = [];
+  posted = [];
+  flagOn = true;
+  served = true;
+  answer = 'applied';
+  server = Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      hits.push(`${req.method} ${url.pathname}`);
+      if (url.pathname === `/v1/workspaces/${WS}`) {
+        return Response.json({
+          project_id: WS,
+          account_id: 'account_synthetic',
+          name: 'Workspace',
+          repo_url: bareRepo,
+          default_branch: 'main',
+          metadata: {},
+          experimental: { config_volume: flagOn },
+        });
+      }
+      if (url.pathname === `/v1/workspaces/${WS}/config/versions`) {
+        return served
+          ? Response.json({ versions: [], next_cursor: null, head: 'vc_1' })
+          : Response.json({ status: 'refused', http_status: 409, code: 'config_volume_off', error: 'This workspace keeps its config in git.' }, { status: 409 });
+      }
+      if (req.method === 'POST' && url.pathname === `/v1/workspaces/${WS}/config/changes`) {
+        posted.push(await req.json());
+        if (answer === 'held') {
+          return Response.json(
+            {
+              status: 'held',
+              held: true,
+              change_request: { cr_id: 'cr-1', number: 7, url: 'https://kortix.example.test/review?id=cr-1' },
+              reason: { code: 'read_only_path', text: 'Saving this change needs write on /Agents/a.yaml; the writer has read there.' },
+              message: 'Nothing was saved yet: a person must merge change request #7.',
+            },
+            { status: 202 },
+          );
+        }
+        if (answer === 'overlap') {
+          return Response.json(
+            { error: 'Change request #4 holds another change of agents/a.yaml from this person, which this write was not built on.', code: 'held_change_overlap' },
+            { status: 409 },
+          );
+        }
+        return Response.json({ status: 'applied', version: { id: 'vc_2' }, noop: false });
+      }
+      if (url.pathname.endsWith('/git-token')) return Response.json({ push_token: 'synthetic', repo_url: bareRepo });
+      if (url.pathname.endsWith('/connectors/sync')) return Response.json({ ok: true });
+      if (url.pathname.endsWith('/sandbox-templates/reconcile')) return Response.json({ error: 'Not found' }, { status: 404 });
+      return Response.json({ error: 'unexpected request' }, { status: 500 });
+    },
+  });
+  configFile = join(root, 'config.json');
+  writeFileSync(
+    configFile,
+    JSON.stringify({
+      active: 'workspace',
+      hosts: {
+        workspace: {
+          url: `http://127.0.0.1:${server.port}`,
+          token: 'tok_workspace',
+          user_id: 'user_synthetic',
+          user_email: 'person@example.test',
+          account_id: 'account_synthetic',
+          logged_in_at: '2026-01-01T00:00:00Z',
+        },
+      },
+    }),
+  );
+});
+afterEach(() => {
+  server.stop(true);
+  rmSync(root, { recursive: true, force: true });
+});
+
+async function cli(args: string[]) {
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    KORTIX_CONFIG_FILE: configFile,
+    KORTIX_DISABLE_SANDBOX_ENV_FILE: '1',
+    KORTIX_NO_UPDATE_CHECK: '1',
+    NO_COLOR: '1',
+    HOME: root,
+  };
+  for (const key of ['BASH_ENV', 'KORTIX_TOKEN', 'KORTIX_CLI_TOKEN', 'KORTIX_PROJECT_ID', 'KORTIX_API_URL']) delete env[key];
+  const proc = Bun.spawn([process.execPath, CLI, ...args], { cwd, env, stdout: 'pipe', stderr: 'pipe' });
+  const timer = setTimeout(() => proc.kill(), 10_000);
+  const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]).finally(() =>
+    clearTimeout(timer),
+  );
+  return { code, stdout, stderr, all: `${stdout}\n${stderr}` };
+}
+
+const SHIP = ['ship', '--no-verify', '--no-env', '--no-connect', '-y'];
+
+/** The folder `kortix config pull` writes: the files and `.kortix/config-state.json` at vc_1. */
+function pulledFolder(): void {
+  mkdirSync(join(cwd, 'agents'));
+  writeFileSync(join(cwd, 'kortix.yaml'), MANIFEST);
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), BEFORE);
+  mkdirSync(join(cwd, '.kortix'));
+  writeFileSync(
+    join(cwd, '.kortix', 'config-state.json'),
+    `${JSON.stringify({ workspace_id: WS, version: 'vc_1', files: { 'agents/a.yaml': sha(BEFORE), 'kortix.yaml': sha(MANIFEST) } }, null, 2)}\n`,
+  );
+}
+const state = () => JSON.parse(readFileSync(join(cwd, '.kortix', 'config-state.json'), 'utf8')) as { version: string; files: Record<string, string> };
+
+function git(...args: string[]): { code: number; out: string } {
+  const r = Bun.spawnSync(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' });
+  return { code: r.exitCode, out: r.stdout.toString() };
+}
+/** A git checkout linked to the workspace, a bare repository at its repo_url, one uncommitted file. */
+function linkedCheckout(): void {
+  expect(Bun.spawnSync(['git', 'init', '--bare', bareRepo]).exitCode).toBe(0);
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Synthetic Person');
+  git('config', 'user.email', 'person@example.test');
+  for (const [key, value] of [['kortix.workspace', WS], ['kortix.account', 'account_synthetic'], ['kortix.host', 'workspace']]) git('config', '--local', key, value!);
+  writeFileSync(join(cwd, 'kortix.yaml'), MANIFEST);
+}
+const remoteMain = () => Bun.spawnSync(['git', '--git-dir', bareRepo, 'show', 'main:kortix.yaml'], { stdout: 'pipe', stderr: 'pipe' });
+
+test('config volume: ship in the pulled folder saves the changed files as one version (the folder names the workspace) and never runs git', async () => {
+  pulledFolder();
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli([...SHIP, '-m', 'Edit agent a']);
+  expect(r.code, r.all).toBe(0);
+  expect(posted).toEqual([{ files: [{ path: 'agents/a.yaml', content: AFTER }], removes: [], base: 'vc_1', message: 'Edit agent a' }]);
+  expect(r.stdout).toContain('Saved version vc_2: 1 written, 0 removed.');
+  expect(r.stdout).toContain('Shipped Workspace');
+  expect(r.stdout).toContain('version  vc_2');
+  expect(r.stdout).not.toContain('repo  ');
+  expect(state().version).toBe('vc_2');
+  expect(hits.filter((hit) => hit.includes('/git-token'))).toEqual([]);
+  expect(existsSync(join(cwd, '.git'))).toBe(false);
+  expect(hits).toEqual([
+    `GET /v1/workspaces/${WS}`,
+    `GET /v1/workspaces/${WS}/config/versions`,
+    `POST /v1/workspaces/${WS}/config/changes`,
+    `POST /v1/connectors/workspaces/${WS}/connectors/sync`,
+  ]);
+});
+
+test('config volume: a change that waits for a person exits 3 with why it waits and its change request; nothing after it runs', async () => {
+  pulledFolder();
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  answer = 'held';
+  const r = await cli(SHIP);
+  expect(r.code, r.all).toBe(3);
+  expect(r.stdout).toContain('Nothing was saved yet');
+  expect(r.stdout).toContain('Why: Saving this change needs write on /Agents/a.yaml; the writer has read there.');
+  expect(r.stdout).toContain('#7');
+  expect(r.stdout).not.toContain('Shipped');
+  expect(state().version).toBe('vc_1');
+  expect(hits.filter((hit) => hit.includes('/connectors/sync') || hit.includes('/git-token'))).toEqual([]);
+});
+
+test("config volume: a refused save prints the API's sentence and exits 1", async () => {
+  pulledFolder();
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  answer = 'overlap';
+  const r = await cli(SHIP);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain('Change request #4 holds another change of agents/a.yaml from this person');
+  expect(r.stdout).not.toContain('Shipped');
+  expect(state().version).toBe('vc_1');
+});
+
+test('config volume: --dry-run names the save and sends nothing', async () => {
+  pulledFolder();
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli([...SHIP, '--dry-run']);
+  expect(r.code, r.all).toBe(0);
+  expect(r.stdout).toContain('[dry-run] would: save the files changed since version vc_1 as one config version (kortix config push); git is not pushed');
+  expect(posted).toEqual([]);
+});
+
+test('config volume: --no-commit is refused, nothing is sent', async () => {
+  pulledFolder();
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli([...SHIP, '--no-commit']);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain('--no-commit is for a workspace whose config is in git');
+  expect(posted).toEqual([]);
+});
+
+test('config volume: a linked git checkout with no pulled config commits and pushes nothing, and names the folder to ship from', async () => {
+  linkedCheckout();
+  const r = await cli(SHIP);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain('Workspace keeps its config in its config volume, so ship never pushes git there.');
+  expect(r.stderr).toContain('kortix config pull');
+  expect(posted).toEqual([]);
+  expect(hits.filter((hit) => hit.includes('/git-token'))).toEqual([]);
+  expect(git('rev-parse', '--verify', 'HEAD').code).not.toBe(0);
+  expect(git('remote').out).toBe('');
+  expect(remoteMain().exitCode).not.toBe(0);
+});
+
+test('config_volume on before the volume serves (409 config_volume_off): ship commits and pushes git as today', async () => {
+  served = false;
+  linkedCheckout();
+  const r = await cli(SHIP);
+  expect(r.code, r.all).toBe(0);
+  expect(r.stdout).toContain('repo  ');
+  expect(remoteMain().stdout.toString()).toBe(MANIFEST);
+  expect(hits).toContain(`GET /v1/workspaces/${WS}/config/versions`);
+  expect(posted).toEqual([]);
+});
+
+test('flag off: ship sends no config request and pushes git as today', async () => {
+  flagOn = false;
+  linkedCheckout();
+  const r = await cli(SHIP);
+  expect(r.code, r.all).toBe(0);
+  expect(remoteMain().stdout.toString()).toBe(MANIFEST);
+  expect(hits.filter((hit) => hit.includes('/config/'))).toEqual([]);
+});
+
+test("flag off: a pulled folder that is no git checkout gets today's git refusal", async () => {
+  flagOn = false;
+  pulledFolder();
+  const r = await cli(SHIP);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain('Not inside a git repository.');
+  expect(posted).toEqual([]);
+});

@@ -131,9 +131,10 @@ export function DeckHeaderControls({ hasSlides }: { hasSlides: boolean }) {
           </Button>
         </Hint>
       ) : null}
+      {/* One split button: Present takes the chevron's height (28 px), so the two halves line up. */}
       <ButtonGroup>
         <Button
-          size="xs"
+          size="sm"
           disabled={!hasSlides}
           onClick={() => requestPresent(false)}
           data-testid="deck-present"

@@ -16,7 +16,7 @@ import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
 import { Copy } from '@kortix/ui/icons';
 import { UserAvatar } from '@kortix/ui/user-avatar';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -38,6 +38,24 @@ export function ShareArtifactDialog({
 }) {
   const t = useTranslations('artifacts');
   const { update } = useArtifactMutations(projectId);
+  // Focus goes back to the Share button only when the keyboard closed the dialog (Esc, Enter): there
+  // it shows its focus ring. After a click (Cancel, ✕, Save, outside) focus stays off the button: the
+  // returned focus kept a ring on it and opened its tooltip, as no click had asked for either.
+  const byPointer = useRef(false);
+  useEffect(() => {
+    const pointer = () => {
+      byPointer.current = true;
+    };
+    const key = () => {
+      byPointer.current = false;
+    };
+    document.addEventListener('pointerdown', pointer, true);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', pointer, true);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, []);
   // A public link needs project.artifact.public; one already public stays listed so it can be turned off.
   const canPublic = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_PUBLIC).allowed === true;
   const modes = MODES.filter((value) => value !== 'public' || canPublic || artifact.visibility === 'public');
@@ -103,7 +121,12 @@ export function ShareArtifactDialog({
 
   return (
     <Modal open={open} onOpenChange={(value) => !update.isPending && onOpenChange(value)}>
-      <ModalContent className="lg:max-w-md">
+      <ModalContent
+        className="lg:max-w-md"
+        onCloseAutoFocus={(e) => {
+          if (byPointer.current) e.preventDefault();
+        }}
+      >
         <ModalHeader>
           <ModalTitle>{t('shareTitle', { title: artifact.title })}</ModalTitle>
           <ModalDescription>{t('shareHint')}</ModalDescription>

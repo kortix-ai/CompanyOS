@@ -8047,7 +8047,7 @@ export const permissions = kortixSchema.table(
  * new scopable object type is data, not a branch.
  */
 export const objectPolicies = kortixSchema.table('object_policies', {
-  /** 'agent' | 'skill' | 'secret' | 'app' | 'trigger' | 'connection'. */
+  /** 'agent' | 'skill' | 'secret' | 'app' | 'trigger' | 'connection' | 'folder' | 'config'. */
   objectType: varchar('object_type', { length: 16 }).primaryKey(),
   /** 'closed' | 'open' — what a member-tier caller gets when the object has NO
    *  grant rows at all. Manager tier always gets the open default. */
@@ -8102,7 +8102,8 @@ export const roleAssignments = kortixSchema.table(
     scopeId: uuid('scope_id'),
     /** NULL = the whole scope. Otherwise the object TYPE this assignment is
      *  narrowed to ('agent' | 'skill' | 'secret' | 'app' | 'trigger' |
-     *  'connection'). */
+     *  'connection' | 'folder' (a Files folder) | 'config' (a config tree
+     *  path, Drive-style access)). */
     objectType: varchar('object_type', { length: 16 }),
     /** TEXT, not uuid: an agent name / skill slug from the git manifest, an
      *  uppercased secret identifier, or a `connector_connections.connection_id`. */
@@ -8110,9 +8111,11 @@ export const roleAssignments = kortixSchema.table(
     /** Optional auto-revoke. Filtered in SQL on every read. */
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     grantedBy: uuid('granted_by'),
-    /** 'manual' | 'scim' | 'sso' | 'invite' | 'system' — who wrote the row.
-     *  SCIM and SSO JIT keep bypassing user-authz by design, but no longer
-     *  bypass the store or the audit event. */
+    /** 'manual' | 'scim' | 'sso' | 'invite' | 'system' | 'seed' — who wrote
+     *  the row. SCIM and SSO JIT keep bypassing user-authz by design, but no
+     *  longer bypass the store or the audit event. `seed`: a config grant the
+     *  `path_access` switch derived from an agent's live rule; a re-seed
+     *  rewrites only these. */
     source: varchar('source', { length: 16 }).default('manual').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -10945,6 +10948,8 @@ export const cliDeviceGrants = kortixSchema.table('cli_device_grants', {
  *               file: the entry is a document Kortix opens in its file viewer
  *               (.pptx, .xlsx, .csv, .pdf, .docx)
  *   visibility  private: the creator and `shared_with_user_ids`
+ *   edit_user_ids  people shared with who may also edit (private only),
+ *               while their granter (`edit_granted_by`) writes the path in Files
  *               project: every member who may read the project
  *               public:  anyone with the link
  */
@@ -10981,6 +10986,10 @@ export const artifacts = kortixSchema.table('artifacts', {
   kind: varchar('kind', { length: 16 }),
   visibility: varchar('visibility', { length: 16 }).default('private').notNull(),
   sharedWithUserIds: uuid('shared_with_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
+  /** The people in `shared_with_user_ids` who may also edit its files through the artifact, whatever Files allows them. */
+  editUserIds: uuid('edit_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
+  /** Who granted each editor in `edit_user_ids` (editor id → granter id, lower case). The share holds only while its granter writes the path in Files. */
+  editGrantedBy: jsonb('edit_granted_by').$type<Record<string, string>>().default(sql`'{}'::jsonb`).notNull(),
   pinnedByUserIds: uuid('pinned_by_user_ids').array().default(sql`'{}'::uuid[]`).notNull(),
   createdByUserId: uuid('created_by_user_id').notNull(),
   createdBySessionId: text('created_by_session_id'),

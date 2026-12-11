@@ -154,6 +154,18 @@ export function loadAgentSplit(): Promise<typeof import('./agent-split')> {
   return import('./agent-split');
 }
 
+// Then each agent's live config rule becomes config grants (Drive-style Access Plan A2.3; consumed by
+// feature-flags/write.ts, whose refusal the two `features` routes answer with `agentSplitHttpAnswer`, and the operator script).
+export async function seedPathAccess(
+  ...args: Parameters<typeof import('./path-access-seed').seedPathAccess>
+): ReturnType<typeof import('./path-access-seed').seedPathAccess> {
+  const { seedPathAccess: seed } = await import('./path-access-seed');
+  return seed(...args);
+}
+export function loadPathAccessSeed(): Promise<typeof import('./path-access-seed')> {
+  return import('./path-access-seed');
+}
+
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 
@@ -218,6 +230,8 @@ export { isSpawnAncestor, loadVisibleSession, loadVisibleSessionsForList, sessio
 // The workspace gate of the session routes, for a service that acts on many
 // sessions at once (accounts/data-boundary-sessions.ts).
 export { authorizeProjectAccess, loadProjectRow } from './lib/project-access';
+// Sharing a config tree path from the Drive access routes (Drive-style Access Plan A2.5).
+export { configGrantById, configGranteeInWorkspace, configShareView, removalDropsAgentRead, shareConfigPath, unshareConfigGrant } from './config-share';
 export { resolveHandlerAgent } from './lib/handler-agent';
 export { callerHasManagerStanding } from './lib/session-visibility';
 export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';
@@ -419,6 +433,15 @@ export {
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
 export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
 export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
+// Workspace content (`memory/`, `apps/<slug>/`): no config grant opens it (consumed by config-releases/view).
+export { isContentPath } from './config-source/config-paths';
+// The agent and skill read scope at one version (consumed by config-releases/view: an owner's view hides what IAM closes).
+export { buildResourceDenier, skillId } from './lib/project-resources';
+export { declaredResourcesAt, type DeclaredResources } from './lib/resource-config-at';
+// The workspace-level part of a manifest, for a session that compiles no agent (consumed by config-releases/view-governance).
+export { observeWorkspaceManifest } from './lib/compile-agent-config';
+/** The file of a declared agent beside the root (`agents/<name>.yaml`): a view's issue cut asks whether its reader reads it. */
+export { agentFilePath } from './agent-files';
 // The config write gates with `path_access` on (Drive-style Access Plan PR4): the connector access route's.
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';

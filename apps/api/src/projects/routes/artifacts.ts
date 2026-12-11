@@ -11,7 +11,11 @@
 //   public  any change that makes an artifact public    project.artifact.public
 // On top, per artifact: view needs `canView`; saving and restoring need write
 // access to its folder in Files. A private artifact the caller may not view
-// answers 404, never 403.
+// answers 404, never 403. With `path_access` on, a share as project or public,
+// and widening an artifact's sharing, need write on its path, and an artifact
+// shows only while its publisher reads its path; until then its publisher
+// alone sees its metadata, renames, narrows and deletes it, and its files,
+// history and links answer 404 (artifacts/service.ts, Drive-style Access Plan A4.4).
 // A Kortix that stores no Drive answers 403 `feature_disabled` on every route.
 import { registerArtifactFolderRoutes } from './artifact-folders';
 import { captureArtifactPublished, captureArtifactShared, captureArtifactViewed } from '../../artifacts/analytics';
@@ -39,10 +43,11 @@ import {
   contentTypeFor,
   entryVersion,
   isTextType,
+  lapsedEditUserIds,
   listArtifacts,
   listFiles,
   listVersions,
-  mayWrite,
+  writeAccess,
   normalizeArtifactPath,
   publishChanges,
   publishNew,
@@ -115,6 +120,7 @@ const PatchBody = z.object({
   visibility: VisibilityEnum.optional(),
   kind: KindInput,
   shared_with_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'People who may view a private artifact. Replaces the list.' }),
+  edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped. Adding one needs artifact_feature_flag (403 feature_disabled), your write access to its path in Files (403 edit_grant_needs_files_write), and never names you or its creator (400 self_edit_grant). Each editor you send records you as their granter when you write its path in Files (so sending an editor whose grant lapsed grants it again): their edit holds only while you write its path in Files.' }),
   ...BindingFields,
 });
 
@@ -131,6 +137,7 @@ const ArtifactSchema = z.object({
   entry: z.string(),
   visibility: VisibilityEnum,
   shared_with_user_ids: z.array(z.string()),
+  edit_user_ids: z.array(z.string()).openapi({ description: 'The people shared with who may also edit it.' }),
   pinned: z.boolean(),
   created_by: PersonSchema,
   created_by_session_id: z.string().nullable(),
@@ -161,8 +168,10 @@ const ParticipantsSchema = z.object({
 });
 
 const ArtifactDetailSchema = ArtifactSchema.extend({
-  can_edit: z.boolean().openapi({ description: 'May write its files: write access to its path in Files.' }),
+  can_edit: z.boolean().openapi({ description: 'May write its files: project.artifact.write, and write access to its path in Files or a share to edit (edit_user_ids). A share to edit holds only while the person who granted it is in the project and writes its path in Files.' }),
+  can_edit_files: z.boolean().openapi({ description: 'can_edit through write access to its path in Files, not only through the share. A session the person starts writes only what Files lets it.' }),
   entry_version: z.string().nullable().openapi({ description: 'The entry file version now. Pass it as base_version when you save.' }),
+  lapsed_edit_user_ids: z.array(z.string()).openapi({ description: 'The people in edit_user_ids who cannot edit now: the person who granted it left the project or lost write access to its path in Files. They keep view. Listed only for a caller who may manage it, with artifact_feature_flag on; empty otherwise. Sending them again in edit_user_ids, as someone who writes the path in Files, grants the edit again.' }),
   version: z.object({
     id: z.string().nullable().openapi({ description: 'The commit shown, null for the current state.' }),
     files: z.array(z.object({ path: z.string(), size: z.number(), content_type: z.string(), revision: z.string().optional() })),
@@ -194,6 +203,7 @@ async function serialize(rows: ArtifactRow[], viewer: Viewer) {
       entry: row.entry,
       visibility: row.visibility as z.infer<typeof VisibilityEnum>,
       shared_with_user_ids: row.sharedWithUserIds,
+      edit_user_ids: row.editUserIds,
       pinned: row.pinnedByUserIds.includes(viewer.userId),
       created_by: person(row.createdByUserId),
       created_by_session_id: row.createdBySessionId,
@@ -248,14 +258,27 @@ async function participants(c: Context, access: { loaded: { userId: string | nul
   return buildSessionParticipants({ viewerId: viewer.userId, ownerId, audienceIds, identities, canReadMembers });
 }
 
-/** The artifact now, or at one commit: its files and a signed URL that shows exactly that. */
-async function detail(row: ArtifactRow, viewer: Viewer, at?: string) {
+/**
+ * The artifact now, or at one commit: its files and a signed URL that shows exactly that.
+ * Unpublished (its publisher no longer reads its path, artifacts/service.ts `artifactSight`):
+ * its metadata only, no file, no version, not editable; its URLs answer 404.
+ */
+async function detail(row: ArtifactRow, viewer: Viewer, at?: string, unpublished = false) {
   const [base] = await serialize([row], viewer);
-  const [canEdit, version, files] = await Promise.all([mayWrite(row, viewer), entryVersion(row, at), listFiles(row, at)]);
+  if (unpublished) return { ...base!, can_edit: false, can_edit_files: false, entry_version: null, lapsed_edit_user_ids: [], version: { id: at ?? null, files: [], view_url: artifactViewUrl(row.artifactId, at ?? null) } };
+  // A save needs project.artifact.write on top of the artifact's own write access: without it every save answers 403.
+  const [via, version, files, lapsed] = await Promise.all([
+    viewer.artifactWrite === false ? Promise.resolve(null) : writeAccess(row, viewer),
+    entryVersion(row, at),
+    listFiles(row, at),
+    lapsedEditUserIds(row, viewer),
+  ]);
   return {
     ...base!,
-    can_edit: canEdit,
+    can_edit: via !== null,
+    can_edit_files: via === 'files',
     entry_version: version,
+    lapsed_edit_user_ids: lapsed,
     version: { id: at ?? null, files, view_url: artifactViewUrl(row.artifactId, at ?? null) },
   };
 }
@@ -363,7 +386,8 @@ export function registerArtifactRoutes(): void {
     summary: 'Share a path that is already in Files as an artifact',
     description:
       'A .md file (doc), a .html file (page), a document file (.pptx, .xlsx, .xls, .csv, .tsv, .pdf, .docx: a file artifact of that one file), or a folder with index.md, index.html or a document at its top. You must be able to read it in Files. 409 already_shared when the path already is an artifact. ' +
-      '400 project_folder_not_shareable for a path in the project folder (`/Project`) while Kortix owns it: who reaches it follows repository access.',
+      '400 project_folder_not_shareable for a path in the project folder (`/Project`) while Kortix owns it: who reaches it follows repository access. ' +
+      'With Drive-style access on for the workspace, a project or public share needs write access to the path in Files: read only answers 403 artifact_read_only (a private share needs read).',
     ...auth,
     request: { params: ProjectParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
     responses: { 201: json(ArtifactDetailSchema, 'The artifact'), ...errors(400, 403, 404, 409, 413, 503) },
@@ -396,7 +420,7 @@ export function registerArtifactRoutes(): void {
     const loaded = await loadArtifact(c, projectId, artifactId, 'read');
     if (!loaded.ok) return loaded.response;
     try {
-      const [body, people] = await Promise.all([detail(loaded.row, loaded.viewer, c.req.valid('query').version), participants(c, loaded)]);
+      const [body, people] = await Promise.all([detail(loaded.row, loaded.viewer, c.req.valid('query').version, loaded.unpublished), participants(c, loaded)]);
       captureArtifactViewed(c, loaded.row, loaded.viewer.userId);
       return c.json({ ...body, participants: people }, 200);
     } catch (err) {
@@ -436,7 +460,9 @@ export function registerArtifactRoutes(): void {
     summary: 'Rename or share an artifact',
     description:
       'visibility: private (you and shared_with_user_ids), project (every project member), public (anyone with the link). ' +
-      'The sharing of an artifact in the project folder (`/Project`) while Kortix owns it only narrows: a visibility wider than the current one (private < project < public) or a new recipient answers 400 project_folder_not_shareable.',
+      'The sharing of an artifact in the project folder (`/Project`) while Kortix owns it only narrows: a visibility wider than the current one (private < project < public) or a new recipient answers 400 project_folder_not_shareable. ' +
+      'With Drive-style access on for the workspace, a wider visibility or a new recipient needs write access to its path in Files: read only answers 403 artifact_read_only. ' +
+      'An artifact shows only while the person who shared it can still read its path in Files. Otherwise it is unpublished: that person alone still lists it, reads its metadata (no files), renames, narrows and deletes it; its files, history and links answer 404, and everyone else gets 404 everywhere.',
     ...auth,
     request: { params: ArtifactParams, body: { required: true, content: { 'application/json': { schema: PatchBody } } } },
     responses: { 200: json(ArtifactSchema, 'The artifact'), ...errors(400, 403, 404) },
@@ -448,7 +474,7 @@ export function registerArtifactRoutes(): void {
     if (refused) return refused;
     let updated: ArtifactRow;
     try {
-      updated = await updateArtifactMeta(loaded.row, c.req.valid('json'));
+      updated = await updateArtifactMeta(loaded.row, c.req.valid('json'), loaded.viewer);
     } catch (err) {
       // 403 `private_channel`: a private channel's artifact stays private.
       if (err instanceof ArtifactError && (err.status === 400 || err.status === 403 || err.status === 404)) return c.json({ error: err.message, code: err.code }, err.status);
@@ -509,7 +535,7 @@ export function registerArtifactRoutes(): void {
     responses: { 200: json(z.object({ versions: z.array(VersionSchema) }), 'The versions'), ...errors(400, 403, 404, 409, 413, 503) },
   }), async (c) => {
     const { workspaceId: projectId, artifactId } = c.req.valid('param');
-    const loaded = await loadArtifact(c, projectId, artifactId, 'read');
+    const loaded = await loadArtifact(c, projectId, artifactId, 'content');
     if (!loaded.ok) return loaded.response;
     try {
       return c.json({ versions: await listVersions(loaded.row) }, 200);
@@ -555,7 +581,7 @@ export function registerArtifactRoutes(): void {
   }), async (c) => {
     const { workspaceId: projectId, artifactId } = c.req.valid('param');
     const q = c.req.valid('query');
-    const loaded = await loadArtifact(c, projectId, artifactId, 'read');
+    const loaded = await loadArtifact(c, projectId, artifactId, 'content');
     if (!loaded.ok) return loaded.response;
     const path = q.path ? normalizeArtifactPath(q.path) : loaded.row.entry;
     if (!path) return c.json({ error: 'File not found' }, 404);

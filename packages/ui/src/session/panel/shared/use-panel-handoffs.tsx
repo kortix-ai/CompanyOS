@@ -6,7 +6,7 @@ import { SubagentPanel } from '../../agents/subagent-view';
 import { SessionCloudBrowser } from '../session-cloud-browser';
 import { DetailSidebarToggle, ToolParts } from '../easy/detail-view';
 import { useSessionBrowserStore } from '../../../internal/stores/session-browser-store';
-import { pathOutput, shouldAutoOpenPayoff, stepForCallId } from '../easy/easy-panel-logic';
+import { pathOutput, shouldAutoOpenPayoff, shownArtifactToOpenWhileRunning, stepForCallId } from '../easy/easy-panel-logic';
 import { StepDetailBody } from '../easy/step-detail-body';
 import { StepIcon } from '../easy/step-icon';
 import { selectPrimaryDeliverable } from './output-priority';
@@ -66,6 +66,22 @@ export function usePanelHandoffs({
       handleOpenOutput(primary, primary.kind === 'app' ? apps : files, 'auto');
     }
   }, [isRunning, outcome, detail, apps, files, handleOpenOutput]);
+
+  // A shown artifact opens while the run still works (a deck published slide by slide grows
+  // beside the chat). Once per link; the effect above already reset `interactedThisRunRef`.
+  const openedWhileRunningRef = useRef(new Set<string>());
+  useEffect(() => {
+    const shown = shownArtifactToOpenWhileRunning({
+      isRunning,
+      detailOpen: detail !== null,
+      interactedThisRun: interactedThisRunRef.current,
+      files,
+      opened: openedWhileRunningRef.current,
+    });
+    if (!shown?.url) return;
+    openedWhileRunningRef.current.add(shown.url);
+    handleOpenOutput(shown, files, 'auto');
+  }, [isRunning, detail, files, handleOpenOutput]);
 
   // Chip tap (W1→W2 handoff): the header asked us to open the primary
   // deliverable. Subscribe to the pending-request VALUE, not the (stable)

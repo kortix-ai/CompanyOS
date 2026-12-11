@@ -5,7 +5,7 @@ import { createAssetUploads, createDeckWrite, stripAssets } from './deck-assets'
 import { replaceImage } from './deck-insert';
 import { createHistory } from './deck-history';
 import { setTitle } from './deck-model';
-import { createDeckStore, normalizeDeck, NOTES_MAX, NOTES_MIN } from './deck-store';
+import { createDeckStore, normalizeDeck, NOTES_MAX, NOTES_MIN, slideToFollow } from './deck-store';
 import { BLANK_DECK } from './deck-template';
 
 beforeAll(() => {
@@ -616,5 +616,28 @@ describe('scrubHistory without a save', () => {
     expect(store.getState().html).toContain('<title>Q3 "final" &amp; more</title>');
     store.getState().undo();
     expect(store.getState().html).toContain('<title>Q3 "final" &amp; more</title>');
+  });
+});
+
+describe('slideToFollow (a deck the agent builds slide by slide)', () => {
+  test('shows the new last slide when the last one was on screen', () => {
+    expect(slideToFollow(['a'], 'a', ['a', 'b'])).toBe('b');
+    expect(slideToFollow([], null, ['a'])).toBe('a');
+  });
+
+  test('stays when the person reads an earlier slide, or nothing was added at the end', () => {
+    expect(slideToFollow(['a', 'b'], 'a', ['a', 'b', 'c'])).toBeNull();
+    expect(slideToFollow(['a', 'b'], 'b', ['a', 'b'])).toBeNull();
+    expect(slideToFollow(['a', 'b'], 'b', ['b', 'a'])).toBeNull();
+  });
+
+  test('a deck the store loads follows to its new last slide', () => {
+    const { store } = setup(1);
+    const before = store.getState();
+    before.loadExternal(normalizeDeck(deckOf(2)));
+    const after = store.getState();
+    const next = slideToFollow(before.slides.map((sl) => sl.id), before.currentSlideId, after.slides.map((sl) => sl.id));
+    if (next) after.goTo(next);
+    expect(store.getState().currentSlideId).toBe(after.slides.at(-1)?.id ?? null);
   });
 });

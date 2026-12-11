@@ -1135,6 +1135,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 headerSlot={deckSlot}
                 deepLink={!embedded}
                 onExport={setDeckExport}
+                followAgent={inMakingSession}
               />
             ) : isSheet ? (
               artifact ? (

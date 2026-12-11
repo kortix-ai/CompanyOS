@@ -11,8 +11,9 @@ metadata:
 A Kortix deck is one HTML file, `index.html`, in the `kortix-deck` v1 format.
 It is the source of truth. People open it in the Kortix deck editor, change
 text, move things, present it and download it as PowerPoint or PDF. You
-write it, check it with `scripts/deck.ts`, look at every slide, and publish
-the folder as one artifact of kind `slides`.
+write it slide by slide, publishing the folder as one artifact of kind
+`slides` after each slide so the person sees it grow, then check it with
+`scripts/deck.ts`, look at every slide, export, and publish it once more.
 
 Read before you write:
 
@@ -72,7 +73,9 @@ Else write the slide with a clear `[to confirm]` marker and say so.
 - Else pick for the audience. Tell the user which style you used in one
   line of your reply.
 
-**4. Write the deck.** Make a folder, `decks/<slug>/`, with `index.html`
+**4. Write the deck, one slide at a time, in view.** The person watches
+the deck grow beside the chat: publish after the first slide, then after
+every slide you add. Make a folder, `decks/<slug>/`, with `index.html`
 and `assets/`. Follow `references/format.md` exactly:
 - `<style id="deck-theme">`: the layout CSS from `layouts.md`, then the
   style CSS.
@@ -86,7 +89,26 @@ and `assets/`. Follow `references/format.md` exactly:
   `<div class="media" data-kind="image">` wrapper. No remote images.
 - No scripts.
 
-**5. Validate.**
+The loop:
+
+a. Write `index.html` with the theme and the first slide only. Validate it
+   (step 5) and fix every `error`. Publish it (the step 8 command, before any
+   export), then hand over its app link with `show` once. It opens beside
+   the chat.
+
+b. Add the next slide to the same `index.html`. Validate, fix every
+   `error`, and run the same `publish` command on the same folder. It saves
+   a new version of the same artifact, and the open deck shows the new
+   slide. Do not `show` it again.
+
+c. Repeat b until every slide of the outline is in the deck. One slide per
+   publish: never write the whole deck first and publish once at the end.
+   Warnings can wait for step 5; errors cannot.
+
+If a publish refuses with `version_conflict`, the person edited the deck
+while you built it: pull it and go on from the pulled file (step 9).
+
+**5. Validate.** After every slide (step 4) and once on the whole deck:
 
     bun $DECK validate decks/<slug>/index.html
 
@@ -131,9 +153,13 @@ The `.render/` folder is not uploaded (dot folders are skipped).
 
     kortix artifacts publish decks/<slug> --kind slides --title "Q3 board review" --description "Why retention, not acquisition, carries next year's growth."
 
-`index.html` is the entry; the other files are its downloads. Follow the
-`kortix-artifacts` skill for the title, sharing and visibility. Reply with
-the app link and one sentence. Do not paste the slides into the chat.
+Use the same command for the first slide (step 4a), for every added slide
+(step 4b) and for this last publish with the exports: the same folder
+always saves into the same artifact. Fixes from steps 5–6 publish the
+same way. `index.html` is the entry; the other files are its downloads.
+Follow the `kortix-artifacts` skill for the title, sharing and visibility.
+Reply with the app link and one sentence. Do not paste the slides into the
+chat.
 
 **9. Revise.** Edit the same `index.html` (see "Editing" in
 `references/format.md`), run steps 5–7 again, and run the same `publish`

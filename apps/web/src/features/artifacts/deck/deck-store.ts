@@ -586,3 +586,15 @@ export function createDeckStore({
     };
   });
 }
+
+/**
+ * The slide to show after a write from outside (a deck the agent builds slide by slide): the new
+ * last slide, when the last slide (or none) was on screen and the write added one at the end.
+ * Null otherwise: a person reading an earlier slide stays on it.
+ */
+export function slideToFollow(before: readonly string[], current: string | null, after: readonly string[]): string | null {
+  const lastBefore = before.at(-1) ?? null;
+  const lastAfter = after.at(-1) ?? null;
+  if (!lastAfter || lastAfter === lastBefore || before.includes(lastAfter)) return null;
+  return current === null || current === lastBefore ? lastAfter : null;
+}

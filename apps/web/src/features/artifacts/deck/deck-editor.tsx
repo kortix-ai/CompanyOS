@@ -52,7 +52,7 @@ import { DeckProperties } from './deck-properties';
 import { DeckGrid, DeckRail } from './deck-rail';
 import { DeckPresent } from './deck-present';
 import { DeckStage } from './deck-stage';
-import { createDeckStore, normalizeDeck, type DeckStore } from './deck-store';
+import { createDeckStore, normalizeDeck, slideToFollow, type DeckStore } from './deck-store';
 import { hasActiveContent } from './deck-sanitize';
 import { DeckBaseContext, DeckFonts } from './deck-thumb';
 import { parseSlideHash, slideHash } from './deck-view';
@@ -97,6 +97,12 @@ export interface DeckEditorProps {
   deepLink?: boolean;
   /** The deck's downloads (PowerPoint, PDF, PNG, HTML) for the viewer's Download menu; null while loading. */
   onExport?: (api: DeckExportApi | null) => void;
+  /**
+   * The panel of the session that makes the deck: the chat beside it says what the agent writes.
+   * A write from outside loads in place with no "Updated elsewhere" notice, and a slide added
+   * after the last one is shown when the last one was on screen (a deck built slide by slide).
+   */
+  followAgent?: boolean;
 }
 
 export function DeckEditor({
@@ -109,6 +115,7 @@ export function DeckEditor({
   headerSlot,
   deepLink = false,
   onExport,
+  followAgent = false,
 }: DeckEditorProps) {
   const t = useTranslations('artifacts.deck');
   const scopeLabel = useScopeLabel();
@@ -375,6 +382,18 @@ export function DeckEditor({
         if (merged.html !== now.text) deckSaver.edited('structural');
         return;
       }
+      if (followAgent) {
+        const before = store.getState();
+        before.loadExternal(now.text);
+        const after = store.getState();
+        const next = slideToFollow(
+          before.slides.map((sl) => sl.id),
+          before.currentSlideId,
+          after.slides.map((sl) => sl.id),
+        );
+        if (next) after.goTo(next);
+        return;
+      }
       store.getState().loadExternal(now.text);
       updatedElsewhere.announce({
         text: now.text,
@@ -389,7 +408,7 @@ export function DeckEditor({
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [store, conflictText, conflictElsewhereText, undoText, undoneText],
+    [store, conflictText, conflictElsewhereText, undoText, undoneText, followAgent],
   );
 
   // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version.

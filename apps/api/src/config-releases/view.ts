@@ -13,19 +13,20 @@
  *   or above, by PR5's read rule with IAM's answers:
  *   - an agent (the session's agent; AD12: the person who launched it is no
  *     input) reads its config grants alone. View mode needs the seed, and a
- *     seeded agent takes its grants only (PR6b, T10): the seed writes its
- *     live rule (`project.file.read`, its allowed actions) as grants, so
- *     IAM's answers for the agent enter there. IAM closes no agent or skill
- *     to an agent principal.
+ *     seeded agent takes its grants only (Q5, T10): the seed writes its live
+ *     rule (`project.file.read`, its allowed actions) as grants, so IAM's
+ *     answers for the agent enter there. IAM closes no agent or skill to an
+ *     agent principal.
  *   - the owner of a session in a workspace that declares no agents
  *     (`view:*`) reads by its role rule with IAM's answers, as PR5's read
  *     scope decides a read (`project.file.read` at `/Skills` and `/Config`,
  *     no write action), less the files of every agent and skill IAM closes
  *     to them ({@link viewReaderAt}). A session reaches no config grant to
  *     its person (AD12, PR5 `loadConfigPrincipal`).
- *   A root in a folder (`config/kortix.yaml`) widens neither: a file there
- *   is read only when the same file beside a root at the top is read too
- *   ({@link reads}: no `config/skills/**` without read on `/Skills`).
+ *   Both read by `configAccessLevel`, the rule of the Files tree and the
+ *   read scope: a path takes the level of its level tree path (a skill
+ *   beside `config/kortix.yaml` is `/Skills`), and a config grant opens no
+ *   workspace content ({@link reads}).
  * My Kortix keeps `mykortix`: no file.
  *
  * {@link loadConfigView} reads the facts once per (project, principal) for
@@ -49,11 +50,12 @@ import { objectRuleFor, type ObjectRule } from '../iam';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { actorForUser } from '../iam/actor';
 import { authorize, loadObjectGrants } from '../iam/authorize';
-import { configAccessLevel, configTreeFolderOf, grantLevel, listConfigGrants, NO_CONFIG_WRITES, pathLevelAtLeast, treePath, type PathLevel } from '../iam/path-access';
+import { configAccessLevel, listConfigGrants, NO_CONFIG_WRITES, pathLevelAtLeast, type ConfigAccessFacts, type PathLevel } from '../iam/path-access';
 import { logger } from '../lib/logger';
 import {
   buildResourceDenier,
   declaredResourcesAt,
+  isContentPath,
   rethrowConfigVolumeUnavailable,
   servedConfigVolumeHead,
   skillId,
@@ -61,7 +63,6 @@ import {
   type DeclaredResources,
   type GitBackedProject,
 } from '../projects/surface';
-import { configRelativePath } from '../shared/config-folders';
 import { db } from '../shared/db';
 import { errorMessage } from '../shared/error-message';
 import { ttlMemo } from '../shared/ttl-memo';
@@ -70,7 +71,7 @@ import { VIEW_OF_OWNER, type ConfigReleaseVariant } from './release-tree';
 import { viewModeOn } from './view-mode';
 
 export { VIEW_OF_OWNER };
-export { pathAccessSeeded, viewModeOn } from './view-mode';
+export { viewModeOn } from './view-mode';
 
 // ─── User decisions (A5 design §8, decided 2026-12-11): one named switch each
 
@@ -202,49 +203,33 @@ export function viewKey(facts: ConfigViewFacts): string {
 }
 
 /**
- * The principal's level at config path `path` beside root manifest `root`,
- * before the closed agents and skills: an agent's grants alone (seeded,
- * T10); a person's role rule with IAM's answers (`configAccessLevel`, the
- * `borrowed` kind of a session that acts for its person).
+ * The principal's level at config path `path`, before the closed agents and
+ * skills, by the rule the Files tree and the read scope use
+ * (`configAccessLevel`). It asks a path's level tree path (`levelTreePath`):
+ * an agent's prompt (`agents/<n>.md`) takes its agent file's level, and a
+ * skill beside a root in a folder (`config/skills/…`, and the top
+ * `skills/…` beside it) takes `/Skills`'s, never `/Config`'s.
+ * - An agent of a seeded workspace: its config grants only (Q5, T10), capped
+ *   by the acting key's scope (`grantWithinScope`). A view is built for the
+ *   agent, never for a key (AD12): there is no key scope.
+ * - The owner of a `view:*` session: its role rule with IAM's answers (the
+ *   `borrowed` kind of a session that acts for its person).
  */
-function levelOf(facts: ConfigViewFacts, path: string, root: string): PathLevel {
-  if (!facts.person) return grantLevel(facts.grants, treePath(path, root));
-  return configAccessLevel(path, { writes: NO_CONFIG_WRITES, hidden: null }, { kind: 'borrowed', root, grants: facts.grants, fileRead: facts.person.fileRead });
-}
-
-/** The root manifest at the top of the repository. */
-const TOP_ROOT = 'kortix.yaml';
-
-/**
- * The same file beside a root at the top, when a root in a folder moves it
- * to another top folder of the config tree, else null. `treePath` puts a
- * skill beside `config/kortix.yaml` (`config/skills/a/SKILL.md`) under
- * `/Config/config/skills/a`, where a `/Config` grant covers it; beside
- * `kortix.yaml` the same skill (`skills/a/SKILL.md`) is under `/Skills/a`.
- * Null for a root at the top, a path outside the root's folder, and a path
- * both roots put in one top folder (an agent file is `/Agents/<n>.yaml`
- * either way).
- */
-function topRootTwin(path: string, root: string): string | null {
-  const dir = root.slice(0, root.lastIndexOf('/') + 1);
-  if (!dir) return null;
-  const relative = configRelativePath(path) ?? path;
-  if (!relative.startsWith(dir)) return null;
-  const twin = relative.slice(dir.length);
-  return configTreeFolderOf(treePath(twin, TOP_ROOT)) === configTreeFolderOf(treePath(relative, root)) ? null : twin;
+function levelOf(facts: ConfigViewFacts, path: string): PathLevel {
+  const access: ConfigAccessFacts = facts.person
+    ? { kind: 'borrowed', root: facts.root, grants: facts.grants, fileRead: facts.person.fileRead }
+    : { kind: 'agent', root: facts.root, grants: facts.grants, seeded: true, keyScopes: null };
+  return configAccessLevel(path, { writes: NO_CONFIG_WRITES, hidden: null }, access);
 }
 
 /**
- * Whether the principal reads config path `path`: at read or above at its
- * tree path, and, beside a root in a folder, also at the tree path the same
- * file has beside a root at the top ({@link topRootTwin}). So a root in a
- * folder (#14151) opens no file the same agent does not read with the root
- * at the top: without read on `/Skills`, no `config/skills/**` file.
+ * Whether the principal reads `path`: a config path at read or above. A
+ * config grant opens config paths only: workspace content (`memory/`,
+ * `apps/<slug>/`) is never in a view, as the Files tree and the raw read
+ * routes never open it through a grant (it is in `/Project`).
  */
 function reads(facts: ConfigViewFacts, path: string): boolean {
-  if (!pathLevelAtLeast(levelOf(facts, path, facts.root), 'read')) return false;
-  const twin = topRootTwin(path, facts.root);
-  return twin === null || pathLevelAtLeast(levelOf(facts, twin, TOP_ROOT), 'read');
+  return !isContentPath(path) && pathLevelAtLeast(levelOf(facts, path), 'read');
 }
 
 /** The view of `facts`. Pure. */
@@ -265,7 +250,7 @@ export function viewOf(facts: ConfigViewFacts): ConfigView {
  */
 function wholeTreeProbes(root: string): string[] {
   const dir = root.slice(0, root.lastIndexOf('/') + 1);
-  return [`${dir}${AGENT_FILES_DIR}/.view-probe.yaml`, 'skills/.view-probe', '.view-probe'];
+  return [`${dir}${AGENT_FILES_DIR}/.view-probe.yaml`, `${dir}skills/.view-probe`, '.view-probe'];
 }
 
 /** The view reads `/Agents`, `/Skills` and `/Config` at read or above, and IAM closes no agent or skill (OQ3). */
@@ -387,6 +372,14 @@ async function personRule(projectId: string, userId: string | null): Promise<Per
   };
 }
 
+/**
+ * What decides one principal's view, read now:
+ * - an agent: its config grants. A seeded agent's level is its grants only
+ *   (Q5), so IAM's answers for it (`agentPrincipalMay`) move no path; they
+ *   entered at the seed. No key scope applies: the view is the agent's, not
+ *   a key's (AD12), so `grantWithinScope` passes every grant as it is.
+ * - an owner: IAM's answers for the person ({@link personRule}).
+ */
 async function loadViewFacts(projectId: string, principal: ViewPrincipal): Promise<Pick<ConfigViewFacts, 'grants' | 'person'>> {
   if (principal.kind === 'agent') return { grants: await agentGrants(projectId, principal.agent), person: null };
   return { grants: [], person: await personRule(projectId, principal.userId) };

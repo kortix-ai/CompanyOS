@@ -178,6 +178,8 @@ agents:
   'config/skills/research/SKILL.md': '---\nname: research\ndescription: Research.\n---\nRESEARCH-MARKER\n',
   'config/skills/vault/SKILL.md': '---\nname: vault\ndescription: Vault.\n---\nVault.\n',
   'config/prompts/plan.md': 'The plan.\n',
+  // Workspace content: no config grant opens it (it is in /Project).
+  'memory/notes.md': 'MEMORY-MARKER\n',
 };
 /** A workspace that declares no agents: its sessions get their owner's view (`view:*`). */
 const NO_AGENTS_VERSION = {
@@ -619,7 +621,7 @@ describe('view mode, a root in a folder (`config/kortix.yaml`, #14151): the fold
     await grant(w, w.sa.beta, '/Config', 'read');
   });
 
-  test('an agent without read on /Skills gets no `config/skills/**` file but its own skill: not in the archive, `files` or compiled config', async () => {
+  test('an agent without read on /Skills gets no `config/skills/**` file but its own skill, and no workspace content: not in the archive, `files` or compiled config', async () => {
     __clearConfigViewsForTests();
     const beta = await viewDesired(w, 'beta');
     expect(beta.variant).toBe('view:beta');
@@ -629,6 +631,8 @@ describe('view mode, a root in a folder (`config/kortix.yaml`, #14151): the fold
     expect(JSON.parse(beta.descriptor.compiled_governance!).skills).toEqual({ vault: 'config/skills/vault' });
     expect(JSON.stringify(beta.descriptor)).not.toContain('RESEARCH-MARKER');
     expect(JSON.stringify(beta.descriptor)).not.toContain('config/skills/research');
+    // A /Config grant opens config paths only: the volume's `memory/notes.md` is no file of the view.
+    expect(JSON.stringify(beta.descriptor)).not.toContain('memory/');
   });
 
   test('read on /Skills too opens the other skill: a new tree id at the same version', async () => {

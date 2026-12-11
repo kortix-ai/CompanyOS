@@ -2813,28 +2813,26 @@ flow(
         if ((await storedAccess(alpha.sessionId)) === false) throw new Error('repository_access false before path_access');
       });
 
-      await ctx.step('the operator turns path_access on; the workspace is not seeded yet: the session still gets the whole tree and keeps repository access (no view before the seed)', async () => {
+      await ctx.step('the operator turns path_access on: the switch seeds each agent (PR6b) and writes path_access_seed = { version, at }', async () => {
         await setFeatureAsOperator(ctx, fixture.projectId, 'path_access', true);
-        const d = await box(alpha);
-        if (!(d.files ?? []).some(([path]) => path === 'prompts/private.md')) throw new Error(`expected the whole volume tree, got ${paths(d)}`);
-        if ((await storedAccess(alpha.sessionId)) === false) throw new Error('repository_access false before the seed');
-      });
-
-      await ctx.step('the workspace is marked seeded (as PR6b will write it): a seeded agent with no config grant reads nothing', async () => {
-        await fixture.db.query(
-          `UPDATE kortix.projects SET metadata = COALESCE(metadata, '{}'::jsonb) || '{"path_access_seed":{"version":"vc_00000000000000000000000001","at":"2026-12-10T00:00:00.000Z"}}'::jsonb
-            WHERE project_id = $1`,
-          [fixture.projectId],
-        );
+        const marker = (await fixture.db.query(`SELECT metadata->'path_access_seed' AS seed FROM kortix.projects WHERE project_id = $1`, [fixture.projectId])).rows[0]?.seed;
+        if (typeof marker?.version !== 'string' || typeof marker?.at !== 'string') throw new Error(`seed marker: ${JSON.stringify(marker)}`);
       });
 
       const beta = await fixture.mint({ agentName: 'beta' });
       const views: Record<'alpha' | 'beta', Descriptor> = {} as never;
-      await ctx.step("each session's descriptor lists only its agent's own files: AGENTS.md and its own skill; no kortix.yaml, no other agent's skill, no prompts/private.md", async () => {
+      await ctx.step("each session's descriptor is its agent's view: AGENTS.md, its own skill and the agent files the seed opens to every agent (/Agents); no kortix.yaml, no other agent's skill, no prompts/private.md", async () => {
         views.alpha = await box(alpha);
         views.beta = await box(beta);
-        if (paths(views.alpha) !== 'AGENTS.md,skills/research/SKILL.md') throw new Error(`alpha's view: ${paths(views.alpha)}`);
-        if (paths(views.beta) !== 'AGENTS.md,skills/vault/SKILL.md') throw new Error(`beta's view: ${paths(views.beta)}`);
+        // Neither agent holds `project.file.read`: the seed gives each read on /Agents and its own file, none on /Skills or /Config.
+        const expectView = (d: Descriptor, own: string, other: string) => {
+          const files = (d.files ?? []).map(([path]) => path);
+          const outside = files.filter((path) => path !== 'AGENTS.md' && path !== own && !path.startsWith('agents/'));
+          if (outside.length > 0 || !files.includes('AGENTS.md') || !files.includes(own) || files.includes(other)) throw new Error(`view: ${files.join(',')}`);
+          for (const agentFile of ['agents/alpha.yaml', 'agents/beta.yaml']) if (!files.includes(agentFile)) throw new Error(`view lacks ${agentFile}: ${files.join(',')}`);
+        };
+        expectView(views.alpha, 'skills/research/SKILL.md', 'skills/vault/SKILL.md');
+        expectView(views.beta, 'skills/vault/SKILL.md', 'skills/research/SKILL.md');
         if (views.alpha.config_tree_id === views.beta.config_tree_id) throw new Error('two views with different files share one tree');
       });
 

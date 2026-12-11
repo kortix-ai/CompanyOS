@@ -433,6 +433,8 @@ export {
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
 export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
 export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
+// Workspace content (`memory/`, `apps/<slug>/`): no config grant opens it (consumed by config-releases/view).
+export { isContentPath } from './config-source/config-paths';
 // The agent and skill read scope at one version (consumed by config-releases/view: an owner's view hides what IAM closes).
 export { buildResourceDenier, skillId } from './lib/project-resources';
 export { declaredResourcesAt, type DeclaredResources } from './lib/resource-config-at';

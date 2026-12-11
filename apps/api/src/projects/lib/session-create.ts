@@ -125,7 +125,7 @@ import {
 import { buildSessionSandboxEnvVars } from './session-sandbox-env-build';
 import { sandboxCallbackUnreachableReason, sandboxCallbackDeadTunnelReason } from './session-callback-probe';
 import type { Actor } from '../../iam/actor';
-import { repositoryAccessFor } from './session-repository-access';
+import { REPOSITORY_ACCESS_BY_VIEW, repositoryAccessDecidedByView, repositoryAccessFor } from './session-repository-access';
 import { loadVisibleSession, sessionIsTombstoned } from './session-visibility';
 import { HUMAN_SESSION_SURFACES } from './session-surface';
 import { isWorkflowRunnerContext, sessionIsWorkflowRunner } from './workflow-runner';
@@ -863,6 +863,7 @@ async function resolveSessionAgent(params: {
         : { kind: 'person', userId: input.userId },
     accountId: project.accountId,
     projectId,
+    project: { projectId, manifestPath: project.manifestPath, metadata: project.metadata },
   });
 
   const configVersion = sessionConfigPin(project, loadedAgents);
@@ -1483,6 +1484,8 @@ function buildSessionCreateMetadata(params: {
   sessionModelSource: ModelSource | null;
   parentSession: ParentSession;
   repositoryAccess: boolean;
+  /** View mode decided `repositoryAccess` ({@link REPOSITORY_ACCESS_BY_VIEW}). */
+  repositoryAccessByView: boolean;
   sandboxSlug: string;
   /** Filed into a space: the first prompt is stored for the channel timeline. */
   filed: boolean;
@@ -1508,6 +1511,7 @@ function buildSessionCreateMetadata(params: {
     sessionModelSource,
     parentSession,
     repositoryAccess,
+    repositoryAccessByView,
     sandboxSlug,
     filed,
     workspaceVolume,
@@ -1602,6 +1606,8 @@ function buildSessionCreateMetadata(params: {
     ...(input.callerSessionId ? { spawned_by_session: input.callerSessionId } : {}),
     ...(sessionSource && sessionSource !== invocationSource ? { source: sessionSource } : {}),
     repository_access: repositoryAccess,
+    // View mode decided it (OQ3): a repository route's gate decides a stored `true` again (session-repository-access.ts).
+    ...(repositoryAccessByView ? { [REPOSITORY_ACCESS_BY_VIEW]: true } : {}),
     repository_generation: repositoryGeneration(project.metadata as Record<string, unknown>),
     // Rollback compatibility: older API replicas must also enforce this restriction.
     workspace_mode: repositoryAccess ? 'branch' : 'runtime',
@@ -2339,6 +2345,8 @@ export async function createProjectSession(rawInput: {
     sessionModelSource,
     parentSession,
     repositoryAccess,
+    // View mode in full (flag, seed, served volume); off or unseeded: no query.
+    repositoryAccessByView: await repositoryAccessDecidedByView({ projectId, manifestPath: project.manifestPath, metadata: project.metadata }),
     sandboxSlug,
     filed: requestedSpace.filed,
     configVersion,

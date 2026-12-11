@@ -54,7 +54,7 @@ function errorAlertRegion(): string {
   const alertStart = errorAlertIndex();
   const containerStart = page.lastIndexOf('<div', alertStart);
   expect(containerStart).toBeGreaterThan(0);
-  return page.slice(containerStart, page.indexOf('</form>', alertStart));
+  return page.slice(containerStart, page.indexOf('</div>', alertStart));
 }
 
 describe('/new failure states: pre-existing coverage (regression pin)', () => {
@@ -86,14 +86,9 @@ describe('/new failure states: pre-existing coverage (regression pin)', () => {
 
 describe('/new failure states: the retry affordance is wired to the UI', () => {
   test('the retry control sits inside the role="alert" region and calls retry(), not create() again', () => {
-    const alertStart = errorAlertIndex();
-    expect(alertStart).toBeGreaterThan(0);
-    // The nearest enclosing element's opening tag.
-    const containerStart = page.lastIndexOf('<div', alertStart);
-    expect(containerStart).toBeGreaterThan(0);
-    const region = page.slice(containerStart, page.indexOf('</form>', alertStart));
+    const region = errorAlertRegion();
 
-    expect(region).toContain('retry');
+    expect(region).toContain('onClick={retry}');
     // A retry must never re-run create() directly — that path exists to
     // mint/reuse a key from the CURRENT form state, not the failed attempt's
     // persisted one. `retry` (use-create-workspace.ts) already closes over
@@ -113,27 +108,14 @@ describe('/new failure states: the retry affordance is wired to the UI', () => {
     expect(gated).toBe(true);
   });
 
-  test('the retry control reuses the Log out treatment — no third button weight', () => {
-    // `Log out` (top-right) is the page's original secondary control:
-    // variant="ghost" size="sm" className="text-muted-foreground
-    // hover:text-foreground". The retry control must match that exact
-    // color/weight treatment rather than inventing another style (e.g. a
-    // full-contrast button).
-    const alertStart = errorAlertIndex();
-    expect(alertStart).toBeGreaterThan(0);
-    const containerStart = page.lastIndexOf('<div', alertStart);
-    const region = page.slice(containerStart, page.indexOf('</form>', alertStart));
-    // Assert it ON the retry control, not just somewhere in the file — the
-    // count below cannot tell which element carries the treatment.
-    expect(region).toContain('text-muted-foreground hover:text-foreground');
-
-    // Two users of the treatment left in this file: `Try again` and the
-    // Advanced trigger (KRTX-5409), the same ghost weight. `Back to
-    // projects` moved into the shared `AccountTopBar` with the rest of the top
-    // row; since #9687 it is the shared back pill (components/ui/back-pill.tsx).
-    // Log out moved into that bar's account menu.
-    const treatmentMatches = page.match(/text-muted-foreground hover:text-foreground/g) ?? [];
-    expect(treatmentMatches).toHaveLength(2);
+  test('the workspace-create retry is a muted secondary button', () => {
+    // Trial checkout has its own retry (#14133). Only the button that calls
+    // the workspace create hook's retry belongs to this alert.
+    const retryButton = errorAlertRegion().match(/<Button\b[^>]*\bonClick=\{retry\}[^>]*>/)?.[0];
+    expect(retryButton).toContain('type="button"');
+    expect(retryButton).toContain('variant="ghost"');
+    expect(retryButton).toContain('size="sm"');
+    expect(retryButton).toContain('text-muted-foreground hover:text-foreground');
     const bar = readFileSync(join(import.meta.dir, '../account-top-bar.tsx'), 'utf8');
     expect(bar).toContain('backPillClass(');
   });

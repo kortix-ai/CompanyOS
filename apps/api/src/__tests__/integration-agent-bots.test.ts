@@ -21,14 +21,16 @@
  * - A create that stopped after its config write resumes on retry.
  * - Flag off: `403 feature_disabled`; a retired route: `410 bot_route_retired`.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { accountMembers, accounts, projectMembers, projectSessionRuntimeContexts, projectSessions, projects, sessionLifecycleCommands, sessionPendingQuestions } from '@kortix/db';
+import { accountMembers, accounts, projectMembers, roleAssignments, projectSessionRuntimeContexts, projectSessions, projects, sessionLifecycleCommands, sessionPendingQuestions } from '@kortix/db';
 import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
+import * as agentFolderModule from '../drives/agent-folder';
 import { sessionAgentFolder } from '../drives/agent-folder';
+import { runGrantExpirySweepOnce } from '../iam/expiry-sweeper';
 import { app } from '../index';
 import { ensureAgentChat, serializeAgentChat, type AgentChatDeps } from '../projects/lib/agent-bots/chat';
 import { writeBotBlock } from '../projects/lib/agent-bots/agent-write';
@@ -727,6 +729,28 @@ describe('chat', () => {
     try {
       expect(await sessionAgentFolder(PROJECT, sessionId)).toBeNull();
     } finally {
+      await grantBotToPerson({ accountId: ACCOUNT, projectId: PROJECT, slug: 'ledger', userId: A, grantedBy: OWNER });
+    }
+    expect(await sessionAgentFolder(PROJECT, sessionId)).toBe('/Agents/ledger');
+  });
+
+  test("a person's grant on the Bot lapses: the expiry sweep closes the folder and follows the agent's running boxes", async () => {
+    const [chat] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'ledger'), eq(agentChats.userId, A)));
+    const sessionId = chat!.currentSessionId!;
+    expect(await sessionAgentFolder(PROJECT, sessionId)).toBe('/Agents/ledger');
+    const grant = (await listResourceGrants(PROJECT)).find((row) => row.resourceType === 'agent' && row.resourceId === 'ledger' && row.principalId === A);
+    await db
+      .update(roleAssignments)
+      .set({ expiresAt: sql`now() - interval '1 minute'`, updatedAt: sql`now() - interval '2 minutes'` })
+      .where(eq(roleAssignments.assignmentId, grant!.grantId));
+    const follow = spyOn(agentFolderModule, 'onAgentGrantChange');
+    try {
+      await runGrantExpirySweepOnce();
+      expect(follow.mock.calls).toContainEqual([PROJECT, 'ledger']);
+      expect(await sessionAgentFolder(PROJECT, sessionId)).toBeNull();
+    } finally {
+      follow.mockRestore();
+      await deleteResourceGrant(grant!.grantId, PROJECT, ACCOUNT);
       await grantBotToPerson({ accountId: ACCOUNT, projectId: PROJECT, slug: 'ledger', userId: A, grantedBy: OWNER });
     }
     expect(await sessionAgentFolder(PROJECT, sessionId)).toBe('/Agents/ledger');

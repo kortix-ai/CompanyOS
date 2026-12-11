@@ -4,8 +4,12 @@ import { mkdir, readdir, readlink, realpath, rm, stat } from 'node:fs/promises';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import * as tar from 'tar';
 import { getSupabase, toPublicStorageUrl } from '../shared/supabase';
+import { bucketStorage, storageBackend } from '../object-store/bucket-storage';
 
 export const APP_ARTIFACT_BUCKET = 'app-artifacts';
+/** `app-artifacts`, on whichever store `KORTIX_STORAGE_BACKEND` selects. */
+export const appArtifactBucket = () =>
+  bucketStorage(APP_ARTIFACT_BUCKET, () => getSupabase().storage.from(APP_ARTIFACT_BUCKET));
 // Managed Supabase Storage rejects bucket limits above the project's global
 // fileSizeLimit. Kortix cloud currently exposes the standard 50 MiB tier.
 // OCI deployments bypass this source-archive limit.
@@ -103,6 +107,8 @@ export function appArtifactObjectPath(
 }
 
 export async function ensureAppArtifactBucket(): Promise<void> {
+  // An S3-compatible bucket is infrastructure: this API never creates one.
+  if (storageBackend() === 's3') return;
   const supabase = getSupabase();
   const { data, error } = await supabase.storage.getBucket(APP_ARTIFACT_BUCKET);
   if (data) {
@@ -128,14 +134,17 @@ export async function createAppArtifactUploadUrl(
   accountId: string,
   projectId: string,
   artifactId: string,
+  mediaType?: string,
 ): Promise<{ uploadUrl: string; objectPath: string; maxBytes: number }> {
   try {
     return await retryAppArtifactStorage(async () => {
       await ensureAppArtifactBucket();
       const objectPath = appArtifactObjectPath(accountId, projectId, artifactId);
-      const { data, error } = await getSupabase().storage
-        .from(APP_ARTIFACT_BUCKET)
-        .createSignedUploadUrl(objectPath, { upsert: false });
+      // An S3-compatible store signs the type into the URL; Supabase ignores it.
+      const { data, error } = await appArtifactBucket().createSignedUploadUrl(objectPath, {
+        upsert: false,
+        ...(mediaType ? { contentType: mediaType } : {}),
+      });
       if (error || !data?.signedUrl) {
         throw error ?? new Error('failed to create App artifact upload URL');
       }
@@ -152,9 +161,7 @@ export async function downloadAppArtifact(
   objectPath: string,
   destination: string,
 ): Promise<{ sha256: string; sizeBytes: number }> {
-  const { data, error } = await getSupabase().storage
-    .from(APP_ARTIFACT_BUCKET)
-    .download(objectPath);
+  const { data, error } = await appArtifactBucket().download(objectPath);
   if (error || !data) throw error ?? new Error('App artifact object is missing');
   if (data.size > MAX_ARCHIVE_BYTES) {
     throw new Error(`App artifact exceeds ${MAX_ARCHIVE_BYTES} bytes`);

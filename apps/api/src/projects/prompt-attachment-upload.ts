@@ -30,19 +30,25 @@ const PROMPT_ATTACHMENT_MAX_UNBOUND_BYTES = 500 * 1024 * 1024;
  * Storage would otherwise refuse to sign over (KRTX-2980). Completion verifies
  * whatever is stored. */
 async function uploadTarget(
-  row: Pick<Row, 'objectPath' | 'mime'>,
+  row: Pick<Row, 'objectPath' | 'mime' | 'sizeBytes'>,
   overwrite = false,
 ): Promise<PromptAttachmentUploadTarget> {
   if (chunkedMode()) return { kind: 'chunked', chunk_size: chunkBytes() };
-  const { data, error } = await storage().createSignedUploadUrl(filePath(row), { upsert: overwrite });
+  // An S3-compatible store signs the type and length into the URL; Supabase ignores both.
+  const { data, error } = await storage().createSignedUploadUrl(filePath(row), {
+    upsert: overwrite,
+    contentType: row.mime,
+    contentLength: row.sizeBytes,
+  });
   if (error || !data?.signedUrl) throw storageWriteFailure(error);
   return {
     kind: 'direct',
     url: toPublicStorageUrl(data.signedUrl),
     method: 'PUT',
-    // Mirrors @supabase/storage-js `uploadToSignedUrl` for a raw body. The URL
-    // token authorizes the write, so the client sends no Authorization header.
-    headers: { 'content-type': row.mime, 'cache-control': 'max-age=3600', 'x-upsert': 'false' },
+    // Supabase: mirrors @supabase/storage-js `uploadToSignedUrl` for a raw body.
+    // S3: exactly the headers the URL signs. Either way the URL authorizes the
+    // write, so the client sends no Authorization header.
+    headers: data.headers ?? { 'content-type': row.mime, 'cache-control': 'max-age=3600', 'x-upsert': 'false' },
     expires_at: new Date(Date.now() + DIRECT_UPLOAD_URL_TTL_MS).toISOString(),
   };
 }
@@ -112,7 +118,7 @@ export async function beginPromptAttachment(
   const objectPath = `prompt-attachments/${scope.projectId}/${attachmentId}`;
   // Sign before the insert: a failed signature leaves no row behind. Signing is
   // a Storage call, so it stays outside the transaction.
-  const upload = await uploadTarget({ objectPath, mime });
+  const upload = await uploadTarget({ objectPath, mime, sizeBytes: input.size });
   const row = await db.transaction(async (tx) => {
     // One begin at a time per user, so parallel begins cannot overshoot the budget.
     await tx.execute(

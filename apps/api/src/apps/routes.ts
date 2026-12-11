@@ -652,7 +652,7 @@ export function registerAppsRoutes(): void {
       }
       let upload: Awaited<ReturnType<typeof createAppArtifactUploadUrl>>;
       try {
-        upload = await createAppArtifactUploadUrl(loaded.row.accountId, projectId, artifactId);
+        upload = await createAppArtifactUploadUrl(loaded.row.accountId, projectId, artifactId, body.media_type ?? 'application/gzip');
       } catch (error) {
         // The Storage status and message go to the log either way (KRTX-2981).
         const cause = (error as { cause?: { status?: unknown; statusCode?: unknown; message?: unknown } }).cause;

@@ -901,6 +901,28 @@ const envSchema = z.object({
   // route streams the bytes when that host is loopback or private.
   KORTIX_CONFIG_ARCHIVE_PUBLIC_URL: optUrl(''),
 
+  // ── File buckets on an S3-compatible object store (optional) ───────────
+  // The API's Storage buckets (session-attachments, staged-files,
+  // app-artifacts, app-sites, branding, avatars) go through
+  // src/object-store/bucket-storage.ts. Unset or `supabase` = Supabase
+  // Storage, exactly as before. `s3` = the same bucket names (or their
+  // KORTIX_STORAGE_S3_BUCKETS mapping) on the endpoint below. Object keys are
+  // the same in both stores; copy the objects before switching.
+  KORTIX_STORAGE_BACKEND: z.enum(['', 'supabase', 's3']).optional().default(''),
+  /** S3-compatible endpoint. Empty = the AWS regional endpoint. */
+  KORTIX_STORAGE_S3_ENDPOINT: optUrl(''),
+  /** The endpoint browsers and sandboxes reach for signed URLs, when it differs from the API's. */
+  KORTIX_STORAGE_S3_PUBLIC_ENDPOINT: optUrl(''),
+  /** Origin of anonymous reads of public buckets (`<url>/<bucket>/<key>`). Empty = the public endpoint, else the endpoint. */
+  KORTIX_STORAGE_S3_PUBLIC_URL: optUrl(''),
+  KORTIX_STORAGE_S3_REGION: optStr,
+  KORTIX_STORAGE_S3_FORCE_PATH_STYLE: optBoolFalse,
+  /** Explicit key pair. Both empty = the AWS SDK default credential chain. */
+  KORTIX_STORAGE_S3_ACCESS_KEY_ID: optStr,
+  KORTIX_STORAGE_S3_SECRET_ACCESS_KEY: optStr,
+  /** `storage-bucket=s3-bucket,...` for buckets whose S3 name differs. Unmapped = same name. */
+  KORTIX_STORAGE_S3_BUCKETS: optStr,
+
   // ── Kortix Capture (optional) ───────────────────────────────────────────
   // Devices write the Kortix Capture format to this bucket under
   // `orgs/<account_id>/<device_id>/`. The API reads it
@@ -1826,6 +1848,15 @@ export const config = {
   KORTIX_CONFIG_ARCHIVE_S3_PREFIX: env.KORTIX_CONFIG_ARCHIVE_S3_PREFIX,
   KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT: env.KORTIX_CONFIG_ARCHIVE_RETAIN_PER_PROJECT,
   KORTIX_CONFIG_ARCHIVE_PUBLIC_URL: env.KORTIX_CONFIG_ARCHIVE_PUBLIC_URL,
+  KORTIX_STORAGE_BACKEND: env.KORTIX_STORAGE_BACKEND,
+  KORTIX_STORAGE_S3_ENDPOINT: env.KORTIX_STORAGE_S3_ENDPOINT,
+  KORTIX_STORAGE_S3_PUBLIC_ENDPOINT: env.KORTIX_STORAGE_S3_PUBLIC_ENDPOINT,
+  KORTIX_STORAGE_S3_PUBLIC_URL: env.KORTIX_STORAGE_S3_PUBLIC_URL,
+  KORTIX_STORAGE_S3_REGION: env.KORTIX_STORAGE_S3_REGION,
+  KORTIX_STORAGE_S3_FORCE_PATH_STYLE: env.KORTIX_STORAGE_S3_FORCE_PATH_STYLE,
+  KORTIX_STORAGE_S3_ACCESS_KEY_ID: env.KORTIX_STORAGE_S3_ACCESS_KEY_ID,
+  KORTIX_STORAGE_S3_SECRET_ACCESS_KEY: env.KORTIX_STORAGE_S3_SECRET_ACCESS_KEY,
+  KORTIX_STORAGE_S3_BUCKETS: env.KORTIX_STORAGE_S3_BUCKETS,
   KORTIX_PROJECT_SNAPSHOT_MAX_ARCHIVE_BYTES: env.KORTIX_PROJECT_SNAPSHOT_MAX_ARCHIVE_BYTES,
 
   // Sandbox lifecycle intervals (minutes) — see schema comment above.

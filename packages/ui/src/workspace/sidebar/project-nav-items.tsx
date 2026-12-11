@@ -153,8 +153,11 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
   };
 
   // A mouse opens the menu on hover. Touch and keyboard keep the click and Enter/Space toggle.
+  // The menu was opened with the mouse: its close leaves focus where it is.
+  const byPointer = useRef(false);
   const cancelClose = () => clearTimeout(closeTimer.current);
   const hoverOpen = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') byPointer.current = true;
     if (e.pointerType !== 'mouse' || sheet) return;
     cancelClose();
     setOpen(true);
@@ -172,7 +175,15 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
     <SidebarMenuItem>
       {/* Non-modal: a modal menu blocks pointer events on the body, which fires
           pointerleave on the row and closes the menu it just opened. */}
-      <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
+      <DropdownMenu
+        open={open}
+        onOpenChange={(next) => {
+          // A click, Enter or Space: the close returns focus to More, as a keyboard needs.
+          if (next) byPointer.current = false;
+          setOpen(next);
+        }}
+        modal={false}
+      >
         <DropdownMenuTrigger asChild>
           <SidebarMenuButton
             tooltip={t('more')}
@@ -195,6 +206,10 @@ function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonl
           side="right"
           sideOffset={8}
           className="w-[15rem]"
+          // A mouse opened it: closing must not move focus back to More, or More keeps a focus ring.
+          onCloseAutoFocus={(e) => {
+            if (byPointer.current) e.preventDefault();
+          }}
           onPointerEnter={hoverOpen}
           onPointerLeave={hoverClose}
         >

@@ -671,7 +671,7 @@ export function ProjectSidebar({
           {/* Bots on: the Bots block has one place, after the nav rows and before Pinned and
               Sessions. The rail lists the Bots in its own panel. */}
           {kortixBot && !railed && !showingPage ? (
-            <SidebarGroup className="py-0 pt-3">
+            <SidebarGroup className="py-0 pt-0.5">
               <SidebarMenu className="gap-0.5">
                 <ProjectBotsNavItem projectId={projectId} />
               </SidebarMenu>

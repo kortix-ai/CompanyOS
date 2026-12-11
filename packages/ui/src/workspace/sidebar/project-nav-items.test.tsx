@@ -363,7 +363,8 @@ test('kortix_bot on: Tasks leads with needs you + ready for review, then the fla
   // More is the flag-off menu (rows moved under it, then "Customize sidebar"), not a fold.
   const mores = Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.includes('More'));
   expect(mores).toHaveLength(1);
-  expect(mores[0]!.getAttribute('aria-haspopup')).toBe('menu');
+  // A menu, or below 768px its drawer.
+  expect(mores[0]!.getAttribute('aria-haspopup')).toMatch(/^(menu|dialog)$/);
   // No Bots row among the nav rows: the Bots block has its own place after them.
   expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
 });
@@ -383,6 +384,6 @@ test('kortix_bot off: no Bots row and no spinner', async () => {
   // The plain rows: no Tasks row and no agents' More fold. The plain More row (a menu: Customize sidebar) stays.
   expect(host.querySelector('a[href^="/workspaces/p1/tasks"]')).toBeNull();
   const mores = Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.includes('More'));
-  expect(mores.every((button) => button.getAttribute('aria-haspopup') === 'menu')).toBe(true);
+  expect(mores.every((button) => /^(menu|dialog)$/.test(button.getAttribute('aria-haspopup') ?? ''))).toBe(true);
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });

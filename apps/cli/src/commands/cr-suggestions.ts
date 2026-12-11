@@ -162,6 +162,9 @@ export function surfaceSuggestionRefusal(err: unknown, cr: ChangeRequest): numbe
     case 'config_level_insufficient':
       line = `You may not accept #${n}: it needs write on every path it changes. ${server}`;
       break;
+    case 'skill_not_readable':
+      line = `You may not accept #${n}: it adds a skill you do not read to an agent. ${server}`;
+      break;
     case 'removal_needs_manage':
       line = `You may not accept #${n}: it removes what others are shared, which needs manage there. ${server}`;
       break;

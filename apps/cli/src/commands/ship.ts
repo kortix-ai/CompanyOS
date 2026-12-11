@@ -23,7 +23,7 @@ import {
   run,
   setOrigin,
 } from '../git-ops.ts';
-import { type EnvSpec, type LocalManifest, formatIssueLine, loadLocalManifest, validateManifestFile } from '../manifest.ts';
+import { type EnvSpec, type FileIssue, type LocalManifest, formatIssueLine, loadLocalManifest, validateManifestFile } from '../manifest.ts';
 import {
   type ProjectGitTarget,
   configureProjectGitAuth,
@@ -74,7 +74,9 @@ A workspace served from its config volume:
   Ship never runs git there. Run it in the folder \`kortix config pull\` wrote
   (the folder names its workspace): it runs step 1, saves the files you changed
   as one config version (\`kortix config push\`), then steps 3, 5 and 6. A
-  change that waits for a person prints its change request and exits 3.
+  change that waits for a person prints its change request and exits 3. With
+  path_access on, a step 1 error only warns: the folder holds only the files
+  you may read, and the save checks the whole config.
 
 Where it backs the workspace (origin is inferred, never asked):
   * Existing GitHub \`origin\` (e.g. github.com/you/repo) → links it directly,
@@ -229,7 +231,7 @@ export async function runShip(argv: string[]): Promise<number> {
   // Parse + validate kortix.yaml locally so a broken config fails fast — long
   // before we create a project, commit, or push. Also yields the env: spec
   // we use to make sure required secrets are set.
-  const prepared = prepareManifest(flags);
+  const prepared = prepareManifest(flags, pulled !== undefined);
   if (!prepared.ok) return 1;
 
   // ── Resolve state: already linked (sync) vs first ship (create) ───────────
@@ -237,7 +239,11 @@ export async function runShip(argv: string[]): Promise<number> {
     (hostName ? getHost(hostName)?.default_project?.project_id : undefined);
   try {
     if (linkedId) {
-      return await shipExisting(client, auth, linkedId, flags, prepared.env, inGit);
+      return await shipExisting(client, auth, linkedId, flags, prepared, inGit);
+    }
+    if (prepared.errors?.length) {
+      reportManifestErrors(prepared.errors);
+      return 1;
     }
     return await shipFirstTime(client, auth, hostName, flags, prepared.env);
   } catch (err) {
@@ -250,8 +256,11 @@ export async function runShip(argv: string[]): Promise<number> {
  * Returns `ok:false` to abort the ship, plus the parsed `env:` spec so the
  * caller can reconcile required secrets. A YAML syntax error or a schema
  * error blocks the ship unless `--no-verify` is passed; warnings never block.
+ * In a folder `kortix config pull` wrote (`pulledFolder`), the check's errors
+ * come back in `errors` unprinted: whether they block waits for the workspace
+ * (`shipConfigVolume`, `blockOnErrors`).
  */
-function prepareManifest(flags: ShipFlags): { ok: boolean; env: EnvSpec } {
+function prepareManifest(flags: ShipFlags, pulledFolder = false): Prepared {
   const empty: EnvSpec = { required: [], optional: [] };
 
   let manifest: LocalManifest | null;
@@ -301,19 +310,31 @@ function prepareManifest(flags: ShipFlags): { ok: boolean; env: EnvSpec } {
     const errors = issues.filter((issue) => issue.severity === 'error');
     for (const w of issues.filter((issue) => issue.severity === 'warning')) process.stdout.write(`  ${formatIssueLine(w)}\n`);
     if (errors.length > 0) {
-      process.stderr.write(
-        `\n${status.err(`kortix.yaml has ${errors.length} error${errors.length === 1 ? '' : 's'}:`)}\n`,
-      );
-      for (const e of errors) process.stderr.write(`  ${formatIssueLine(e)}\n`);
-      process.stderr.write(
-        `  ${C.dim}Fix them, or bypass with ${C.reset}${C.cyan}--no-verify${C.reset}${C.dim}.${C.reset}\n\n`,
-      );
+      if (pulledFolder) return { ok: true, env: manifest.env, errors };
+      reportManifestErrors(errors);
       return { ok: false, env: manifest.env };
     }
     process.stdout.write(`  ${status.ok('kortix.yaml verified')}\n`);
   }
 
   return { ok: true, env: manifest.env };
+}
+
+interface Prepared {
+  ok: boolean;
+  env: EnvSpec;
+  /** The check's errors in a pulled folder, not yet printed. */
+  errors?: FileIssue[];
+}
+
+function reportManifestErrors(errors: FileIssue[]): void {
+  process.stderr.write(
+    `\n${status.err(`kortix.yaml has ${errors.length} error${errors.length === 1 ? '' : 's'}:`)}\n`,
+  );
+  for (const e of errors) process.stderr.write(`  ${formatIssueLine(e)}\n`);
+  process.stderr.write(
+    `  ${C.dim}Fix them, or bypass with ${C.reset}${C.cyan}--no-verify${C.reset}${C.dim}.${C.reset}\n\n`,
+  );
 }
 
 /**
@@ -528,9 +549,10 @@ async function shipExisting(
   auth: Auth,
   projectId: string,
   flags: ShipFlags,
-  env: EnvSpec,
+  prepared: Prepared,
   inGit: boolean,
 ): Promise<number> {
+  const env = prepared.env;
   let project: ProjectSummary;
   try {
     project = await client.get<ProjectSummary>(`/workspaces/${projectId}`);
@@ -545,9 +567,13 @@ async function shipExisting(
     const { servedFromConfigVolume } = await import('./config.ts');
     const served = await servedFromConfigVolume(client, auth, projectId);
     if (served === null) return 1;
-    if (served) return shipConfigVolume(client, auth, project, flags, env);
+    if (served) return shipConfigVolume(client, auth, project, flags, prepared);
   }
   if (!inGit) return notInGit();
+  if (prepared.errors?.length) {
+    reportManifestErrors(prepared.errors);
+    return 1;
+  }
   // A workspace linked to the person's own GitHub repository keeps their
   // `origin`: when it already names that repository, push there with their
   // own git credentials. Kortix reads the repository from GitHub either way,
@@ -597,7 +623,8 @@ async function shipExisting(
  * admins only (owner decision M1). A refusal or a conflict exits 1, a change
  * that waits for a person exits 3, as `kortix config push` does.
  */
-async function shipConfigVolume(client: ApiClient, auth: Auth, project: ProjectSummary, flags: ShipFlags, env: EnvSpec): Promise<number> {
+async function shipConfigVolume(client: ApiClient, auth: Auth, project: ProjectSummary, flags: ShipFlags, prepared: Prepared): Promise<number> {
+  const { env, errors } = prepared;
   const projectId = project.project_id;
   const name = terminalSafe(project.name);
   process.stdout.write(
@@ -612,6 +639,19 @@ async function shipConfigVolume(client: ApiClient, auth: Auth, project: ProjectS
         `  ${C.dim}This folder holds no pulled config: run ${C.reset}${C.cyan}kortix config pull <new folder>${C.reset}${C.dim}, make your changes there and run ${C.reset}${C.cyan}kortix ship${C.reset}${C.dim} in it.${C.reset}\n`,
     );
     return 1;
+  }
+  if (errors?.length) {
+    // With path_access on, the folder holds only the files this person may read, so
+    // the check can name a file it lacks. The save checks the whole config (422
+    // MANIFEST_INVALID, nothing saved). Off, the folder is the whole config: errors block.
+    if (project.experimental?.path_access !== true) {
+      reportManifestErrors(errors);
+      return 1;
+    }
+    process.stdout.write(
+      `  ${status.warn(`kortix.yaml has ${errors.length} error${errors.length === 1 ? '' : 's'} in the files here; the save checks the whole config, which can hold files you may not read:`)}\n`,
+    );
+    for (const e of errors) process.stdout.write(`  ${formatIssueLine(e)}\n`);
   }
   if (flags.noCommit) {
     process.stderr.write(
@@ -761,7 +801,7 @@ function notInGit(): number {
 /** The workspace `.kortix/config-state.json` names: a folder `kortix config pull` wrote from a config volume. */
 function pulledWorkspace(): string | undefined {
   try {
-    return readState(process.cwd())?.workspace_id;
+    return readState(process.cwd())?.workspace_id || undefined;
   } catch {
     return undefined; // Not a state file `config pull` wrote: the folder is no pulled config.
   }

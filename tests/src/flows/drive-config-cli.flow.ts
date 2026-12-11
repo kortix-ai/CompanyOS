@@ -212,6 +212,7 @@ flow(
       const repo = await world.localRepoPath();
       const gitMain = () => (repo ? spawnSync('git', ['--git-dir', repo, 'rev-parse', 'main'], { encoding: 'utf8' }).stdout.trim() : null);
       const mainBefore = gitMain();
+      check(Boolean(mainBefore), "the workspace's local git repository has a main branch to compare", { repo, mainBefore });
       const shipArgs = ['ship', '-y', '--no-env', '--no-connect'];
       await ctx.step("OWNER's kortix ship in the folder kortix config pull wrote (no --workspace: the folder names it) → exit 0: one new config version holds the edit; git is not pushed", async () => {
         const pulled = await ownerCli.run(['config', 'pull', 'ship-owner', ...at]);

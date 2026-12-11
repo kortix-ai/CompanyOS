@@ -24,6 +24,8 @@ let hits: string[];
 let posted: Array<{ files: Array<{ path: string; content: string }>; removes: string[]; base: string; message: string }>;
 /** The workspace's flag `config_volume` (`experimental.config_volume`). */
 let flagOn: boolean;
+/** The workspace's flag `path_access`: a pulled folder may hold only the files the person reads. */
+let pathAccess: boolean;
 /** The config routes serve the volume; false answers 409 `config_volume_off`. */
 let served: boolean;
 let answer: 'applied' | 'held' | 'overlap';
@@ -36,6 +38,7 @@ beforeEach(() => {
   hits = [];
   posted = [];
   flagOn = true;
+  pathAccess = false;
   served = true;
   answer = 'applied';
   server = Bun.serve({
@@ -51,7 +54,7 @@ beforeEach(() => {
           repo_url: bareRepo,
           default_branch: 'main',
           metadata: {},
-          experimental: { config_volume: flagOn },
+          experimental: { config_volume: flagOn, path_access: pathAccess },
         });
       }
       if (url.pathname === `/v1/workspaces/${WS}/config/versions`) {
@@ -131,14 +134,14 @@ async function cli(args: string[]) {
 const SHIP = ['ship', '--no-verify', '--no-env', '--no-connect', '-y'];
 
 /** The folder `kortix config pull` writes: the files and `.kortix/config-state.json` at vc_1. */
-function pulledFolder(): void {
+function pulledFolder(manifest = MANIFEST): void {
   mkdirSync(join(cwd, 'agents'));
-  writeFileSync(join(cwd, 'kortix.yaml'), MANIFEST);
+  writeFileSync(join(cwd, 'kortix.yaml'), manifest);
   writeFileSync(join(cwd, 'agents', 'a.yaml'), BEFORE);
   mkdirSync(join(cwd, '.kortix'));
   writeFileSync(
     join(cwd, '.kortix', 'config-state.json'),
-    `${JSON.stringify({ workspace_id: WS, version: 'vc_1', files: { 'agents/a.yaml': sha(BEFORE), 'kortix.yaml': sha(MANIFEST) } }, null, 2)}\n`,
+    `${JSON.stringify({ workspace_id: WS, version: 'vc_1', files: { 'agents/a.yaml': sha(BEFORE), 'kortix.yaml': sha(manifest) } }, null, 2)}\n`,
   );
 }
 const state = () => JSON.parse(readFileSync(join(cwd, '.kortix', 'config-state.json'), 'utf8')) as { version: string; files: Record<string, string> };
@@ -261,5 +264,32 @@ test("flag off: a pulled folder that is no git checkout gets today's git refusal
   const r = await cli(SHIP);
   expect(r.code, r.all).toBe(1);
   expect(r.stderr).toContain('Not inside a git repository.');
+  expect(posted).toEqual([]);
+});
+
+/** A root that names an agent whose file the folder lacks: with path_access on, one the person may not read. */
+const NAMES_HIDDEN = 'project:\n  name: synthetic\ndefault_agent: ghost\n';
+const CHECKED = ['ship', '--no-env', '--no-connect', '-y'];
+
+test('config volume, path_access on: a check error in the pulled folder warns, and the save (which checks the whole config) runs', async () => {
+  pathAccess = true;
+  pulledFolder(NAMES_HIDDEN);
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli(CHECKED);
+  expect(r.code, r.all).toBe(0);
+  expect(r.stdout).toContain('kortix.yaml has 1 error in the files here; the save checks the whole config, which can hold files you may not read:');
+  expect(r.stdout).toContain('"ghost" is not a declared agent.');
+  expect(posted).toHaveLength(1);
+  expect(r.stdout).toContain('Saved version vc_2');
+});
+
+test('config volume, path_access off: the folder is the whole config, so a check error blocks as today and nothing is sent', async () => {
+  pulledFolder(NAMES_HIDDEN);
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli(CHECKED);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain('kortix.yaml has 1 error:');
+  expect(r.stderr).toContain('"ghost" is not a declared agent.');
+  expect(r.stderr).toContain('Fix them, or bypass with --no-verify.');
   expect(posted).toEqual([]);
 });

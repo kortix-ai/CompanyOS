@@ -206,8 +206,9 @@ function DeckView({ artifactId, title }: { artifactId: string; title: string }) 
   const root = useRef<HTMLDivElement>(null);
   const [bridge] = useState(createStageBridge);
 
-  // Arrows, Page Up / Page Down, Home, End, ⌘Enter / F5 to present: the editor's keys.
-  useDeckKeys(root, store, header);
+  // Arrows, Page Up / Page Down, Home, End, ⌘Enter / F5 to present: the editor's keys. A public
+  // viewer has no speaker notes (the server strips them), so ⇧ never opens the presenter window.
+  useDeckKeys(root, store, header, undefined, false);
   useSpaceStep(root, store, header);
   useSlideHash(store);
 

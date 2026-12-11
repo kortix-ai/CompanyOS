@@ -67,11 +67,42 @@ function sandboxCsp(c: Context): string {
 }
 
 /**
- * A deck keeps its review comments (names, user ids, text) in one `<template data-comments>`. A
- * public link serves the deck without it: the comments are for the people who edit it.
+ * Remove every element `<tag …>` whose open tag passes `match`, up to its matching close tag.
+ * Nested elements of the same tag count, so a nested `</tag>` cannot end the cut early. An
+ * element with no close tag is cut to the end of the page.
  */
-export function stripDeckComments(html: string): string {
-  return html.replace(/<template\b[^>]*\bdata-comments\b[^>]*>[\s\S]*?<\/template>/gi, '');
+function cutElements(html: string, tag: string, match: (openTag: string) => boolean): string {
+  const open = new RegExp(`<${tag}\\b[^>]*>`, 'gi');
+  let out = '';
+  let from = 0;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    if (!match(m[0])) continue;
+    const scan = new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi');
+    scan.lastIndex = m.index + m[0].length;
+    let depth = 1;
+    let end = html.length;
+    for (let t = scan.exec(html); t; t = scan.exec(html)) {
+      depth += t[1] ? -1 : 1;
+      if (depth === 0) {
+        end = t.index + t[0].length;
+        break;
+      }
+    }
+    out += html.slice(from, m.index);
+    from = end;
+    open.lastIndex = end;
+  }
+  return out + html.slice(from);
+}
+
+/**
+ * A deck keeps its review comments (names, user ids, text) in one `<template data-comments>`, and
+ * each slide's speaker notes in an `<aside class="notes">`. A public link serves the deck without
+ * both: they are for the people who edit and present it.
+ */
+export function stripPublicDeck(html: string): string {
+  const comments = cutElements(html, 'template', (tag) => /\sdata-comments\b/i.test(tag));
+  return cutElements(comments, 'aside', (tag) => /\sclass\s*=\s*(["']?)(?:[^"'>]*\s)?notes(?=[\s"'>]|$)/i.test(tag));
 }
 
 async function serve(c: Context, row: ArtifactRow | null, at: string | null, rest: string, cache: string, publicView = false): Promise<Response> {
@@ -99,7 +130,7 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
     return c.body(html, 200, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
   }
   if (publicView && found.path === row.entry && row.type === 'html' && /\.html?$/i.test(found.path)) {
-    return c.body(stripDeckComments(await found.response.text()), 200, headers);
+    return c.body(stripPublicDeck(await found.response.text()), 200, headers);
   }
   for (const name of ['content-length', 'content-range', 'etag', 'last-modified']) {
     const value = found.response.headers.get(name);

@@ -136,3 +136,26 @@ test("a public link serves a deck without its review comments; the signed view k
   expect(pub).not.toContain('internal');
   expect(await (await signed('index.html')).text()).toBe(deck);
 });
+
+test('a public link and its download serve a deck without speaker notes; the signed view keeps them', async () => {
+  const deck = '<!doctype html><body><section class="slide"><h1>Plan</h1><aside class="notes">say the secret number</aside></section>'
+    + '<section class="slide two"><p>Next</p><aside class=\'slide-notes x notes\'>second note</aside></section>'
+    + '<section class="slide"><aside class="notesy">kept</aside></section></body>';
+  files.set('index.html', deck);
+  for (const query of ['', '?download=1']) {
+    const pub = await (await artifactContentApp.request(`http://api.example.test/p/${artifactId}/index.html${query}`)).text();
+    expect(pub).toContain('<h1>Plan</h1>');
+    expect(pub).toContain('<p>Next</p>');
+    expect(pub).not.toContain('secret number');
+    expect(pub).not.toContain('second note');
+    expect(pub).toContain('<aside class="notesy">kept</aside>');
+  }
+  expect(await (await signed('index.html')).text()).toBe(deck);
+});
+
+test('a nested close tag inside the comments or notes does not end the cut early', async () => {
+  files.set('index.html', '<body><template data-comments=""><template>a</template>leaked-comment</template>'
+    + '<section class="slide"><aside class="notes"><aside>x</aside>leaked-note</aside><p>Kept</p></section></body>');
+  const pub = await (await artifactContentApp.request(`http://api.example.test/p/${artifactId}/index.html`)).text();
+  expect(pub).toBe('<body><section class="slide"><p>Kept</p></section></body>');
+});

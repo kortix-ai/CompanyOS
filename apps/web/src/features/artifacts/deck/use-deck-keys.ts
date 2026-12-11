@@ -85,6 +85,8 @@ export function useDeckKeys(
   header: HTMLElement | null = null,
   /** ⌥⌘L: copy a link to this slide. */
   onCopyLink?: (slideId: string) => void,
+  /** ⌘⇧Enter / ⇧F5 open the presenter window with the notes. False: they present without it. */
+  presenterView = true,
 ) {
   const copyLink = useRef(onCopyLink);
   useEffect(() => {
@@ -133,7 +135,7 @@ export function useDeckKeys(
         if (key === '+' || key === '=') return run(s.zoomIn);
         if (key === '-' || key === '_') return run(s.zoomOut);
         if (key === '0') return run(() => s.setZoom('fit'));
-        if (key === 'Enter') return run(() => s.requestPresent(e.shiftKey));
+        if (key === 'Enter') return run(() => s.requestPresent(presenterView && e.shiftKey));
         if (lower === 'd' && inList && s.editable) {
           return run(() => s.duplicateSlides(targets(s)));
         }
@@ -147,7 +149,7 @@ export function useDeckKeys(
         const id = s.currentSlideId;
         return run(() => copyLink.current?.(id));
       }
-      if (key === 'F5') return run(() => s.requestPresent(e.shiftKey));
+      if (key === 'F5') return run(() => s.requestPresent(presenterView && e.shiftKey));
       if (typing) return;
       // ⌥↑ / ⌥↓: move the selected slides. No animation for a keyboard move.
       if (e.altKey && !mod && (key === 'ArrowUp' || key === 'ArrowDown')) {
@@ -180,5 +182,5 @@ export function useDeckKeys(
       document.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKey);
     };
-  }, [root, store, header]);
+  }, [root, store, header, presenterView]);
 }

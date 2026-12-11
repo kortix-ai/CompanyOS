@@ -26741,7 +26741,13 @@
       "view": "Pode ver",
       "edit": "Pode editar"
     },
-    "accessFor": "Acesso para {name}"
+    "accessFor": "Acesso para {name}",
+    "copied": "Copiado",
+    "done": "Concluído",
+    "addPeople": "Adicione pessoas por nome ou e-mail",
+    "noPeopleMatch": "Ninguém neste workspace corresponde.",
+    "removePerson": "Remover {name}",
+    "appLinkHint": "Abre no Kortix para quem tem acesso."
   },
   "emailConnect": {
     "homeTitle": "Onde a caixa fica",

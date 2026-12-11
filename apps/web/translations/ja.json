@@ -26741,7 +26741,13 @@
       "view": "閲覧可",
       "edit": "編集可"
     },
-    "accessFor": "{name} のアクセス権"
+    "accessFor": "{name} のアクセス権",
+    "copied": "コピーしました",
+    "done": "完了",
+    "addPeople": "名前またはメールでユーザーを追加",
+    "noPeopleMatch": "このワークスペースに一致するユーザーはいません。",
+    "removePerson": "{name} を削除",
+    "appLinkHint": "アクセス権のあるユーザーは Kortix で開けます。"
   },
   "emailConnect": {
     "homeTitle": "受信箱の場所",

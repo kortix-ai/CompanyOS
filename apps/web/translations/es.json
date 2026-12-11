@@ -26741,7 +26741,13 @@
       "view": "Puede ver",
       "edit": "Puede editar"
     },
-    "accessFor": "Acceso para {name}"
+    "accessFor": "Acceso para {name}",
+    "copied": "Copiado",
+    "done": "Listo",
+    "addPeople": "Añade personas por nombre o correo",
+    "noPeopleMatch": "Nadie en este espacio de trabajo coincide.",
+    "removePerson": "Quitar a {name}",
+    "appLinkHint": "Se abre en Kortix para las personas con acceso."
   },
   "emailConnect": {
     "homeTitle": "Dónde vive el buzón",

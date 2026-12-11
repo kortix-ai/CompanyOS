@@ -26741,7 +26741,13 @@
       "view": "Può vedere",
       "edit": "Può modificare"
     },
-    "accessFor": "Accesso per {name}"
+    "accessFor": "Accesso per {name}",
+    "copied": "Copiato",
+    "done": "Fatto",
+    "addPeople": "Aggiungi persone per nome o email",
+    "noPeopleMatch": "Nessuno in questo workspace corrisponde.",
+    "removePerson": "Rimuovi {name}",
+    "appLinkHint": "Si apre in Kortix per chi ha accesso."
   },
   "emailConnect": {
     "homeTitle": "Dove si trova la casella",

@@ -26741,7 +26741,13 @@
       "view": "可查看",
       "edit": "可编辑"
     },
-    "accessFor": "{name} 的访问权限"
+    "accessFor": "{name} 的访问权限",
+    "copied": "已复制",
+    "done": "完成",
+    "addPeople": "按姓名或邮箱添加成员",
+    "noPeopleMatch": "此工作区中没有匹配的成员。",
+    "removePerson": "移除 {name}",
+    "appLinkHint": "有访问权限的成员可在 Kortix 中打开。"
   },
   "emailConnect": {
     "homeTitle": "收件箱所在位置",

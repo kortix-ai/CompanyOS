@@ -26741,7 +26741,13 @@
       "view": "Can view",
       "edit": "Can edit"
     },
-    "accessFor": "Access for {name}"
+    "accessFor": "Access for {name}",
+    "copied": "Copied",
+    "done": "Done",
+    "addPeople": "Add people by name or email",
+    "noPeopleMatch": "No one in this workspace matches.",
+    "removePerson": "Remove {name}",
+    "appLinkHint": "Opens in Kortix for people with access."
   },
   "emailConnect": {
     "homeTitle": "Where the inbox lives",

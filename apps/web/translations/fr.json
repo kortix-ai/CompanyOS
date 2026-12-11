@@ -26741,7 +26741,13 @@
       "view": "Peut consulter",
       "edit": "Peut modifier"
     },
-    "accessFor": "Accès pour {name}"
+    "accessFor": "Accès pour {name}",
+    "copied": "Copié",
+    "done": "Terminé",
+    "addPeople": "Ajouter des personnes par nom ou e-mail",
+    "noPeopleMatch": "Personne dans cet espace de travail ne correspond.",
+    "removePerson": "Retirer {name}",
+    "appLinkHint": "S’ouvre dans Kortix pour les personnes ayant accès."
   },
   "emailConnect": {
     "homeTitle": "Où se trouve la boîte",

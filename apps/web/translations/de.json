@@ -26741,7 +26741,13 @@
       "view": "Kann ansehen",
       "edit": "Kann bearbeiten"
     },
-    "accessFor": "Zugriff für {name}"
+    "accessFor": "Zugriff für {name}",
+    "copied": "Kopiert",
+    "done": "Fertig",
+    "addPeople": "Personen nach Name oder E-Mail hinzufügen",
+    "noPeopleMatch": "Niemand in diesem Workspace passt.",
+    "removePerson": "{name} entfernen",
+    "appLinkHint": "Öffnet sich in Kortix für Personen mit Zugriff."
   },
   "emailConnect": {
     "homeTitle": "Wo das Postfach liegt",

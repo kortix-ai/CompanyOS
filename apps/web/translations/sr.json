@@ -26741,7 +26741,13 @@
       "view": "Може да прегледа",
       "edit": "Може да уређује"
     },
-    "accessFor": "Приступ за {name}"
+    "accessFor": "Приступ за {name}",
+    "copied": "Kopirano",
+    "done": "Gotovo",
+    "addPeople": "Dodajte osobe po imenu ili e-pošti",
+    "noPeopleMatch": "Niko u ovom radnom prostoru se ne poklapa.",
+    "removePerson": "Ukloni {name}",
+    "appLinkHint": "Otvara se u Kortixu za osobe sa pristupom."
   },
   "emailConnect": {
     "homeTitle": "Gde je sanduče",

@@ -334,8 +334,9 @@ function throwIfHeld<T>(data: T): T {
  * absent from an API before 2026-12-07): `reason.code` is
  * `config_level_insufficient` for a level below the change's need,
  * `removal_needs_manage` for a removal of what another principal holds a
- * grant on (AD37), `automerge` for an agent that may not save alone
- * (`CONFIG_HOLD_REASON_CODES`).
+ * grant on (AD37), `skill_not_readable` for a skill added to an agent's
+ * list that the writer does not read (AD39), `automerge` for an agent that
+ * may not save alone (`CONFIG_HOLD_REASON_CODES`).
  */
 export function driveWriteHeld(error: unknown): ConfigChangeHeld | null {
   if (!error || typeof error !== 'object' || (error as { code?: unknown }).code !== HELD_CODE) return null;
@@ -385,13 +386,19 @@ export interface FolderGrant {
 /**
  * The role rule of a config path (`path_access` on), shown as general access:
  * who holds workspace action `action` has `level` there; everyone else with
- * access to the workspace reads it (`others`). A config grant adds to it.
+ * access to the workspace (a plain member) has `others`. A config grant adds
+ * to it.
  */
 export interface FolderGeneralAccess {
   /** The workspace action the rule asks, e.g. `project.agent.write` on `/Agents`, `project.file.write` on `/Config`. */
   action: string;
   level: FolderLevel;
-  others: 'read';
+  /**
+   * What a plain member gets by the rule: `read` in `/Agents`; `none` in
+   * `/Skills` and `/Config`, where only a role that reads the workspace's files
+   * (or a config grant) reads.
+   */
+  others: 'read' | 'none';
 }
 
 export interface FolderAccessView {

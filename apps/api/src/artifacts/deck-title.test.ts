@@ -22,6 +22,7 @@ const store: SameBytesStore = {
     return c ? { version: c.version, size: c.text.length } : null;
   },
   read: async (_p, at) => enc(head.find((x) => x.id === at)!.text),
+  live: async () => (head[0] ? { version: head[0].version, bytes: enc(head[0].text) } : null),
   write: async (_p, bytes, ifMatch) => {
     puts.push(ifMatch);
     if (ifMatch !== head[0]!.version) throw new DriveStorageError(409, 'changed', 'file_changed');

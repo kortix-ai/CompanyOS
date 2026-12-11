@@ -27,6 +27,7 @@ const store: SameBytesStore = {
     return c ? { version: c.version, size: c.text.length } : null;
   },
   read: async (_path, at) => enc(head.find((x) => x.id === at)!.text),
+  live: async () => (head[0] ? { version: head[0].version, bytes: enc(head[0].text) } : null),
   write: async (_path, bytes, ifMatch) => {
     puts.push(ifMatch);
     beforeWrite?.(puts.length);
@@ -84,6 +85,24 @@ test('a second same-bytes re-commit between the scan and the write: the third wr
   await writeOnBase(store, P, enc('deck v2'), 'A1');
   expect(puts).toEqual(['A1', 'S1', 'S2']);
   expect(head[0]!.text).toBe('deck v2');
+});
+
+test('a box that re-commits the same bytes before every write: the save still lands', async () => {
+  // Seen live: each API write starts ~9 same-bytes re-commits, 2 s apart, from a mounted session.
+  beforeWrite = (n) => { if (n >= 2 && n <= 4) recommit(`S${n}`); };
+  await writeOnBase(store, P, enc('deck v2'), 'A1');
+  expect(puts).toEqual(['A1', 'S1', 'S2', 'S3', 'S4']);
+  expect(head[0]!.text).toBe('deck v2');
+});
+
+test('a real change during the re-commits still refuses', async () => {
+  beforeWrite = (n) => {
+    if (n === 2) recommit('S2');
+    if (n === 3) head.unshift({ id: 'vc_A2', kind: 'api', version: 'A2', text: 'deck by the agent' });
+  };
+  await expect(writeOnBase(store, P, enc('deck v2'), 'A1')).rejects.toMatchObject({ status: 409, code: 'file_changed' });
+  expect(puts).toEqual(['A1', 'S1', 'S2']);
+  expect(head[0]!.text).toBe('deck by the agent');
 });
 
 for (const step of ['commits', 'stat'] as const) {

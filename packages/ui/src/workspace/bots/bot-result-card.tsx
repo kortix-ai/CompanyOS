@@ -27,10 +27,19 @@ const noAnnotations = () => [];
 export function BotFileCard({ result, shape, onOpen }: { result: FileResult; shape?: string; onOpen: (path: string) => void }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const paged = PAGED.has(getFileCategory(result.path));
+  const open = () => onOpen(result.path);
+  // A div, not a <button>: the page preview inside renders the file's own
+  // controls (a checklist's checkboxes are buttons), and a button may not hold one.
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(result.path)}
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={open}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        open();
+      }}
       aria-label={`${t.raw('text324b134f57c7')} ${result.name}`}
       className={cn(
         'group/file bg-background focus-visible:ring-ring flex w-full min-w-0 cursor-pointer flex-col overflow-hidden rounded-2xl border text-left outline-none focus-visible:ring-2',
@@ -52,7 +61,7 @@ export function BotFileCard({ result, shape, onOpen }: { result: FileResult; sha
           <span className="text-muted-foreground truncate text-xs">{shownResultDetail(result)}</span>
         </span>
       </div>
-    </button>
+    </div>
   );
 }
 

@@ -50,7 +50,7 @@ const { resolveDesiredRelease } = await import('../config-releases/desired');
 const { loadAgentRosterAtCommit } = await import('../config-releases/agent-roster');
 const { servedConfigVolumeHead } = await import('../projects/lib/config-volume-head');
 const { MemoryConfigReleaseLedger } = await import('../config-releases/__tests__/fakes');
-const { viewAgentSwitchRefusal, loadConfigView, sessionViewsKey, viewOf, viewReaderAt, viewReadsWholeConfig, __clearConfigViewsForTests } = await import('../config-releases/view');
+const { viewAgentSwitchRefusal, loadConfigView, sessionViewsKey, viewOf, viewReaderAt, viewReadsWholeConfig } = await import('../config-releases/view');
 const pathAccessModule = await import('../iam/path-access');
 const { authorizeGitProxy, __resetGitProxyAuthzMemoForTests } = await import('../projects/lib/git');
 const { agentConfigEtag, manifestPiPackages, manifestWorkspaceSetup, resolveSelectedAgentConfigForSession } = await import('../projects/lib/compile-agent-config');
@@ -347,7 +347,6 @@ describe('path_access on, seeded: each session gets its own view', () => {
     const before = await viewDesired(w, 'beta');
     await dropGrants(w, w.sa.beta);
     await grant(w, w.sa.beta, '/Config/prompts', 'read');
-    __clearConfigViewsForTests();
     const after = await viewDesired(w, 'beta');
     expect(after.view!.key).not.toBe(before.view!.key);
     expect(paths(after.descriptor.files)).toEqual(['AGENTS.md', 'prompts/plan.md', 'prompts/private.md', 'skills/vault/SKILL.md']);
@@ -419,7 +418,6 @@ describe('path_access on, seeded: each session gets its own view', () => {
     await grant(w, w.sa.alpha, '/Agents', 'read');
     await grant(w, w.sa.alpha, '/Skills', 'read');
     await grant(w, w.sa.alpha, '/Config', 'read');
-    __clearConfigViewsForTests();
     expect(viewReadsWholeConfig((await loadConfigView(w.project, 'view:alpha', w.person))!, 'kortix.yaml')).toBe(true);
   });
 });
@@ -537,7 +535,7 @@ describe("path_access on: a session keeps its agent (OQ2); the clone (OQ3); the 
   test('a re-decision that fails in view mode fails closed for that request: 403, nothing stored; the next good read restores access (OQ3)', async () => {
     const metadataOf = async (sessionId: string) =>
       (await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.metadata;
-    const fresh = () => (__resetGitProxyAuthzMemoForTests(), __clearConfigViewsForTests(), clearAuthorizeCaches());
+    const fresh = () => (__resetGitProxyAuthzMemoForTests(), clearAuthorizeCaches());
     const git = () => authorizeGitProxy(w.alpha.token, w.projectId, 'read');
     const gate = () => sessionWorkspaceAllowsRepositoryAccess({ sessionId: w.alpha.sessionId, accountId: w.accountId, projectId: w.projectId });
     const STORED = { repository_access: true, repository_access_view: true };
@@ -567,7 +565,7 @@ describe("path_access on: a session keeps its agent (OQ2); the clone (OQ3); the 
   test('a narrowed view loses the clone: the next Git request is refused, and a repository route refuses a session view mode decided (OQ3)', async () => {
     const access = async (sessionId: string) =>
       ((await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.metadata ?? {}) as Record<string, unknown>;
-    const fresh = () => (__resetGitProxyAuthzMemoForTests(), __clearConfigViewsForTests(), clearAuthorizeCaches());
+    const fresh = () => (__resetGitProxyAuthzMemoForTests(), clearAuthorizeCaches());
     await db.update(projectSessions).set({ metadata: { repository_access: true } }).where(eq(projectSessions.sessionId, w.alpha.sessionId));
     fresh();
     expect((await authorizeGitProxy(w.alpha.token, w.projectId, 'read')).ok).toBe(true);
@@ -630,7 +628,6 @@ describe('view mode, a root in a folder (`config/kortix.yaml`, #14151): the fold
   });
 
   test('an agent without read on /Skills gets no `config/skills/**` file but its own skill, and no workspace content: not in the archive, `files` or compiled config', async () => {
-    __clearConfigViewsForTests();
     const beta = await viewDesired(w, 'beta');
     expect(beta.variant).toBe('view:beta');
     expect(paths(beta.descriptor.files)).toEqual(['AGENTS.md', 'config/kortix.yaml', 'config/prompts/plan.md', 'config/skills/vault/SKILL.md']);
@@ -646,7 +643,6 @@ describe('view mode, a root in a folder (`config/kortix.yaml`, #14151): the fold
   test('read on /Skills too opens the other skill: a new tree id at the same version', async () => {
     const before = await viewDesired(w, 'beta');
     await grant(w, w.sa.beta, '/Skills', 'read');
-    __clearConfigViewsForTests();
     try {
       const after = await viewDesired(w, 'beta');
       expect(paths(after.descriptor.files)).toEqual([
@@ -660,7 +656,6 @@ describe('view mode, a root in a folder (`config/kortix.yaml`, #14151): the fold
     } finally {
       await dropGrants(w, w.sa.beta);
       await grant(w, w.sa.beta, '/Config', 'read');
-      __clearConfigViewsForTests();
     }
   });
 });
@@ -719,7 +714,6 @@ describe('view mode: a view holds no config file the raw read routes refuse the 
       ).secretKey;
     }
     clearAuthorizeCaches();
-    __clearConfigViewsForTests();
   });
 
   test('over every config path, the view reads a path exactly when the raw route answers 200; the one exception is /Agents for an agent IAM refuses the files (Q3)', async () => {
@@ -754,13 +748,11 @@ describe('view mode: a view holds no config file the raw read routes refuse the 
     const decide = (agentName: 'alpha' | 'beta') =>
       repositoryAccessFor({ agentName, loadedAgents, launcher: { kind: 'service_account' }, accountId: w.accountId, projectId: w.projectId, project: { projectId: w.projectId, manifestPath: w.project.manifestPath, metadata: ON } });
     for (const root of ['/Agents', '/Skills', '/Config']) await grant(w, w.sa.beta, root, 'read');
-    __clearConfigViewsForTests();
     try {
       expect([await decide('alpha'), await decide('beta')]).toEqual([false, true]);
     } finally {
       await dropGrants(w, w.sa.beta);
       for (const path of ['/Agents/beta.yaml', '/Config/prompts', '/Skills/research']) await grant(w, w.sa.beta, path, 'read');
-      __clearConfigViewsForTests();
     }
   });
 });
@@ -961,7 +953,7 @@ describe('seeded, but its config volume no longer serves it: today (item 2)', ()
     const ns = await setUp('crv-not-served', ON, 'manager');
     await db.update(configVolumes).set({ headVersionId: null }).where(eq(configVolumes.projectId, ns.projectId));
     expect([await repositoryAccessDecidedByView(served.project), await repositoryAccessDecidedByView(ns.project)]).toEqual([true, false]);
-    const fresh = () => (__resetGitProxyAuthzMemoForTests(), __clearConfigViewsForTests(), clearAuthorizeCaches());
+    const fresh = () => (__resetGitProxyAuthzMemoForTests(), clearAuthorizeCaches());
     const metadataOf = async (sessionId: string) =>
       (await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.metadata;
     // `alpha` holds no config grant: in view mode it would lose the clone.

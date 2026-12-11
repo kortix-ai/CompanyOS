@@ -36,10 +36,15 @@
  *   workspace content ({@link reads}).
  * My Kortix keeps `mykortix`: no file.
  *
- * {@link loadConfigView} reads the facts once per (project, principal) for
- * 60 s. The view's `key` hashes them, so two principals with equal facts
- * share one key, and a view key in a release cache key keeps a release of an
- * old view from serving a new one (trap T24). The builder filters once per
+ * {@link loadConfigView} reads the facts on every load: a write outside
+ * the config version (a config grant, an IAM role, the service account)
+ * moves the view at the next load, on every replica (#14190). The grants
+ * are one indexed read; IAM answers through the memos the raw read routes
+ * use, which an IAM write busts on every replica (iam/cache-invalidation.ts:
+ * LISTEN/NOTIFY, its 15 s TTL without the LISTEN). The view's `key` hashes
+ * the facts, so two principals with equal facts share one key, and a view
+ * key in a release cache key keeps a release of an old view from serving a
+ * new one (trap T24). The builder filters once per
  * (version, view key): sessions of one agent share a build, and views with
  * equal files share one archive (one tree id).
  *
@@ -75,7 +80,6 @@ import {
 } from '../projects/surface';
 import { db } from '../shared/db';
 import { errorMessage } from '../shared/error-message';
-import { ttlMemo } from '../shared/ttl-memo';
 import { projectsView } from '../workspaces/rows';
 import { VIEW_OF_OWNER, type ConfigReleaseVariant } from './release-tree';
 import { viewModeOn } from './view-mode';
@@ -470,29 +474,6 @@ async function loadViewFacts(projectId: string, principal: ViewPrincipal): Promi
   return { grants, person: null, agentFileRead };
 }
 
-/**
- * The facts per (project, principal) for 60 s: one read per project per
- * minute on a hot path (the descriptor route, the turn gate, the Git proxy).
- * PR7c busts it with the desired release on a grant change
- * ({@link invalidateConfigViews}).
- */
-const VIEW_FACTS_TTL_MS = 60_000;
-const viewFactsMemo = ttlMemo({
-  ttlMs: VIEW_FACTS_TTL_MS,
-  keyFn: (projectId: string, principal: ViewPrincipal) => `${projectId}\0${principalId(principal)}`,
-  loader: loadViewFacts,
-  maxEntries: 5_000,
-});
-
-/** Drop every memoized view of `projectId` in this process. */
-export function invalidateConfigViews(projectId: string): void {
-  viewFactsMemo.invalidateByPrefix(`${projectId}\0`);
-}
-
-export function __clearConfigViewsForTests(): void {
-  viewFactsMemo.clear();
-}
-
 /** The principal of a view variant; null for any other variant. */
 export function viewPrincipalOf(variant: ConfigReleaseVariant, owner: string | null): ViewPrincipal | null {
   if (!variant.startsWith('view:')) return null;
@@ -508,7 +489,8 @@ export function viewPrincipalOf(variant: ConfigReleaseVariant, owner: string | n
 export async function loadConfigView(project: ViewProject, variant: ConfigReleaseVariant, owner: string | null): Promise<ConfigView | null> {
   const principal = viewPrincipalOf(variant, owner);
   if (!principal || !viewModeOn(project)) return null;
-  const facts = await viewFactsMemo(project.projectId, principal);
+  // Read now, never memoized here (#14190): a grant or IAM write moves the key at the next load.
+  const facts = await loadViewFacts(project.projectId, principal);
   return viewOf({ root: project.manifestPath ?? 'kortix.yaml', principal, ...facts });
 }
 

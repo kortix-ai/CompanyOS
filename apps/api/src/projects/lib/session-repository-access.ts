@@ -269,8 +269,8 @@ const gateDeps: RefreshRepositoryAccessDeps = { ...defaultDeps, loadAgents: load
  * route reads the row only for a session that holds the marker
  * ({@link REPOSITORY_ACCESS_BY_VIEW}). Outside view mode (the flag off, the
  * workspace unseeded, its volume no longer serving) a stored `true` stands,
- * marker or not. The view's facts are memoized for 60 s
- * (config-releases/view.ts).
+ * marker or not. The view's facts are read on every decision
+ * (config-releases/view.ts `loadConfigView`).
  *
  * A failed read decides nothing: the stored value stands. In view mode a
  * gate (`only: 'grant'`) fails closed instead: it answers `false` for this

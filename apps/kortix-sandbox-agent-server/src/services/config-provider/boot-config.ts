@@ -705,9 +705,9 @@ export async function pruneBootConfigs(root: string, keep: readonly string[]): P
 
 /**
  * How a change of session view cuts the releases kept on this box: the one
- * switch for A5 design OQ4 (decision AD34).
+ * switch for A5 design OQ4 (AD34, decided 2026-12-11: `'files'`).
  *
- * - `'files'` (the recommendation, built): delete from every kept release each
+ * - `'files'` (decided, built): delete from every kept release each
  *   file the new release does not list. A path that stays visible keeps
  *   working through its old absolute path, so the 2026-11-21 retention rule
  *   still holds for every path the session may read.

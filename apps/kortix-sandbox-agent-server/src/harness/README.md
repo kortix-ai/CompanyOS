@@ -1122,8 +1122,8 @@ API's) is ignored: the release manifest records `config_dir: null`.
   convergence whose descriptor names a release, before the apply, so a hidden
   file leaves the box even when the apply waits for idle. With no `view`
   field, nothing is cut and every manifest stays as before.
-  `viewPurgeMode()` is the switch for design OQ4 (`'files'`, built;
-  `'releases'` removes kept releases whole).
+  `viewPurgeMode()` is the switch for design OQ4 (AD34, decided
+  2026-12-11: `'files'`; `'releases'` removes kept releases whole).
 
   Who guarantees what:
   - **The API** sends `files` whenever the view key changes (PR7c). A

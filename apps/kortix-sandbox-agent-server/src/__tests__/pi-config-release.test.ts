@@ -6,7 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono } from 'hono'
@@ -787,6 +788,119 @@ describe('pi config releases: the session view (A5.2)', () => {
     expect(deferred).toMatchObject({ ok: false, outcome: 'failed' })
     expect(deferred.reason).toContain('a turn is running')
     expect(releases.projectRoot()).toBe(releaseDir(root, one.descriptor.release_id!))
+  })
+
+  /** Every byte of a kept release on disk: its manifest's text, then each entry's path, mode and content hash or link target. */
+  function releaseBytes(id: string): string[] {
+    const dir = releaseDir(root, id)
+    const found = [`manifest ${readFileSync(`${dir}.json`, 'utf8')}`]
+    const walk = (rel: string) => {
+      for (const name of readdirSync(join(dir, rel)).sort()) {
+        const path = rel ? `${rel}/${name}` : name
+        const stat = lstatSync(join(dir, path))
+        const mode = (stat.mode & 0o7777).toString(8)
+        if (stat.isDirectory()) {
+          found.push(`dir ${path} ${mode}`)
+          walk(path)
+        } else if (stat.isSymbolicLink()) found.push(`link ${path} -> ${readlinkSync(join(dir, path))}`)
+        else found.push(`file ${path} ${mode} ${createHash('sha256').update(readFileSync(join(dir, path))).digest('hex')}`)
+      }
+    }
+    walk('')
+    return found
+  }
+
+  /** The keys of a release manifest before path access: a manifest without a view holds exactly these. */
+  const MANIFEST_KEYS = [
+    'agent_repoint_reason',
+    'archive_bytes',
+    'archive_url',
+    'compiled_governance',
+    'compiled_governance_etag',
+    'config_dir',
+    'config_tree_id',
+    'files',
+    'release_id',
+    'source_commit',
+  ]
+
+  // PR7b may merge before the API sends a view (PR7a, PR7c): the descriptor of every API today has no `view` key.
+  // Only exports that predate PR7b are used, so this test runs unchanged against the daemon before it.
+  test("today's payload (no view key): a wider release, a subset release mid-turn, a new governance and a reboot leave every kept release byte for byte as it landed", async () => {
+    write(repo, 'scripts/bounded-job', '#!/bin/sh\nprintf "bootstrap:%s\\n" "$1"\n')
+    chmodSync(join(repo, 'scripts/bounded-job'), 0o755)
+    withHiddenSkill()
+    // The v3 form the API answers the daemon's request with, as JSON on the wire.
+    const today = (built: BuiltRelease): BuiltRelease => ({ ...built, descriptor: { ...built.descriptor, format: 'config-release-v3' } })
+    const landed = new Map<string, string[]>()
+    const land = (built: BuiltRelease) => landed.set(built.descriptor.release_id!, releaseBytes(built.descriptor.release_id!))
+
+    const one = today(release('deploy', 'same'))
+    expect(Object.keys(one.descriptor)).not.toContain('view')
+    serveRelease(api, one)
+    const { releases, env } = create()
+    await releases.boot()
+    expect(releases.report()).toMatchObject({ release_id: one.descriptor.release_id, source: 'release', proven: true })
+    land(one)
+    const firstRoot = releases.projectRoot()!
+    const scriptsLink = join(tmp, 'scripts')
+    symlinkSync(join(firstRoot, 'scripts'), scriptsLink)
+    const runtime = fakeRuntime()
+
+    // Wider: a new skill. Applies at idle.
+    const two = today(release('review', 'same'))
+    serveRelease(api, two)
+    expect(await releases.converge(runtime)).toMatchObject({ ok: true, outcome: 'applied', reason: null })
+    land(two)
+
+    // A subset of the running release under the same governance: still waits for idle without a view.
+    const three = today(narrowedRelease('same'))
+    expect(three.descriptor.compiled_governance_etag).toBe(two.descriptor.compiled_governance_etag)
+    serveRelease(api, three)
+    runtime.state.idle = false
+    const waited = await releases.converge(runtime)
+    expect(waited).toMatchObject({ ok: false, outcome: 'failed' })
+    expect(waited.reason).toContain('a turn is running')
+    expect(releases.projectRoot()).toBe(releaseDir(root, two.descriptor.release_id!))
+    expect(runtime.state).toMatchObject({ reconfigures: 1, restarts: 0 })
+    runtime.state.idle = true
+    expect(await releases.converge(runtime)).toMatchObject({ ok: true, outcome: 'applied', reason: null })
+    land(three)
+
+    // A new governance: waits for a turn, then applies.
+    const four = today(release('fourth', 'changed'))
+    serveRelease(api, four)
+    runtime.state.idle = false
+    expect((await releases.converge(runtime)).reason).toContain('a turn is running')
+    runtime.state.idle = true
+    expect(await releases.converge(runtime)).toMatchObject({ ok: true, outcome: 'applied', reason: null })
+    expect(runtime.state).toMatchObject({ reconfigures: 3, restarts: 0 })
+    expect(env.KORTIX_COMPILED_AGENT_CONFIG).toBe(governance('changed'))
+    land(four)
+
+    const rebooted = create()
+    await rebooted.releases.boot()
+    expect(rebooted.releases.report()).toMatchObject({ release_id: four.descriptor.release_id, source: 'release', proven: true, fallback_reason: null })
+    expect(rebooted.env.KORTIX_COMPILED_AGENT_CONFIG).toBe(governance('changed'))
+
+    // Nothing was cut, rewritten or removed: every kept release is the bytes it landed as.
+    const kept = await keptReleases()
+    expect(kept.map(({ id }) => id).sort()).toEqual([...landed.keys()].sort())
+    for (const { id, dir, manifest } of kept) {
+      expect(releaseBytes(id)).toEqual(landed.get(id)!)
+      expect(Object.keys(JSON.parse(readFileSync(`${dir}.json`, 'utf8'))).sort()).toEqual(MANIFEST_KEYS)
+      expect(await verifyRelease({ dir, files: manifest!.files, configDir: null, managedSkillsDir: join(tmp, 'managed') })).toBe(true)
+    }
+    for (const built of [one, two]) {
+      expect(readFileSync(join(releaseDir(root, built.descriptor.release_id!), HIDDEN, 'SKILL.md'), 'utf8')).toContain('SECRET BODY')
+    }
+    for (const path of [join(firstRoot, 'scripts/bounded-job'), join(scriptsLink, 'bounded-job')]) {
+      expect(spawnSync(path, ['after-reboot'], { encoding: 'utf8' })).toMatchObject({ status: 0, stdout: 'bootstrap:after-reboot\n' })
+    }
+    for (const { body } of api.descriptorRequests) {
+      expect(body).toMatchObject({ accept: ['config-release-v3'] })
+      expect((body as { capabilities: string[] }).capabilities).toContain('agent-config.env-gz.v1')
+    }
   })
 
   test('narrowing during a turn applies: the root moves, nothing restarts, and the hidden file is gone from every release', async () => {

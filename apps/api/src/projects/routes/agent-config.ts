@@ -69,6 +69,8 @@ import { MANIFEST_FILENAME, manifestWrites } from '../triggers';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 import { metadataMerge, projectsView, updateProjectRows } from '../../workspaces/rows';
+import { agentTreePath } from '../../iam/path-access';
+import { assertConfigWriteGate } from '../lib/config-write-gate';
 
 // A grant set on the wire: an allowlist, or the "all"/"none" sentinels. The
 // deep per-entry validation (grantable kortix_permissions actions, etc.) happens in
@@ -540,13 +542,8 @@ export function registerAgentConfigRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
-      await assertProjectCapability(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
-      );
+      // `project.agent.write`; with `path_access` on, read on the agent's file (the save decides: config-write-gate.ts).
+      await assertConfigWriteGate(c, loaded, 'agent', () => [agentTreePath(agentName)]);
 
       const parsed = AgentBlockSchema.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) {

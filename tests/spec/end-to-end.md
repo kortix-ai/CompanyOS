@@ -1658,7 +1658,12 @@ hostname that is not an App host and for a call with no `domain` at all, and
 A local `*.apps.localhost` deployment never issues certificates and answers 200
 without the database round-trip; the 404 branch is pinned source-level in
 `apps/api/src/apps/edge.test.ts`. The route discloses only whether a hostname is
-servable — the same fact the hostname's own DNS record already states.
+servable — the same fact the hostname's own DNS record already states. Both
+mounts (`/v1/apps/edge/tls-check`, `/v1/edge/tls-check`) answer the same. Each
+**200** for a new host spends one of the deployment's 20 new App names a week,
+so on Kortix Cloud (`dev`, `staging`, `prod`), a long-lived deployment that
+issues no certificate through the gate, the flow asks only the 403 and 404
+cases; local and a self-host preview also ask for the App's own host.
 
 `APP-6` App viewer token (`requires: appHost`) — the gate at the App's own
 hostname tells the App who is looking and, for `viewer_token_scope: 'api'`,
@@ -2225,6 +2230,8 @@ A workspace served from its config volume (the `config_volume` flag on and a vol
 `CFGV-9` `kortix config` on a workspace whose config is in git. OWNER clones the repository (the local profile's repository is a local path, which the git proxy cannot clone), and `kortix config pull g` in the clone → exit 0 (git pull). An edit and `kortix config push g --branch <b> -m` → exit 0 and `kortix cr open`'s line "Opened CR #N: <message>": the branch is pushed, and an open change request from it carries the message as its title.
 
 `CFGV-10` `path_access` moves every agent into its own file (Drive-style Access Plan A1.2, A1.3). The config declares `alpha` (prompt in `agents/alpha.md`) and `beta` (prompt in `prompts/beta.md`) in `kortix.yaml`, with a comment. `path_access` on while `config_volume` is off → 409 `feature_requires_flag`, `requires: config_volume`. After the import and `config_volume` on, the operator turns `path_access` on → 200: one new version on the import, author `system`, message `Move each agent into its own file`; its diff adds `agents/alpha.yaml` and `agents/beta.yaml`, changes `kortix.yaml`, removes `agents/alpha.md` and `prompts/beta.md`. Each agent file declares its agent with the prompt inline as a literal block and no `prompt_file`; the root keeps its comment and `default_agent`, imports `agents/`, and declares no agent. `GET /agents/:name/config` reads the same for both agents before and after, except `block.file`: it named the `.md` prompt file before and is absent after. `GET /detail` lists each agent with its own file as the source (`agents/alpha.yaml#agents.alpha`). Off then on again saves no version. OWNER creates `delta` with a prompt → 200: one version whose only path is `agents/delta.yaml`, prompt inline; `kortix.yaml` unchanged.
+
+`CFGV-11` `path_access` on: a person who reads an agent file suggests, a person who writes it accepts (Drive-style Access Plan A3.1, A3.2). The config declares `alpha` in `kortix.yaml`; after the import, `config_volume` on and `path_access` on, `alpha` lives in `agents/alpha.yaml`. A team member with the project role `member` (no `project.agent.write`), allowed to run `alpha`, edits alpha's description through `PUT /agents/alpha/config` → 202 held, reason `config_level_insufficient` naming `/Agents/alpha.yaml`; the head is unchanged. The member reads the change request → 200: open, `head_ref` `held:person`, `created_by` the member, `origin_session_id` null; its diff changes `agents/alpha.yaml`. The member merges it → 403 `config_level_insufficient`; nothing saved. OWNER merges it → 200 merged: one version on the split whose only path is `agents/alpha.yaml`, author the member (person); the request's `merged_by` is OWNER. `GET /agents/alpha/config` reads the suggested description.
 
 ## Browser-agent pilot (opt-in)
 

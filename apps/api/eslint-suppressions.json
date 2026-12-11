@@ -856,7 +856,7 @@
   },
   "src/connectors/routes/agent-access.ts": {
     "kortix-api/path-access-decision": {
-      "count": 2
+      "count": 1
     }
   },
   "src/connectors/routes/catalogues.ts": {
@@ -1460,19 +1460,9 @@
       "count": 1
     }
   },
-  "src/projects/held-changes.ts": {
-    "kortix-api/path-access-decision": {
-      "count": 1
-    }
-  },
   "src/projects/lib/access-requests.ts": {
     "no-console": {
       "count": 1
-    }
-  },
-  "src/projects/lib/config-save.ts": {
-    "kortix-api/path-access-decision": {
-      "count": 2
     }
   },
   "src/projects/lib/connector-approval-decision.ts": {
@@ -1749,7 +1739,7 @@
   },
   "src/projects/routes/agent-config.ts": {
     "kortix-api/path-access-decision": {
-      "count": 4
+      "count": 3
     },
     "no-restricted-imports": {
       "count": 1
@@ -1757,7 +1747,7 @@
   },
   "src/projects/routes/agent-scope.ts": {
     "kortix-api/path-access-decision": {
-      "count": 4
+      "count": 2
     },
     "no-console": {
       "count": 1
@@ -1858,9 +1848,6 @@
     "kortix-api/git-config-read": {
       "count": 8
     },
-    "kortix-api/path-access-decision": {
-      "count": 1
-    },
     "no-console": {
       "count": 3
     }
@@ -1893,7 +1880,7 @@
       "count": 4
     },
     "kortix-api/path-access-decision": {
-      "count": 5
+      "count": 2
     }
   },
   "src/projects/routes/projects.ts": {

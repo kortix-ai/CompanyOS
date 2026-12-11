@@ -194,7 +194,7 @@ async function editorSave(w: Workspace, token: string, branch: string, label: st
 }
 
 describe('a root in a folder: its config folders take their own write right', () => {
-  test('agents, skills and workflows beside config/kortix.yaml need the actions they need beside a root at the top; path_access off and on agree', async () => {
+  test('agents, skills and workflows beside config/kortix.yaml need the actions they need beside a root at the top; path_access on holds what off refuses, and agrees on everything else', async () => {
     const answers: Record<'off' | 'on', Answer[]> = { off: [], on: [] };
     for (const flag of ['off', 'on'] as const) {
       const { w, bearers, branch } = await nestedWorkspace(flag === 'on');
@@ -210,7 +210,15 @@ describe('a root in a folder: its config folders take their own write right', ()
       out.push(await change(w, as('skill'), 'skill role removes a skill file', [], ['config/skills/triage/notes.md']));
       out.push(await change(w, as('skillAgent'), 'skill and agent role removes a skill file', [], ['config/skills/triage/notes.md']));
     }
-    expect(answers.on).toEqual(answers.off);
+    // path_access on (PR4, AD2): the same rights decide; a write the role lacks keeps its read level, so it becomes a
+    // suggestion (202 held) instead of a 403. The editor save overlaps the file role's suggestion on the same prompt
+    // (409 held_change_overlap). Every other answer equals path_access off: nothing is looser.
+    const editor = 'file role edits an agent prompt in the editor';
+    expect(answers.on).toEqual(
+      answers.off.map(([label, status, result]): Answer =>
+        status !== 403 ? [label, status, result] : label === editor ? [label, 409, 'held_change_overlap'] : [label, 202, 'held'],
+      ),
+    );
     expect(answers.off).toEqual([
       ['file role edits an agent prompt', 403, AGENT],
       ['file role edits an agent prompt in the editor', 403, AGENT],

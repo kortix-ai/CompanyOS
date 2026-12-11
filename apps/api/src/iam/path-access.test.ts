@@ -2,7 +2,29 @@ import { describe, expect, test } from 'bun:test';
 import type { FolderGrant, FolderSubject } from '../drives/folders';
 import type { Verdict } from './authorize';
 import type { Credential } from './actor';
+import type { AgentGrant } from '@kortix/db';
 import {
+  AD20_COMPARES_PATH_GRANTS,
+  AGENT_CONTENT_KEYS,
+  agentFileDeclarationIssue,
+  agentHoldsAgent,
+  agentPermissionLinesChanged,
+  joinRequirements,
+  mayAcceptSuggestion,
+  readRequirements,
+  requirementShortfall,
+  type SuggestionAccepter,
+  type SuggestionRequirements,
+  BORROWED_CONFIG_LEVEL_CAP,
+  configRouteGateActions,
+  decideWrite,
+  routeReadLevel,
+  sectionFileLevel,
+  SUGGESTION_ACCEPT_LEVEL,
+  treeLevel,
+  treeWriteAction,
+  writeLevel,
+  type WriteLevelFacts,
   agentRule,
   type ConfigAccessFacts,
   configAccessLevel,
@@ -336,8 +358,11 @@ describe('configPrincipalKind: the principal behind a credential', () => {
     expect(configPrincipalKind(session({ sessionId: null, serviceAccountKey: true, agentPrincipal: true }), null)).toBe('agent');
     // A bot key: no session, no governed grant.
     expect(configPrincipalKind(session({ sessionId: null, serviceAccountKey: true }), null)).toBe('service_account');
-    // A session that is no governed agent acts as its launcher.
+    // A session that is no governed agent and is not activated acts as its launcher.
     expect(configPrincipalKind(session({}), null)).toBe('borrowed');
+    // An activated session (its service account has a role) acts as its agent; an activated bot key stays a service account.
+    expect(configPrincipalKind(session({ activated: true }), null)).toBe('agent');
+    expect(configPrincipalKind(session({ activated: true, sessionId: null, serviceAccountKey: true }), null)).toBe('service_account');
     expect(configPrincipalKind({ kind: 'sandbox' }, null)).toBe('person');
   });
 });
@@ -520,5 +545,250 @@ describe('loadConfigAccessFacts asks IAM as today\'s load does, and a grant lets
     expect(verdicts.get(AGENT)).toEqual({ allowed: false, reason: 'project_role_insufficient' });
     // `agents` (a file named as the folder) has no grant: the first path below write.
     expect(targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'))).toBe('agents');
+  });
+});
+
+// ─── PR4: the write decision with path_access on ─────────────────────────────
+
+const facts = (over: Partial<WriteLevelFacts> = {}): WriteLevelFacts => ({
+  kind: 'person',
+  root: 'kortix.yaml',
+  grants: [],
+  may: () => false,
+  automerge: false,
+  agent: null,
+  holds: () => true,
+  ...over,
+});
+
+describe('PR4 treeWriteAction and treeLevel: the tree path decides the action', () => {
+  test('a root in a folder: config/agents/<n>.yaml is /Agents and asks project.agent.write (PR3 kept project.file.write)', () => {
+    expect(treePath('config/agents/alpha.yaml', 'config/kortix.yaml')).toBe('/Agents/alpha.yaml');
+    expect(treeWriteAction('/Agents/alpha.yaml', 'kortix.yaml')).toBe(AGENT);
+    expect(treeLevel('/Agents/alpha.yaml', facts({ may: holds(AGENT) }))).toBe('manage');
+    expect(treeLevel('/Agents/alpha.yaml', facts({ may: holds(FILE) }))).toBe('read');
+    // Flag off and PR3 keep today's action for the config path.
+    expect(configWriteAction('config/agents/alpha.yaml')).toBe(FILE);
+  });
+
+  test('a root in a folder (#14151): /Config paths in the agent and skill folders beside it ask their own write right, never file write', () => {
+    const nested = 'config/kortix.yaml';
+    expect(treePath('config/agents/alpha.md', nested)).toBe('/Config/config/agents/alpha.md');
+    expect(treeWriteAction('/Config/config/agents/alpha.md', nested)).toBe(AGENT);
+    expect(treeWriteAction('/Config/config/skills/triage/SKILL.md', nested)).toBe(SKILL);
+    // Never looser than at the top: a top-level agents folder keeps its right beside a nested root.
+    expect(treeWriteAction('/Config/agents/alpha.md', nested)).toBe(AGENT);
+    // A file-only role reads them; the agent and skill roles write them.
+    const fileOnly = facts({ root: nested, may: holds(FILE) });
+    expect(writeLevel('config/agents/alpha.md', fileOnly)).toBe('read');
+    expect(writeLevel('config/skills/triage/SKILL.md', fileOnly)).toBe('read');
+    expect(writeLevel('config/workflows/daily.md', fileOnly)).toBe('write');
+    expect(writeLevel('config/agents/alpha.md', facts({ root: nested, may: holds(AGENT) }))).toBe('write');
+    expect(writeLevel('config/skills/triage/SKILL.md', facts({ root: nested, may: holds(SKILL) }))).toBe('write');
+  });
+
+  test('/Skills asks project.skill.write; /Config the config path\'s action', () => {
+    expect(treeWriteAction('/Skills/triage/SKILL.md', 'kortix.yaml')).toBe(SKILL);
+    expect(treeWriteAction('/Config/workflows/daily.md', 'kortix.yaml')).toBe(FILE);
+    expect(treeWriteAction('/Config/agents', 'kortix.yaml')).toBe(AGENT);
+  });
+
+  test('an agent\'s live rule writes only when it may automerge (T3); a grant still raises it', () => {
+    const agent = facts({ kind: 'agent', may: holds(SKILL) });
+    expect(treeLevel('/Skills/triage/SKILL.md', agent)).toBe('read');
+    expect(treeLevel('/Skills/triage/SKILL.md', { ...agent, automerge: true })).toBe('write');
+    expect(treeLevel('/Skills/triage/SKILL.md', { ...agent, grants: [{ path: '/Skills', level: 'write' }] })).toBe('write');
+  });
+});
+
+describe('PR4 writeLevel: AD26 borrowed cap and AD20 agent-on-agent', () => {
+  test('AD26: a borrowed session is capped at read, whatever its rule and grants', () => {
+    expect(BORROWED_CONFIG_LEVEL_CAP).toBe('read');
+    const borrowed = facts({ kind: 'borrowed', may: holds(AGENT, SKILL, FILE), grants: [{ path: '/Config', level: 'manage' }] });
+    for (const path of ['agents/alpha.yaml', 'skills/triage/SKILL.md', 'workflows/daily.md']) expect(writeLevel(path, borrowed)).toBe('read');
+  });
+
+  test('AD20: agent X at write on /Agents/<B>.yaml reads it when it does not hold B; its own file and a held B keep the level', () => {
+    const agent = facts({ kind: 'agent', agent: 'alpha', may: holds(AGENT), automerge: true, holds: (name) => name === 'narrow' });
+    expect(writeLevel('agents/alpha.yaml', agent)).toBe('manage');
+    expect(writeLevel('agents/narrow.yaml', agent)).toBe('manage');
+    expect(writeLevel('agents/wide.yaml', agent)).toBe('read');
+  });
+
+  test('people: no AD20 block', () => {
+    expect(writeLevel('agents/wide.yaml', facts({ may: holds(AGENT), holds: () => false }))).toBe('manage');
+  });
+});
+
+describe('PR4 sectionFileLevel (AD29): the root manifest takes section rights only', () => {
+  test('a person and a service account: write (the sections decide); an agent: write only with automerge; borrowed: read', () => {
+    expect(sectionFileLevel('person', false)).toBe('write');
+    expect(sectionFileLevel('service_account', false)).toBe('write');
+    expect(sectionFileLevel('agent', true)).toBe('write');
+    expect(sectionFileLevel('agent', false)).toBe('read');
+    expect(sectionFileLevel('borrowed', true)).toBe('read');
+  });
+});
+
+describe('PR4 decideWrite: every path at its need, the first short one names the change', () => {
+  const tree = (path: string) => `/Config/${path}`;
+  test('all at their need: null; the first path below its need is named with both levels', () => {
+    const levels: Record<string, 'read' | 'write' | 'manage'> = { a: 'write', b: 'read', c: 'read' };
+    expect(decideWrite([{ path: 'a', need: 'write' }], (p) => levels[p]!, tree)).toBeNull();
+    expect(decideWrite([{ path: 'a', need: 'write' }, { path: 'b', need: 'write' }, { path: 'c', need: 'write' }], (p) => levels[p]!, tree)).toEqual({
+      path: 'b',
+      tree: '/Config/b',
+      need: 'write',
+      level: 'read',
+    });
+  });
+
+  test('AD13: manage needed, write held: short', () => {
+    expect(decideWrite([{ path: 'a', need: 'manage' }], () => 'write', tree)).toMatchObject({ need: 'manage', level: 'write' });
+    expect(decideWrite([{ path: 'a', need: 'manage' }], () => 'manage', tree)).toBeNull();
+  });
+
+  test('AD17: a merge needs SUGGESTION_ACCEPT_LEVEL on every path', () => {
+    expect(SUGGESTION_ACCEPT_LEVEL).toBe('write');
+    expect(decideWrite([{ path: 'a', need: 'write' }], () => 'read', tree, SUGGESTION_ACCEPT_LEVEL)).toMatchObject({ need: 'write', level: 'read' });
+    expect(decideWrite([{ path: 'a', need: 'write' }], () => 'write', tree, SUGGESTION_ACCEPT_LEVEL)).toBeNull();
+  });
+});
+
+describe('PR4 agentPermissionLinesChanged (AD13, T19): the raw block per file of origin', () => {
+  const file = (block: string) => `agents:\n  alpha:\n${block}`;
+  test('a permission line changes: true; the prompt or the model: false; key order and formatting: false', () => {
+    const before = file('    prompt: hi\n    connectors: [gmail]\n    tools: all\n');
+    expect(agentPermissionLinesChanged(before, file('    prompt: hello\n    connectors: [gmail]\n    tools: all\n'))).toBe(false);
+    expect(agentPermissionLinesChanged(before, file('    tools: all\n    connectors:\n      - gmail\n    prompt: hi\n'))).toBe(false);
+    expect(agentPermissionLinesChanged(before, file('    prompt: hi\n    connectors: [gmail, slack]\n    tools: all\n'))).toBe(true);
+    // T19: lines AgentGrant does not carry still count.
+    expect(agentPermissionLinesChanged(before, file('    prompt: hi\n    connectors: [gmail]\n    tools: [bash]\n'))).toBe(true);
+    expect(agentPermissionLinesChanged(before, file('    prompt: hi\n    connectors: [gmail]\n    tools: all\n    commands: [deploy]\n'))).toBe(true);
+  });
+
+  test('an added agent changes them; a removed agent does not; a side that does not parse does (fail closed)', () => {
+    expect(agentPermissionLinesChanged(null, file('    prompt: hi\n'))).toBe(true);
+    expect(agentPermissionLinesChanged(file('    prompt: hi\n'), null)).toBe(false);
+    expect(agentPermissionLinesChanged(file('    prompt: hi\n'), 'agents: [\n')).toBe(true);
+  });
+
+  test('an allowlist: run, permission, subagents, an unknown key, a retired key and every other non-content key change them; content keys do not', () => {
+    const before = file('    prompt: hi\n    description: Before\n');
+    // The security review's cases: a program agent's command, the tool policy, the subagent list, a key no schema knows.
+    for (const line of ['run: ./deploy.sh', 'permission: { bash: allow }', 'subagents: all', 'not_a_key_yet: 1', 'env: { TOKEN: x }']) {
+      expect([line, agentPermissionLinesChanged(before, file(`    prompt: hi\n    description: Before\n    ${line}\n`))]).toEqual([line, true]);
+    }
+    for (const line of ['timeout: 2h', 'enabled: false', 'codemode: on', 'options: { baseURL: x }', 'prompt_file: skills/x/SKILL.md', 'environment: other', 'space: ops']) {
+      expect([line, agentPermissionLinesChanged(before, file(`    prompt: hi\n    description: Before\n    ${line}\n`))]).toEqual([line, true]);
+    }
+    // Content only: the prompt, the description, the title, the model and its tuning.
+    const content = file('    prompt: changed\n    description: After\n    title: Alpha\n    model: synthetic/model\n    temperature: 0.2\n    color: blue\n    primary: true\n');
+    expect(agentPermissionLinesChanged(before, content)).toBe(false);
+    expect([...AGENT_CONTENT_KEYS].sort()).toEqual(['color', 'context', 'description', 'hidden', 'mode', 'model', 'primary', 'prompt', 'steps', 'temperature', 'title', 'top_p', 'variant']);
+  });
+});
+
+describe('PR4 agentFileDeclarationIssue (security review 7a): an agent file declares its own agent only', () => {
+  test('one agent keyed as the file: no issue; another agent, two agents or none: the issue; any other path: none', () => {
+    expect(agentFileDeclarationIssue('/Agents/beta.yaml', 'agents:\n  beta:\n    prompt: hi\n')).toBeNull();
+    expect(agentFileDeclarationIssue('/Agents/beta.yaml', 'agents:\n  gamma:\n    prompt: hi\n')).toContain('It declares "gamma".');
+    expect(agentFileDeclarationIssue('/Agents/beta.yaml', 'agents:\n  beta: {}\n  gamma: {}\n')).toContain('It declares "beta", "gamma".');
+    expect(agentFileDeclarationIssue('/Agents/beta.yaml', 'triggers: []\n')).toContain('It declares no agent.');
+    expect(agentFileDeclarationIssue('/Agents/beta.yaml', null)).toBeNull();
+    expect(agentFileDeclarationIssue('/Config/workflows/beta.yaml', 'agents:\n  gamma: {}\n')).toBeNull();
+  });
+});
+
+describe('AD17 (security review 3): what accepting a suggestion asks, stored and tested', () => {
+  const accepter = (actions: string[], grants: SuggestionAccepter['grants'] = []): SuggestionAccepter => ({ grants, may: async (action) => actions.includes(action) });
+  const req = (over: Partial<SuggestionRequirements>): SuggestionRequirements => ({ paths: [], actions: [], agents: [], skills: [], ...over });
+
+  test('a path at its need by the rule or a grant: none short; below it: that path; a section action IAM refuses: that action', async () => {
+    const paths = req({ paths: [{ tree: '/Agents/alpha.yaml', need: 'write' }, { tree: '/Config/workflows/a.md', need: 'write' }] });
+    expect(await requirementShortfall(paths, accepter([AGENT, FILE]), 'kortix.yaml')).toBeNull();
+    expect(await requirementShortfall(paths, accepter([AGENT]), 'kortix.yaml')).toEqual({ tree: '/Config/workflows/a.md', need: 'write', level: 'read' });
+    expect(await requirementShortfall(paths, accepter([], [{ path: '/Agents/alpha.yaml', level: 'write' }, { path: '/Config/workflows', level: 'write' }]), 'kortix.yaml')).toBeNull();
+    // AD13: a permission-line change needs manage; a write grant is short, project.agent.write (manage on /Agents) is not.
+    const lines = req({ paths: [{ tree: '/Agents/alpha.yaml', need: 'manage' }] });
+    expect(await requirementShortfall(lines, accepter([], [{ path: '/Agents/alpha.yaml', level: 'write' }]), 'kortix.yaml')).toEqual({ tree: '/Agents/alpha.yaml', need: 'manage', level: 'write' });
+    expect(await requirementShortfall(lines, accepter([AGENT]), 'kortix.yaml')).toBeNull();
+    // AD29: a root section asks its action only; a section-only accepter meets it.
+    const section = req({ actions: ['project.connector.write'] });
+    expect(await requirementShortfall(section, accepter(['project.connector.write']), 'kortix.yaml')).toBeNull();
+    expect(await requirementShortfall(section, accepter([FILE]), 'kortix.yaml')).toEqual({ action: 'project.connector.write' });
+  });
+
+  test('a join: the joining write\'s paths take its need, the others keep theirs; actions, agents and skills add up', () => {
+    const prior = req({ paths: [{ tree: '/Agents/alpha.yaml', need: 'manage' }, { tree: '/Config/a.md', need: 'write' }], actions: ['project.trigger.create'], agents: ['alpha'] });
+    const next = req({ paths: [{ tree: '/Agents/alpha.yaml', need: 'write' }, { tree: '/Skills/triage', need: 'write' }], actions: ['project.connector.write'], skills: ['triage'] });
+    expect(joinRequirements(prior, next)).toEqual({
+      paths: [{ tree: '/Agents/alpha.yaml', need: 'write' }, { tree: '/Config/a.md', need: 'write' }, { tree: '/Skills/triage', need: 'write' }],
+      actions: ['project.connector.write', 'project.trigger.create'],
+      agents: ['alpha'],
+      skills: ['triage'],
+    });
+    expect(joinRequirements(null, next)).toBe(next);
+  });
+
+  test('stored JSON reads back; any other shape: null (fail closed)', () => {
+    const stored = req({ paths: [{ tree: '/Agents/alpha.yaml', need: 'manage' }], actions: ['project.trigger.create'] });
+    expect(readRequirements(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+    expect(readRequirements({ paths: [{ tree: '/x', need: 'admin' }], actions: [], agents: [], skills: [] })).toBeNull();
+    expect(readRequirements({ paths: [] })).toBeNull();
+    expect(readRequirements(null)).toBeNull();
+  });
+
+  test('security review 6: only a person no session binds accepts a suggestion', () => {
+    expect(mayAcceptSuggestion({ person: true, session: false })).toBe(true);
+    expect(mayAcceptSuggestion({ person: true, session: true })).toBe(false);
+    expect(mayAcceptSuggestion({ person: false, session: false })).toBe(false);
+  });
+});
+
+describe('PR4 agentHoldsAgent (AD20 + AD28)', () => {
+  const grant = (agent: string, over: Partial<AgentGrant> = {}): AgentGrant => ({ agent, permissions: ['project.read'], connectors: [], env: [], ...over });
+  const writer = grant('alpha', { connectors: ['gmail'], env: ['ALPHA_KEY'] });
+  const may = async (action: string) => action === 'project.read';
+  const run = (target: Partial<AgentGrant> | undefined, configGrants: Array<{ path: string; level: 'read' | 'write' | 'manage' }> = [], writerLevel = () => 'read' as const) =>
+    agentHoldsAgent({ writer, writerMayPerform: may, target: { name: 'beta', grant: target ? grant('beta', target) : undefined, configGrants }, writerLevel });
+
+  test('T17: the target\'s grant adds nothing the writer lacks → holds; a wider secret or connector → does not', async () => {
+    expect(await run({ connectors: ['gmail'], env: ['ALPHA_KEY'] })).toBe(true);
+    expect(await run({ env: ['OTHER_KEY'] })).toBe(false);
+    expect(await run({ connectors: ['slack'] })).toBe(false);
+    expect(await run({ permissions: ['project.read', 'project.secret.write'] })).toBe(false);
+    // A new agent (no grant at the base) adds nothing.
+    expect(await run(undefined)).toBe(true);
+  });
+
+  test('AD28: the writer needs at least the target\'s level on each config path the target has a grant on', async () => {
+    expect(AD20_COMPARES_PATH_GRANTS).toBe(true);
+    const narrow = {};
+    expect(await run(narrow, [{ path: '/Skills', level: 'write' }], () => 'read')).toBe(false);
+    expect(
+      await agentHoldsAgent({
+        writer,
+        writerMayPerform: may,
+        target: { name: 'beta', grant: grant('beta'), configGrants: [{ path: '/Skills', level: 'write' }] },
+        writerLevel: (tree) => (tree === '/Skills' ? 'write' : 'read'),
+      }),
+    ).toBe(true);
+  });
+});
+
+describe('PR4 route gates: today\'s actions with the flag off; read on the target with it on', () => {
+  test('the actions each gate asserts today, in order', () => {
+    expect(configRouteGateActions('agent')).toEqual([AGENT]);
+    expect(configRouteGateActions('skill')).toEqual([SKILL]);
+    expect(configRouteGateActions('skill_remove')).toEqual([SKILL, AGENT]);
+    expect(configRouteGateActions('file')).toEqual([FILE, 'project.gitops.push']);
+  });
+
+  test('routeReadLevel: every member reads /Agents; /Skills and /Config need project.file.read or a grant', () => {
+    expect(routeReadLevel('/Agents/alpha.yaml', false, [])).toBe('read');
+    expect(routeReadLevel('/Skills/triage/SKILL.md', false, [])).toBe('none');
+    expect(routeReadLevel('/Skills/triage/SKILL.md', true, [])).toBe('read');
+    expect(routeReadLevel('/Config/workflows/daily.md', false, [{ path: '/Config/workflows', level: 'write' }])).toBe('write');
   });
 });

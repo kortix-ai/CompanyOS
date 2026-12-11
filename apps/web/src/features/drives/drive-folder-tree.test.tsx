@@ -222,6 +222,25 @@ test('a file the grid opens by relative path, or one inside a flattened channel 
   expect(marked()).toEqual(['All files']);
 });
 
+test('a previewed file that leaves its folder listing hands the mark back to the folder', async () => {
+  entries = [entry('A', 'dir')];
+  folderEntries.set('/A', [{ ...entry('a.txt', 'file'), path: '/A/a.txt' }, { ...entry('b.txt', 'file'), path: '/A/b.txt' }]);
+  await show('/A');
+  await act(async () => document.querySelector<HTMLButtonElement>('button[title="a.txt"]')?.click());
+  expect(marked()).toEqual(['a.txt']);
+  // A refresh: someone else moved a.txt away while its preview stays open.
+  folderEntries.set('/A', [{ ...entry('b.txt', 'file'), path: '/A/b.txt' }]);
+  await act(async () => root?.render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FilesStoreProvider store={store}>
+        <DriveFolderTree drive={drive} path="/A" onOpen={() => {}} />
+      </FilesStoreProvider>
+    </QueryClientProvider>,
+  ));
+  expect(document.querySelector('button[title="a.txt"]')).toBeNull();
+  expect(marked()).toEqual(['A']);
+});
+
 test('Repo open marks only Repo; your own folder is marked once, on My files', async () => {
   folderEntries.set('/Users', [{ ...entry('me', 'dir'), path: '/Users/me' }]);
   entries = [entry('Users', 'dir')];

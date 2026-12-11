@@ -76,12 +76,16 @@ export function DriveFolderTree({
   // (every drawn folder above it open, no hidden name on the way), else the
   // place or folder being browsed. The grid opens files by relative path.
   const openFile = useFilesStore((s) => (s.view === 'viewer' && s.selectedFilePath ? toDrivePath(s.selectedFilePath) : null));
+  // The file's own folder listing: the same cached query its row renders from.
+  // A file gone from it (deleted or moved while its preview stays open) has no row.
+  const fileFolder = useDriveFolder(drive.driveId, openFile ? openFile.slice(0, openFile.lastIndexOf('/')) || '/' : '/');
   const fileShown =
     !!openFile &&
     !openFile.split('/').some((part) => part.startsWith('.')) &&
     ancestors(openFile)
       .slice(0, -1)
-      .every((p) => isFlatHolder(p) || (expanded.has(p) && !leaves.has(p)));
+      .every((p) => isFlatHolder(p) || (expanded.has(p) && !leaves.has(p))) &&
+    !!fileFolder.data?.entries.some((e) => e.type === 'file' && toDrivePath(e.path) === openFile);
   const marked = repo?.active ? null : fileShown ? openFile : path;
   const tree = { drive, isDrive, current: repo?.active ? null : path, marked, expanded, leaves, onToggle: toggle, onLeaf: markLeaf, onOpen };
 

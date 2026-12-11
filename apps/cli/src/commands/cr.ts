@@ -40,6 +40,14 @@ import {
   printMergeVerdict,
   resolveCr,
 } from './cr-diff.ts';
+import {
+  expectedRevision,
+  listSuggestions,
+  printSuggestions,
+  SUGGESTION_SOURCES,
+  suggestionPath,
+  surfaceSuggestionRefusal,
+} from './cr-suggestions.ts';
 
 const HELP = help`Usage: kortix cr <subcommand> [options]
 
@@ -55,6 +63,16 @@ Subcommands:
                                          (null on the last page). Without
                                          --limit or --cursor, ls lists every CR.
      [--json]                            Print the raw CR list as JSON.
+  ls --suggestions                       List the suggestions: config changes that
+     [--from person|session]             wait for a person (open by default).
+     [--path <tree path>]                Each shows who suggested it, why it
+                                         waits and the level each path needs.
+                                         --from: only a person's suggestions or
+                                         only agent sessions' changes. --path:
+                                         only the ones that change a Files tree
+                                         path or a path below it, for example
+                                         /Agents/scout.yaml. --json prints
+                                         {suggestions, next_cursor}.
   show <cr> [--json]                     Show one CR's metadata.
   diff <cr> [--no-color] [--json]        Show the CR's unified diff.
   open --head <ver> [--base <ver>]       Open a new CR.
@@ -70,6 +88,10 @@ Subcommands:
                                          is refused (409, file:line and rule);
                                          --allow-secrets merges anyway after a
                                          person checked it. Agent sessions get 403.
+                                         Merging a suggestion accepts it: it needs
+                                         write on every path it changes, and a
+                                         suggestion its author changed since you
+                                         read it is refused (read it again).
   revert <cr> [--allow-secrets]          Undo a merged CR: one new commit on its
          [--json]                        base branch takes back what the merge
                                          brought in; later commits stay. Needs
@@ -295,15 +317,28 @@ async function crLs(argv: string[], opts: CtxOpts, json = false): Promise<number
   let statusFilter: string | undefined;
   let limitArg: string | undefined;
   let cursor: string | undefined;
+  let suggestions = false;
+  let from: string | undefined;
+  let path: string | undefined;
   try {
     statusFilter = takeFlagValue(argv, ['--status']);
     limitArg = takeFlagValue(argv, ['--limit', '-n']);
     cursor = takeFlagValue(argv, ['--cursor']);
+    suggestions = takeFlagBool(argv, ['--suggestions']);
+    from = takeFlagValue(argv, ['--from']);
+    path = takeFlagValue(argv, ['--path']);
   } catch (err) {
     return argError((err as Error).message, HELP);
   }
   const unknown = rejectUnknownArgs(argv, HELP, argError);
   if (unknown !== null) return unknown;
+  if (!suggestions && (from !== undefined || path !== undefined)) {
+    return argError('--from and --path list suggestions: add --suggestions', HELP);
+  }
+  if (from !== undefined && !SUGGESTION_SOURCES.includes(from as (typeof SUGGESTION_SOURCES)[number])) {
+    return argError('--from must be person|session', HELP);
+  }
+  if (path !== undefined && !path.trim()) return argError('--path takes a Files tree path, for example /Agents/scout.yaml', HELP);
   const filter = (statusFilter ?? 'open').toLowerCase();
   if (!['open', 'merged', 'closed', 'all'].includes(filter))
     return argError('--status must be open|merged|closed|all', HELP);
@@ -311,11 +346,33 @@ async function crLs(argv: string[], opts: CtxOpts, json = false): Promise<number
   if (limitArg !== undefined) {
     limit = Number(limitArg);
     if (!Number.isInteger(limit) || limit < 1) return argError('--limit must be a positive integer', HELP);
+    // One page of suggestions is one request: the API lists at most 500.
+    if (suggestions && limit > 500) return argError('--limit with --suggestions is at most 500', HELP);
   }
   if (cursor !== undefined && !/^\d+$/.test(cursor)) return argError('--cursor must be the next_cursor of a previous page', HELP);
 
   const ctx = await resolveProjectContext(opts);
   if (!ctx) return 1;
+
+  if (suggestions) {
+    const query = {
+      status: filter,
+      ...(from ? { from: from as (typeof SUGGESTION_SOURCES)[number] } : {}),
+      ...(path ? { path: suggestionPath(path) } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+      ...(cursor ? { cursor } : {}),
+    };
+    try {
+      const page = await listSuggestions(ctx, query);
+      const more = ['kortix cr ls --suggestions', `--status ${filter}`, from ? `--from ${from}` : '', query.path ? `--path ${query.path}` : '', `--limit ${limit ?? 50}`]
+        .filter(Boolean)
+        .join(' ');
+      printSuggestions(page, json, { status: filter, more });
+      return 0;
+    } catch (err) {
+      return surfaceApiError(err);
+    }
+  }
 
   const paged = limit !== undefined || cursor !== undefined;
   let crs: ChangeRequestsListResponse['change_requests'];
@@ -570,10 +627,10 @@ async function crMerge(argv: string[], opts: CtxOpts): Promise<number> {
   try {
     result = await ctx.client.post<ChangeRequestMergeResponse>(
       `/workspaces/${ctx.projectId}/change-requests/${cr.cr_id}/merge`,
-      { ...(message ? { message } : {}), ...(allowSecrets ? { allow_secrets: true } : {}) },
+      { ...(message ? { message } : {}), ...(allowSecrets ? { allow_secrets: true } : {}), ...expectedRevision(cr) },
     );
   } catch (err) {
-    return surfaceApiError(err);
+    return surfaceSuggestionRefusal(err, cr) ?? surfaceApiError(err);
   }
 
   const sha = result.merge.merge_commit_sha.slice(0, 7);

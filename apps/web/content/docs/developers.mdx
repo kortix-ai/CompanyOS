@@ -650,11 +650,12 @@ A grant that names `project.cr.open` or `project.cr.merge` counts as `project.gi
 | Command | Does |
 | --- | --- |
 | `kortix cr ls [--status <s>] [--limit <n>] [--cursor <c>]` | Lists change requests, newest first. `<s>` is `open` (default), `merged`, `closed` or `all`. With `--limit` or `--cursor` it prints one page of at most `<n>` (default 50); `--json` adds `next_cursor`. An unknown flag exits `2`. |
+| `kortix cr ls --suggestions [--from person\|session] [--path <tree path>]` | Lists the suggestions: held config changes that wait for a person. Each shows who suggested it, why it waits and the level each Files tree path needs. `--from` keeps a person's suggestions or agent sessions' changes; `--path` keeps the open ones that change that path or a path below it. `--json` prints `{ suggestions, next_cursor }`. `--from` or `--path` without `--suggestions` exits `2`. |
 | `kortix cr show <cr> [--json]` | Shows one change request and the one outcome line: merged (by a person or automatically, and reverted when it was), not merged with what the author fixes, not merged yet (checked again on the next push), or waiting for a person with the cause. While a check of the request runs, it waits for the result (up to 20 s). `--json` prints the request, the merge preview and the URL. |
 | `kortix cr diff <cr>` | Prints the unified diff. |
 | `kortix cr open --head <branch> --title <t> [--base <branch>] [--description <t>] [--session <session_id>] [--json]` | Opens a change request and prints the outcome line (what happens to it next). `--json` prints what `cr show --json` prints. `--session` names the session that made the changes (default `$KORTIX_SESSION_ID`). It must be a session you may prompt. Aliases: `--from`, `--into`, `--body`. |
 | `kortix cr merge-preview <cr>` | Shows whether it can merge, and the conflicts. |
-| `kortix cr merge <cr> [--message <t>] [--allow-secrets]` | Merges it. `--allow-secrets` merges past the secret check; only a person may. |
+| `kortix cr merge <cr> [--message <t>] [--allow-secrets]` | Merges it. `--allow-secrets` merges past the secret check; only a person may. Merging a person's suggestion accepts it and sends the revision you read (`expected_revision`). A refused accept prints one sentence and exits `1`: you lack write on a path it changes, it changed since you read it (`suggestion_changed`), or only a person accepts it. |
 | `kortix cr revert <cr> [--allow-secrets] [--json]` | Undoes a merged change request with one new commit on its base branch; later commits stay. A change request reverts once. `--allow-secrets` as on merge. `--json` prints the response. |
 | `kortix cr request-changes <cr> --message <t>` | Records the note and sends it to the agent that opened it, when you may prompt its session. |
 | `kortix cr close <cr>` | Closes it without a merge. |
@@ -798,7 +799,7 @@ kortix config log                                   # the newest versions
 kortix config restore vc_… agents/support.md -m "Bring back the old prompt"
 ```
 
-`push` sends only the files you changed, as one version on the version you pulled. When a file you changed also changed on the server, `push` keeps yours as `<path>.mine`, writes the server's copy and exits `1`: merge the two and push again. An agent session's change that waits for a person prints its change request and exits `3`. On a workspace whose config is in Git, the same commands clone the repository, commit, push the session branch and open a change request.
+`push` sends only the files you changed, as one version on the version you pulled. When a file you changed also changed on the server, `push` keeps yours as `<path>.mine`, writes the server's copy and exits `1`: merge the two and push again. An agent session's change that waits for a person prints its change request and exits `3`. With `path_access` on, a change to a path you may only read is held whole as a suggestion: `push` prints its change request and why it waits, and exits `3`. `pull` then writes only the files you may read: a file you may no longer read stays in your folder as you pulled it, and `pull` names it and never counts it as removed. On a workspace whose config is in Git, the same commands clone the repository, commit, push the session branch and open a change request.
 
 In the web app, **Settings › Infrastructure › Versions** lists every version, shows a version's diff, restores a whole version or one file, and reverts a version. Changes that wait for a person come first, with their reason and a link to Review.
 
@@ -7272,6 +7273,19 @@ if (first) await p.changeRequests.merge(first.change_request.cr_id, { expected_r
 ```
 
 `suggestions({ status?, from?, path?, limit?, cursor? })` asks the API for one page of suggestions: `from` is `person` or `session` (default: both), and `path` is a Files tree path such as `/Agents/writer.yaml`. The API filters before it cuts the page. A `path` matches only open suggestions.
+
+The CLI runs the same calls:
+
+```bash
+kortix drive share /Agents/writer.yaml --user ana@example.test --level write   # a person, by email
+kortix drive share /Skills/triage --team Sales                                  # a team, by name (read)
+kortix drive share /Research --agent writer --write                             # an agent, as before
+kortix drive access /Agents/writer.yaml                                         # general access, then each grant
+kortix cr ls --suggestions --from person                                        # what waits for you
+kortix cr merge 12                                                              # accept suggestion #12
+```
+
+`--user` takes an email or a user id, and `--team` a team name or id. `--level` is `read` (default), `write` or `manage`; `--write` is `--level write`. A refusal prints one sentence and exits `1`: for example, with `path_access` off, a person or a team on a config path. A `put`, `mv` or `rm` that the API holds as a suggestion prints `Nothing was saved yet`, why it waits and its change request, and exits `3`. `kortix validate` prints one info line for each agent file whose agent has permission lines (every key but its prompt, model and look): with `path_access` on, changing them needs manage on that file.
 
 ## React
 

@@ -1,0 +1,211 @@
+/**
+ * The real `kortix` CLI on Drive-style access (Drive-style Access Plan A6.5,
+ * A4.3, A6.4). Maps to spec §10b (DRIVE-9). The operator imports a split
+ * config and turns `config_volume` on; `path_access` stays off at first.
+ * OWNER's `kortix drive share /Agents/scout.yaml --user <email>` is refused in
+ * one plain sentence (exit 1). With `path_access` on the same command shares
+ * it, and `kortix drive access` prints the person grant and the role rule. A
+ * member who reads the file runs `kortix drive put` on it: held as a
+ * suggestion (exit 3, its change request). OWNER's `kortix cr ls
+ * --suggestions` lists it. The member's `kortix config push` of that file again
+ * is refused (exit 1: their suggestion holds it); a push of `kortix.yaml`, a
+ * path they read, is held whole into the same suggestion (exit 3). The
+ * member's `kortix cr merge` is refused (exit 1); OWNER's accepts it with the
+ * revision it read.
+ * Every fixture is synthetic.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { flow } from '../core/flow';
+import { waitForStatus } from '../core/poll';
+import { openWorld } from '../fixtures/agent-principals';
+import { CliSandbox } from '../fixtures/cli';
+import { asPlatformAdmin, enableEnterpriseDemo } from '../fixtures/enterprise-access';
+import { setFeatureAsOperator } from '../fixtures/feature-flags';
+
+const IMPORT = '/v1/admin/api/projects/:id/config-volume/import';
+const FEATURES = '/v1/admin/api/projects/:id/features';
+const VERSIONS = '/v1/workspaces/:projectId/config/versions';
+const VERSION = '/v1/workspaces/:projectId/config/versions/:versionId';
+const CONTENT = '/v1/workspaces/:projectId/files/content';
+const ROLES = '/v1/accounts/:accountId/iam/roles';
+const POLICIES = '/v1/accounts/:accountId/iam/policies';
+
+/** A split config: the root imports `agents/`; two agents, one file each. */
+const SPLIT: Record<string, string> = {
+  'kortix.yaml': ['project:', '  name: example-org-cli-share', 'default_agent: worker', 'imports:', '  - agents/', ''].join('\n'),
+  'agents/worker.yaml': ['agents:', '  worker:', '    description: The sessions agent.', '    tools: "*"', '    kortix_permissions: [project.read, project.file.read]', ''].join('\n'),
+  'agents/scout.yaml': ['agents:', '  scout:', '    description: Finds sources.', '    tools: "*"', '    kortix_permissions: [project.read]', ''].join('\n'),
+};
+
+/** scout's file with another description: a content change, so write on the file accepts it. */
+const scoutWith = (description: string) => SPLIT['agents/scout.yaml']!.replace('Finds sources.', description);
+
+const fail = (what: string, got: unknown): never => {
+  throw new Error(`${what}; got ${typeof got === 'string' ? got : JSON.stringify(got)}`);
+};
+const check = (ok: boolean, what: string, got: unknown) => {
+  if (!ok) fail(what, got);
+};
+
+flow(
+  'DRIVE-9',
+  {
+    domain: 'drives',
+    requires: ['database', 'configVolume'],
+    timeoutMs: 300_000,
+    routes: [
+      `POST ${IMPORT}`,
+      `PUT ${FEATURES}`,
+      'PUT /v1/accounts/:accountId/iam/enterprise-demo',
+      `POST ${ROLES}`,
+      `POST ${POLICIES}`,
+      'GET /v1/drives',
+      'GET /v1/drives/:driveId/principals',
+      'GET /v1/drives/:driveId/access',
+      'PUT /v1/drives/:driveId/access',
+      'PUT /v1/drives/:driveId/files/content',
+      'GET /v1/workspaces/:projectId/change-requests',
+      'GET /v1/workspaces/:projectId/change-requests/:crId',
+      'POST /v1/workspaces/:projectId/change-requests/:crId/merge',
+      `GET ${VERSIONS}`,
+      `GET ${VERSION}`,
+      `GET ${CONTENT}`,
+      'GET /v1/workspaces/:projectId/files/raw',
+      'POST /v1/workspaces/:projectId/config/changes',
+    ],
+  },
+  async (ctx) => {
+    const { team, project, world } = await openWorld(ctx);
+    const operator = asPlatformAdmin(ctx);
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const path = '/Agents/scout.yaml';
+    const at = ['--workspace', project.id];
+    const ownerCli = new CliSandbox('drive9-owner');
+    const memberCli = new CliSandbox('drive9-member');
+    const head = async () => (await owner.get(VERSIONS, { params: { projectId: project.id }, query: { limit: 1 } })).status(200).json<{ head: string }>().head;
+    const fileAtHead = async (file: string) => (await owner.get(CONTENT, { params: { projectId: project.id }, query: { path: file } })).status(200).json<{ content: string }>().content;
+    try {
+      const member = await team.addMember('member');
+      await team.grantProjectRole(project.id, member.userId!, 'member');
+      const email = member.email!;
+
+      await ctx.step('the split config is committed, imported, config_volume on; path_access stays off', async () => {
+        await world.commitToMain(SPLIT, 'ke2e: a split config for the CLI');
+        (await operator.post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has('$.status', 'imported');
+        await setFeatureAsOperator(ctx, project.id, 'config_volume', true);
+      });
+
+      await ctx.step('OWNER and a member log in to the CLI with their own tokens; the member may run scout and read files (a custom role: project.read, project.file.read), never write an agent', async () => {
+        await world.grantRun('scout', member);
+        // A custom role needs Enterprise: the demo turns it on for this synthetic account.
+        await enableEnterpriseDemo(ctx, team.id);
+        const key = `cfgread_${team.id.replace(/-/g, '').slice(0, 10)}`;
+        const role = (await owner.post(ROLES, { key, name: key, resourceType: 'project', actions: ['project.read', 'project.file.read'] }, { params: { accountId: team.id } })).status(201);
+        (await owner.post(POLICIES, { principalType: 'member', principalId: member.userId, roleId: role.json<{ role_id: string }>().role_id, scopeType: 'project', scopeId: project.id }, { params: { accountId: team.id } })).status(201);
+        const ownerLogin = await ownerCli.login(await ctx.fixtures.pat({ name: ctx.fixtures.name('cli-drive9') }), { noProject: true });
+        check(ownerLogin.exitCode === 0, 'OWNER logs in', ownerLogin.all);
+        const minted = (await ctx.client.as(member).post('/v1/accounts/tokens', { name: ctx.fixtures.name('cli-drive9-member') })).status([200, 201]);
+        const token = minted.json<{ secret_key?: string; id?: string; token_id?: string }>();
+        const tokenId = token.id ?? token.token_id;
+        if (tokenId) world.tokens.push(tokenId);
+        const memberLogin = await memberCli.login(token.secret_key ?? fail('a member token', token), { noProject: true });
+        check(memberLogin.exitCode === 0, 'the member logs in', memberLogin.all);
+        // Each API process caches membership and IAM policies for up to 15 s.
+        await waitForStatus(() => ctx.client.as(member).get('/v1/drives', { query: { projectId: project.id } }), 200);
+        await waitForStatus(() => ctx.client.as(member).get(VERSIONS, { params: { projectId: project.id }, query: { limit: 1 } }), 200);
+      });
+
+      await ctx.step(`path_access off: OWNER's kortix drive share ${path} --user <email> → exit 1, one plain sentence, no share`, async () => {
+        const r = await ownerCli.run(['drive', 'share', path, '--user', email, ...at]);
+        check(r.exitCode === 1, 'exit 1', r.all);
+        check(r.stderr.includes(`People and teams can be given ${path} once Drive-style access is on for this workspace`), 'the plain sentence', r.all);
+        check(!r.stdout.includes('Shared'), 'no success line', r.all);
+      });
+
+      await ctx.step('the operator turns path_access on → 200', async () => {
+        (await operator.put(FEATURES, { feature: 'path_access', enabled: true }, { params: { id: project.id } })).status(200).body().has('$.enabled', true);
+      });
+
+      await ctx.step(`OWNER's kortix drive share ${path} --user <email> → exit 0, "Shared ${path} with <email> (read)"`, async () => {
+        const r = await ownerCli.run(['drive', 'share', path, '--user', email, ...at]);
+        check(r.exitCode === 0 && r.stdout.includes(`Shared ${path} with ${email} (read)`), 'the share', r.all);
+      });
+
+      await ctx.step(`OWNER's kortix drive access ${path} → exit 0: the role rule as general access, and the person grant with the email`, async () => {
+        const r = await ownerCli.run(['drive', 'access', path, ...at]);
+        check(r.exitCode === 0, 'exit 0', r.all);
+        check(r.stdout.includes('General access: who holds project.agent.write manages it; everyone else in the workspace reads it.'), 'general access', r.all);
+        check(r.stdout.split('\n').some((line) => line.trim().startsWith('person') && line.includes(email) && /\bread\b/.test(line)), 'the person grant at read', r.all);
+      });
+
+      let number = 0;
+      let before = '';
+      await ctx.step(`the member's kortix drive put scout.yaml ${path} → exit 3: nothing saved, the change request printed; the config head unchanged`, async () => {
+        before = await head();
+        writeFileSync(join(memberCli.cwd, 'scout.yaml'), scoutWith('Finds sources, suggested by a member.'));
+        const r = await memberCli.run(['drive', 'put', 'scout.yaml', path, ...at]);
+        check(r.exitCode === 3, 'exit 3', r.all);
+        const m = /Nothing was saved yet\. A person must merge change request #(\d+)/.exec(r.stdout);
+        number = Number(m?.[1] ?? fail('the change request number', r.all));
+        check(r.stdout.includes('Why:') && r.stdout.includes(`kortix cr show ${number}`), 'why it waits, and how to follow it', r.all);
+        check((await head()) === before, 'the head is unchanged', await head());
+      });
+
+      await ctx.step("OWNER's kortix cr ls --suggestions → exit 0: the member's suggestion, from a person, needing write on the path", async () => {
+        const r = await ownerCli.run(['cr', 'ls', '--suggestions', ...at]);
+        check(r.exitCode === 0 && r.stdout.includes(`#${number}`), 'the suggestion is listed', r.all);
+        check(r.stdout.includes('(person)') && r.stdout.includes(`write on ${path}`), 'who suggested and the level it needs', r.all);
+        const json = await ownerCli.run(['cr', 'ls', '--suggestions', '--from', 'person', '--path', '/Agents', '--json', ...at]);
+        check(json.exitCode === 0, 'the JSON list exits 0', json.all);
+        const parsed = JSON.parse(json.stdout) as { suggestions: Array<{ change_request: { number: number }; held: { from: string; revision?: number } }> };
+        const mine = parsed.suggestions.find((s) => s.change_request.number === number);
+        check(mine?.held.from === 'person' && mine.held.revision === 1, 'a person suggestion at revision 1', parsed);
+      });
+
+      const comment = '# Suggested from the CLI.\n';
+      await ctx.step("the member's kortix config pull → exit 0, the head's files; a push of agents/scout.yaml, which their suggestion holds, → exit 1 naming it", async () => {
+        const pulled = await memberCli.run(['config', 'pull', 'cfg', ...at]);
+        check(pulled.exitCode === 0, 'the member pulls', pulled.all);
+        const local = join(memberCli.cwd, 'cfg', 'agents', 'scout.yaml');
+        check(readFileSync(local, 'utf8') === SPLIT['agents/scout.yaml'], 'the pulled agents/scout.yaml is the head', readFileSync(local, 'utf8'));
+        writeFileSync(local, scoutWith('Finds sources, pushed by a member.'));
+        const r = await memberCli.run(['config', 'push', 'cfg', ...at]);
+        check(r.exitCode === 1 && r.stderr.includes(`Change request #${number} holds another change of agents/scout.yaml`), 'the overlap refusal', r.all);
+        writeFileSync(local, SPLIT['agents/scout.yaml']!);
+        check((await head()) === before, 'the head is unchanged', await head());
+      });
+
+      await ctx.step("the member's edit of kortix.yaml (a path they read) and kortix config push → exit 3, held whole into the same suggestion (revision 2)", async () => {
+        const root = join(memberCli.cwd, 'cfg', 'kortix.yaml');
+        writeFileSync(root, `${readFileSync(root, 'utf8')}${comment}`);
+        const r = await memberCli.run(['config', 'push', 'cfg', ...at]);
+        check(r.exitCode === 3 && r.stdout.includes(`change request #${number}`), 'held into the same change request', r.all);
+        check((await head()) === before, 'the head is unchanged', await head());
+        const json = await ownerCli.run(['cr', 'ls', '--suggestions', '--json', ...at]);
+        const parsed = JSON.parse(json.stdout) as { suggestions: Array<{ change_request: { number: number }; held: { revision?: number; requires?: { paths: Array<{ tree: string }> } } }> };
+        const mine = parsed.suggestions.find((s) => s.change_request.number === number);
+        const trees = (mine?.held.requires?.paths ?? []).map((p) => p.tree).sort();
+        check(mine?.held.revision === 2 && trees.includes(path) && trees.includes('/Config/kortix.yaml'), 'revision 2, both paths', mine);
+      });
+
+      await ctx.step("the member's kortix cr merge → exit 1: they read the path, so they may not accept it", async () => {
+        const r = await memberCli.run(['cr', 'merge', String(number), ...at]);
+        check(r.exitCode === 1 && r.stderr.includes(`You may not accept #${number}`), 'the refusal sentence', r.all);
+        check((await head()) === before, 'the head is unchanged', await head());
+      });
+
+      await ctx.step("OWNER's kortix cr merge → exit 0 with the revision it read; the head holds the member's put and push", async () => {
+        const r = await ownerCli.run(['cr', 'merge', String(number), ...at]);
+        check(r.exitCode === 0 && r.stdout.includes(`Merged CR #${number}`), 'merged', r.all);
+        check((await fileAtHead('agents/scout.yaml')) === scoutWith('Finds sources, suggested by a member.'), "the member's put at the head", await fileAtHead('agents/scout.yaml'));
+        check((await fileAtHead('kortix.yaml')) === `${SPLIT['kortix.yaml']}${comment}`, "the member's push at the head", await fileAtHead('kortix.yaml'));
+      });
+    } finally {
+      ownerCli.dispose();
+      memberCli.dispose();
+      await setFeatureAsOperator(ctx, project.id, 'path_access', null).catch(() => undefined);
+      await world.close();
+    }
+  },
+);

@@ -1,6 +1,6 @@
 ---
 name: kortix-artifacts
-description: "Default for briefs, call prep, reports, research, plans, comparisons, decks, spreadsheets and dashboards; publish, revise or share a doc, an HTML page, a canvas (screens, flows, whiteboards, task boards) or a real file (.pptx, .xlsx, .csv, .pdf, .docx) in the Library."
+description: "Default for briefs, call prep, reports, research, plans, comparisons, decks, spreadsheets and dashboards; publish, revise or share a doc, an HTML page, a canvas (several screens or mockups side by side, a user flow, a whiteboard or brainstorm, a decision board, a diagram, a plan by owner, a task board agents claim work from) or a real file (.pptx, .xlsx, .csv, .pdf, .docx) in the Library."
 ---
 
 <skill name="kortix-artifacts">
@@ -121,8 +121,8 @@ pinned version (Chart.js for charts, Reveal.js for decks). It must work from
 **canvas**: several screens or pages to compare, a flow, a board of
 decisions and open questions, or work split into tasks people and agents
 claim. Start one with `kortix canvas new "<title>"`, then change it with
-`kortix canvas` (board, sticky, connect, task, or `ops` for many changes at
-once). Never rewrite canvas.json of a canvas that exists: people move and edit
+`kortix canvas` (board, sticky, image, connect, task, or `ops` for many
+changes at once). Never rewrite canvas.json of a canvas that exists: people move and edit
 things on it while you work, and ops apply on top of what they did. Read
 `references/canvas.md` before the first canvas.
 </types>

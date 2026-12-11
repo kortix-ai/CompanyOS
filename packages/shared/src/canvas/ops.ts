@@ -217,8 +217,11 @@ function addItem(doc: CanvasDoc, item: AddBoard | AddNote, files: Record<string,
   else at = freeSpot(doc, rest.page ?? null, w ?? 200, h ?? 100, false);
   const note: CanvasNote = { ...rest, ...at };
   if (type !== 'sticky') note.kind = type;
-  if (w !== undefined && type !== 'arrow' && type !== 'line' && type !== 'pen') note.w = w;
-  if (h !== undefined && type !== 'arrow' && type !== 'line' && type !== 'pen' && type !== 'text') note.h = h;
+  // A title is as wide as its maxW and as tall as its words: it keeps only the sizes it was given.
+  const sized = type !== 'arrow' && type !== 'line' && type !== 'pen' && type !== 'title1';
+  if (sized && w !== undefined) note.w = w;
+  else if (type === 'title1' && rest.w !== undefined) note.w = rest.w;
+  if (sized && type !== 'text' && h !== undefined) note.h = h;
   if (type === 'task') note.status = rest.status ?? 'todo';
   if (ctx.by && !note.by) note.by = ctx.by;
   doc.notes[id] = note;
@@ -415,6 +418,8 @@ function applyOne(doc: CanvasDoc, op: CanvasOp, files: Record<string, string>, c
       if (op.status === 'done' || op.status === 'todo') task.lease_until = null;
       if (op.status === 'todo') task.owner = null;
       if (op.status === 'doing' && op.by && !task.owner) { task.owner = op.by; task.lease_until = leaseUntil(ctx.now, undefined); }
+      // Whoever finishes or blocks an unheld task is named on it: the card says who did the work.
+      if ((op.status === 'done' || op.status === 'blocked') && op.by && !task.owner) task.owner = op.by;
       if (op.note) task.details = task.details ? `${task.details}\n${op.note}` : op.note;
       return { op: op.op, ids: [op.id] };
     }

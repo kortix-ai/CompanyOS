@@ -59,6 +59,15 @@ describe('applyOps', () => {
     expect(doc.notes.mine).toMatchObject({ x: -460, y: 564 });
   });
 
+  test('a title is as wide as its maxW, so items placed beside it clear it', () => {
+    const { doc } = applyOps(emptyCanvas(), [
+      { op: 'add', item: { type: 'title1', id: 't', x: 0, y: 0, text: 'Plan', maxW: 2000 } },
+      { op: 'add', item: { type: 'sticky', id: 's', text: 'x', near: { of: 't', side: 'right', gap: 24 } } },
+    ]);
+    expect(doc.notes.t!.w).toBeUndefined();
+    expect(doc.notes.s!.x).toBe(2024);
+  });
+
   test('the ops land all or none, and the error names the op', () => {
     const before = seeded();
     expect(() => applyOps(before, [
@@ -125,6 +134,11 @@ describe('tasks', () => {
     const done = applyOps(claimed, [{ op: 'task.status', id: 't1', status: 'done', by: 'agent:a', note: 'PR merged' }], { now: NOW }).doc;
     expect(done.notes.t1).toMatchObject({ status: 'done', lease_until: null, details: 'PR merged' });
     expect(() => applyOps(done, [{ op: 'task.claim', id: 't1', by: 'agent:b' }], { now: NOW })).toThrow(/is done/);
+  });
+
+  test('finishing a task nobody held names who finished it', () => {
+    const done = applyOps(withTask(), [{ op: 'task.status', id: 't1', status: 'done', by: 'agent:b' }], { now: NOW }).doc;
+    expect(done.notes.t1).toMatchObject({ status: 'done', owner: 'agent:b' });
   });
 
   test('the outline shows who holds a task and how long', () => {

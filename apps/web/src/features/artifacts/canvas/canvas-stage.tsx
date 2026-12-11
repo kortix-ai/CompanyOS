@@ -150,6 +150,8 @@ export function CanvasStage({
   const [tool, setTool] = useState<CanvasTool>('select');
   const [selection, setSelection] = useState<string[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
+  /** Commits the note being typed in (set by its text box). */
+  const commitEditing = useRef<(() => void) | null>(null);
   const [live, setLive] = useState<string | null>(null);
   /** The board whose HTML is open in the design editor. */
   const [designing, setDesigning] = useState<string | null>(null);
@@ -270,7 +272,11 @@ export function CanvasStage({
     // The canvas keeps focus where the editor puts it (a new note's text), not on itself.
     e.preventDefault();
     if (live) setLive(null);
-    if (editing) setEditing(null);
+    // A click elsewhere ends typing: the words are saved first.
+    if (editing) {
+      if (commitEditing.current) commitEditing.current();
+      else setEditing(null);
+    }
     const p = toWorld(e.clientX, e.clientY);
     root.current!.setPointerCapture(e.pointerId);
     const handle = (e.target as HTMLElement).closest<HTMLElement>('[data-handle]');
@@ -726,6 +732,7 @@ export function CanvasStage({
             key={editing}
             doc={view}
             id={editing}
+            commitRef={commitEditing}
             onDone={(text) => {
               setEditing(null);
               const note = docRef.current.notes[editing];
@@ -798,7 +805,7 @@ function BoardFrame({ src, title }: { src: string; title: string }) {
 }
 
 /** The text of a note being edited: a textarea over it, in its own look. */
-function NoteText({ doc, id, onDone }: { doc: CanvasDoc; id: string; onDone: (text: string) => void }) {
+function NoteText({ doc, id, onDone, commitRef }: { doc: CanvasDoc; id: string; onDone: (text: string) => void; commitRef?: { current: (() => void) | null } }) {
   const note = doc.notes[id]!;
   const kind = noteKind(note);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -811,10 +818,14 @@ function NoteText({ doc, id, onDone }: { doc: CanvasDoc; id: string; onDone: (te
     done.current = true;
     onDone(latestValue.current);
   };
-  // Editing can end without a blur (a click elsewhere unmounts the box): commit then too.
-  const finishRef = useRef(finish);
-  finishRef.current = finish;
-  useEffect(() => () => finishRef.current(), []);
+  // The canvas ends editing on a click elsewhere: it asks for the words through this.
+  useEffect(() => {
+    if (!commitRef) return;
+    commitRef.current = finish;
+    return () => {
+      if (commitRef.current === finish) commitRef.current = null;
+    };
+  });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;

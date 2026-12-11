@@ -58,7 +58,9 @@ export function noteHtml(doc: CanvasDoc, id: string, opts: { now?: number; resol
     case 'task': {
       const status = note.status ?? 'todo';
       const live = claimLive(note, opts.now);
-      const owner = note.owner ? `<span class="cv-owner" title="${esc(note.owner)}">${esc(ownerLabel(note.owner))}${live || status === 'done' ? '' : ' · lease over'}</span>` : '<span class="cv-owner">Unclaimed</span>';
+      const owner = note.owner
+        ? `<span class="cv-owner" title="${esc(note.owner)}">${esc(ownerLabel(note.owner))}${live || status === 'done' || status === 'blocked' ? '' : ' · lease over'}</span>`
+        : status === 'done' ? '' : '<span class="cv-owner">Unclaimed</span>';
       const due = note.due ? `<span>· ${esc(note.due)}</span>` : '';
       const details = note.details ? `<div class="cv-text" style="font-size:13px;color:var(--cv-muted)">${inlineMarkdown(note.details.split('\n').slice(0, 3).join('\n'))}</div>` : '';
       return {

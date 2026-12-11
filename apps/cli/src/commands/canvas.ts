@@ -4,7 +4,7 @@
 // what a person did meanwhile. The API is the contract; this file maps flags to it.
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { ApiError, applyCanvasOps, createArtifact, getCanvas, listArtifacts, type CanvasOp } from '@kortix/sdk';
+import { ApiError, applyCanvasOps, createArtifact, getArtifact, getCanvas, listArtifacts, saveArtifact, type CanvasOp } from '@kortix/sdk';
 import { withKortixScope } from '../api/sdk.ts';
 import { splitHelp } from '../command-argv.ts';
 import { emitJson, fail, resolveProjectContext, surfaceApiError, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
@@ -50,6 +50,11 @@ Change (each prints the new outline; --json for the raw result):
   board <canvas> <file.html>   Add that page as an artboard (or replace its HTML when the
                                canvas has it). --title, --x --y --w --h (default 1440×900),
                                --near <id> [--side right|below|left|above], --interactive, --page <id>
+  image <canvas> <file>        Upload a picture (.png, .jpg, .gif, .webp, .svg) into the
+                               canvas's media/ folder and place it, sized to its proportions.
+                               --w <px> (default 480), --alt "<words>", --near <id> [--side],
+                               --x --y, --page <id>. A board's HTML can show the same file
+                               by its path (media/<name>).
   sticky <canvas> "<text>"     Add a sticky. --fill yellow|orange|red|pink|purple|blue|teal|green|gray,
                                --near <id> [--side], --x --y --w, --page <id>
   connect <canvas> <from> <to> Draw an arrow between two items. --label "<words>"
@@ -155,6 +160,7 @@ export async function runCanvas(argv: string[]): Promise<number> {
     due: takeFlagValue(args, ['--due']),
     link: takeFlagValue(args, ['--link']),
     note: takeFlagValue(args, ['--note']),
+    alt: takeFlagValue(args, ['--alt']),
     lease: takeFlagValue(args, ['--lease']),
     baseVersion: takeFlagValue(args, ['--base-version']),
     board: takeFlagValue(args, ['--board']),
@@ -251,6 +257,21 @@ export async function runCanvas(argv: string[]): Promise<number> {
           }
           return apply(id, [{ op: 'add', item: { type: 'board', file, html, ...place(), ...near(), ...(flags.title ? { title: flags.title } : {}), ...(flags.interactive ? { is_interactive: true } : {}) } }]);
         }
+        case 'image': {
+          const id = await canvasArg();
+          const path = args.shift();
+          if (!path || !/\.(png|jpe?g|gif|webp|svg)$/i.test(path)) return fail('give a picture: kortix canvas image <canvas> logo.png');
+          const bytes = await readFile(path);
+          const name = basename(path).replace(/[^A-Za-z0-9._-]+/g, '-');
+          const detail = await getArtifact(pid, id);
+          const dir = detail.entry.includes('/') ? detail.entry.slice(0, detail.entry.lastIndexOf('/') + 1) : '';
+          const src = `media/${name}`;
+          await saveArtifact(pid, id, { files: { [`${dir}${src}`]: { content_base64: Buffer.from(bytes).toString('base64') } } });
+          const dims = imageSize(bytes);
+          const w = num(flags.w, '--w') ?? 480;
+          const h = num(flags.h, '--h') ?? Math.round(dims ? (w * dims.h) / dims.w : (w * 3) / 4);
+          return apply(id, [{ op: 'add', item: { type: 'image', src, alt: flags.alt ?? '', ...place(), w, h, ...near() } }]);
+        }
         case 'sticky': {
           const id = await canvasArg();
           const text = args.shift();
@@ -335,3 +356,20 @@ export async function runCanvas(argv: string[]): Promise<number> {
 }
 
 class UsageError extends Error {}
+
+/** Width and height of a PNG, JPEG or GIF from its header; null for anything else (SVG, WebP: 4:3). */
+export function imageSize(b: Uint8Array): { w: number; h: number } | null {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50) return { w: dv.getUint32(16), h: dv.getUint32(20) };
+  if (b.length > 10 && b[0] === 0x47 && b[1] === 0x49) return { w: dv.getUint16(6, true), h: dv.getUint16(8, true) };
+  if (b.length > 4 && b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i + 9 < b.length; ) {
+      if (b[i] !== 0xff) return null;
+      const marker = b[i + 1]!;
+      const len = dv.getUint16(i + 2);
+      if (marker >= 0xc0 && marker <= 0xc3) return { w: dv.getUint16(i + 7), h: dv.getUint16(i + 5) };
+      i += 2 + len;
+    }
+  }
+  return null;
+}

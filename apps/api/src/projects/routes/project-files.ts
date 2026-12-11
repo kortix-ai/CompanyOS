@@ -44,6 +44,7 @@ import {
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { resourceDenierAtRef } from '../lib/project-resources';
+import { viewHistoryHides, withViewHides } from '../lib/workspace-git-access';
 import { CommitSchema, projectsApp } from '../lib/app';
 import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from '../lib/held-change-response';
 import { isGitRefNotFoundError } from '../git/mirror';
@@ -1280,13 +1281,15 @@ export function registerProjectFilesRoutes(): void {
     await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_GITOPS_READ);
 
     if (!(await (await projectReadView(c, loaded)).refsVisible(sha))) return c.json({ error: 'Not found' }, 404);
+    // In view mode, also every changed file the caller may not read at its level (M1, `viewHistoryHides`).
+    const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
     if (VOLUME_VERSION_ID.test(sha)) {
       const treePath = normalizeTreePath(path ?? null);
       try {
         const files = volumeFilesOf(await fileStoreFor(loaded.row, sha) as Exclude<FileStore, { kind: 'git' }>, sha);
         // An agent or skill file outside the caller's scope is left out before any read, at the head's paths and at those
         // of the version and the one before it; a `path` that is, or holds, one answers as files/history.
-        const denier = await resourceDenierAtRef(denierContext(loaded, projectId), async () => [sha, await volumeVersionParent(files.cv, sha)]);
+        const denier = withViewHides(await resourceDenierAtRef(denierContext(loaded, projectId), async () => [sha, await volumeVersionParent(files.cv, sha)]), viewHides);
         if (treePath && denier?.containsDenied(treePath)) return c.json({ error: 'File not found' }, 404);
         const diff = await volumeCommitDiff(files.cv, projectId, sha, treePath, { visible: denier ? (p) => !denier.isDenied(p) : undefined });
         return c.json({ path: path ?? null, ...diff }, 200);
@@ -1303,7 +1306,7 @@ export function registerProjectFilesRoutes(): void {
       const gitProject = await withProjectGitAuth(loaded.row);
       // As on the volume: a `path` that is, or holds, an agent or skill file outside the caller's scope answers as files/history,
       // and the patch leaves those files out. The paths are the head's and those of the commit and its first parent.
-      const denier = await resourceDenierAtRef(denierContext(loaded, projectId), async () => [sha, (await commitParents(gitProject, sha))[0]]);
+      const denier = withViewHides(await resourceDenierAtRef(denierContext(loaded, projectId), async () => [sha, (await commitParents(gitProject, sha))[0]]), viewHides);
       if (path && denier?.containsDenied(path)) return c.json({ error: 'File not found' }, 404);
       const diff = await getCommitDiff(gitProject, sha, { path, ...(denier ? { hide: denier } : {}) });
       return c.json({ path: path ?? null, ...diff }, 200);

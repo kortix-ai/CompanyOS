@@ -17,14 +17,38 @@
  * person's `project.gitops.push`, a key's scope, a policy condition) is still
  * asked by the caller: M1 only removes access.
  */
+import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import { HTTPException } from 'hono/http-exception';
+import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
-import { GIT_NEEDS_MANAGE_CODE, GIT_NEEDS_MANAGE_MESSAGE, loadRootAccessFacts, mayUseWorkspaceGit } from '../../iam/path-access';
+import { authorize } from '../../iam/authorize';
+import {
+  GIT_NEEDS_MANAGE_CODE,
+  GIT_NEEDS_MANAGE_MESSAGE,
+  loadConfigPrincipal,
+  loadConfigTreeWrites,
+  loadRootAccessFacts,
+  mayUseWorkspaceGit,
+  pathAccessSeedOf,
+  pathLevel,
+  type ConfigAccessFacts,
+} from '../../iam/path-access';
+import type { ResourceDenier } from './project-resources';
 import { repositoryAccessDecidedByView, type ViewedProject } from './session-repository-access';
 
 export { GIT_NEEDS_MANAGE_CODE, GIT_NEEDS_MANAGE_MESSAGE };
 
-/** May `actor` use the workspace repository of `project` in view mode? True outside view mode, with no query. */
+/**
+ * May `actor` use the workspace repository of `project` in view mode? True
+ * outside view mode, with no query.
+ *
+ * The built-in Member role keeps `project.gitops.read` only for workspaces
+ * outside view mode (`path_access` off, or on but unseeded), where it reads
+ * the repository's history and change requests as today. M1 says members
+ * lose it; the role definitions stay unchanged (A4.5, Q6). In view mode this
+ * gate refuses a member the repository, and a history read keeps only the
+ * files the member may read ({@link viewHistoryHides}).
+ */
 export async function workspaceGitAllowed(actor: Actor, project: ViewedProject): Promise<boolean> {
   if (!(await repositoryAccessDecidedByView(project))) return true;
   return mayUseWorkspaceGit(await loadRootAccessFacts(actor, project.projectId, project.manifestPath ?? 'kortix.yaml'));
@@ -47,4 +71,45 @@ export class GitNeedsManageError extends HTTPException {
 /** Throws {@link GitNeedsManageError} when {@link workspaceGitAllowed} refuses `actor`. */
 export async function assertWorkspaceGitAllowed(actor: Actor, project: ViewedProject): Promise<void> {
   if (!(await workspaceGitAllowed(actor, project))) throw new GitNeedsManageError();
+}
+
+/**
+ * The files a history read leaves out for `actor` in view mode (M1): the
+ * diff of a commit or a config version (`GET /commits/:sha/diff`) and of a
+ * change request (`GET /change-requests/:crId/diff`), which `project.gitops.read`
+ * opens. A changed file stays only where the caller's level is read or
+ * above, as the Files tree and the raw file routes decide it (A4.1): the
+ * caller's rule with IAM's real `project.file.read` answer (never an
+ * assumed yes), the config write actions IAM grants, and the config grants
+ * that reach it (`pathLevel`). A file the caller may write stays, so a
+ * person who may accept a suggestion (AD17: write on every path it
+ * changes) reads all of it. The route's agent and skill scope still applies
+ * on top (`resourceDenierAtRef`).
+ *
+ * Null, with no query outside view mode: the read is today's. Null also for
+ * a caller with `project.file.read` (an owner, an admin, a manager): its
+ * rule reads every config path.
+ */
+export async function viewHistoryHides(actor: Actor, project: ViewedProject): Promise<((path: string) => boolean) | null> {
+  if (!(await repositoryAccessDecidedByView(project))) return null;
+  const may = async (action: string) => (await authorize(actor, action, { type: 'project', id: project.projectId })).allowed;
+  if (await may(PROJECT_ACTIONS.PROJECT_FILE_READ)) return null;
+  const [principal, writes] = await Promise.all([loadConfigPrincipal(actor, project.projectId), loadConfigTreeWrites(may)]);
+  const access: ConfigAccessFacts = {
+    ...principal,
+    root: project.manifestPath ?? MANIFEST_FILENAME,
+    fileRead: false,
+    seeded: pathAccessSeedOf(project.metadata) !== null,
+  };
+  return (path) => pathLevel({ config: { writes, hidden: null, access } }, 'config', path) === 'none';
+}
+
+/** `denier` with the files of {@link viewHistoryHides} denied too; `denier` itself when `hides` is null. */
+export function withViewHides(denier: ResourceDenier | null, hides: ((path: string) => boolean) | null): ResourceDenier | null {
+  if (!hides) return denier;
+  return {
+    isDenied: (path) => hides(path) || (denier?.isDenied(path) ?? false),
+    containsDenied: (subtree) => hides(subtree) || (denier?.containsDenied(subtree) ?? false),
+    denied: denier?.denied ?? [],
+  };
 }

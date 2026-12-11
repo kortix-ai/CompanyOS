@@ -441,6 +441,8 @@ A **Manager** holds all five. Workspace owners and admins act as Managers. See [
 
 With `path_access` on (Drive-style access), git is admin-only. Only workspace owners and admins clone, fetch and push the workspace repository. The same rule covers `POST /v1/projects/:id/git-token` and collaborator invites. A Manager, a Member, an agent's key and a session get `403` with `X-Kortix-Error-Code: git_needs_manage`. A session gets its view of the config, never the repository. People read and change the config with `kortix config pull` and `kortix config push` (see [Config versions](#config-versions)), or in Files.
 
+With `path_access` on, a Member keeps `project.gitops.read`, but a commit's diff (`GET /v1/projects/:id/commits/:sha/diff`) and a change request's diff (`GET /v1/projects/:id/change-requests/:crId/diff`) show only the changed files you may read. A file you may not read is absent from `files`, the counts and the patch. Without `project.file.read` you read the agent files under `/Agents` that you may use, the paths a config grant opens, and the paths your role may write. A role with `project.file.read` (owners, admins, Managers) sees the files it saw before. A `path` that names a file you may not read answers `404`.
+
 **People** with push access:
 
 - may push any branch;

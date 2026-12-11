@@ -1458,8 +1458,16 @@ async function fileAt(cv: ConfigVolume, path: string, at: string): Promise<{ siz
  * volume serves no head or one of their configs does not load.
  * A path it hides is left out of `files`, the counts and the patch, before
  * any read of it.
+ *
+ * `viewHides`: in view mode, the paths the caller's level leaves at none
+ * (`viewHistoryHides`, lib/workspace-git-access.ts), left out the same way.
  */
-export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId' | 'manifestPath'>, cr: ChangeRequestRow, hide?: HeldScope): Promise<HeldDiffResult> {
+export async function heldChangeDiff(
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  cr: ChangeRequestRow,
+  hide?: HeldScope,
+  viewHides: HiddenPaths = null,
+): Promise<HeldDiffResult> {
   const record = heldChangeOf(cr);
   if (!record || cr.status === 'closed') return filesGone(cr);
   const cv = await findConfigVolume(project.projectId);
@@ -1467,11 +1475,12 @@ export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId' | 'ma
   try {
     if (cr.status === 'merged') {
       if (!record.version_id) return filesGone(cr);
-      return { ok: true, diff: await versionDiff(cv, project, record.version_id, hide) };
+      return { ok: true, diff: await versionDiff(cv, project, record.version_id, hide, viewHides) };
     }
     const files = await heldFilesOf(cr.crId);
     if (files.length === 0) return filesGone(cr);
-    const hidden = hide ? await hiddenInHeldChange(cv, () => heldChangeHead(cv), project, record, files, hide) : null;
+    const scoped = hide ? await hiddenInHeldChange(cv, () => heldChangeHead(cv), project, record, files, hide) : null;
+    const hidden = eitherHides(scoped, viewHides);
     return { ok: true, diff: await openDiff(cv, record.base, hidden ? files.filter((f) => !hidden(f.path)) : files) };
   } catch (error) {
     if (isUnknownVersion(error)) return baseUnavailable(cr);
@@ -1524,12 +1533,24 @@ async function openDiff(cv: ConfigVolume, base: string, held: HeldFile[]): Promi
   return out;
 }
 
-/** A merged held change: the version its merge saved, against the version before it, within the caller's scope (`hide`). */
-async function versionDiff(cv: ConfigVolume, project: Pick<ProjectRow, 'projectId' | 'manifestPath'>, versionId: string, hide: HeldScope | undefined): Promise<HeldDiff> {
+/** A path that `a` or `b` hides; null when neither hides a path. */
+function eitherHides(a: HiddenPaths, b: HiddenPaths): HiddenPaths {
+  if (!a || !b) return a ?? b;
+  return (path) => a(path) || b(path);
+}
+
+/** A merged held change: the version its merge saved, against the version before it, within the caller's scope (`hide`) and level (`viewHides`). */
+async function versionDiff(
+  cv: ConfigVolume,
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  versionId: string,
+  hide: HeldScope | undefined,
+  viewHides: HiddenPaths,
+): Promise<HeldDiff> {
   const parent = await volumeVersionParent(cv, versionId);
   // The live head, as the open diff and the merge read it (`heldChangeHead`).
   const atVersions = hide && (await hide.applies()) ? await hiddenAtVersions(await heldChangeHead(cv), project.projectId, parent ? [versionId, parent] : [versionId], hide) : null;
-  const hidden = atVersions === undefined ? everyPathButRootManifest(project.manifestPath ?? null) : atVersions;
+  const hidden = eitherHides(atVersions === undefined ? everyPathButRootManifest(project.manifestPath ?? null) : atVersions, viewHides);
   const view = hidden ? { visible: (path: string) => !hidden(path) } : {};
   const detail = await volumeCommitDetail(cv, project.projectId, versionId, view);
   let patch = '';

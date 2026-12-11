@@ -53,6 +53,7 @@ import { changeRequestVisibleTo, heldChangeScope, readableCr } from '../lib/chan
 import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
 import { resourceDenierAtRef } from '../lib/project-resources';
+import { viewHistoryHides, withViewHides } from '../lib/workspace-git-access';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
@@ -907,11 +908,13 @@ export function registerChangeRequestsRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const cr = await readableCr(c, loaded, crId);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
+      // In view mode, also every changed file the caller may not read at its level (M1, `viewHistoryHides`).
+      const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
 
       if (isHeldChangeRequest(cr)) {
         // An agent or skill file outside the caller's scope is left out of `files`, the counts and the patch: the
         // scope at the head and at the held change's bases, or at the version its merge saved and the one before.
-        const held = await heldChangeDiff(loaded.row, cr, heldChangeScope(loaded));
+        const held = await heldChangeDiff(loaded.row, cr, heldChangeScope(loaded), viewHides);
         if (!held.ok) return c.json(held.body, held.status);
         return c.json({ cr_id: cr.crId, base_ref: cr.baseRef, head_ref: cr.headRef, ...held.diff });
       }
@@ -921,10 +924,13 @@ export function registerChangeRequestsRoutes(): void {
       // An agent or skill file outside the caller's scope is left out of `files`,
       // the counts and the patch, under its new or its old name, at the head's
       // paths and at those of both ends and their merge base (the file routes' rule).
-      const hideAt: DiffHideAt = ({ base, head, mergeBase }) =>
-        resourceDenierAtRef(
-          { actor: loaded.actor, projectId, row: loaded.row },
-          async () => [base, head, mergeBase],
+      const hideAt: DiffHideAt = async ({ base, head, mergeBase }) =>
+        withViewHides(
+          await resourceDenierAtRef(
+            { actor: loaded.actor, projectId, row: loaded.row },
+            async () => [base, head, mergeBase],
+          ),
+          viewHides,
         );
 
       try {

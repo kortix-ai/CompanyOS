@@ -172,7 +172,7 @@ function sign(rawBody: string, timestamp: string, secret: string) {
   return `sha256=${createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex')}`;
 }
 
-mockIamEngineAllowAll();
+await mockIamEngineAllowAll();
 
 // The hermetic db shim models the legacy tables; the read models project from
 // those rows rather than from `role_assignments`. See mockIamReadModels.

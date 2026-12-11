@@ -44,7 +44,7 @@ let splitPending = true;
 
 // The 1:1 close asks the engine for account.delete; this suite covers the step
 // order, not the gate (DEL-2 covers who may delete over HTTP).
-mockIamEngineAllowAll();
+await mockIamEngineAllowAll();
 
 const realAccess = await import('../projects/lib/access');
 mock.module('../projects/lib/access', () => ({

@@ -115,19 +115,19 @@ export function mockIamAssignments(hooks: AssignmentMockHooks = {}): void {
  *  `../iam` but LIVE in `./authorize`, so the mock MUST target that module —
  *  mocking the barrel alone leaves the direct importers (projects/lib/access.ts,
  *  billing, git) on the real engine, which then hits unmocked tables. */
-export function mockIamEngineAllowAll(
+export async function mockIamEngineAllowAll(
   onAssertAuthorized?: (action: string) => void | Promise<void>,
-): void {
+): Promise<void> {
   // The gate now resolves an `Actor` BEFORE it asks the engine, and building one
   // for a PAT reads `account_tokens`. Suites that bypass the engine are exactly
   // the suites whose db mock does not model that table, so bypassing the engine
   // has to mean bypassing the whole IAM read path — otherwise the actor build
   // throws and the route 500s before the allow-all engine is ever consulted.
-  // Every export of `iam/actor` is redeclared, not spread: `mock.module`
-  // replaces the module WHOLESALE, so a missing name is a SyntaxError in every
-  // other importer — and a top-level `await import` of the real module races the
-  // suites that call this at module scope (TDZ on the awaited binding).
+  // Load after the caller sets its test environment. Keep real exports that
+  // the fixture does not override, without importing config at helper load time.
+  const actorExports = { ...await import('../../iam/actor') };
   mock.module('../../iam/actor', () => ({
+    ...actorExports,
     KORTIX_PENDING_PRINCIPAL_NAMESPACE: 'b8d1f9c6-0a7e-4a2f-9d3b-5e6c7a8b9c01',
     pendingPrincipalId: (email: string) => email,
     actingPrincipal: (a: { userId: string }) => ({ type: 'user', id: a.userId }),

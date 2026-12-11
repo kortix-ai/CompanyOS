@@ -655,7 +655,7 @@ mock.module('../middleware/resolve-account', () => ({
   resolveScopedAccountId: async () => ACCOUNT_ID,
 }));
 
-mockIamEngineAllowAll((action) => {
+await mockIamEngineAllowAll((action) => {
   assertedIamActions.push(action);
   if (action === deniedIamAction) {
     throw new HTTPException(403, { message: `Denied ${action}` });

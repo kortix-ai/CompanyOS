@@ -136,7 +136,7 @@ mock.module('../middleware/auth', () => ({
 // this file's lightweight db mock doesn't model. Mock only the engine so the
 // real ../iam barrel still re-exports actions, assertAuthorized, etc. We're
 // verifying provision/delete behavior, not the access-control engine itself.
-mockIamEngineAllowAll();
+await mockIamEngineAllowAll();
 
 // The read models answer from the same `canonicalMembership` switch the db shim
 // uses for `account_members`, so the "no membership in that account" case still

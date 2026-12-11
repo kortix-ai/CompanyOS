@@ -13,8 +13,9 @@ mock.module('@tanstack/react-query', () => ({
   }),
 }));
 
-const { changeRequestsKey, useChangeRequests } = await import('./use-change-requests');
+const { changeRequestsKey, useChangeRequests, useConfigSuggestions } = await import('./use-change-requests');
 const { qk } = await import('./query-keys');
+const { configureKortix } = await import('../core/http/config');
 
 beforeEach(() => {
   invalidated = [];
@@ -34,5 +35,23 @@ describe('useChangeRequests', () => {
       await mutation.onSuccess();
       expect(invalidated).toEqual([[...changeRequestsKey('W1')]]);
     }
+  });
+});
+
+describe('useConfigSuggestions', () => {
+  test('lists the suggestions under the change requests key, so every change request mutation refreshes them; waits for a workspace', async () => {
+    const query = useConfigSuggestions('W1', { status: 'all' }) as any;
+    expect(query.queryKey).toEqual([...changeRequestsKey('W1'), 'suggestions', { status: 'all' }]);
+    expect(query.enabled).toBe(true);
+    expect((useConfigSuggestions(null) as any).enabled).toBe(false);
+
+    const urls: string[] = [];
+    globalThis.fetch = mock(async (url: unknown) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ change_requests: [], next_cursor: null }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    expect(await query.queryFn()).toEqual({ suggestions: [], next_cursor: null });
+    expect(urls).toEqual(['http://test.local/workspaces/W1/change-requests?status=all&limit=500']);
   });
 });

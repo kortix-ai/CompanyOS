@@ -769,8 +769,8 @@ export function LibraryView({
                       onOpen={() => setFolderId(folder.folder_id)}
                     />
                   ))}
-                  {/* The new doc while the server writes it: the click shows at once. */}
-                  {create.isPending ? <CreatingCard /> : null}
+                  {/* The new artifact while the server writes it: the click shows at once. */}
+                  {create.isPending ? <CreatingCard title={create.variables?.title} /> : null}
                   {items.map((item) =>
                     item.type === 'app' ? (
                       <AppArtifactCard

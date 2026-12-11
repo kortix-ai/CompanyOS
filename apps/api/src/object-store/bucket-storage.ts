@@ -31,6 +31,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config } from '../config';
 import { ObjectStore } from './s3';
+import { storagePublicBase } from './storage-public-base';
 
 /** A failed call, in Supabase Storage's error shape. */
 export interface BucketError {
@@ -75,10 +76,17 @@ export interface BucketStorage {
   /**
    * A URL the client PUTs the object to, without credentials. `contentType`
    * and `contentLength` are signed into the URL on S3 (Supabase ignores them).
+   *
+   * `createOnly` (S3; Supabase ignores it and keeps its own `upsert` rule):
+   * the URL also signs `If-None-Match: *`, so its first successful PUT is its
+   * last; the client must send the returned headers. With `upsert: true` the
+   * object already at `path` is removed first, so a re-sign of an unfinished
+   * upload can write again. Only a caller that knows the upload is unfinished
+   * may ask for that.
    */
   createSignedUploadUrl(
     path: string,
-    options?: { upsert?: boolean; contentType?: string; contentLength?: number },
+    options?: { upsert?: boolean; contentType?: string; contentLength?: number; createOnly?: boolean },
   ): Promise<BucketResult<SignedUpload>>;
   getPublicUrl(path: string): { data: { publicUrl: string } };
 }
@@ -89,8 +97,9 @@ export function storageBackend(): StorageBackend {
   return config.KORTIX_STORAGE_BACKEND === 's3' ? 's3' : 'supabase';
 }
 
-/** Supabase's signed upload URLs last 2 h; the S3 ones match. */
-export const SIGNED_UPLOAD_TTL_SECONDS = 2 * 60 * 60;
+/** S3 signed upload URLs last 1 h: long enough for a 50 MiB upload on a slow
+ * link, and the lifetime the prompt attachment flow already reports. */
+export const SIGNED_UPLOAD_TTL_SECONDS = 60 * 60;
 /** A call without a caller deadline gives up after this. */
 const DEFAULT_TIMEOUT_MS = 60_000;
 /** The longest name one path component may have on the store's file system. */
@@ -159,6 +168,8 @@ export function attachmentDisposition(filename: string): string {
 
 /** `<base>/<bucket>/<key>`, each key component URL-encoded. */
 export function publicObjectUrl(base: string, bucket: string, key: string): string {
+  // A relative URL would be fetched from the web origin: never hand one out.
+  if (!/^https?:\/\/[^/]/i.test(base)) throw new Error('storage public URL base is not an absolute URL');
   const path = key.split('/').map(encodeURIComponent).join('/');
   return `${base.replace(/\/+$/, '')}/${encodeURIComponent(bucket)}/${path}`;
 }
@@ -278,26 +289,33 @@ export function createS3Bucket(
         );
         return { signedUrl };
       }),
-    // No create-only form: an unsigned `If-None-Match` would be the client's to
-    // send. Every caller verifies the stored bytes after the PUT instead.
     createSignedUploadUrl: (path, opts = {}) =>
       attempt<SignedUpload>(async () => {
+        const key = safeObjectKey(path);
+        if (opts.createOnly && opts.upsert) {
+          await store.client().send(
+            new DeleteObjectsCommand({ Bucket: store.bucket, Delete: { Objects: [{ Key: key }], Quiet: true } }),
+            signal(),
+          );
+        }
+        // The SDK hoists these into the query string unless told to sign them as headers.
+        const signed = ['content-type', 'content-length', ...(opts.createOnly ? ['if-none-match'] : [])];
         const signedUrl = await getSignedUrl(
           store.presignClient(),
           new PutObjectCommand({
             Bucket: store.bucket,
-            Key: safeObjectKey(path),
+            Key: key,
             ...(opts.contentType ? { ContentType: opts.contentType } : {}),
             ...(opts.contentLength !== undefined ? { ContentLength: opts.contentLength } : {}),
+            ...(opts.createOnly ? { IfNoneMatch: '*' } : {}),
           }),
-          {
-            expiresIn: SIGNED_UPLOAD_TTL_SECONDS,
-            // The SDK hoists these into the query string unless told to sign them as headers.
-            signableHeaders: new Set(['content-type', 'content-length']),
-            unhoistableHeaders: new Set(['content-type', 'content-length']),
-          },
+          { expiresIn: SIGNED_UPLOAD_TTL_SECONDS, signableHeaders: new Set(signed), unhoistableHeaders: new Set(signed) },
         );
-        const headers: Record<string, string> = opts.contentType ? { 'content-type': opts.contentType } : {};
+        // `content-length` is the client's to send (a browser sets it from the body).
+        const headers: Record<string, string> = {
+          ...(opts.contentType ? { 'content-type': opts.contentType } : {}),
+          ...(opts.createOnly ? { 'if-none-match': '*' } : {}),
+        };
         return { signedUrl, headers };
       }),
     getPublicUrl: (path) => ({
@@ -329,6 +347,11 @@ export function s3BucketName(bucket: string): string {
 // replica-local: a memo of S3 clients built from this replica's own config; it holds no shared state.
 const s3Stores = new Map<string, ObjectStore>();
 
+/** Forget the memoized stores and their clients: tests that change the endpoint. */
+export function __resetStorageStoresForTests(): void {
+  s3Stores.clear();
+}
+
 /** The object store behind Storage bucket `bucket` on the S3 backend. */
 export function s3StoreFor(bucket: string): ObjectStore {
   const name = s3BucketName(bucket);
@@ -356,14 +379,14 @@ export function s3PublicBucketPrefix(bucket: string): string {
   return `${publicBase().replace(/\/+$/, '')}/${encodeURIComponent(s3BucketName(bucket))}/`;
 }
 
-/** Where public-read objects are served from: the public URL, else the public endpoint, else the endpoint. */
+/** Where public-read objects are served from (an absolute origin; config.ts refuses to start without one). */
 function publicBase(): string {
-  return (
-    config.KORTIX_STORAGE_S3_PUBLIC_URL ||
-    config.KORTIX_STORAGE_S3_PUBLIC_ENDPOINT ||
-    config.KORTIX_STORAGE_S3_ENDPOINT ||
-    ''
-  ).trim();
+  return storagePublicBase({
+    publicUrl: config.KORTIX_STORAGE_S3_PUBLIC_URL,
+    publicEndpoint: config.KORTIX_STORAGE_S3_PUBLIC_ENDPOINT,
+    endpoint: config.KORTIX_STORAGE_S3_ENDPOINT,
+    region: config.KORTIX_STORAGE_S3_REGION || process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION,
+  });
 }
 
 /**

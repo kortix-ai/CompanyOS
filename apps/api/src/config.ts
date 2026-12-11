@@ -1,3 +1,4 @@
+import { storageBackendProblem } from './object-store/storage-public-base';
 import { hydrateEnvironmentSecret } from '@kortix/shared';
 import { z } from '@hono/zod-openapi';
 import { SLACK_BOT_SCOPES } from './channels/slack-manifest';
@@ -1431,6 +1432,12 @@ function validateEnv(): z.infer<typeof envSchema> {
         level: 'error',
       });
     }
+  }
+
+  // ── Storage buckets on S3 → an absolute public origin and a key pair ────
+  {
+    const problem = storageBackendProblem(raw as Record<string, unknown>);
+    if (problem) issues.push({ ...problem, level: 'error' });
   }
 
   // ── Conditional: GitHub App configured → need its OAuth client too ─────

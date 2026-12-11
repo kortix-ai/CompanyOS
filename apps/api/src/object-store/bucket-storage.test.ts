@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { S3Client } from '@aws-sdk/client-s3';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config } from '../config';
 import {
+  __resetStorageStoresForTests,
   type BucketStorage,
   bucketStorage,
   createS3Bucket,
@@ -14,6 +16,7 @@ import {
   storageBackend,
 } from './bucket-storage';
 import { ObjectStore } from './s3';
+import { storageBackendProblem, storagePublicBase } from './storage-public-base';
 
 const SETTINGS = [
   'KORTIX_STORAGE_BACKEND',
@@ -32,6 +35,7 @@ let saved: Partial<Record<(typeof SETTINGS)[number], unknown>>;
 const settings = config as unknown as Record<string, unknown>;
 beforeEach(() => {
   saved = Object.fromEntries(SETTINGS.map((key) => [key, settings[key]]));
+  __resetStorageStoresForTests();
 });
 afterEach(() => {
   for (const key of SETTINGS) settings[key] = saved[key];
@@ -129,6 +133,26 @@ describe('backend selection', () => {
     );
     expect(publicObjectUrl('https://h.test', 'b', 'é/#.txt')).toBe('https://h.test/b/%C3%A9/%23.txt');
   });
+
+  test('with no endpoint the public URL is the regional host of the region, never a relative path', () => {
+    useS3({ KORTIX_STORAGE_S3_ENDPOINT: '', KORTIX_STORAGE_S3_PUBLIC_ENDPOINT: '', KORTIX_STORAGE_S3_PUBLIC_URL: '' });
+    expect(bucketStorage('branding', () => supabaseBucket).getPublicUrl('account/logo.png').data.publicUrl).toBe(
+      'https://s3.test-region-1.amazonaws.com/branding/account/logo.png',
+    );
+    expect(() => publicObjectUrl('', 'branding', 'account/logo.png')).toThrow('absolute');
+  });
+
+  test('startup refuses the S3 backend when no absolute public origin can be derived', () => {
+    const base = { KORTIX_STORAGE_BACKEND: 's3' };
+    expect(storageBackendProblem({ ...base })?.var).toBe('KORTIX_STORAGE_S3_PUBLIC_URL');
+    expect(storageBackendProblem({ ...base, KORTIX_STORAGE_S3_REGION: 'test-region-1' })).toBeNull();
+    expect(storageBackendProblem({ ...base, KORTIX_STORAGE_S3_PUBLIC_URL: 'https://cdn.example.test' })).toBeNull();
+    expect(storageBackendProblem({ ...base, KORTIX_STORAGE_S3_ENDPOINT: 'https://objects.example.test' })?.var).toBe(
+      'KORTIX_STORAGE_S3_ACCESS_KEY_ID',
+    );
+    expect(storageBackendProblem({})).toBeNull();
+    expect(storagePublicBase({ endpoint: 'https://objects.example.test/' })).toBe('https://objects.example.test');
+  });
 });
 
 describe('safeObjectKey', () => {
@@ -177,9 +201,47 @@ describe('signed upload URL', () => {
     expect(url.origin).toBe('https://objects.example.test');
     expect(url.pathname).toBe('/staged-files/prompt-attachments/p/a/file');
     expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;content-type;host');
-    expect(Number(url.searchParams.get('X-Amz-Expires'))).toBe(2 * 60 * 60);
+    expect(Number(url.searchParams.get('X-Amz-Expires'))).toBe(60 * 60);
     expect([...url.searchParams.keys()].some((k) => k.toLowerCase().includes('checksum'))).toBe(false);
     expect(data!.headers).toEqual({ 'content-type': 'image/png' });
+  });
+
+  test('create-only signs If-None-Match: a second PUT to the same URL is refused, a re-sign writes again', async () => {
+    const server = fakeS3();
+    try {
+      useS3({ KORTIX_STORAGE_S3_ENDPOINT: server.url, KORTIX_STORAGE_S3_PUBLIC_ENDPOINT: '' });
+      const bucket = bucketStorage('staged-files', () => {
+        throw new Error('Supabase must not be asked');
+      });
+      const path = 'prompt-attachments/p/a/file';
+      const body = new TextEncoder().encode('first');
+      const sign = (upsert: boolean, size = 5) =>
+        bucket.createSignedUploadUrl(path, { upsert, contentType: 'text/plain', contentLength: size, createOnly: true });
+      const put = (target: { signedUrl: string; headers?: Record<string, string> }, bytes: Uint8Array, headers = target.headers) =>
+        fetch(target.signedUrl, { method: 'PUT', headers, body: Buffer.from(bytes) });
+
+      const first = (await sign(false)).data!;
+      expect(new URL(first.signedUrl).searchParams.get('X-Amz-SignedHeaders')).toBe(
+        'content-length;content-type;host;if-none-match',
+      );
+      expect(first.headers).toEqual({ 'content-type': 'text/plain', 'if-none-match': '*' });
+      expect((await put(first, body)).status).toBe(200);
+      // The same URL again: the object exists, so the store refuses it.
+      expect((await put(first, new TextEncoder().encode('later'))).status).toBe(412);
+      // Dropping the header the URL signed breaks the signature.
+      expect((await put(first, body, { 'content-type': 'text/plain' })).status).toBe(403);
+      // A different length than the one signed is refused too.
+      expect((await put(first, new TextEncoder().encode('longer body'))).status).toBe(403);
+      expect(new TextDecoder().decode(server.objects.get(`/staged-files/${path}`))).toBe('first');
+
+      // A re-sign of an unfinished upload clears the stale object, then writes once.
+      const again = (await sign(true)).data!;
+      expect((await put(again, new TextEncoder().encode('again'))).status).toBe(200);
+      expect((await put(again, new TextEncoder().encode('again'))).status).toBe(412);
+      expect(new TextDecoder().decode(server.objects.get(`/staged-files/${path}`))).toBe('again');
+    } finally {
+      server.stop();
+    }
   });
 
   test('a signed download URL names the file and refuses a missing object', async () => {
@@ -272,3 +334,70 @@ describe('call sites', () => {
     expect(storage().getPublicUrl('x').data.publicUrl).toBe('https://objects.example.test/staged-files/x');
   });
 });
+
+/**
+ * A minimal path-style S3 endpoint on loopback: PUT honours `If-None-Match: *`
+ * and checks a presigned request against its signature by signing the same
+ * request again with the headers it actually carries; POST ?delete removes.
+ */
+function fakeS3() {
+  const objects = new Map<string, Uint8Array>();
+  const signer = (endpoint: string) =>
+    new S3Client({
+      region: 'test-region-1',
+      endpoint,
+      forcePathStyle: true,
+      credentials: { accessKeyId: 'synthetic-access-key', secretAccessKey: 'synthetic-secret-key' },
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+    });
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(request) {
+      const url = new URL(request.url);
+      const path = decodeURIComponent(url.pathname);
+      if (request.method === 'POST' && url.searchParams.has('delete')) {
+        const xml = await request.text();
+        const bucket = path.replace(/\/$/, '');
+        for (const match of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) objects.delete(`${bucket}/${match[1]}`);
+        return new Response('<?xml version="1.0" encoding="UTF-8"?><DeleteResult></DeleteResult>', {
+          headers: { 'content-type': 'application/xml' },
+        });
+      }
+      if (request.method !== 'PUT') return new Response(null, { status: 405 });
+      const signedHeaders = (url.searchParams.get('X-Amz-SignedHeaders') ?? '').split(';');
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      const [, bucket, ...rest] = path.split('/');
+      const header = (name: string) => request.headers.get(name) ?? undefined;
+      const date = url.searchParams.get('X-Amz-Date')!;
+      const signingDate = new Date(
+        `${date.slice(0, 4)}-${date.slice(4, 6)}-${date.slice(6, 8)}T${date.slice(9, 11)}:${date.slice(11, 13)}:${date.slice(13, 15)}Z`,
+      );
+      const expected = new URL(
+        await getSignedUrl(
+          signer(`${url.protocol}//${url.host}`),
+          new PutObjectCommand({
+            Bucket: bucket,
+            Key: rest.join('/'),
+            ContentType: signedHeaders.includes('content-type') ? header('content-type') : undefined,
+            ContentLength: signedHeaders.includes('content-length') ? bytes.byteLength : undefined,
+            IfNoneMatch: signedHeaders.includes('if-none-match') ? header('if-none-match') : undefined,
+          }),
+          {
+            expiresIn: Number(url.searchParams.get('X-Amz-Expires')),
+            signingDate,
+            signableHeaders: new Set(signedHeaders),
+            unhoistableHeaders: new Set(signedHeaders),
+          },
+        ),
+      );
+      if (expected.searchParams.get('X-Amz-Signature') !== url.searchParams.get('X-Amz-Signature'))
+        return new Response('SignatureDoesNotMatch', { status: 403 });
+      if (request.headers.get('if-none-match') === '*' && objects.has(path))
+        return new Response('PreconditionFailed', { status: 412 });
+      objects.set(path, bytes);
+      return new Response(null, { status: 200, headers: { etag: '"synthetic"' } });
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}`, objects, stop: () => server.stop(true) };
+}

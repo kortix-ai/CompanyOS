@@ -34,11 +34,15 @@ async function uploadTarget(
   overwrite = false,
 ): Promise<PromptAttachmentUploadTarget> {
   if (chunkedMode()) return { kind: 'chunked', chunk_size: chunkBytes() };
-  // An S3-compatible store signs the type and length into the URL; Supabase ignores both.
+  // An S3-compatible store signs the type, length and create-only into the URL,
+  // so the object cannot change after completion records its hash; a re-sign
+  // (overwrite, only while the row is `uploading`) clears the unfinished
+  // object first. Supabase ignores all three and keeps its `upsert` rule.
   const { data, error } = await storage().createSignedUploadUrl(filePath(row), {
     upsert: overwrite,
     contentType: row.mime,
     contentLength: row.sizeBytes,
+    createOnly: true,
   });
   if (error || !data?.signedUrl) throw storageWriteFailure(error);
   return {

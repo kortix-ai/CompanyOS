@@ -300,6 +300,13 @@ describe('useUpdateBotTask', () => {
     expect(calls[0]).toEqual({ url: `http://test.local/workspaces/P1/bot-tasks/${T1}`, method: 'PATCH', body: { state: 'done' } });
   });
 
+  test('Archive leaves the done list at once, as the server done view holds only done tasks', async () => {
+    seed(qk.project.botTasks('P1', 'done'), list([task({ state: 'done', status: 'done' }), task({ task_id: 'other', state: 'done', status: 'done' })]));
+    const m = useUpdateBotTask('P1') as unknown as M;
+    await m.onMutate({ taskId: T1, input: { state: 'archived' } });
+    expect(read<BotTaskListResponse>(qk.project.botTasks('P1', 'done')).tasks.map((t) => t.task_id)).toEqual(['other']);
+  });
+
   test('a rename shows in every list and on the task at once; a refusal puts it all back', async () => {
     const open = list([task()]);
     seed(qk.project.botTasks('P1', 'open'), open);
@@ -352,6 +359,18 @@ describe('useBotTaskReply', () => {
     expect(calls[0]!.method).toBe('POST');
     expect(calls[0]!.url).toBe('http://test.local/workspaces/P1/sessions/s1/prompts');
     expect(calls[0]!.body).toMatchObject({ message_id: replies[0]!.message_id, client_message_id: replies[0]!.message_id, parts: [{ type: 'text', text: 'Also add the numbers' }] });
+  });
+
+  test('a reply to an archived task adds only the bubble: the task stays archived and out of the open list', async () => {
+    const archived = task({ state: 'archived', status: 'archived', archived_at: '2026-12-11T11:00:00Z' });
+    const open = list([task({ task_id: 'other' })]);
+    seed(qk.project.botTasks('P1', 'open'), open);
+    seed(qk.project.botTask('P1', T1), detail({ state: 'archived', status: 'archived', archived_at: '2026-12-11T11:00:00Z' }));
+    const m = useBotTaskReply('P1', T1) as unknown as M;
+    await m.onMutate({ text: 'One more thing' });
+    expect(read<unknown[]>(qk.project.botTaskReplies('P1', T1))).toHaveLength(1);
+    expect(read<BotTaskDetail>(qk.project.botTask('P1', T1))).toMatchObject({ state: archived.state, status: 'archived', archived_at: archived.archived_at });
+    expect(read<BotTaskListResponse>(qk.project.botTasks('P1', 'open'))).toEqual(open);
   });
 
   test('a task with no session yet rejects and sends nothing', async () => {

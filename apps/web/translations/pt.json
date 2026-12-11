@@ -29314,7 +29314,7 @@
       "remindTomorrow": "Amanhã",
       "remindPrompt": "Lembre-me de: {text}",
       "reminderSet": "Lembrete definido para {time}",
-      "reminderFailed": "Não foi possível definir o lembrete"
+      "reminderFailed": "O lembrete não foi criado"
     },
     "panel": {
       "label": "Detalhes de {name}",

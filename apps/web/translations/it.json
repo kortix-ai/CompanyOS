@@ -29314,7 +29314,7 @@
       "remindTomorrow": "Domani",
       "remindPrompt": "Ricordami: {text}",
       "reminderSet": "Promemoria impostato per le {time}",
-      "reminderFailed": "Impossibile impostare il promemoria"
+      "reminderFailed": "Il promemoria non è stato creato"
     },
     "panel": {
       "label": "Dettagli di {name}",

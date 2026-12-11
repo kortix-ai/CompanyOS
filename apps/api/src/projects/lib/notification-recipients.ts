@@ -173,8 +173,9 @@ const REPORT_READ_BACK = 20;
  * another trigger) and every other session. Reads the chat run only for a reminder's turn.
  */
 export async function reminderReportLine(sessionId: string, turnMessageId: string | null): Promise<string | null> {
-  if ((await turnPromptSource(sessionId, turnMessageId)) !== 'trigger:reminder') return null;
+  // The Bot chat check first: one point read on a unique index, empty in a project without Bots.
   if (!(await isAgentChatSession(sessionId))) return null;
+  if ((await turnPromptSource(sessionId, turnMessageId)) !== 'trigger:reminder') return null;
   const answer = await readLastTurnAnswer(sessionId, { limit: REPORT_READ_BACK, maxChars: RUN_REPORT_MAX, full: true });
   return reportHeadline(answer?.text) || null;
 }

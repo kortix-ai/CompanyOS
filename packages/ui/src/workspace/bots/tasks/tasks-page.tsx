@@ -25,12 +25,17 @@ export function TasksPage({ projectId }: { projectId: string }) {
     <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 flex-col overflow-clip">
       <ProjectPageHeader title={t('title')} />
       {flag.isLoading ? (
-        // The list's own skeleton while the flag answers: no read starts before it says yes.
-        <ul aria-busy className="px-1.5 pt-24">
-          {[0, 1, 2, 3].map((index) => (
-            <TaskRowSkeleton key={index} index={index} />
-          ))}
-        </ul>
+        // The list's own skeleton while the flag answers: no read starts before it says yes. The rows sit where the
+        // loaded list puts them: under the tabs row (h-11, `reminders` is on by default) and the add field (h-8 + pb-2).
+        <div aria-busy className="flex min-h-0 flex-1 flex-col">
+          <div aria-hidden className="h-11 shrink-0" />
+          <div aria-hidden className="h-10 shrink-0" />
+          <ul className="px-1.5">
+            {[0, 1, 2, 3].map((index) => (
+              <TaskRowSkeleton key={index} index={index} />
+            ))}
+          </ul>
+        </div>
       ) : (
         <TasksView projectId={projectId} />
       )}

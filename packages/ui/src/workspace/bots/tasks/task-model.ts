@@ -192,6 +192,9 @@ export function tasksUrl(base: string, state: Partial<TasksUrlState>): string {
   return out ? `${path}?${out}` : path!;
 }
 
+/** The modifier key's label: ⌘ on Apple platforms, Ctrl elsewhere (`taskKeyAction` takes either). */
+export const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+
 /** What a key press does on the Tasks page. */
 export type TaskKeyAction = 'focus-add' | 'next' | 'prev' | 'open' | 'done' | 'back';
 

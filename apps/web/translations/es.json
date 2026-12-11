@@ -29314,7 +29314,7 @@
       "remindTomorrow": "Mañana",
       "remindPrompt": "Recuérdame: {text}",
       "reminderSet": "Recordatorio para las {time}",
-      "reminderFailed": "No se pudo crear el recordatorio"
+      "reminderFailed": "El recordatorio no se creó"
     },
     "panel": {
       "label": "Detalles de {name}",

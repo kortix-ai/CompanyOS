@@ -29314,7 +29314,7 @@
       "remindTomorrow": "Morgen",
       "remindPrompt": "Erinnere mich an: {text}",
       "reminderSet": "Erinnerung für {time} gesetzt",
-      "reminderFailed": "Erinnerung konnte nicht gesetzt werden"
+      "reminderFailed": "Die Erinnerung wurde nicht gesetzt"
     },
     "panel": {
       "label": "Details zu {name}",

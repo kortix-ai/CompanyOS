@@ -549,7 +549,8 @@ export const BotTaskDetailSchema = BotTaskSchema.extend({
 export type BotTaskDetail = z.infer<typeof BotTaskDetailSchema>;
 
 /**
- * The caller's open tasks by status, across every view and Bot filter of the request's `bot`.
+ * The caller's open tasks by status, across every view and Bot filter of the request's `bot`: the
+ * {@link BOT_TASK_LIMITS.list_max} most recently updated open tasks, the same ones `view=open` lists.
  * The sidebar Tasks count is `needs_you + ready`.
  */
 export const BotTaskCountsSchema = z.object({

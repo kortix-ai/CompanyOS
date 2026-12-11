@@ -186,7 +186,7 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope }: 
     retry.current = { done: markDone, archive };
   });
 
-  // The keyboard. Never while a menu or a dialog is open, never while typing (only Esc and ⌘⏎ there).
+  // The keyboard. Never while a menu or a dialog is open, never while typing (`taskKeyAction` drops every key in a field).
   const addRef = useRef<HTMLInputElement | null>(null);
   const keyState = useRef({ ids, selected, shape, scoped: !!scoped, open: (id: string) => select(id), done: (_: string) => {} });
   useLayoutEffect(() => {
@@ -212,7 +212,16 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope }: 
       // In a Bot's panel the chat shares the window: the keys act only while focus is in the list.
       if (state.scoped && !root.current.contains(document.activeElement)) return;
       const focused = (document.activeElement?.closest('[data-task-id]') as HTMLElement | null)?.dataset.taskId ?? null;
-      if (action === 'focus-add') addRef.current?.focus();
+      // The walk and Enter belong to the rows: focus on a row, or on nothing. A link, a button or a scroll pane
+      // elsewhere (the sidebar, the detail) keeps its own Enter and arrow keys.
+      const walk = action === 'next' || action === 'prev' || action === 'open';
+      const inRows = document.activeElement === document.body || !!document.activeElement?.closest('[data-task-rows]');
+      if (walk && !inRows) return;
+      if (action === 'open' && target?.closest('a,button,[role="button"]')) return;
+      if (action === 'focus-add') {
+        if (!addRef.current) return;
+        addRef.current.focus();
+      }
       else if (action === 'next' || action === 'prev') {
         // The stack layout has no selection while the list shows: it moves from the focused row.
         const to = stepTask(state.ids, state.shape === 'split' ? state.selected : focused, action);
@@ -241,8 +250,9 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope }: 
       remindersOn={remindersOn}
       onTab={(next) => navigate(hrefOf({ tab: next, taskId: null, doneOpen: false }), { replace: true })}
       botFilter={scoped || (!showBot && !url.botId) ? null : { bots: usable, value: url.botId, onChange: (botId) => navigate(hrefOf({ botId, taskId: null }), { replace: true }) }}
+      // The Scheduled tab has no add field: a new task starts at once, so it would never show there.
       add={
-        projectId && addBotId ? (
+        projectId && addBotId && tab !== 'scheduled' ? (
           <TaskQuickAdd
             ref={addRef}
             projectId={projectId}
@@ -250,7 +260,6 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope }: 
             botId={addBotId}
             onBotChange={scoped ? undefined : setAddBot}
             onAdded={(taskId) => {
-              if (tab === 'scheduled') return;
               if (shape === 'split') select(taskId, true);
             }}
           />
@@ -350,8 +359,8 @@ interface TaskListPaneProps {
 
 /**
  * The list pane: the tabs and the Bot filter on one row (only when either
- * shows), the add field, then the groups. The tabs, the filter and the field stay mounted in all
- * four states (loading, empty, error, loaded), at the same place.
+ * shows), the add field (not on the Scheduled tab), then the groups. The tabs, the filter and the field stay
+ * mounted in all four states (loading, empty, error, loaded), at the same place.
  */
 function TaskListPane({ tab, remindersOn, onTab, botFilter, add, groups, folded, onToggle, loading, failed, onRetry, onAddFocus, renderRow }: TaskListPaneProps) {
   const t = useTranslations('botTasks');
@@ -407,22 +416,24 @@ function TaskListPane({ tab, remindersOn, onTab, botFilter, add, groups, folded,
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {remindersOn || filterShown ? (
-      <div className="flex h-11 shrink-0 items-center gap-2 px-3">
-        {remindersOn ? (
-          <Tabs value={tab} onValueChange={(next) => onTab(next as TasksTab)}>
-            <TabsList type="secondary" size="sm" aria-label={t('tabsLabel')}>
-              <TabsTrigger value="all">{t('tabs.all')}</TabsTrigger>
-              <TabsTrigger value="scheduled">{t('tabs.scheduled')}</TabsTrigger>
-            </TabsList>
-          </Tabs>
-        ) : null}
-        <div className="flex-1" />
-        {filterShown && botFilter ? <BotFilter {...botFilter} /> : null}
-      </div>
+        <div className="flex h-11 shrink-0 items-center gap-2 px-3">
+          {remindersOn ? (
+            <Tabs value={tab} onValueChange={(next) => onTab(next as TasksTab)}>
+              <TabsList type="secondary" size="sm" aria-label={t('tabsLabel')}>
+                <TabsTrigger value="all">{t('tabs.all')}</TabsTrigger>
+                <TabsTrigger value="scheduled">{t('tabs.scheduled')}</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          ) : null}
+          <div className="flex-1" />
+          {filterShown && botFilter ? <BotFilter {...botFilter} /> : null}
+        </div>
       ) : null}
       {/* With no tabs and no filter the add field opens the pane. */}
-      <div className={cn('shrink-0 px-3 pb-2', !remindersOn && !filterShown && 'pt-3')}>{add}</div>
-      <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
+      {add ? <div className={cn('shrink-0 px-3 pb-2', !remindersOn && !filterShown && 'pt-3')}>{add}</div> : null}
+      <div data-task-rows className="min-h-0 flex-1 overflow-y-auto">
+        {body}
+      </div>
     </div>
   );
 }

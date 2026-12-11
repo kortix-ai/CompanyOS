@@ -2,7 +2,7 @@
 
 import type { BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
 import { useBotTasks, usePrefetchBotTask, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
-import { BellSimpleIcon, GlobeSimpleIcon, ListChecksIcon, XCircleIcon } from '@phosphor-icons/react';
+import { BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
@@ -31,8 +31,8 @@ import { bubbleCorners, foldedSteps, messageTime, parseReply, sendFailureIsTrans
 import { BotTaskSteps, shownSteps, type ShownStep } from './bot-task-steps';
 import { shownResultDetail, shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { BotMessageActions } from './bot-message-actions';
-import { rowTime, shortAge, statusTone } from './tasks/task-model';
-import { useTaskStatusWord } from './tasks/task-status';
+import { rowTime, shortAge } from './tasks/task-model';
+import { TaskStatusGlyph, useTaskStatusWord } from './tasks/task-status';
 
 /**
  * The rows of a Bot chat, drawn: time lines, the Bot's runs and other
@@ -573,9 +573,8 @@ function TaskHeader({ task }: { task: BotTask }) {
       onFocus={() => prefetch(task.task_id)}
       className="hover:bg-hover focus-visible:ring-ring flex h-9 w-full cursor-pointer items-center gap-2.5 px-3 text-left text-sm transition-colors duration-(--duration-fast) outline-none focus-visible:ring-2 focus-visible:ring-inset"
     >
-      <span aria-hidden className="flex w-4 shrink-0 items-center justify-center">
-        <ListChecksIcon className="text-muted-foreground size-4" />
-      </span>
+      {/* The status tone is on the glyph only; the word beside it stays muted (contrast rule, primitives/status.tsx). */}
+      <TaskStatusGlyph task={task} />
       <span className="flex min-w-0 flex-1 items-center gap-1">
         <span className="text-foreground min-w-0 truncate" title={task.title}>
           {task.title}
@@ -583,7 +582,7 @@ function TaskHeader({ task }: { task: BotTask }) {
         <span aria-hidden className="text-muted-foreground shrink-0">
           ·
         </span>
-        <span className={cn('shrink-0 transition-colors duration-(--duration-fast)', STATUS_TEXT[statusTone(task.status)])}>{status}</span>
+        <span className="text-muted-foreground shrink-0">{status}</span>
       </span>
       <time dateTime={at} className="text-muted-foreground w-14 shrink-0 truncate text-right text-xs whitespace-nowrap tabular-nums">
         {age}

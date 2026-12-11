@@ -12312,7 +12312,7 @@ const catalog = {
       "remindTomorrow": "Tomorrow",
       "remindPrompt": "Remind me about: {text}",
       "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "Could not set the reminder"
+      "reminderFailed": "The reminder was not set"
     },
     "panel": {
       "label": "{name} details",

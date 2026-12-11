@@ -23,7 +23,7 @@ import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 import { projectsView } from '../../../workspaces/rows';
-import { listActiveRemindersOfSessions } from '../session-reminders';
+import { listActiveRemindersOfSessions, rearmSessionReminders } from '../session-reminders';
 import { captureBotTaskEvent } from './task-events';
 
 type RunRow = typeof agentChatRuns.$inferSelect;
@@ -297,7 +297,8 @@ async function holdsActiveReminder(projectId: string, projectMetadata: unknown, 
 
 /**
  * A prompt reached the session of a Bot task (a person's reply, a reminder fire, the Bot's follow-up): its settled run
- * runs again (`running`, `finished_at` null) and a done task is open again (`started`). An archived task stays archived;
+ * runs again (`running`, `finished_at` null) and a done task is open again (`started`), with the reminders its close
+ * switched off turned back on (`rearmSessionReminders`, as a re-open by PATCH). An archived task stays archived;
  * its run still runs, so its work is not lost. Nothing for any other session, or while `kortix_bot` is off. Best effort:
  * never throws. True when a run was re-opened.
  */
@@ -311,10 +312,20 @@ export async function reopenAgentChatRun(projectMetadata: unknown, sessionId: st
       .where(and(eq(agentChatRuns.sessionId, sessionId), eq(agentChatRuns.trigger, 'child'), ne(agentChatRuns.status, 'running')))
       .returning({ runId: agentChatRuns.runId });
     if (!run) return false;
-    await db
+    const [done] = await db
+      .select({ taskId: agentChatTasks.taskId, doneAt: agentChatTasks.doneAt, projectId: agentChats.projectId })
+      .from(agentChatTasks)
+      .innerJoin(agentChats, eq(agentChats.chatId, agentChatTasks.chatId))
+      .where(and(eq(agentChatTasks.runId, run.runId), eq(agentChatTasks.state, 'done')))
+      .limit(1);
+    if (!done) return true;
+    const reopened = await db
       .update(agentChatTasks)
       .set({ state: 'started', doneAt: null, updatedAt: now })
-      .where(and(eq(agentChatTasks.runId, run.runId), eq(agentChatTasks.state, 'done')));
+      .where(and(eq(agentChatTasks.taskId, done.taskId), eq(agentChatTasks.state, 'done')))
+      .returning({ taskId: agentChatTasks.taskId });
+    // The same as a re-open by PATCH: the reminders the close switched off turn back on.
+    if (reopened.length > 0 && done.doneAt) await rearmSessionReminders(done.projectId, sessionId, [done.doneAt], now);
     return true;
   } catch (error) {
     warn('run not re-opened', sessionId)(error);

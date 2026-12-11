@@ -27,11 +27,10 @@ import { BotConversation } from './bot-conversation';
 import { BOT_PANEL_TABS, BotPanel, type BotPanelTab } from './bot-panel';
 import { BotSettingsModal, botSettingsPanes, type BotSettingsPane } from './bot-settings-modal';
 import { BotMarkTile, BotStatusDot, useBotStatusLabel } from './bot-status';
+import { MOD_KEY } from './tasks/task-model';
 
 /** The panel tab ⌘I and the panel button open on, per browser. */
 const PANEL_TAB_KEY = 'kortix:bot-panel-tab';
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-const MOD_KEY = isMac ? '⌘' : 'Ctrl';
 
 /**
  * One Bot (`botId` is the agent's slug): the viewer's own one-to-one chat

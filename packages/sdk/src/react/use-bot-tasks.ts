@@ -91,8 +91,11 @@ function moveCount(counts: BotTaskCounts, from: BotTask['status'] | null, to: Bo
   return next;
 }
 
-/** Whether a task with this state belongs in a list of this view. A `scheduled` list holds open tasks too. */
-const belongsIn = (view: string, state: BotTask['state']) => (view === 'done' ? state === 'done' || state === 'archived' : state !== 'done' && state !== 'archived');
+/**
+ * Whether a task with this state belongs in a list of this view, as the server builds it (`listBotTasks`): the
+ * `done` view holds only done tasks; `open` and `scheduled` hold the tasks neither done nor archived.
+ */
+const belongsIn = (view: string, state: BotTask['state']) => (view === 'done' ? state === 'done' : state !== 'done' && state !== 'archived');
 
 /**
  * Patch one task in every cached list and in its own entry. A task whose new
@@ -375,7 +378,7 @@ export function useBotTaskReplies(projectId: Id, taskId: Id) {
  * Reply to a task: `{ text }` goes to the task's session as a prompt
  * (`POST /sessions/:sid/prompts`); the server re-opens a done task and its
  * run. Optimistic: a bubble joins `useBotTaskReplies` and the task shows
- * `working` (and `started`) at once; a refusal removes the bubble and puts
+ * `working` (and `started`) at once, unless it is archived (it stays archived); a refusal removes the bubble and puts
  * the task back. A task with no session yet rejects and sends nothing.
  */
 export function useBotTaskReply(projectId: string, taskId: string) {
@@ -401,7 +404,10 @@ export function useBotTaskReply(projectId: string, taskId: string) {
       await queryClient.cancelQueries({ queryKey: qk.project.botTask(projectId, taskId) });
       const bubble: BotTaskReplyBubble = { message_id: args.messageId, text: args.text, sent_at: new Date().toISOString(), state: 'sending' };
       queryClient.setQueryData<BotTaskReplyBubble[]>(repliesKey, (list) => [...(list ?? []), bubble]);
-      const snapshot = patchTask(queryClient, projectId, taskId, (task) => ({ ...task, state: 'started', status: 'working', done_at: null, archived_at: null }));
+      // The server re-opens a done task only: an archived one stays archived and gets just the bubble.
+      const snapshot = patchTask(queryClient, projectId, taskId, (task) =>
+        task.state === 'archived' ? task : { ...task, state: 'started', status: 'working', done_at: null },
+      );
       return { snapshot, messageId: args.messageId };
     },
     // Only this reply's bubble leaves: another reply sent meanwhile keeps its own.

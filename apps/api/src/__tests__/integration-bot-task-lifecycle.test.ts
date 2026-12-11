@@ -6,7 +6,8 @@
  *   files it names and the settle time; a task that reaches Ready for review
  *   is returned for its notification, once.
  * - Re-open: a prompt into the task session runs its settled run again and
- *   opens a done task; an archived task stays archived; nothing with the flag off.
+ *   opens a done task and turns back on the reminders its close switched off;
+ *   an archived task stays archived; nothing with the flag off.
  * - Rotation: a chat that replaces its session moves the active reminders of
  *   the old session to the new one with their next fire; a paused one stays.
  *   A report for the replaced session goes to the current one.
@@ -20,7 +21,7 @@ import { reportOutputs } from '@kortix/shared';
 import { and, eq } from 'drizzle-orm';
 import { ensureAgentChat, type AgentChatDeps } from '../projects/lib/agent-bots/chat';
 import { agentChatReportTarget, finishAgentChatRun, recordAgentChatChildRun, reopenAgentChatRun, RUN_REPORT_MAX, sweepStaleAgentChatRuns } from '../projects/lib/agent-bots/runs';
-import { insertSessionReminder, newReminderId, reminderSpec } from '../projects/lib/session-reminders';
+import { disableActiveSessionReminders, insertSessionReminder, newReminderId, reminderSpec } from '../projects/lib/session-reminders';
 import { db } from '../shared/db';
 
 const FLAGS = { experimental: { kortix_bot: true } };
@@ -137,6 +138,22 @@ describe('re-open', () => {
     expect(await taskRow()).toMatchObject({ state: 'started', doneAt: null });
     // A run that already runs is left alone.
     expect(await reopenAgentChatRun(FLAGS, taskSession)).toBe(false);
+  });
+
+  test('a prompt into a done task turns back on the reminders its close switched off, with their next fire', async () => {
+    await finishAgentChatRun(taskSession, 'done', { report: 'Sent.', outputs: [] });
+    const reminder = await addReminder(taskSession);
+    const doneAt = new Date();
+    await db.update(agentChatTasks).set({ state: 'done', doneAt }).where(eq(agentChatTasks.taskId, taskId));
+    expect(await disableActiveSessionReminders(PROJECT, taskSession, doneAt)).toBe(1);
+    expect((await reminderRow(reminder.id)).enabled).toBe(false);
+    expect(await reopenAgentChatRun(FLAGS, taskSession)).toBe(true);
+    expect(await taskRow()).toMatchObject({ state: 'started', doneAt: null });
+    const rearmed = await reminderRow(reminder.id);
+    expect(rearmed.enabled).toBe(true);
+    expect(rearmed.nextFireAt?.toISOString()).toBe(reminder.firstFireAt.toISOString());
+    // The task's reminder is not part of the rotation case below.
+    await db.delete(projectTriggerRuntime).where(and(eq(projectTriggerRuntime.projectId, PROJECT), eq(projectTriggerRuntime.slug, reminder.id)));
   });
 
   test('an archived task stays archived; its run still runs again', async () => {

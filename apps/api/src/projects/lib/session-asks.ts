@@ -26,6 +26,7 @@ import { connectorCalls, projectSessions, sessionColleagueAccess, sessionPending
 import { agentChatRuns, agentChatTasks } from '@kortix/db/schema';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { isUnattendedSessionMetadata } from '../../channels/question-release';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { db } from '../../shared/db';
 import { isUnattendedSession } from '../session-lifecycle/unattended-runtime-recovery';
 import { describeColleagueAccess, listOpenColleagueAccessAsks } from './colleague-access';
@@ -148,6 +149,8 @@ export async function listOpenAsks(input: {
   surfaceSessionId?: string;
   sessionIds?: readonly string[];
   limit?: number;
+  /** The project's metadata. With `kortix_bot` off, the closed Bot task read is skipped. Absent: it runs. */
+  projectMetadata?: unknown;
 }): Promise<SessionAsk[]> {
   const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
   if (input.sessionIds && input.sessionIds.length === 0) return [];
@@ -287,7 +290,8 @@ export async function listOpenAsks(input: {
   ].filter((ask) => !input.surfaceSessionId || ask.surface_session_id === input.surfaceSessionId);
   // A Bot task the person marked done or archived waits on no one: its asks leave every list but its own session's.
   // Re-opening the task brings them back. Nothing changes for a project without Bot tasks.
-  if (!input.surfaceSessionId && asks.length > 0) {
+  const botTasks = input.projectMetadata === undefined || resolveFeatureFlag(input.projectMetadata, 'kortix_bot');
+  if (botTasks && !input.surfaceSessionId && asks.length > 0) {
     const closed = await closedBotTaskSessions(asks.flatMap((ask) => [ask.session_id, ask.surface_session_id]));
     if (closed.size > 0) asks.splice(0, asks.length, ...asks.filter((ask) => !closed.has(ask.session_id) && !closed.has(ask.surface_session_id)));
   }

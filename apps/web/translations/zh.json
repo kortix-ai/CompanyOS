@@ -29314,7 +29314,7 @@
       "remindTomorrow": "明天",
       "remindPrompt": "提醒我：{text}",
       "reminderSet": "已设置 {time} 的提醒",
-      "reminderFailed": "无法设置提醒"
+      "reminderFailed": "提醒未能设置"
     },
     "panel": {
       "label": "{name} 的详情",

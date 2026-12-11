@@ -39,6 +39,7 @@ import { canonicalAgentName } from '@kortix/shared';
 import type { Context } from 'hono';
 import { requireFeatureFlag } from '../../feature-flags/gate';
 import { mayWriteConfigPath } from '../../iam/path-access';
+import { analyticsSource } from '../../middleware/analytics-source';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { auth, errors, json, lenientBody, queryText } from '../../openapi';
@@ -52,6 +53,7 @@ import * as botTasks from '../lib/agent-bots/tasks';
 import { visibleAskSessionIds } from '../lib/ask-visibility';
 import { needsYouCallerOf } from '../lib/http-needs-you-caller';
 import { needsYouByBot } from '../lib/needs-you/service';
+import { personUserId } from './session-watch';
 import { AgentBotError, AgentBotPassthroughError, type BotActor } from '../lib/agent-bots/types';
 
 type BotContextC = Context<AppEnv>;
@@ -63,6 +65,8 @@ const BOT_ERRORS = errors(400, 403, 404);
 interface Scope {
   project: ProjectRow;
   actor: BotActor;
+  /** The person's own credential (`personUserId`): only a person's create counts as `prompt_sent`. */
+  person: boolean;
 }
 
 /** The project, the flag, and who calls. A Response when the request ends here. */
@@ -83,6 +87,7 @@ async function scopeOf(c: BotContextC): Promise<Scope | Response> {
   return {
     project: loaded.row,
     actor: { userId: loaded.userId, iam: loaded.actor, mayWriteAgents, sessionId, sessionBound: bound !== null, needsYouByBot: needsYouByBotOf, visibleSessions },
+    person: personUserId(c, loaded) !== null,
   };
 }
 
@@ -380,7 +385,7 @@ function registerBotTaskRoutes(): void {
       description:
         "The caller's tasks with every Bot they may use, newest update first, at most 200, each with its derived `status`. `view=open` (default): " +
         'every task not done or archived. `view=scheduled`: the open tasks with an active reminder, and the active reminders the Bot chat sessions ' +
-        'hold themselves (`kind: reminder`). `view=done`: tasks marked done in the last 30 days. `counts` covers the open tasks. A Bot chat ' +
+        'hold themselves (`kind: reminder`). `view=done`: tasks marked done in the last 30 days. `counts` covers the 200 open tasks updated last. A Bot chat ' +
         'session reads its own chat only. Flag `kortix_bot`.',
       ...auth,
       request: {
@@ -447,7 +452,8 @@ function registerBotTaskRoutes(): void {
     handler(async (c, scope) => {
       const body = await parseBody(c, BotTaskCreateInputSchema);
       if (body instanceof Response) return body;
-      return c.json(await botTasks.createAgentChatTask(scope.project, scope.actor, param(c, 'botId'), body), 201);
+      const promptEvent = scope.person ? { source: analyticsSource(c) } : null;
+      return c.json(await botTasks.createAgentChatTask(scope.project, scope.actor, param(c, 'botId'), body, {}, promptEvent), 201);
     }),
   );
 

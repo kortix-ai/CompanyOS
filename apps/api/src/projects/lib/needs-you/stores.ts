@@ -208,13 +208,14 @@ async function decidableAskSessions(caller: NeedsYouCaller): Promise<AskLike[]> 
 export async function readOpenAsks(caller: NeedsYouCaller): Promise<SourceItem[]> {
   const toItem = (ask: SessionAsk) => openAskItem(ask, caller.reviewView !== null);
   const read = (asks: readonly SessionAsk[]) => decidableAsks(caller, asks);
-  const first = await listOpenAsks({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT });
+  const projectMetadata = caller.loaded.row.metadata;
+  const first = await listOpenAsks({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT, projectMetadata });
   const decided = await read(first);
   if (first.length < OPEN_ASKS_READ_LIMIT) return decided.map(toItem);
   const sessions = await decidableAskSessions(caller);
   const sessionIds = [...new Set(sessions.map((row) => row.session_id))];
   if (sessionIds.length === 0) return decided.map(toItem);
-  const second = await read(await listOpenAsks({ projectId: caller.projectId, sessionIds, limit: OPEN_ASKS_READ_LIMIT }));
+  const second = await read(await listOpenAsks({ projectId: caller.projectId, sessionIds, limit: OPEN_ASKS_READ_LIMIT, projectMetadata }));
   const seen = new Set(decided.map((ask) => ask.id));
   return [...decided, ...second.filter((ask) => !seen.has(ask.id))].map(toItem);
 }

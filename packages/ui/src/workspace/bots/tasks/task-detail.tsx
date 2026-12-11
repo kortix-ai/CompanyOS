@@ -35,7 +35,7 @@ import { showFileTypeIcon } from '../../../session/tool/shared/show-helpers';
 import { BotTaskSteps, shownSteps } from '../bot-task-steps';
 import { BotMarkTile } from '../bot-status';
 import { HIT_STOP_MS } from './task-row';
-import { remindPresets, TASK_TITLE_MAX, type RemindPreset } from './task-model';
+import { MOD_KEY, remindPresets, TASK_TITLE_MAX, type RemindPreset } from './task-model';
 import { TaskStatusGlyph, useTaskStatusWord, useTaskWhen } from './task-status';
 import { TaskAsks, TaskThread } from './task-thread';
 
@@ -213,13 +213,13 @@ function LoadedDetail({ projectId, task, layout, bot, pager, onBack, chatLink, o
             <span className="flex items-center gap-2">
               {t('detail.markDone')}
               <KbdGroup>
-                <Kbd>⌘</Kbd>
+                <Kbd>{MOD_KEY}</Kbd>
                 <Kbd>↵</Kbd>
               </KbdGroup>
             </span>
           }
         >
-          <Button variant="ghost" size="icon" aria-label={t('detail.markDone')} aria-keyshortcuts="Meta+Enter" onClick={markDone}>
+          <Button variant="ghost" size="icon" aria-label={t('detail.markDone')} aria-keyshortcuts="Meta+Enter Control+Enter" onClick={markDone}>
             <CheckIcon weight={checking ? 'bold' : 'regular'} className={cn(checking && 'text-kortix-green')} />
           </Button>
         </Hint>
@@ -278,7 +278,7 @@ function LoadedDetail({ projectId, task, layout, bot, pager, onBack, chatLink, o
       <TaskThread projectId={projectId} task={task} live={live} />
       {ready ? (
         <div>
-          <Button onClick={markDone} aria-keyshortcuts="Meta+Enter">
+          <Button onClick={markDone} aria-keyshortcuts="Meta+Enter Control+Enter">
             <CheckIcon weight={checking ? 'bold' : 'regular'} />
             {t('detail.markDone')}
           </Button>

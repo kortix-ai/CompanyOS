@@ -25,6 +25,7 @@ import { agentChatRuns, agentChatTasks, agentChats } from '@kortix/db/schema';
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import type { Actor } from '../../../iam/actor';
+import type { AnalyticsSource } from '../../../middleware/analytics-source';
 import { logger } from '../../../lib/logger';
 import { captureProductEvent } from '../../../shared/product-analytics';
 import { db } from '../../../shared/db';
@@ -261,7 +262,7 @@ async function chatSessionsOf(chatIds: readonly string[]): Promise<Map<string, s
  * The caller's tasks (`GET /bot-tasks`). `open`: every task not done or archived. `scheduled`: the
  * open tasks with an active reminder, plus the chat sessions' own active reminders as `kind:
  * reminder` rows (only while `reminders` is on). `done`: tasks marked done in the last 30 days.
- * `counts` covers the open tasks of every view.
+ * `counts` covers the open tasks of every view: the `list_max` (200) updated last, as `open` lists them.
  */
 export async function listBotTasks(
   project: ProjectRow,
@@ -400,7 +401,15 @@ async function dropSessionlessTask(taskId: string): Promise<void> {
  * with the same `task_id` returns the same task. The chat session's child cap answers
  * `409 bot_task_limit` with `retry_at`, and the task is not kept.
  */
-export async function createAgentChatTask(project: ProjectRow, actor: BotActor, botId: string, input: BotTaskCreateInput, deps: BotTaskDeps = {}): Promise<BotTask> {
+export async function createAgentChatTask(
+  project: ProjectRow,
+  actor: BotActor,
+  botId: string,
+  input: BotTaskCreateInput,
+  deps: BotTaskDeps = {},
+  /** A person's create (`personUserId` in the route): counts as `prompt_sent` from `source`. Null: no event. */
+  promptEvent: { source: AnalyticsSource } | null = null,
+): Promise<BotTask> {
   if (actor.sessionBound) throw botForbidden('A session credential cannot add a task for a person.');
   const chat = await openAgentBotChat(project, actor, botId, deps.chat);
   const [chatRow] = await db
@@ -453,13 +462,15 @@ export async function createAgentChatTask(project: ProjectRow, actor: BotActor, 
     await queueTaskNote(project, actor.userId, chat.session_id, row.title, row.taskId);
     const base = { userId: actor.userId, accountId: project.accountId, projectId: project.projectId, taskId: row.taskId, agentName: chat.bot_id };
     captureBotTaskEvent({ ...base, event: 'bot_task_created', properties: { origin: 'person', attachment_count: 0 } });
-    captureProductEvent({
-      userId: actor.userId,
-      accountId: project.accountId,
-      event: 'prompt_sent',
-      dedupeKey: `agent-task:${row.taskId}`,
-      properties: { project_id: project.projectId, model: 'default', attachment_count: 0, at_create: true, target: 'bot_task' },
-    });
+    if (promptEvent) {
+      captureProductEvent({
+        userId: actor.userId,
+        accountId: project.accountId,
+        event: 'prompt_sent',
+        dedupeKey: `agent-task:${row.taskId}`,
+        properties: { project_id: project.projectId, model: 'default', attachment_count: 0, at_create: true, target: 'bot_task', source: promptEvent.source },
+      });
+    }
   }
   return readTask(project, actor, row.taskId);
 }

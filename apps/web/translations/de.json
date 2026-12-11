@@ -26686,7 +26686,7 @@
     },
     "makeEditable": "Bearbeitbar machen",
     "makeEditableHint": "Kortix baut diese Datei als bearbeitbare Präsentation neu auf",
-    "makeEditablePrompt": "Verwende den Skill kortix-slides, um die PowerPoint-Datei unter {path} als bearbeitbare Kortix-Präsentation neu aufzubauen. Lies jede Folie und erstelle ihren Text, ihre Bilder, Tabellen, Diagramme und Sprechernotizen im Format kortix-deck neu. Veröffentliche sie dann als neues Folien-Artefakt mit dem Titel „{title}“. Lass die Originaldatei unverändert.",
+    "makeEditablePrompt": "Verwende den Skill kortix-slides, um die PowerPoint-Datei unter {path} als bearbeitbare Kortix-Präsentation neu aufzubauen. Lies jede Folie und erstelle ihren Text, ihre Bilder, Tabellen, Diagramme und Sprechernotizen im Format kortix-deck neu. Veröffentliche sie dann als neues Folien-Artefakt mit dem Titel „{title}“. Lass die Originaldatei unverändert. Baue sie in einem neuen Ordner unter decks/ auf und veröffentliche diesen Ordner ohne --id, damit ein neues Artefakt entsteht.",
     "delete": "Löschen",
     "deleteTitle": "„{name}“ löschen?",
     "deleteHint": "Es verschwindet aus den Artefakten, und seine Links funktionieren nicht mehr. Die Dateien bleiben in Dateien erhalten.",

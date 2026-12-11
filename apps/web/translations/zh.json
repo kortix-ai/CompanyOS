@@ -26686,7 +26686,7 @@
     },
     "makeEditable": "转为可编辑",
     "makeEditableHint": "Kortix 会将此文件重建为可编辑的演示文稿",
-    "makeEditablePrompt": "使用 kortix-slides 技能，将 {path} 中的 PowerPoint 文件重建为可编辑的 Kortix 演示文稿。读取每张幻灯片，并以 kortix-deck 格式重新创建其文本、图片、表格、图表和演讲者备注，然后将其发布为标题为“{title}”的新幻灯片工件。保持原始文件不变。",
+    "makeEditablePrompt": "使用 kortix-slides 技能，将 {path} 中的 PowerPoint 文件重建为可编辑的 Kortix 演示文稿。读取每张幻灯片，并以 kortix-deck 格式重新创建其文本、图片、表格、图表和演讲者备注，然后将其发布为标题为“{title}”的新幻灯片工件。保持原始文件不变。请在 decks/ 下的新文件夹中构建，并在不带 --id 的情况下发布该文件夹，使其成为新的工件。",
     "delete": "删除",
     "deleteTitle": "删除“{name}”？",
     "deleteHint": "它将从“工件”中移除，其链接将失效。其文件仍保留在“文件”中。",

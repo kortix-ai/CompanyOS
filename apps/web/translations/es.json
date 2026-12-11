@@ -26686,7 +26686,7 @@
     },
     "makeEditable": "Hacer editable",
     "makeEditableHint": "Kortix reconstruye este archivo como una presentación editable",
-    "makeEditablePrompt": "Usa la skill kortix-slides para reconstruir el archivo de PowerPoint en {path} como una presentación editable de Kortix. Lee cada diapositiva y recrea su texto, imágenes, tablas, gráficos y notas del orador en el formato kortix-deck. Después publícala como un nuevo artefacto de diapositivas titulado «{title}». No modifiques el archivo original.",
+    "makeEditablePrompt": "Usa la skill kortix-slides para reconstruir el archivo de PowerPoint en {path} como una presentación editable de Kortix. Lee cada diapositiva y recrea su texto, imágenes, tablas, gráficos y notas del orador en el formato kortix-deck. Después publícala como un nuevo artefacto de diapositivas titulado «{title}». No modifiques el archivo original. Constrúyela en una carpeta nueva dentro de decks/ y publica esa carpeta sin --id, para que sea un artefacto nuevo.",
     "delete": "Eliminar",
     "deleteTitle": "¿Eliminar «{name}»?",
     "deleteHint": "Sale de Artefactos y sus enlaces dejan de funcionar. Sus archivos siguen en Archivos.",

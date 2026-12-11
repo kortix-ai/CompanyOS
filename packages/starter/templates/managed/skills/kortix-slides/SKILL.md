@@ -31,7 +31,10 @@ The tool is `scripts/deck.ts` in the folder that holds this SKILL.md
 Use this skill for every new deck and for every change to a Kortix deck.
 A user who attaches a `.pptx` and asks to change it: rebuild it as a
 Kortix deck with this skill (keep its content, order, notes and look), and
-say so in one line.
+say so in one line. Build it in a new `decks/<slug>` folder and publish
+it without `--id`: the result is a new slides artifact. Never write into
+the `.pptx` file's own artifact folder. A publish keeps an existing
+artifact's entry, so that artifact still opens the `.pptx`.
 </when>
 
 <workflow>

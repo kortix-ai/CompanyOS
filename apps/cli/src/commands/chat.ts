@@ -308,7 +308,7 @@ export async function runChat(argv: string[]): Promise<number> {
       : `${base}/bots/${encodeURIComponent(agent!)}/messages${params}`;
     const page = await client.get<ChatMessagesPage>(path);
     if (json) emitJson(page);
-    else process.stdout.write(`\n${renderHistory(page, own ? { kind: 'session' } : { kind: 'person', agent: agent! }, { search, limit })}\n`);
+    else process.stdout.write(renderHistory(page, own ? { kind: 'session' } : { kind: 'person', agent: agent! }, { search, limit }));
     return 0;
   } catch (err) {
     return surfaceApiError(err);

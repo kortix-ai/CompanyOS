@@ -189,6 +189,8 @@ describe('kortix board history', () => {
     const read = await cli(['history', '--limit', '20', '--before', '15', '--search', 'invoice']);
     expect(read.code).toBe(0);
     expect(last()).toMatchObject({ method: 'GET', path: '/v1/workspaces/p1/sessions/sess-1/chat-messages', search: '?before=15&limit=20&q=invoice', auth: 'Bearer agent-token' });
+    // The first line an agent reads is the first message, not a blank line.
+    expect(read.stdout.startsWith('#12') || read.stdout.startsWith('\u001b[1m#12')).toBe(true);
     expect(read.stdout).toContain('#12  person · 2026-12-11 14:02 UTC');
     expect(read.stdout).toContain('#13  you · 2026-12-11 14:03 UTC');
     expect(read.stdout).toContain('Older messages: kortix board history --before 12 --limit 20 --search "invoice"');

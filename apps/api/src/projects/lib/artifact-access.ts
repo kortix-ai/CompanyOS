@@ -7,7 +7,8 @@
  *   read    project.artifact.read
  *   write   project.artifact.write
  * On top, per Artifact: view needs `mayView` (its sharing, and for one in
- * `/Project` while Kortix owns it, read access to its path in Files); `write`
+ * `/Project` while Kortix owns it, read access to its path in Files; with
+ * `path_access` on, for any other its publisher's read access to it); `write`
  * needs write access to its path in Files; `manage` needs its creator or
  * project.artifact.manage. An Artifact the caller may not view answers 404,
  * never 403.

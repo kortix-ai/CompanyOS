@@ -11,7 +11,9 @@
 //   public  any change that makes an artifact public    project.artifact.public
 // On top, per artifact: view needs `canView`; saving and restoring need write
 // access to its folder in Files. A private artifact the caller may not view
-// answers 404, never 403.
+// answers 404, never 403. With `path_access` on, sharing a path or widening an
+// artifact's sharing needs write on its path, and an artifact shows only while
+// its publisher reads its path (artifacts/service.ts, Drive-style Access Plan A4.4).
 // A Kortix that stores no Drive answers 403 `feature_disabled` on every route.
 import { registerArtifactFolderRoutes } from './artifact-folders';
 import { captureArtifactPublished, captureArtifactShared, captureArtifactViewed } from '../../artifacts/analytics';
@@ -363,7 +365,8 @@ export function registerArtifactRoutes(): void {
     summary: 'Share a path that is already in Files as an artifact',
     description:
       'A .md file (doc), a .html file (page), a document file (.pptx, .xlsx, .xls, .csv, .tsv, .pdf, .docx: a file artifact of that one file), or a folder with index.md, index.html or a document at its top. You must be able to read it in Files. 409 already_shared when the path already is an artifact. ' +
-      '400 project_folder_not_shareable for a path in the project folder (`/Project`) while Kortix owns it: who reaches it follows repository access.',
+      '400 project_folder_not_shareable for a path in the project folder (`/Project`) while Kortix owns it: who reaches it follows repository access. ' +
+      'With Drive-style access on for the workspace, sharing needs write access to the path in Files: read only answers 403 artifact_read_only.',
     ...auth,
     request: { params: ProjectParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
     responses: { 201: json(ArtifactDetailSchema, 'The artifact'), ...errors(400, 403, 404, 409, 413, 503) },
@@ -436,7 +439,9 @@ export function registerArtifactRoutes(): void {
     summary: 'Rename or share an artifact',
     description:
       'visibility: private (you and shared_with_user_ids), project (every project member), public (anyone with the link). ' +
-      'The sharing of an artifact in the project folder (`/Project`) while Kortix owns it only narrows: a visibility wider than the current one (private < project < public) or a new recipient answers 400 project_folder_not_shareable.',
+      'The sharing of an artifact in the project folder (`/Project`) while Kortix owns it only narrows: a visibility wider than the current one (private < project < public) or a new recipient answers 400 project_folder_not_shareable. ' +
+      'With Drive-style access on for the workspace, a wider visibility or a new recipient needs write access to its path in Files: read only answers 403 artifact_read_only. ' +
+      'An artifact shows only while the person who shared it can still read its path in Files: otherwise every route and its links answer 404.',
     ...auth,
     request: { params: ArtifactParams, body: { required: true, content: { 'application/json': { schema: PatchBody } } } },
     responses: { 200: json(ArtifactSchema, 'The artifact'), ...errors(400, 403, 404) },
@@ -448,7 +453,7 @@ export function registerArtifactRoutes(): void {
     if (refused) return refused;
     let updated: ArtifactRow;
     try {
-      updated = await updateArtifactMeta(loaded.row, c.req.valid('json'));
+      updated = await updateArtifactMeta(loaded.row, c.req.valid('json'), loaded.viewer);
     } catch (err) {
       // 403 `private_channel`: a private channel's artifact stays private.
       if (err instanceof ArtifactError && (err.status === 400 || err.status === 403 || err.status === 404)) return c.json({ error: err.message, code: err.code }, err.status);

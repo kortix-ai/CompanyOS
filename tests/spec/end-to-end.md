@@ -1659,7 +1659,12 @@ hostname that is not an App host and for a call with no `domain` at all, and
 A local `*.apps.localhost` deployment never issues certificates and answers 200
 without the database round-trip; the 404 branch is pinned source-level in
 `apps/api/src/apps/edge.test.ts`. The route discloses only whether a hostname is
-servable — the same fact the hostname's own DNS record already states.
+servable — the same fact the hostname's own DNS record already states. Both
+mounts (`/v1/apps/edge/tls-check`, `/v1/edge/tls-check`) answer the same. Each
+**200** for a new host spends one of the deployment's 20 new App names a week,
+so on Kortix Cloud (`dev`, `staging`, `prod`), a long-lived deployment that
+issues no certificate through the gate, the flow asks only the 403 and 404
+cases; local and a self-host preview also ask for the App's own host.
 
 `APP-6` App viewer token (`requires: appHost`) — the gate at the App's own
 hostname tells the App who is looking and, for `viewer_token_scope: 'api'`,

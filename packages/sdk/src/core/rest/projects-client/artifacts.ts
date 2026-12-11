@@ -139,6 +139,13 @@ export interface ArtifactDetail extends Artifact {
   can_edit_files?: boolean;
   /** The entry file's version now: pass it as `base_version` when you save. */
   entry_version: string | null;
+  /**
+   * The people in `edit_user_ids` who cannot edit now: their granter left the project or lost
+   * write access in Files. Listed only for a caller who may manage it. Sending them again in
+   * `edit_user_ids`, as someone who writes its path in Files, grants the edit again. Absent from
+   * an older API: none.
+   */
+  lapsed_edit_user_ids?: string[];
   version: { id: string | null; files: ArtifactFile[]; view_url: string };
   /** Who can open it, owner first, in a session's participants shape. Only on a read (`getArtifact`). */
   participants?: SessionParticipants;

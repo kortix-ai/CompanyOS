@@ -117,3 +117,39 @@ export function grantersAfter(
   }
   return out;
 }
+
+/**
+ * The editors whose granter this save re-records as the caller. A caller who may grant edit (the
+ * flag on and write access to the path in Files) becomes the granter of every editor they send,
+ * never of themselves or the creator. So a writer who keeps an editor whose granter lapsed
+ * grants that edit again in one save. This grants nothing the caller could not grant anew.
+ */
+export function regrantedEditors(input: {
+  editors: readonly string[];
+  callerId: string;
+  creatorId: string;
+  callerMayGrant: boolean;
+}): string[] {
+  if (!input.callerMayGrant) return [];
+  const self = new Set([input.callerId.toLowerCase(), input.creatorId.toLowerCase()]);
+  return input.editors.filter((id) => !self.has(id.toLowerCase()));
+}
+
+/**
+ * The people named in `edit_user_ids` whose share does not let them edit now (`shareEditHolds`):
+ * no granter recorded, or the granter left the project or lost write in Files. `standing` is
+ * asked once per granter.
+ */
+export async function lapsedEditors(
+  row: EditShareRow,
+  standing: (granterId: string) => Promise<GranterStanding>,
+): Promise<string[]> {
+  const asked = new Map<string, Promise<GranterStanding>>();
+  const once = (granterId: string) => {
+    let answer = asked.get(granterId);
+    if (!answer) asked.set(granterId, (answer = standing(granterId)));
+    return answer;
+  };
+  const holds = await Promise.all(row.editUserIds.map((id) => shareEditHolds(row, id, once)));
+  return row.editUserIds.filter((_, i) => !holds[i]);
+}

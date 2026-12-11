@@ -71,12 +71,17 @@ export function ShareArtifactDialog({
   // Of the people added, who may also edit (an older API sends no list: none).
   const savedEditors = artifact.edit_user_ids ?? [];
   const [editors, setEditors] = useState<string[]>(savedEditors);
-  const keptEditors = editors.filter((id) => people.includes(id));
+  // An editor whose granter lost write in Files cannot edit: they show as Can view. Choosing Can
+  // edit again sends them, and the API records the person who saves as their granter.
+  const lapsed = (artifact as Artifact & { lapsed_edit_user_ids?: string[] }).lapsed_edit_user_ids ?? detail.data?.lapsed_edit_user_ids ?? [];
+  const [regranted, setRegranted] = useState<string[]>([]);
+  const activeEditors = editors.filter((id) => !lapsed.includes(id) || regranted.includes(id));
+  const keptEditors = activeEditors.filter((id) => people.includes(id));
   const sameIds = (a: readonly string[], b: readonly string[]) => [...a].sort().join() === [...b].sort().join();
   const changed =
     mode !== artifact.visibility ||
     !sameIds(people, artifact.shared_with_user_ids) ||
-    (canGrantEdit && !sameIds(keptEditors, savedEditors));
+    (canGrantEdit && !sameIds(keptEditors, savedEditors.filter((id) => !lapsed.includes(id))));
   // The names of the people added: the same project roster the picker reads.
   const roster = useQuery({
     queryKey: qk.project.access(projectId),
@@ -85,8 +90,11 @@ export function ShareArtifactDialog({
     ...contract('inventory'),
   });
   const personOf = (id: string) => roster.data?.members.find((m) => m.user_id === id);
-  const setAccess = (id: string, access: Access) =>
-    setEditors((now) => (access === 'edit' ? [...now.filter((x) => x !== id), id] : now.filter((x) => x !== id)));
+  const setAccess = (id: string, access: Access) => {
+    const without = (now: string[]) => now.filter((x) => x !== id);
+    setEditors((now) => (access === 'edit' ? [...without(now), id] : without(now)));
+    setRegranted((now) => (access === 'edit' ? [...without(now), id] : without(now)));
+  };
   const link = artifact.visibility === 'public' && mode === 'public' ? artifact.public_url : artifact.web_url;
 
   const copy = async () => {
@@ -169,7 +177,7 @@ export function ShareArtifactDialog({
                         meta={person?.name && person.email ? person.email : undefined}
                         trailing={
                           canGrantEdit ? (
-                          <Select value={editors.includes(id) ? 'edit' : 'view'} onValueChange={(v) => setAccess(id, v as Access)} disabled={update.isPending}>
+                          <Select value={activeEditors.includes(id) ? 'edit' : 'view'} onValueChange={(v) => setAccess(id, v as Access)} disabled={update.isPending}>
                             <SelectTrigger size="md" className="w-auto min-w-28 shrink-0" aria-label={t('accessFor', { name })}>
                               <SelectValue />
                             </SelectTrigger>

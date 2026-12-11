@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { editGrantRefusal, editorsWithin, grantedEditors, grantersAfter, namedEditor, shareEditHolds, type GranterStanding } from './share-edit';
+import { editGrantRefusal, editorsWithin, grantedEditors, grantersAfter, lapsedEditors, namedEditor, regrantedEditors, shareEditHolds, type GranterStanding } from './share-edit';
 
 const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
@@ -114,5 +114,45 @@ describe('grantersAfter and grantedEditors', () => {
     const row = { editUserIds: [A, B], editGrantedBy: { [A]: C } };
     expect([...grantedEditors(row)]).toEqual([A]);
     expect(grantersAfter(row.editGrantedBy, [A, B], [B], C)).toEqual({ [A]: C, [B]: C });
+  });
+});
+
+describe('a lapsed editor: listed, and granted again in one save', () => {
+  const D = '00000000-0000-4000-8000-00000000000d';
+  const E = '00000000-0000-4000-8000-00000000000e';
+  // C created it; A granted B, D granted E. A then dropped to read in Files.
+  const row = {
+    visibility: 'private', createdByUserId: C, sharedWithUserIds: [B, E], editUserIds: [B, E],
+    editGrantedBy: { [B]: A, [E]: D } as Record<string, string>,
+  };
+  const standing = (map: Record<string, GranterStanding>) => {
+    const asked: string[] = [];
+    return { asked, ask: async (id: string) => { asked.push(id); return map[id] ?? { member: false, filesWrite: false }; } };
+  };
+
+  test('lapsedEditors lists the editors whose granter lost write, asking each granter once', async () => {
+    const s = standing({ [A]: { member: true, filesWrite: false }, [D]: { member: true, filesWrite: true } });
+    expect(await lapsedEditors(row, s.ask)).toEqual([B]);
+    const shared = standing({ [A]: { member: true, filesWrite: false } });
+    expect(await lapsedEditors({ ...row, editGrantedBy: { [B]: A, [E]: A } }, shared.ask)).toEqual([B, E]);
+    expect(shared.asked).toEqual([A]);
+    expect(await lapsedEditors({ ...row, editGrantedBy: {} }, s.ask)).toEqual([B, E]);
+  });
+
+  test('a writer who keeps B becomes their granter: the edit holds again', async () => {
+    const regranted = regrantedEditors({ editors: [B, E], callerId: C, creatorId: C, callerMayGrant: true });
+    expect(regranted).toEqual([B, E]);
+    const after = { ...row, editGrantedBy: grantersAfter(row.editGrantedBy, [B, E], regranted, C) };
+    expect(after.editGrantedBy).toEqual({ [B]: C, [E]: C });
+    const s = standing({ [A]: { member: true, filesWrite: false }, [C]: { member: true, filesWrite: true } });
+    expect(await shareEditHolds(after, B, s.ask)).toBe(true);
+    expect(await lapsedEditors(after, s.ask)).toEqual([]);
+  });
+
+  test('a caller who may not grant re-records nobody; never the caller or the creator', () => {
+    expect(regrantedEditors({ editors: [B, E], callerId: C, creatorId: C, callerMayGrant: false })).toEqual([]);
+    expect(regrantedEditors({ editors: [B, A.toUpperCase(), D], callerId: A, creatorId: D, callerMayGrant: true })).toEqual([B]);
+    // Without a re-record, B keeps the lapsed granter A.
+    expect(grantersAfter(row.editGrantedBy, [B, E], [], C)).toEqual({ [B]: A, [E]: D });
   });
 });

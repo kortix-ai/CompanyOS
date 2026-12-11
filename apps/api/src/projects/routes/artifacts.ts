@@ -43,6 +43,7 @@ import {
   contentTypeFor,
   entryVersion,
   isTextType,
+  lapsedEditUserIds,
   listArtifacts,
   listFiles,
   listVersions,
@@ -119,7 +120,7 @@ const PatchBody = z.object({
   visibility: VisibilityEnum.optional(),
   kind: KindInput,
   shared_with_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'People who may view a private artifact. Replaces the list.' }),
-  edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped. Adding one needs artifact_feature_flag (403 feature_disabled), your write access to its path in Files (403 edit_grant_needs_files_write), and never names you or its creator (400 self_edit_grant). Each new editor records you as their granter: their edit holds only while you write its path in Files.' }),
+  edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped. Adding one needs artifact_feature_flag (403 feature_disabled), your write access to its path in Files (403 edit_grant_needs_files_write), and never names you or its creator (400 self_edit_grant). Each editor you send records you as their granter when you write its path in Files (so sending an editor whose grant lapsed grants it again): their edit holds only while you write its path in Files.' }),
   ...BindingFields,
 });
 
@@ -170,6 +171,7 @@ const ArtifactDetailSchema = ArtifactSchema.extend({
   can_edit: z.boolean().openapi({ description: 'May write its files: project.artifact.write, and write access to its path in Files or a share to edit (edit_user_ids). A share to edit holds only while the person who granted it is in the project and writes its path in Files.' }),
   can_edit_files: z.boolean().openapi({ description: 'can_edit through write access to its path in Files, not only through the share. A session the person starts writes only what Files lets it.' }),
   entry_version: z.string().nullable().openapi({ description: 'The entry file version now. Pass it as base_version when you save.' }),
+  lapsed_edit_user_ids: z.array(z.string()).openapi({ description: 'The people in edit_user_ids who cannot edit now: the person who granted it left the project or lost write access to its path in Files. They keep view. Listed only for a caller who may manage it, with artifact_feature_flag on; empty otherwise. Sending them again in edit_user_ids, as someone who writes the path in Files, grants the edit again.' }),
   version: z.object({
     id: z.string().nullable().openapi({ description: 'The commit shown, null for the current state.' }),
     files: z.array(z.object({ path: z.string(), size: z.number(), content_type: z.string(), revision: z.string().optional() })),
@@ -263,18 +265,20 @@ async function participants(c: Context, access: { loaded: { userId: string | nul
  */
 async function detail(row: ArtifactRow, viewer: Viewer, at?: string, unpublished = false) {
   const [base] = await serialize([row], viewer);
-  if (unpublished) return { ...base!, can_edit: false, can_edit_files: false, entry_version: null, version: { id: at ?? null, files: [], view_url: artifactViewUrl(row.artifactId, at ?? null) } };
+  if (unpublished) return { ...base!, can_edit: false, can_edit_files: false, entry_version: null, lapsed_edit_user_ids: [], version: { id: at ?? null, files: [], view_url: artifactViewUrl(row.artifactId, at ?? null) } };
   // A save needs project.artifact.write on top of the artifact's own write access: without it every save answers 403.
-  const [via, version, files] = await Promise.all([
+  const [via, version, files, lapsed] = await Promise.all([
     viewer.artifactWrite === false ? Promise.resolve(null) : writeAccess(row, viewer),
     entryVersion(row, at),
     listFiles(row, at),
+    lapsedEditUserIds(row, viewer),
   ]);
   return {
     ...base!,
     can_edit: via !== null,
     can_edit_files: via === 'files',
     entry_version: version,
+    lapsed_edit_user_ids: lapsed,
     version: { id: at ?? null, files, view_url: artifactViewUrl(row.artifactId, at ?? null) },
   };
 }

@@ -59,7 +59,7 @@ function under(pathname: string | null, href: string): boolean {
 
 /**
  * The Apps row. With `library` on it is the Library: Apps and artifacts, one
- * page. Off, it is Apps only, and `ProjectArtifactsNavItem` sits under it.
+ * page. Off, it is Apps only, and `ProjectArtifactsNavItem` is its own row.
  */
 export function ProjectAppsNavItem({ projectId }: { projectId: string }) {
   const library = useLibraryEnabled(projectId);
@@ -86,7 +86,6 @@ function AppsOnlyNavRow({ projectId }: { projectId: string }) {
   );
 }
 
-/** `library` off: the Artifacts row, to `/artifacts`, where the project has Artifacts. */
 /** The Artifacts row shows when the `artifacts` flag is on and the Library (which lists them) is off. */
 export function useArtifactsRowVisible(projectId: string | undefined): boolean {
   const library = useLibraryEnabled(projectId);
@@ -94,13 +93,13 @@ export function useArtifactsRowVisible(projectId: string | undefined): boolean {
   return !!projectId && !library && artifactsOn;
 }
 
+/** `library` off: the Artifacts row, to `/artifacts`, where the project has Artifacts. */
 export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
   const t = useTranslations('artifacts');
   const pathname = useUiPathname();
-  const library = useLibraryEnabled(projectId);
-  const artifactsOn = useFeatureFlag(projectId, 'artifacts').enabled === true;
+  const visible = useArtifactsRowVisible(projectId);
   const href = projectId ? uiRoutes().artifacts(projectId) : null;
-  if (!href || library || !artifactsOn) return null;
+  if (!href || !visible) return null;
   const label = t('title');
   return (
     <ProjectNavRow

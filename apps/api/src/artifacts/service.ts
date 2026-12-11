@@ -57,7 +57,7 @@ import { PROJECT_ACTIONS } from '../iam/actions';
 import { actorForUser } from '../iam/actor';
 import { authorize } from '../iam/authorize';
 import { pathLevel } from '../iam/path-access';
-import { editGrantRefusal, editorsWithin, grantedEditors, grantersAfter, shareEditHolds, type GranterStanding } from './share-edit';
+import { editGrantRefusal, editorsWithin, grantedEditors, grantersAfter, lapsedEditors, regrantedEditors, shareEditHolds, type GranterStanding } from './share-edit';
 import { PROJECT_FOLDER_DIR } from '@kortix/shared';
 import { projectDriveState, projectFolderOwned, projectFolderOwnsPath, type ProjectFolderRight } from '../drives/project-folder';
 import {
@@ -613,6 +613,15 @@ async function sharedToEdit(row: ArtifactRow, viewer: Viewer): Promise<boolean> 
 }
 
 /**
+ * The people named as editors whose share does not let them edit now (`lapsedEditors`): for the
+ * share dialog of a person who may manage it, with the feature on. Empty for anyone else.
+ */
+export async function lapsedEditUserIds(row: ArtifactRow, viewer: Viewer): Promise<string[]> {
+  if (!viewer.editShares || row.visibility !== 'private' || row.editUserIds.length === 0 || !canManage(row, viewer)) return [];
+  return lapsedEditors(row, (granterId) => granterStanding(row, granterId, viewer));
+}
+
+/**
  * The granter of an edit share as Files sees them now, by the check `editGrantRefusal` used when
  * they granted it (`filesWrite`): the person (never a session), their role as it stands (not at a
  * request's MFA level: they are not the caller), their teams' and their own shares under the
@@ -967,6 +976,11 @@ export async function updateArtifactMeta(
     callerFilesWrite: added.length > 0 && (await callerWrites()),
   });
   if (refused) throw new ArtifactError(refused.status, refused.message, refused.code);
+  // A caller who may grant edit becomes the granter of every editor they send: keeping an editor
+  // whose granter lapsed grants the edit again in one save.
+  const regranted = editors && patch.edit_user_ids?.length && viewer.editShares
+    ? regrantedEditors({ editors, callerId: viewer.userId, creatorId: row.createdByUserId, callerMayGrant: await callerWrites() })
+    : [];
   const widens =
     (!!patch.visibility && VISIBILITY_RANK[patch.visibility] > VISIBILITY_RANK[row.visibility as ArtifactVisibility]) ||
     !!patch.shared_with_user_ids?.some((id) => !known.has(id.toLowerCase())) ||
@@ -983,7 +997,7 @@ export async function updateArtifactMeta(
     // Each editor records who granted them: the share holds only while that granter writes its path in Files.
     ...(patch.visibility && patch.visibility !== 'private'
       ? { editUserIds: [], editGrantedBy: {} }
-      : editors ? { editUserIds: editors, editGrantedBy: grantersAfter(row.editGrantedBy, editors, added, viewer.userId) } : {}),
+      : editors ? { editUserIds: editors, editGrantedBy: grantersAfter(row.editGrantedBy, editors, [...added, ...regranted], viewer.userId) } : {}),
   };
   const binding = {
     ...(patch.folder_id !== undefined ? { galleryFolderId: patch.folder_id } : {}),

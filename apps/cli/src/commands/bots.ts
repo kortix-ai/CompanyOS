@@ -15,6 +15,7 @@ import type { BotTask, BotTaskListResponse, BotTaskStatus } from '@kortix/sdk';
 import { splitHelp } from '../command-argv.ts';
 import { emitJson, fail, missing, query, resolveProjectContext, surfaceApiError, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { C, formatUtcInstant, help, pad, status } from '../style.ts';
+import { terminalName } from '../terminal-text.ts';
 
 const HELP = help`Usage: kortix bots tasks <subcommand> [options]
 
@@ -66,8 +67,9 @@ const STATUS_TEXT: Record<BotTaskStatus, string> = {
 export function taskStatusLine(task: Pick<BotTask, 'status' | 'next_at' | 'current_step' | 'summary'>): string {
   const label = STATUS_TEXT[task.status] ?? task.status;
   if (task.status === 'scheduled' && task.next_at) return `${label} · ${formatUtcInstant(task.next_at)}`;
-  if (task.status === 'working') return `${label} · ${task.current_step ?? 'Planning the steps…'}`;
-  if (task.status === 'ready_for_review' && task.summary) return `${label} · ${task.summary}`;
+  // The step and the report are agent text: printed safe (terminal-text.ts).
+  if (task.status === 'working') return `${label} · ${task.current_step ? terminalName(task.current_step) : 'Planning the steps…'}`;
+  if (task.status === 'ready_for_review' && task.summary) return `${label} · ${terminalName(task.summary)}`;
   return label;
 }
 
@@ -78,7 +80,7 @@ function readBrief(source: string | undefined, readStdin: () => string = () => r
 }
 
 function writeTask(task: BotTask, heading: string): void {
-  process.stdout.write(`\n${status.ok(`${heading} ${C.bold}${task.title}${C.reset}`)}\n`);
+  process.stdout.write(`\n${status.ok(`${heading} ${C.bold}${terminalName(task.title)}${C.reset}`)}\n`);
   process.stdout.write(`  ${C.dim}task    ${C.reset}${task.task_id}\n`);
   process.stdout.write(`  ${C.dim}agent   ${C.reset}${task.bot_id}\n`);
   process.stdout.write(`  ${C.dim}status  ${C.reset}${taskStatusLine(task)}\n`);
@@ -98,7 +100,7 @@ function writeList(list: BotTaskListResponse, view: string): void {
   const botW = Math.max(...tasks.map((task) => task.bot_id.length), 5);
   process.stdout.write(`\n  ${C.dim}${pad('TASK', 36)}  ${pad('AGENT', botW)}  ${pad('TITLE', 40)}  STATUS${C.reset}\n`);
   for (const task of tasks) {
-    const title = task.title.replace(/\s+/g, ' ');
+    const title = terminalName(task.title.replace(/\s+/g, ' '));
     process.stdout.write(`  ${pad(task.task_id, 36)}  ${pad(task.bot_id, botW)}  ${pad(title.length > 40 ? `${title.slice(0, 39)}…` : title, 40)}  ${taskStatusLine(task)}\n`);
   }
   process.stdout.write('\n');

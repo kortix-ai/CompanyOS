@@ -11,7 +11,7 @@ import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { LockIcon, ShareNetworkIcon, ShieldCheckIcon } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 
-import { AccessRow, DerivedAccessRow, GrantAvatar, folderName } from './folder-access-dialog';
+import { AccessRow, DerivedAccessRow, GrantAvatar, NotGrantableNote, folderName } from './folder-access-dialog';
 import { folderAudience, grantKey } from './folder-audience';
 
 /**
@@ -49,11 +49,15 @@ export function FolderAccessPanel({
       </div>
     );
   } else if (!access.data.grantable) {
-    body = <p className="text-muted-foreground py-3.5 text-xs text-pretty">{t('notGrantable')}</p>;
+    body = (
+      <div className="py-3.5">
+        <NotGrantableNote path={path} grants={access.data.grants} textClassName="text-muted-foreground text-xs text-pretty" />
+      </div>
+    );
   } else {
     const everyone = audience.everyoneGrant ?? audience.inheritedEveryone;
-    // Access Kortix derives (the caller's /Project level) is access too: the folder is not admins-only.
-    const restricted = !everyone && audience.named.length === 0 && audience.derived.length === 0;
+    // A folder a derived grant covers (/Project follows repository access) is not admins-only.
+    const restricted = !everyone && audience.mode === 'restricted';
     body = (
       <div className="space-y-3 py-3.5">
         <ul className="space-y-2">

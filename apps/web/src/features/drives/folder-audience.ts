@@ -23,7 +23,18 @@
 import { PROJECT_FOLDER_DIR } from '@kortix/shared';
 import type { FolderGrant, FolderLevel } from '@kortix/sdk';
 
-export type FolderAudienceMode = 'everyone' | 'restricted' | 'specific';
+/**
+ * Who opens the folder. `derived`: nothing is shared on it, and a grant Kortix
+ * derives covers it (`derivedReason` says which): `/Project` follows repository
+ * access, so it is never "admins only".
+ */
+export type FolderAudienceMode = 'everyone' | 'restricted' | 'specific' | 'derived';
+
+/** The three choices the access dialog offers: a derived audience is a fact, not a choice. */
+export type FolderShareMode = Exclude<FolderAudienceMode, 'derived'>;
+
+/** Why Kortix gives a derived grant: `repository` in `/Project`; `kortix` for a Space's, a Bot's or an agent's own folder. */
+export type DerivedReason = 'repository' | 'kortix';
 
 /** One named principal on the folder: a person, a team, or an agent (by name). */
 export interface NamedAccess {
@@ -51,10 +62,12 @@ interface FolderAudience {
   inheritedEveryone: FolderGrant | null;
   /** The person whose own folder this is (or lies in), when it is one. */
   owner: FolderGrant | null;
+  /** Why the nearest grant Kortix derives on or above this folder exists; null when none covers it. */
+  derivedReason: DerivedReason | null;
 }
 
 export interface FolderAccessDraft {
-  mode: FolderAudienceMode;
+  mode: FolderShareMode;
   everyoneLevel: FolderLevel;
   named: NamedAccess[];
 }
@@ -67,11 +80,16 @@ interface FolderAccessPlan {
 const ownerGrant = (g: FolderGrant) => g.system && g.principalType === 'user' && g.level === 'manage';
 
 /** Kortix derives the grant on each request: no stored row (an API before 2026-12-11 omitted the key). */
-const isDerived = (g: FolderGrant) => !g.grantId;
+export const isDerivedGrant = (g: FolderGrant) => !g.grantId;
 
-/** Why Kortix gives a derived grant: `/Project` follows repository access; any other is Kortix's own (a Bot's, an agent's folder). */
-export function derivedFrom(g: Pick<FolderGrant, 'path'>): 'repository' | 'kortix' {
-  return g.path === PROJECT_FOLDER_DIR || g.path.startsWith(`${PROJECT_FOLDER_DIR}/`) ? 'repository' : 'kortix';
+/** `path` is the project folder (`/Project`) or lies in it: it follows repository access once the import made it. */
+export function inProjectFolder(path: string): boolean {
+  return path === PROJECT_FOLDER_DIR || path.startsWith(`${PROJECT_FOLDER_DIR}/`);
+}
+
+/** Why Kortix gives a derived grant: `/Project` follows repository access; any other is Kortix's own (a Space's, a Bot's, an agent's folder). */
+export function derivedFrom(g: Pick<FolderGrant, 'path'>): DerivedReason {
+  return inProjectFolder(g.path) ? 'repository' : 'kortix';
 }
 
 /** A row's React key: the grant's id, or for one Kortix derives (one per principal and path) those two. */
@@ -88,7 +106,7 @@ export function folderAudience(grants: readonly FolderGrant[]): FolderAudience {
   const inherited = grants.filter((g) => g.inherited);
   const everyone = own.find((g) => g.principalType === 'project') ?? null;
   const named: NamedAccess[] = own
-    .filter((g) => g.principalType !== 'project' && !ownerGrant(g) && !isDerived(g))
+    .filter((g) => g.principalType !== 'project' && !ownerGrant(g) && !isDerivedGrant(g))
     .map((g) => ({
       type: g.principalType as NamedAccess['type'],
       // The share API names an agent by its name, which is the grant's label.
@@ -97,15 +115,19 @@ export function folderAudience(grants: readonly FolderGrant[]): FolderAudience {
       level: g.level,
       grantId: g.grantId ?? undefined,
     }));
+  // The API lists grants nearest first: the first derived one is the folder's own or the closest above.
+  const derived = grants.find(isDerivedGrant);
+  const derivedReason = derived ? derivedFrom(derived) : null;
   return {
-    mode: everyone ? 'everyone' : named.length > 0 ? 'specific' : 'restricted',
+    mode: everyone ? 'everyone' : named.length > 0 ? 'specific' : derivedReason ? 'derived' : 'restricted',
     everyoneLevel: everyone?.level ?? 'write',
     everyoneGrant: everyone,
     named,
-    derived: own.filter(isDerived),
+    derived: own.filter(isDerivedGrant),
     inherited,
     inheritedEveryone: inherited.find((g) => g.principalType === 'project') ?? null,
     owner: grants.find(ownerGrant) ?? null,
+    derivedReason,
   };
 }
 

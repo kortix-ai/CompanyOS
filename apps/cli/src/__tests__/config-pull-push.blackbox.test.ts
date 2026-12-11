@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -24,6 +24,8 @@ let server: ReturnType<typeof Bun.serve> | null = null;
 let versions: Array<{ id: string; files: Files; message: string }>;
 let mode: 'volume' | 'git' | 'held';
 let posted: Array<{ path: string; body: Record<string, unknown> }>;
+/** Every request the fake API answered: `METHOD /path`. */
+let requests: string[];
 let patch: string;
 /** What `GET /v1/workspaces/:id` answers (the clone of a git-mode pull reads it); null answers 404. */
 let workspaceSummary: Record<string, unknown> | null;
@@ -56,10 +58,12 @@ function entry(v: { id: string; message: string }) {
 
 function startApi() {
   posted = [];
+  requests = [];
   return Bun.serve({
     port: 0,
     async fetch(req) {
       const url = new URL(req.url);
+      requests.push(`${req.method} ${url.pathname}`);
       if (req.headers.get('authorization') !== `Bearer ${TOKEN}`) return Response.json({ error: 'unauthenticated' }, { status: 401 });
       if (url.pathname === '/v1/me') {
         return Response.json({ user_id: 'user-1', email: 'owner@example.test', token_context: { auth_type: 'pat', project_id: PROJECT_ID }, accounts: [{ account_id: ACCOUNT_ID, slug: 's', name: 'Synthetic', role: 'owner' }] });
@@ -462,6 +466,64 @@ describe('kortix config on a config volume', () => {
     expect(log.code).toBe(0);
     expect(log.stdout).toContain('synthetic? edit?');
     expect(log.stdout).not.toContain('\x1b');
+  });
+});
+
+describe('a pulled folder: the target is --workspace or this machine\'s record of the pull, never a file in the folder', () => {
+  const OTHER = '5a1e0c0a-0000-4000-8000-00000000c0f9';
+  const noRecord = (dir: string, sub: string) =>
+    `${dir} holds the config of workspace ${PROJECT_ID}, but kortix config pull did not write it on this machine: run kortix config ${sub} --workspace <id> to choose the workspace. Nothing was sent.`;
+
+  test('pull records the folder beside the CLI config (its real path → the workspace), never in the folder; push then needs no --workspace and no workspace in the environment', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    const record = JSON.parse(readFileSync(join(tmp, 'config-folders.json'), 'utf8')) as { folders: Record<string, { workspace_id: string }> };
+    expect(record.folders[realpathSync(at())]?.workspace_id).toBe(PROJECT_ID);
+    expect(readdirSync(at('.kortix'))).toEqual(['config-state.json']);
+    writeFileSync(at('agents', 'w.md'), 'W2\n');
+    const pushed = await runCli(['config', 'push', 'cfg'], tmp, { KORTIX_PROJECT_ID: undefined, KORTIX_WORKSPACE_ID: undefined });
+    expect(pushed.code, pushed.stderr).toBe(0);
+    expect(posted.map((p) => p.path)).toEqual([`${workspacePath}/config/changes`]);
+  });
+
+  test('a copy of a pulled folder (a zip, a shared drive: no record on this machine): push and pull without --workspace exit 1 naming --workspace, no request, though the environment names the same workspace', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    cpSync(at(), join(tmp, 'handed'), { recursive: true });
+    writeFileSync(join(tmp, 'handed', 'agents', 'w.md'), 'W2\n');
+    requests = [];
+    const pushed = await runCli(['config', 'push', 'handed']);
+    expect([pushed.code, pushed.stderr.trim()]).toEqual([1, `✗  ${noRecord('handed', 'push')}`]);
+    const pulled = await runCli(['config', 'pull', 'handed']);
+    expect([pulled.code, pulled.stderr.trim()]).toEqual([1, `✗  ${noRecord('handed', 'pull')}`]);
+    expect(requests).toEqual([]);
+    // Named explicitly, it saves.
+    const named = await runCli(['config', 'push', 'handed', '--workspace', PROJECT_ID]);
+    expect(named.code, named.stderr).toBe(0);
+    expect(posted).toHaveLength(1);
+  });
+
+  test("--workspace naming another workspace than the folder's state: exit 1 naming both and --workspace, no request", async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    writeFileSync(at('agents', 'w.md'), 'W2\n');
+    requests = [];
+    const r = await runCli(['config', 'push', 'cfg', '--workspace', OTHER]);
+    expect([r.code, r.stderr.trim()]).toEqual([
+      1,
+      `✗  cfg holds the config of workspace ${PROJECT_ID}, not of ${OTHER}, the workspace push targets: run kortix config push --workspace ${PROJECT_ID} to push it there.`,
+    ]);
+    expect(requests).toEqual([]);
+  });
+
+  test('a .kortix/link.json in the folder naming another workspace than the record: exit 1 naming both, no request; run inside the folder, the same', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    writeFileSync(at('.kortix', 'link.json'), JSON.stringify({ project_id: OTHER, account_id: ACCOUNT_ID, linked_at: '2026-12-11T00:00:00.000Z' }));
+    writeFileSync(at('agents', 'w.md'), 'W2\n');
+    requests = [];
+    const line = (dir: string) => `✗  ${dir} is linked to workspace ${OTHER} (.kortix/link.json), not to ${PROJECT_ID}, the workspace push targets: run kortix config push --workspace ${OTHER} to push it there.`;
+    const r = await runCli(['config', 'push', 'cfg']);
+    expect([r.code, r.stderr.trim()]).toEqual([1, line('cfg')]);
+    const inside = await runCli(['config', 'push'], at());
+    expect([inside.code, inside.stderr.trim()]).toEqual([1, line('.')]);
+    expect(requests).toEqual([]);
   });
 });
 

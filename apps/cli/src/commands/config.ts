@@ -40,6 +40,7 @@ import {
 } from '../config-sync.ts';
 import { runGit } from '../git-run.ts';
 import { HeldChangeError } from '../held-change.ts';
+import { pulledFolderTarget, recordPull } from '../config-folders.ts';
 import { terminalName, terminalText } from '../terminal-text.ts';
 import { C, help, status } from '../style.ts';
 
@@ -68,6 +69,13 @@ Subcommands:
                                Restore paths (every path when none) to a version,
                                as one new version. In git: checks them out in
                                your clone; push saves them.
+
+On a config volume, pull records the folder on this machine, beside the CLI
+config (by its real path). Push and a later pull there take the workspace from
+that record or --workspace, never from a file in the folder: a folder copied
+from elsewhere (a zip, a shared drive) needs --workspace, and one whose
+.kortix/config-state.json or .kortix/link.json names another workspace is
+refused before anything is sent.
 
 On a config volume, when files you changed also changed on the server, push
 keeps yours as <path>${MINE_SUFFIX}, writes the server's, and exits 1: merge them and
@@ -286,6 +294,12 @@ async function volumePull(ctx: Ctx, dir: string, at: { head: string; files: Conf
   }
   const synced = await syncTo(ctx, dir, at.head, at.files, state);
   writeState(dir, synced.state);
+  try {
+    // This machine's record, never a file in the folder, names its workspace for push and ship.
+    recordPull(dir, ctx.projectId);
+  } catch (err) {
+    process.stderr.write(`${status.warn(`This pull is not recorded on this machine (${shown((err as Error).message)}): push and ship there need --workspace ${shown(ctx.projectId)}.`)}\n`);
+  }
   process.stdout.write(`${status.ok(`Pulled version ${shown(at.head)}`)}: ${synced.written} written, ${synced.removed} removed, ${synced.kept.length} of your edits kept.\n`);
   if (synced.conflicts.length) {
     process.stdout.write(`  ${status.warn(`Changed on both sides; yours are in <path>${MINE_SUFFIX}:`)} ${synced.conflicts.map(shown).join(', ')}\n`);
@@ -570,7 +584,24 @@ export async function runConfig(argv: string[]): Promise<number> {
     return !readState(dir) && isGitClone(dir) ? gitStatus(dir) : volumeStatus(dir);
   }
 
-  const opts: CtxOpts = { projectArg: projectFlag, hostArg: hostFlag, onePrincipal: true };
+  // A folder `pull` wrote from a config volume: the workspace is --workspace or this
+  // machine's record of that pull, never the folder's own files (config-folders.ts).
+  let projectArg = projectFlag;
+  if (sub === 'pull' || sub === 'push') {
+    const dir = rest[0] ?? '.';
+    let pulledState: ConfigState | null = null;
+    try {
+      pulledState = readState(dir);
+    } catch {
+      // Not a state file `pull` wrote: the command reports it where it reads it, as before.
+    }
+    if (pulledState) {
+      const target = pulledFolderTarget(dir, pulledState.workspace_id, projectFlag, { folder: dir, command: `kortix config ${sub}`, verb: sub });
+      if (!target.ok) return fatal(target.line);
+      projectArg = target.workspaceId;
+    }
+  }
+  const opts: CtxOpts = { projectArg, hostArg: hostFlag, onePrincipal: true };
   const resolved = await resolveProjectContext(opts);
   if (!resolved) return 1;
   const ctx: Ctx = { client: resolved.client, projectId: resolved.projectId, auth: resolved.auth };

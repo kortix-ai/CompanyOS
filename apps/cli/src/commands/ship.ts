@@ -7,6 +7,7 @@ import type { ProjectSecretsResponse, ProjectSummary } from '../api/types.ts';
 import { takeFlags } from '../command-argv.ts';
 import { fail, takeFlagBool, takeFlagValue, tokenRejectedLine } from '../command-helpers.ts';
 import { readState } from '../config-sync.ts';
+import { otherWorkspaceLine, pulledFolderTarget, type FolderWords } from '../config-folders.ts';
 import {
   commitIfNeeded,
   currentBranch,
@@ -71,9 +72,11 @@ Branches:
   \`main\` it pushes main; checked out on a \`feature\` branch, it pushes feature.
 
 A workspace served from its config volume:
-  Ship never runs git there. Run it in the folder \`kortix config pull\` wrote,
-  for the workspace it holds (--workspace, the link or the default workspace;
-  a folder of another workspace is refused): it runs step 1, saves the files you changed
+  Ship never runs git there. Run it in the folder \`kortix config pull\` wrote:
+  the workspace is --workspace or this machine's record of that pull, never a
+  file in the folder. A folder pulled elsewhere (a zip, a shared drive) needs
+  --workspace; one whose files name another workspace is refused before
+  anything is sent. Ship runs step 1, saves the files you changed
   as one config version (\`kortix config push\`), then steps 3, 5 and 6. A
   change that waits for a person prints its change request and exits 3. With
   path_access on, a step 1 error only warns: the folder holds only the files
@@ -187,14 +190,23 @@ export async function runShip(argv: string[]): Promise<number> {
 
   // Ship binds this workspace, not the session that happens to run the CLI.
   const link = loadLink();
+  // A folder `kortix config pull` wrote, outside git: the target is --workspace or
+  // this machine's record of the pull, never a file the folder brings (its state,
+  // a .kortix/link.json): those only have to agree. Checked before any request.
+  let pulledTarget: string | undefined;
+  if (!inGit && pulled) {
+    const target = pulledFolderTarget(process.cwd(), pulled, flags.project, SHIP_WORDS);
+    if (!target.ok) {
+      process.stderr.write(`${status.err(target.line)}\n`);
+      return 1;
+    }
+    pulledTarget = target.workspaceId;
+  }
   const hostName = flags.host ?? link?.host ?? activeHostName() ?? undefined;
   const hostUrl = hostName ? getHost(hostName)?.url : undefined;
-  // The target: --workspace, the checkout's link, the saved host default. Never
-  // the pulled folder's state: it gives only the base version and the hashes,
-  // and a state of another workspace is refused (shipConfigVolume).
-  const linkedId = flags.project ?? link?.project_id ??
+  // In a checkout: --workspace, the checkout's link, the saved host default.
+  const linkedId = pulledTarget ?? flags.project ?? link?.project_id ??
     (hostName ? getHost(hostName)?.default_project?.project_id : undefined);
-  if (!inGit && !linkedId) return notInGit();
   // A link that records no host name (an older CLI's, or a clone made with no
   // active host) still records its server's url: compare that one.
   if (
@@ -645,10 +657,12 @@ async function shipConfigVolume(client: ApiClient, auth: Auth, project: ProjectS
     );
     return 1;
   }
-  if (pulled.workspace_id !== projectId) {
-    process.stderr.write(
-      `${status.err(`This folder holds the config of workspace ${terminalSafe(pulled.workspace_id)}, not of ${projectId}, the workspace ship targets: run kortix ship --workspace ${terminalSafe(pulled.workspace_id)} to ship it there.`)}\n`,
-    );
+  // In a checkout too, the save goes only where --workspace or this machine's record
+  // of the pull points: the checkout's link is a file the folder can bring.
+  const target = pulledFolderTarget(process.cwd(), pulled.workspace_id, flags.project, SHIP_WORDS);
+  const refusal = !target.ok ? target.line : target.workspaceId !== projectId ? otherWorkspaceLine(SHIP_WORDS, target.workspaceId, projectId) : null;
+  if (refusal) {
+    process.stderr.write(`${status.err(refusal)}\n`);
     return 1;
   }
   if (errors?.length) {
@@ -808,6 +822,9 @@ function notInGit(): number {
   );
   return 1;
 }
+
+/** How ship names itself in a pulled folder's refusals (`config-folders.ts`). */
+const SHIP_WORDS: FolderWords = { folder: 'This folder', command: 'kortix ship', verb: 'ship' };
 
 /** The workspace `.kortix/config-state.json` names: a folder `kortix config pull` wrote from a config volume. */
 function pulledWorkspace(): string | undefined {

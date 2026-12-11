@@ -1,12 +1,13 @@
 // `kortix ship` on a workspace served from its config volume (Drive-style
 // Access Plan A4.3): ship runs `kortix config push` on the folder `kortix
-// config pull` wrote and never runs git. The target is --workspace, the
-// checkout's link or the host default, never the folder's state file: a state
-// of another workspace is refused before any write. The flag off, and the flag
+// config pull` wrote and never runs git. In that folder the target is
+// --workspace or this machine's record of the pull (beside the CLI config),
+// never a file in the folder: its state or .kortix/link.json only has to agree,
+// or ship exits 1 before any request (outside git) or any write (in a checkout). The flag off, and the flag
 // on before the volume serves (409 `config_volume_off`), keep today's git ship.
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -159,6 +160,12 @@ function pulledFolder(manifest = MANIFEST): void {
   );
 }
 const state = () => JSON.parse(readFileSync(join(cwd, '.kortix', 'config-state.json'), 'utf8')) as { version: string; files: Record<string, string> };
+/** This machine's record that `kortix config pull` wrote the folder: beside the CLI config, keyed by the folder's real path. */
+function recordPull(workspace = WS): void {
+  writeFileSync(join(root, 'config-folders.json'), JSON.stringify({ folders: { [realpathSync(cwd)]: { workspace_id: workspace, pulled_at: '2026-12-11T00:00:00.000Z' } } }));
+}
+const NO_RECORD = (folder: string) =>
+  `This folder holds the config of workspace ${folder}, but kortix config pull did not write it on this machine: run kortix ship --workspace <id> to choose the workspace. Nothing was sent.`;
 
 function git(...args: string[]): { code: number; out: string } {
   const r = Bun.spawnSync(['git', ...args], { cwd, stdout: 'pipe', stderr: 'pipe' });
@@ -312,36 +319,91 @@ test('config volume, path_access off: the folder is the whole config, so a check
 const WITH_ENV = 'name: synthetic-workspace\nenv:\n  required: [SYNTHETIC_KEY]\n';
 const NO_TARGET = ['ship', '--no-verify', '--no-connect', '-y'];
 
-test('the target: a pulled folder alone never names it (no --workspace, no link, no host default): no request, today\'s refusal', async () => {
-  pulledFolder();
+test('the target: a handed folder (its state, no record of a pull on this machine, no --workspace): exit 1 naming --workspace, no request', async () => {
+  pulledFolder(WITH_ENV);
   writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
   const r = await cli(NO_TARGET);
   expect(r.code, r.all).toBe(1);
-  expect(r.stderr).toContain('Not inside a git repository.');
+  expect(r.stderr).toContain(NO_RECORD(WS));
   expect(hits).toEqual([]);
+  expect(state().version).toBe('vc_1');
 });
 
-test("the target: the host default is another workspace than the folder's: refused before the env step or any write, naming both and --workspace", async () => {
-  hostDefault = OTHER;
+test('the target: the host default never names a pulled folder\'s workspace outside git: no record → exit 1, no request', async () => {
+  hostDefault = WS;
   writeHosts();
   pulledFolder(WITH_ENV);
   writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
   const r = await cli(NO_TARGET);
   expect(r.code, r.all).toBe(1);
-  expect(r.stderr).toContain(`This folder holds the config of workspace ${WS}, not of ws_other, the workspace ship targets: run kortix ship --workspace ${WS} to ship it there.`);
-  expect(posted).toEqual([]);
-  expect(hits).toEqual([`GET /v1/workspaces/${OTHER}`, `GET /v1/workspaces/${OTHER}/config/versions`]);
-  expect(state().version).toBe('vc_1');
+  expect(r.stderr).toContain(NO_RECORD(WS));
+  expect(hits).toEqual([]);
 });
 
-test("the target: --workspace names another workspace than the folder's: refused the same, nothing sent", async () => {
+test("the target: --workspace names another workspace than the folder's state: exit 1 naming both and --workspace, no request", async () => {
   pulledFolder(WITH_ENV);
   writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
   const r = await cli([...NO_TARGET, '--workspace', OTHER]);
   expect(r.code, r.all).toBe(1);
-  expect(r.stderr).toContain(`--workspace ${WS}`);
+  expect(r.stderr).toContain(`This folder holds the config of workspace ${WS}, not of ws_other, the workspace ship targets: run kortix ship --workspace ${WS} to ship it there.`);
+  expect(hits).toEqual([]);
+});
+
+test('the target: the record of the pull names the folder: ship with no --workspace saves there; the host default does not override it', async () => {
+  hostDefault = OTHER;
+  writeHosts();
+  pulledFolder();
+  recordPull();
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli([...NO_TARGET, '--no-env']);
+  expect(r.code, r.all).toBe(0);
+  expect(posted).toHaveLength(1);
+  expect(hits).toContain(`POST /v1/workspaces/${WS}/config/changes`);
+  expect(hits.filter((hit) => hit.includes(OTHER))).toEqual([]);
+});
+
+test("the target: the record names another workspace than the folder's state (a folder replaced at that path): exit 1, no request", async () => {
+  pulledFolder(WITH_ENV);
+  recordPull(OTHER);
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli(NO_TARGET);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain(`This folder holds the config of workspace ${WS}, not of ws_other, the workspace ship targets`);
+  expect(hits).toEqual([]);
+});
+
+test('the target: a .kortix/link.json in the folder naming another workspace than the record: exit 1 naming both, no request', async () => {
+  pulledFolder(WITH_ENV);
+  recordPull();
+  writeFileSync(join(cwd, '.kortix', 'link.json'), JSON.stringify({ project_id: OTHER, account_id: 'account_synthetic', host: 'workspace', linked_at: '2026-12-11T00:00:00.000Z' }));
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli(NO_TARGET);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain(`This folder is linked to workspace ws_other (.kortix/link.json), not to ${WS}, the workspace ship targets: run kortix ship --workspace ws_other to ship it there.`);
+  expect(hits).toEqual([]);
+});
+
+test('the target in a git checkout: a pulled folder there needs the record or --workspace too; without, exit 1 before the env step or any write', async () => {
+  linkedCheckout();
+  pulledFolder(WITH_ENV);
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli(NO_TARGET);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain(NO_RECORD(WS));
   expect(posted).toEqual([]);
-  expect(hits.filter((hit) => hit.startsWith('POST') || hit.includes('/secrets'))).toEqual([]);
+  expect(hits).toEqual([`GET /v1/workspaces/${WS}`, `GET /v1/workspaces/${WS}/config/versions`]);
+  expect(git('rev-parse', '--verify', 'HEAD').code).not.toBe(0);
+});
+
+test('the target in a git checkout: with the record of the pull, ship saves there and pushes no git', async () => {
+  linkedCheckout();
+  pulledFolder();
+  recordPull();
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli([...NO_TARGET, '--no-env']);
+  expect(r.code, r.all).toBe(0);
+  expect(posted).toHaveLength(1);
+  expect(remoteMain().exitCode).not.toBe(0);
 });
 
 test("the target: --workspace equal to the folder's workspace saves; the host default does not override it", async () => {

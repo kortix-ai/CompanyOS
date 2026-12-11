@@ -79,7 +79,7 @@ export function SpaceMemoryPane({
     return (
       <div aria-busy className="space-y-6 px-6 py-6">
         <Skeleton className="h-3 w-96 max-w-full py-0 motion-reduce:animate-none" />
-        <Skeleton className="h-28 w-full rounded-lg py-0 motion-reduce:animate-none" />
+        <Skeleton className="h-28 w-full rounded-xl py-0 motion-reduce:animate-none" />
       </div>
     );
   }
@@ -188,7 +188,7 @@ function NoteComposer({
 
   return (
     <form
-      className="bg-popover focus-within:border-ring duration-fast rounded-lg border transition-colors"
+      className="bg-popover focus-within:border-ring duration-fast rounded-xl border transition-colors"
       onSubmit={(event) => {
         event.preventDefault();
         save();

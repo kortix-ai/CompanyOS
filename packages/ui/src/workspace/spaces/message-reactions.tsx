@@ -203,7 +203,7 @@ export function ReactionPicker({
                 aria-label={t('reactWith', { emoji })}
                 onClick={() => pick(emoji)}
                 className={cn(
-                  'focus-visible:ring-ring flex size-8 items-center justify-center rounded-md text-lg leading-none outline-none focus-visible:ring-2',
+                  'focus-visible:ring-ring flex size-8 items-center justify-center rounded-lg text-lg leading-none outline-none focus-visible:ring-2',
                   'hover:bg-hover duration-fast transition-colors motion-safe:active:scale-[0.96]',
                   mine.has(emoji) && 'bg-foreground/8',
                 )}

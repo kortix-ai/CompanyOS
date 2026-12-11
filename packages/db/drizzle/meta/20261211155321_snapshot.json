@@ -1,6 +1,6 @@
 {
-  "id": "8fcde54b-b526-401e-909c-6f6a08c8289d",
-  "prevId": "cb577a83-07b7-48ea-83b6-a9c7024c0695",
+  "id": "eb08b281-9afa-40c5-8800-25d3cef8ad1d",
+  "prevId": "8404cbd0-329c-41e5-be74-16e64501f82e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -23786,6 +23786,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_oauth_refresh_tokens_user_live": {
+          "name": "idx_oauth_refresh_tokens_user_live",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"kortix\".\"oauth_refresh_tokens\".\"revoked_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -23869,6 +23885,31 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
+    },
+    "kortix.password_changes": {
+      "name": "password_changes",
+      "schema": "kortix",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
     },
     "kortix.permission_push_claims": {
       "name": "permission_push_claims",

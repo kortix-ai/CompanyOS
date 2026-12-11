@@ -393,7 +393,7 @@ function TemplateShortcuts({ onPick }: { onPick: (templateId: string) => void })
       <h2 id="bot-template-shortcuts" className="text-muted-foreground px-3 text-xs font-medium">
         {t('home.templates')}
       </h2>
-      <ul className="divide-border border-border bg-background divide-y overflow-hidden rounded-md border">
+      <ul className="divide-border border-border bg-background divide-y overflow-hidden rounded-lg border">
         {templates.map((template) => {
           const TemplateIcon = template.icon;
           return (

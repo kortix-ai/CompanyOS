@@ -219,7 +219,7 @@ function VersionRow({
       // The id stays one hover away, and search still finds it.
       title={title === branch.name ? undefined : branch.name}
       className={cn(
-        'border-border bg-popover hover:bg-foreground/4 flex w-full cursor-pointer items-start gap-2.5 rounded-md px-3 py-2 text-left',
+        'border-border bg-popover hover:bg-foreground/4 flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-3 py-2 text-left',
         isActive && 'bg-primary/5',
       )}
     >

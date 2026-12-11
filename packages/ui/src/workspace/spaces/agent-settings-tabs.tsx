@@ -289,7 +289,7 @@ function AgentChatApps({ projectId, name }: { projectId: string; name: string })
               const on = grant === 'all' || grant.includes(connector.slug);
               return (
                 <li key={connector.slug}>
-                  <label className="hover:bg-hover flex min-h-10 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 has-disabled:cursor-default has-disabled:hover:bg-transparent">
+                  <label className="hover:bg-hover flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 has-disabled:cursor-default has-disabled:hover:bg-transparent">
                     <ConnectorLogo source={installedConnectorLogoSource(connector)} size="sm" />
                     <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
                     <Switch

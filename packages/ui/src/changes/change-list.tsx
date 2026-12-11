@@ -346,7 +346,7 @@ export function ChangeList({
   return (
     <ul
       className={cn(
-        'bg-popover divide-border divide-y overflow-hidden rounded-md border',
+        'bg-popover divide-border divide-y overflow-hidden rounded-lg border',
         className,
       )}
     >

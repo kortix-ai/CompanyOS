@@ -144,7 +144,7 @@ export function ConnectorPolicySetBar({
   });
 
   if (!canWrite) return null;
-  if (setsQuery.isPending) return <Skeleton className="h-8 w-56 rounded-md" />;
+  if (setsQuery.isPending) return <Skeleton className="h-8 w-56 rounded-lg" />;
   if (setsQuery.isError) {
     return (
       <ErrorState

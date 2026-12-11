@@ -89,7 +89,7 @@ function useCollapsedGroups(
 }
 
 const ROW =
-  'focus-visible:ring-ring flex h-8 w-full shrink-0 items-center gap-2 rounded-md px-2 text-left text-sm outline-none focus-visible:ring-2';
+  'focus-visible:ring-ring flex h-8 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left text-sm outline-none focus-visible:ring-2';
 
 /**
  * The Memory tab's middle column: "5 pages" with a search button (it turns
@@ -248,7 +248,7 @@ export function MemoryPageList({
 
 /**
  * One type's pages under a ghost header row: the muted label on the page
- * titles' text edge (same `h-8 px-2 rounded-md` box as the rows), the caret
+ * titles' text edge (same `h-8 px-2 rounded-lg` box as the rows), the caret
  * at the far right, pointing down while open. Hover fills it with
  * `bg-secondary`. Height and opacity fold in 200ms ease-out; with reduced
  * motion the height snaps and only the fade stays.
@@ -301,7 +301,7 @@ export function CompanyMemoryLink({ projectId }: { projectId: string }) {
     <UiLink
       href={href}
       title={t('companyLinkHint')}
-      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-3 shrink-0 truncate rounded-md px-2 text-xs tabular-nums outline-none transition-colors duration-fast focus-visible:ring-2"
+      className="text-muted-foreground hover:text-foreground focus-visible:ring-ring mt-3 shrink-0 truncate rounded-lg px-2 text-xs tabular-nums outline-none transition-colors duration-fast focus-visible:ring-2"
     >
       {t('companyLink', { count: company.data.length })}
     </UiLink>
@@ -359,7 +359,7 @@ function SearchResults({
               aria-current={hit.page_id === selectedId ? 'page' : undefined}
               onClick={() => onSelect(hit.page_id)}
               className={cn(
-                'focus-visible:ring-ring flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-2',
+                'focus-visible:ring-ring flex w-full flex-col gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-2',
                 hit.page_id === selectedId ? 'bg-active' : 'hover:bg-hover',
               )}
             >

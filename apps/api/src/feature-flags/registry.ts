@@ -728,8 +728,8 @@ const FLAGS: readonly FeatureFlagDef[] = [
     enforcementNote:
       'API: every /bots, /bot-runs, /bot-tasks and /needs-you route answers 403 feature_disabled while off. A Bot is a primary agent in kortix.yaml; ' +
       'tables agent_profiles, agent_chats, agent_chat_runs (migration 20261210094330822_agent_bots.sql) hold its owner, switches, per-person chat and runs; ' +
-      'agent_chat_tasks (migration 20261211142041000_agent_chat_tasks.sql) holds the tasks a person sees, opens and closes; ' +
-      'agent_chat_messages (migration 20261211142042000_agent_chat_messages.sql) holds the stored DM of each chat. ' +
+      'agent_chat_tasks (migration 20261211155320000_agent_chat_tasks.sql) holds the tasks a person sees, opens and closes; ' +
+      'agent_chat_messages (migration 20261211155321000_agent_chat_messages.sql) holds the stored DM of each chat. ' +
       'Turning it off hides the Bots surfaces and the /Agents/<slug> Drive mount; a stored per-Bot capability list stays enforced. No data is lost.',
   },
   {

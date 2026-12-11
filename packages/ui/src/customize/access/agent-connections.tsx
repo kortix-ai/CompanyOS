@@ -114,13 +114,13 @@ export function AgentConnections({
       {data.isLoading ? (
         <div className="space-y-2">
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-14 rounded-lg" />
+            <Skeleton key={i} className="h-14 rounded-xl" />
           ))}
         </div>
       ) : data.error ? (
         <ErrorState title={t('loadFailed')} />
       ) : (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-xl border">
           {data.given.map((row) => (
             <GivenRow
               key={row.key}
@@ -359,7 +359,7 @@ function AddConnectionDialog({
           </div>
 
           {accounts.length > 0 ? (
-            <ul className="divide-y rounded-lg border" data-testid="available-accounts">
+            <ul className="divide-y rounded-xl border" data-testid="available-accounts">
               {accounts.map((row) => (
                 <li key={row.key} className="flex items-center gap-3 px-4 py-3">
                   <ConnectorLogo source={logoOf(row.slug)} size="md" />
@@ -389,7 +389,7 @@ function AddConnectionDialog({
                   key={connector.slug}
                   type="button"
                   onClick={() => onConnect(connector)}
-                  className="hover:bg-muted/50 flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors"
+                  className="hover:bg-muted/50 flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors"
                 >
                   <ConnectorLogo source={logoOf(connector.slug)} size="sm" />
                   <span className="truncate text-sm">{connector.name ?? connector.slug}</span>
@@ -398,7 +398,7 @@ function AddConnectionDialog({
               <button
                 type="button"
                 onClick={onBrowse}
-                className="hover:bg-muted/50 text-muted-foreground flex items-center gap-3 rounded-lg border border-dashed px-3 py-2.5 text-left text-sm transition-colors"
+                className="hover:bg-muted/50 text-muted-foreground flex items-center gap-3 rounded-xl border border-dashed px-3 py-2.5 text-left text-sm transition-colors"
                 data-testid="browse-apps"
               >
                 <PlusIcon className="size-4 shrink-0" />
@@ -623,9 +623,9 @@ export function ConnectorAgents({ projectId, slug, canEdit }: { projectId: strin
       </header>
       {data.isLoading ? (
         <div className="space-y-2">
-          <Skeleton className="h-5 w-48 rounded-md" />
+          <Skeleton className="h-5 w-48 rounded-lg" />
           {[0, 1].map((i) => (
-            <Skeleton key={i} className="h-14 rounded-lg" />
+            <Skeleton key={i} className="h-14 rounded-xl" />
           ))}
         </div>
       ) : data.error ? (
@@ -634,7 +634,7 @@ export function ConnectorAgents({ projectId, slug, canEdit }: { projectId: strin
         data.given.length === 0 ? (
           <EmptyState title={t('noAgentsTitle', { connector: connectorName })} description={t('noAgentsDescription')} />
         ) : (
-          <ul className="divide-y rounded-lg border">{data.given.map((row) => agentRow(row, false))}</ul>
+          <ul className="divide-y rounded-xl border">{data.given.map((row) => agentRow(row, false))}</ul>
         )
       ) : data.accounts.length === 0 ? (
         <EmptyState size="sm" title={tSharing('noAccountsTitle')} description={tSharing('noAccountsDescription', { connector: connectorName })} />
@@ -666,7 +666,7 @@ export function ConnectorAgents({ projectId, slug, canEdit }: { projectId: strin
                     </Button>
                   ) : null}
                 </div>
-                <ul className="divide-y rounded-lg border">
+                <ul className="divide-y rounded-xl border">
                   <PeopleRow account={account} canChange={share.canChange(account)} onChange={() => setSharing(account)} />
                   {rows.map((row) => agentRow(row, true))}
                   {rows.length === 0 ? (
@@ -808,7 +808,7 @@ function GiveList({
 }) {
   if (rows.length === 0) return <p className="text-muted-foreground text-sm">{empty}</p>;
   return (
-    <ul className="divide-y rounded-lg border" data-testid="agents-to-give">
+    <ul className="divide-y rounded-xl border" data-testid="agents-to-give">
       {rows.map((row) => (
         <li key={row.key} className="flex items-center gap-3 px-4 py-3">
           <LeadSlot>

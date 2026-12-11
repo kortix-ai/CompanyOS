@@ -511,7 +511,7 @@ export function ExperimentalTabView({
         ) : null}
 
         {isLoading ? (
-          <Skeleton className="h-40 rounded-md" />
+          <Skeleton className="h-40 rounded-lg" />
         ) : isError ? (
           <ErrorState
             size="sm"

@@ -72,7 +72,7 @@ export function AccessRow({
   muted?: boolean;
 }) {
   return (
-    <li className="bg-popover flex items-center gap-2.5 rounded-md border px-3 py-2">
+    <li className="bg-popover flex items-center gap-2.5 rounded-lg border px-3 py-2">
       {avatar}
       <span className="min-w-0 flex-1">
         <span className={cn('block truncate text-sm font-medium', muted ? 'text-muted-foreground' : 'text-foreground')}>

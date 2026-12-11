@@ -107,7 +107,7 @@ function GoalRail({ projectId, goal, onShare }: { projectId: string; goal: Proje
             <button
               type="button"
               onClick={onShare}
-              className="hover:bg-hover text-foreground focus-visible:ring-ring -mx-2 flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-left outline-none focus-visible:ring-2"
+              className="hover:bg-hover text-foreground focus-visible:ring-ring -mx-2 flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 text-left outline-none focus-visible:ring-2"
               aria-haspopup="dialog"
               aria-label={t('shareVisibility', { scope: t(`scope.${goal.scope}`) })}
               data-testid="goal-visibility"
@@ -131,7 +131,7 @@ function GoalRail({ projectId, goal, onShare }: { projectId: string; goal: Proje
               <li key={`${s.role}:${s.id}`}>
                 <Link
                   href={uiRoutes().session(projectId, s.id)}
-                  className="hover:bg-hover focus-visible:ring-ring -mx-2 flex h-8 min-w-0 items-center gap-2 rounded-md px-2 outline-none focus-visible:ring-2"
+                  className="hover:bg-hover focus-visible:ring-ring -mx-2 flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 outline-none focus-visible:ring-2"
                 >
                   <ChatCircleIcon className="text-muted-foreground size-4 shrink-0" aria-hidden />
                   <span className="text-foreground min-w-0 truncate">
@@ -148,7 +148,7 @@ function GoalRail({ projectId, goal, onShare }: { projectId: string; goal: Proje
       {folderHref ? (
         <div className="flex flex-col gap-1">
           <SectionTitle>{t('filesLabel')}</SectionTitle>
-          <Link href={folderHref} className="hover:bg-hover text-foreground focus-visible:ring-ring -mx-2 flex h-8 items-center gap-2 rounded-md px-2 text-sm outline-none focus-visible:ring-2">
+          <Link href={folderHref} className="hover:bg-hover text-foreground focus-visible:ring-ring -mx-2 flex h-8 items-center gap-2 rounded-lg px-2 text-sm outline-none focus-visible:ring-2">
             <FolderOpenIcon className="text-muted-foreground size-4 shrink-0" aria-hidden />
             {t('openFolder')}
           </Link>

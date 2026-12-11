@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Seitenleiste anpassen",
+    "customizeSidebarDescription": "Ziehe Elemente zwischen den beiden Gruppen.",
+    "resetSidebar": "Auf Standard zurücksetzen",
+    "reorderItem": "{name} verschieben",
+    "reorderHint": "Zum Neuordnen ziehen. Oder die Pfeiltasten nach oben und unten drücken; über „Mehr“ hinaus blendet das Element in der Seitenleiste aus.",
+    "reorderAnnouncement": "{name}: {group}, Position {position} von {total}",
+    "more": "Mehr",
+    "inSidebar": "Seitenleiste",
+    "underMore": "Mehr",
+    "sidebarEmpty": "Ziehe ein Element hierher, um es in der Seitenleiste anzuzeigen.",
+    "moreEmpty": "Ziehe ein Element hierher, um es unter Mehr zu verschieben.",
+    "moreCaption": "Elemente unter Mehr öffnen sich über das Menü Mehr unter der Navigation.",
     "goals": "Ziele",
     "evals": "Evals",
     "referAndEarn": "Empfehlen",
@@ -3342,7 +3354,7 @@
       "oneMoment": "Einen Moment …",
       "useDifferentEmail": "Andere E-Mail-Adresse verwenden",
       "usePasswordInstead": "Passwort verwenden",
-      "emailLinkInstead": "Code per E-Mail senden",
+      "emailLinkInstead": "Link per E-Mail senden",
       "forgotPassword": "Passwort vergessen?",
       "automaticAccount": "Melde dich an oder erstelle ein Konto.",
       "sso": {
@@ -3356,10 +3368,10 @@
       },
       "link": {
         "title": "E-Mail prüfen",
-        "description": "Gib den Code ein, der an <address>{email}</address> gesendet wurde.",
+        "description": "Öffne den Link, den wir an <address>{email}</address> gesendet haben.",
         "confirmDescription": "Bestätige die E-Mail, die wir an <address>{email}</address> gesendet haben.",
-        "unknownDescription": "Gib den Code ein, der an <address>{email}</address> gesendet wurde.",
-        "closedDescription": "Wenn <address>{email}</address> ein Konto hat, ist ein Code unterwegs.",
+        "unknownDescription": "Öffne den Link, den wir an <address>{email}</address> gesendet haben.",
+        "closedDescription": "Wenn <address>{email}</address> ein Konto hat, ist ein Anmeldelink unterwegs.",
         "resendIn": "Erneut senden in {seconds} s",
         "resend": "Erneut senden"
       },
@@ -3385,8 +3397,7 @@
         "ssoRequired": "Deine Organisation verlangt Single Sign-on. Fahre stattdessen mit SSO fort.",
         "incorrectPassword": "Falsches Passwort.",
         "existingAccountWrongPassword": "Diese E-Mail hat bereits ein Konto. Gib das Passwort ein.",
-        "confirmAccount": "Prüfe deine E-Mail, um dein Konto zu bestätigen",
-        "invalidCode": "Ungültiger oder abgelaufener Code"
+        "confirmAccount": "Prüfe deine E-Mail, um dein Konto zu bestätigen"
       },
       "or": "oder"
     },
@@ -3412,7 +3423,7 @@
       },
       "success": {
         "title": "Passwort aktualisiert",
-        "description": "Sie können sich jetzt mit Ihrem neuen Passwort anmelden.",
+        "description": "Sie können sich jetzt mit Ihrem neuen Passwort anmelden. Ihre anderen Geräte, CLI-Anmeldungen und verbundenen Apps wurden abgemeldet.",
         "signIn": "Zur Anmeldung"
       },
       "form": {
@@ -3449,6 +3460,12 @@
       "description": "Klicke auf Weiter, um fortzufahren. Dieser Schritt verhindert, dass E-Mail-Sicherheitsscanner deinen Link vor dir verwenden.",
       "continue": "Weiter",
       "continuing": "Wird fortgesetzt…",
+      "desktop": {
+        "title": "In der Kortix-App fortfahren",
+        "description": "Du hast diesen Link in der Kortix-Desktop-App angefordert. Öffne die App, um dort fortzufahren.",
+        "open": "Kortix-App öffnen",
+        "inBrowser": "In diesem Browser fortfahren"
+      },
       "invalid": {
         "title": "Dieser Link ist unvollständig",
         "description": "Fordere auf der Anmeldeseite eine neue E-Mail an."
@@ -23404,6 +23421,7 @@
     "disconnected": "Browser getrennt",
     "disconnectFailed": "Der Browser konnte nicht getrennt werden. Versuche es erneut.",
     "updateFailed": "Die Änderung konnte nicht gespeichert werden. Versuche es erneut.",
+    "updateRequired": "Kortix in Chrome ist in diesem Browser veraltet. Agenten können ihn erst nach dem Update nutzen. Chrome aktualisiert die Erweiterung innerhalb weniger Stunden. Für ein sofortiges Update öffne chrome://extensions, aktiviere den Entwicklermodus und klicke auf Aktualisieren.",
     "loadFailed": "Deine Browser konnten nicht geladen werden.",
     "retry": "Erneut versuchen",
     "access": {
@@ -29572,6 +29590,8 @@
       "loadFailed": "Agenten konnten nicht geladen werden",
       "archived": "Archiviert",
       "allBots": "Alle Agenten",
+      "showBots": "Agenten anzeigen",
+      "hideBots": "Agenten ausblenden",
       "showArchived": "Archivierte anzeigen"
     },
     "home": {

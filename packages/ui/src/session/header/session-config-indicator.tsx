@@ -147,7 +147,7 @@ export function SessionConfigIndicator({
       <PopoverContent align="end" sideOffset={8} className="w-[320px] overflow-hidden p-0">
         <div className="border-border border-b px-4 pt-4 pb-3">
           <div className="flex items-center gap-2.5">
-            <span className="bg-kortix-orange/10 text-kortix-orange flex size-8 shrink-0 items-center justify-center rounded-md">
+            <span className="bg-kortix-orange/10 text-kortix-orange flex size-8 shrink-0 items-center justify-center rounded-lg">
               <ArrowsClockwiseIcon className="size-4" />
             </span>
             <div className="min-w-0">
@@ -257,7 +257,7 @@ function SessionConfigFallbackChip({
           data-testid="session-config-fallback-chip"
           className={cn(
             genuiBadgeClass('warning'),
-            'h-7 max-w-56 gap-1.5 rounded-sm px-2 py-0 transition-transform active:scale-[0.96]',
+            'h-7 max-w-56 gap-1.5 rounded-md px-2 py-0 transition-transform active:scale-[0.96]',
           )}
         >
           <WarningCircleIcon weight="fill" className="text-kortix-orange size-3.5 shrink-0" />
@@ -338,7 +338,7 @@ function SessionConfigFallbackChip({
               label={tI18nComplete.raw('texte21f935f11d7')}
             />
           </div>
-          <pre className="border-border text-foreground max-h-40 overflow-auto rounded-md border px-3 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
+          <pre className="border-border text-foreground max-h-40 overflow-auto rounded-lg border px-3 py-2 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap">
             {notice.reason}
           </pre>
           {host ? (

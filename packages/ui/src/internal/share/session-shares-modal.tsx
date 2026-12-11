@@ -81,13 +81,13 @@ function ShareRow({
   return (
     <li
       className={cn(
-        'group bg-popover flex items-center gap-3 rounded-md border px-4 py-2.5 transition-colors',
+        'group bg-popover flex items-center gap-3 rounded-lg border px-4 py-2.5 transition-colors',
         !live && 'opacity-60',
       )}
     >
       <span
         className={cn(
-          'flex size-9 shrink-0 items-center justify-center rounded-sm',
+          'flex size-9 shrink-0 items-center justify-center rounded-md',
           live ? 'bg-kortix-green/15' : 'bg-muted',
         )}
       >

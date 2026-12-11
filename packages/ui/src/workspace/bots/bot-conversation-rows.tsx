@@ -34,6 +34,7 @@ import { shownResultDetail, shownResultGlyph, shownResults, type BotMediaItem } 
 import { BotMessageActions } from './bot-message-actions';
 import { rowTime, shortAge } from './tasks/task-model';
 import { TaskStatusGlyph, useTaskStatusWord } from './tasks/task-status';
+import { BotFileCard } from './bot-result-card';
 
 /**
  * The rows of a Bot chat, drawn: time lines, the Bot's runs and other
@@ -274,14 +275,14 @@ function BotItem({
     if (results.length > 0)
       return (
         <div className={cn('flex w-full flex-col gap-1', BUBBLE_WIDTH)}>
-          <div className={cn('w-full rounded-xl *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', entering && ENTER)}>
+          <div className={cn('w-full rounded-2xl *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', entering && ENTER)}>
             <ResultCards calls={viewer} runtimeSessionId={runtimeSessionId} />
           </div>
           <ResultItems items={results} shape={shape} entering={entering} />
         </div>
       );
     return (
-      // The card takes its run's corners like a bubble (joins tight, outer corners round), not its own `rounded-lg`.
+      // The card takes its run's corners like a bubble (joins tight, outer corners round), not its own `rounded-xl`.
       <div className={cn('w-full *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', shape, BUBBLE_WIDTH, entering && ENTER)}>
         <ResultCards calls={item.calls} runtimeSessionId={runtimeSessionId} />
       </div>
@@ -319,7 +320,14 @@ function BotItem({
         </div>
       </Bubble>
       {item.streaming ? null : (
-        <BotMessageActions text={item.text} reply remind onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} />
+        <BotMessageActions
+          text={item.text}
+          reply
+          remind
+          onReply={onReply ? () => onReply(item) : undefined}
+          time={<FullTime at={item.at} />}
+          at={item.at}
+        />
       )}
     </div>
   );
@@ -435,7 +443,7 @@ function PersonItem({
   const own = align === 'end';
   // The bubble's inner edge: `ml-0` on the right (own), `mr-0` on the left (someone else's).
   const edge = own ? 'ml-0' : 'mr-0';
-  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} />;
+  const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} at={item.at} side={own ? 'end' : 'start'} />;
   const bubble = quote || text;
   return (
     <div className={cn('group/message flex w-full items-center gap-1', own && 'justify-end', entering && ENTER)}>
@@ -484,10 +492,10 @@ function PersonBubble({
     <Bubble align={align} className={cn(edge, 'flex flex-col gap-0.5 p-1 pb-1.5', shape, width)}>
       <blockquote
         className={cn(
-          'bg-background min-w-0 rounded-b-sm px-2 py-1',
+          'bg-background min-w-0 rounded-b-md px-2 py-1',
           // Concentric with the bubble: its top radius minus the p-1 inset (xl 14px → lg 10px,
           // a run's 6px join → xs 2px).
-          shape.includes('rounded-t-sm') || shape === 'rounded-sm' ? 'rounded-t-xs' : 'rounded-t-lg',
+          shape.includes('rounded-t-md') || shape === 'rounded-md' ? 'rounded-t-xs' : 'rounded-t-xl',
         )}
       >
         <p className="text-muted-foreground truncate text-xs leading-5">{quote.replace(/\s+/g, ' ')}</p>
@@ -498,54 +506,46 @@ function PersonBubble({
 }
 
 /**
- * What the Bot made, as a short card per file or link: the type's icon, the
- * title, its kind and file name, and Preview, which opens the file in the
- * panel on the right (a link opens in a new tab). The whole row opens it too.
- * The card takes its run's corners like a bubble.
+ * What the Bot made. A file is a card with its first page (`BotFileCard`), in a
+ * grid of equal tiles; the card opens it in the panel on the right. A link is
+ * a short row (its icon, title, host, Open) that opens in a new tab.
  */
 function ResultItems({ items, shape, entering }: { items: BotMediaItem[]; shape: string; entering: boolean }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const preview = (path: string) => useFilePreviewStore.getState().openPreview(path);
+  const files = items.filter((item): item is Extract<BotMediaItem, { kind: 'file' }> => item.kind === 'file');
+  const links = items.filter((item): item is Extract<BotMediaItem, { kind: 'link' }> => item.kind === 'link');
   return (
-    <div className={cn('bg-background divide-y overflow-hidden border', shape, BUBBLE_WIDTH, 'w-full', entering && ENTER)}>
-      {items.map((result) => {
-        const open = result.kind === 'file' ? () => preview(result.path) : undefined;
-        return (
-          <Item
-            key={result.key}
-            size="sm"
-            className={cn('rounded-none border-0 px-3 py-2.5', open && 'hover:bg-hover cursor-pointer')}
-            onClick={open}
-          >
-            <ItemMedia variant="icon" className="text-muted-foreground rounded-md">
-              {shownResultGlyph(result)}
-            </ItemMedia>
-            <ItemContent className="min-w-0 gap-0.5">
-              <ItemTitle className="text-foreground block w-full truncate font-normal">{result.name}</ItemTitle>
-              <ItemDescription className="truncate text-xs">{shownResultDetail(result)}</ItemDescription>
-            </ItemContent>
-            <ItemActions>
-              {result.kind === 'file' ? (
-                <Button
-                  variant="outline"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    preview(result.path);
-                  }}
-                >
-                  {t.raw('text324b134f57c7')}
-                </Button>
-              ) : (
+    <div className={cn('flex flex-col gap-2', BUBBLE_WIDTH, 'w-full', entering && ENTER)}>
+      {files.length > 0 ? (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {files.map((result) => (
+            <BotFileCard key={result.key} result={result} onOpen={preview} />
+          ))}
+        </div>
+      ) : null}
+      {links.length > 0 ? (
+        <div className={cn('bg-background divide-y overflow-hidden border', files.length > 0 ? 'rounded-2xl' : shape)}>
+          {links.map((result) => (
+            <Item key={result.key} size="sm" className="rounded-none border-0 px-3 py-2.5">
+              <ItemMedia variant="icon" className="text-muted-foreground rounded-lg">
+                {shownResultGlyph(result)}
+              </ItemMedia>
+              <ItemContent className="min-w-0 gap-0.5">
+                <ItemTitle className="text-foreground block w-full truncate font-normal">{result.name}</ItemTitle>
+                <ItemDescription className="truncate text-xs">{shownResultDetail(result)}</ItemDescription>
+              </ItemContent>
+              <ItemActions>
                 <Button variant="outline" asChild>
                   <a href={result.url} target="_blank" rel="noopener noreferrer">
                     {t.raw('texted077f3d8125')}
                   </a>
                 </Button>
-              )}
-            </ItemActions>
-          </Item>
-        );
-      })}
+              </ItemActions>
+            </Item>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

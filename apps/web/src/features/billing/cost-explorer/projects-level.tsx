@@ -390,7 +390,7 @@ export function ProjectsLevelContent({
     tableSlot = (
       <div className="space-y-2" aria-label={tI18nComplete.raw('texta5986e5e04f8')}>
         {Array.from({ length: 5 }, (_, index) => (
-          <Skeleton key={index} className="h-12 w-full rounded-md" />
+          <Skeleton key={index} className="h-12 w-full rounded-lg" />
         ))}
       </div>
     );

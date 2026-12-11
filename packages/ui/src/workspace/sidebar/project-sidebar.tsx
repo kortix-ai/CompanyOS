@@ -28,6 +28,7 @@ import { NewAgentModalProvider } from './new-agent-modal-provider';
 import { ProjectBotNavItems, ProjectNavItems } from './project-nav-items';
 import { ProjectBotsNavItem } from './footer/project-bots-nav';
 import { botIdForAgentChat, chatSidebarLayout } from '../bots/bot-nav-model';
+import { CustomizeSidebarModal } from './customize-sidebar-modal';
 import { ProjectSessionList } from './project-session-list';
 import { ProjectSpacesNav } from './project-spaces-nav';
 import { SIDEBAR_PEEK_CLOSE_DELAY_MS, SIDEBAR_PEEK_OPEN_DELAY_MS } from '../../primitives/sidebar-peek';
@@ -336,6 +337,7 @@ export function ProjectSidebar({
         sidebar mode, so opening Customize draws its rows at once instead of a
         skeleton that only the settings page could end. */}
     {settingsHost ? <WorkspaceSettingsRailPublisher projectId={projectId} host={settingsHost} /> : null}
+    <CustomizeSidebarModal projectId={projectId} />
     <Sidebar
       collapsible="offcanvas"
       variant="inset"

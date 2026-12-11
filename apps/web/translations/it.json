@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Personalizza barra laterale",
+    "customizeSidebarDescription": "Trascina gli elementi tra i due gruppi.",
+    "resetSidebar": "Ripristina predefiniti",
+    "reorderItem": "Riordina {name}",
+    "reorderHint": "Trascina per riordinare. Oppure usa i tasti freccia su e giù; superare «Altro» nasconde l'elemento dalla barra laterale.",
+    "reorderAnnouncement": "{name}: {group}, posizione {position} di {total}",
+    "more": "Altro",
+    "inSidebar": "Barra laterale",
+    "underMore": "Altro",
+    "sidebarEmpty": "Trascina qui un elemento per mostrarlo nella barra laterale.",
+    "moreEmpty": "Trascina qui un elemento per spostarlo in Altro.",
+    "moreCaption": "Gli elementi in Altro si aprono dal menu Altro, sotto la navigazione.",
     "goals": "Obiettivi",
     "evals": "Evals",
     "referAndEarn": "Invita e Guadagna",
@@ -3342,7 +3354,7 @@
       "oneMoment": "Un momento…",
       "useDifferentEmail": "Usa un'altra email",
       "usePasswordInstead": "Usa una password",
-      "emailLinkInstead": "Inviami un codice",
+      "emailLinkInstead": "Inviami un link",
       "forgotPassword": "Password dimenticata?",
       "automaticAccount": "Accedi o crea un account.",
       "sso": {
@@ -3356,10 +3368,10 @@
       },
       "link": {
         "title": "Controlla la tua email",
-        "description": "Inserisci il codice inviato a <address>{email}</address>.",
+        "description": "Apri il link inviato a <address>{email}</address>.",
         "confirmDescription": "Conferma l’email inviata a <address>{email}</address> per continuare.",
-        "unknownDescription": "Inserisci il codice inviato a <address>{email}</address>.",
-        "closedDescription": "Se <address>{email}</address> ha un account, il codice è in arrivo.",
+        "unknownDescription": "Apri il link inviato a <address>{email}</address>.",
+        "closedDescription": "Se <address>{email}</address> ha un account, il link di accesso è in arrivo.",
         "resendIn": "Invia di nuovo tra {seconds} s",
         "resend": "Invia di nuovo"
       },
@@ -3385,8 +3397,7 @@
         "ssoRequired": "La tua organizzazione richiede il single sign-on. Continua invece con SSO.",
         "incorrectPassword": "Password errata.",
         "existingAccountWrongPassword": "Questa email ha già un account. Inserisci la password.",
-        "confirmAccount": "Controlla la tua email per confermare l'account",
-        "invalidCode": "Codice non valido o scaduto"
+        "confirmAccount": "Controlla la tua email per confermare l'account"
       },
       "or": "oppure"
     },
@@ -3412,7 +3423,7 @@
       },
       "success": {
         "title": "Password aggiornata",
-        "description": "Ora puoi accedere con la tua nuova password.",
+        "description": "Ora puoi accedere con la tua nuova password. I tuoi altri dispositivi, gli accessi alla CLI e le app collegate sono stati disconnessi.",
         "signIn": "Vai all'accesso"
       },
       "form": {
@@ -3449,6 +3460,12 @@
       "description": "Continua per completare. Questo passaggio impedisce agli scanner di sicurezza email di usare il tuo link prima di te.",
       "continue": "Continua",
       "continuing": "Continuazione…",
+      "desktop": {
+        "title": "Continua nell’app Kortix",
+        "description": "Hai richiesto questo link nell’app desktop di Kortix. Apri l’app per completare lì.",
+        "open": "Apri l’app Kortix",
+        "inBrowser": "Continua in questo browser"
+      },
       "invalid": {
         "title": "Questo link è incompleto",
         "description": "Richiedi una nuova email dalla pagina di accesso."
@@ -23404,6 +23421,7 @@
     "disconnected": "Browser disconnesso",
     "disconnectFailed": "Impossibile disconnettere il browser. Riprova.",
     "updateFailed": "Impossibile salvare la modifica. Riprova.",
+    "updateRequired": "Kortix in Chrome non è aggiornato in questo browser. Gli agenti non possono usarlo finché non si aggiorna. Chrome lo aggiorna entro poche ore. Per aggiornarlo ora, apri chrome://extensions, attiva la modalità sviluppatore e fai clic su Aggiorna.",
     "loadFailed": "Impossibile caricare i tuoi browser.",
     "retry": "Riprova",
     "access": {
@@ -29572,6 +29590,8 @@
       "loadFailed": "Impossibile caricare gli agenti",
       "archived": "Archiviati",
       "allBots": "Tutti gli agenti",
+      "showBots": "Mostra agenti",
+      "hideBots": "Nascondi agenti",
       "showArchived": "Mostra archiviati"
     },
     "home": {

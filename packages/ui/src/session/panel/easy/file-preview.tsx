@@ -496,7 +496,7 @@ export function FilePreview({
             <img
               src={`data:${data.mimeType};base64,${data.content}`}
               alt={name}
-              className="max-w-full rounded-md"
+              className="max-w-full rounded-lg"
               onLoad={(e) => {
                 // The same measurement the rich renderers publish through
                 // <PreviewFitProvider>, minus the context — here the <img> IS

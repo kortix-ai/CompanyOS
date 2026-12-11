@@ -110,7 +110,7 @@ export function SessionChangesIndicator({ sessionId }: { sessionId: string }) {
             one baseline grid: `items-center` on a size-9 tile against a
             two-line block centres both against each other. */}
         <div className="border-border flex items-center gap-3 border-b px-4 py-3.5">
-          <span className="bg-kortix-yellow/10 text-kortix-yellow flex size-9 shrink-0 items-center justify-center rounded-sm">
+          <span className="bg-kortix-yellow/10 text-kortix-yellow flex size-9 shrink-0 items-center justify-center rounded-md">
             <FilesIcon className="size-5" weight="fill" />
           </span>
           <div className="min-w-0 flex-1">
@@ -145,7 +145,7 @@ export function SessionChangesIndicator({ sessionId }: { sessionId: string }) {
                 <li
                   key={file.file}
                   title={file.file}
-                  className="flex items-center gap-2 rounded-md px-2 py-1 text-xs"
+                  className="flex items-center gap-2 rounded-lg px-2 py-1 text-xs"
                 >
                   <span
                     className={cn('size-1.5 shrink-0 rounded-full', STATUS_DOT[meta.tone])}

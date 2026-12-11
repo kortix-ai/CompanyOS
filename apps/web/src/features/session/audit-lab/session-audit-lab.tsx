@@ -342,7 +342,7 @@ export function SessionAuditLab({ projectId, sessionId }: { projectId: string; s
       role="dialog"
       aria-label="Session audit lab"
       style={LAB_LAYER}
-      className="bg-popover text-popover-foreground border-border fixed right-4 bottom-4 flex max-h-[80dvh] w-80 flex-col gap-3 overflow-y-auto rounded-lg border p-3 text-sm shadow-lg"
+      className="bg-popover text-popover-foreground border-border fixed right-4 bottom-4 flex max-h-[80dvh] w-80 flex-col gap-3 overflow-y-auto rounded-xl border p-3 text-sm shadow-lg"
     >
       <div className="flex items-center justify-between">
         <span className="font-medium">Audit lab</span>

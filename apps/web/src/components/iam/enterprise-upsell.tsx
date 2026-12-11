@@ -119,7 +119,7 @@ export function EnterpriseUpsell({ feature, accountId }: EnterpriseUpsellProps) 
   const sales = useTalkToSales(accountId);
 
   return (
-    <section className="bg-popover rounded-md border">
+    <section className="bg-popover rounded-lg border">
       <div className="space-y-3 px-4 py-4">
         <div className="space-y-1.5">
           <EnterpriseBadge />

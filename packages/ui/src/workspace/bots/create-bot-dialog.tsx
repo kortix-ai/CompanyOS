@@ -456,7 +456,7 @@ function TemplatePicker({
                 aria-selected={active}
                 className={cn(
                   // No transition: the arrow keys move this fill, and keyboard moves never animate.
-                  'flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2',
+                  'flex h-9 cursor-pointer items-center gap-2.5 rounded-lg px-2',
                   active ? 'bg-active' : 'hover:bg-hover',
                 )}
                 // Pointer movement, not enter: a list that scrolls under a still pointer keeps the keyboard's row.
@@ -520,7 +520,7 @@ const SCRATCH_COMPOSITION = [
 function TemplatePreview({ template }: { template: BotTemplate | null }) {
   const t = useTranslations('botPage.create');
   return (
-    <aside className="bg-muted hidden w-5/12 shrink-0 flex-col items-center justify-center gap-6 rounded-md px-8 py-10 text-center lg:flex">
+    <aside className="bg-muted hidden w-5/12 shrink-0 flex-col items-center justify-center gap-6 rounded-lg px-8 py-10 text-center lg:flex">
       {template ? (
         <PixelMarkTile slug={botTemplateMarkSlug(template)} size={56} tile={104} />
       ) : (

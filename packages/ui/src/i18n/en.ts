@@ -1156,6 +1156,18 @@ const catalog = {
     }
   },
   "sidebar": {
+    "customizeSidebar": "Customize sidebar",
+    "customizeSidebarDescription": "Drag rows between the two groups.",
+    "resetSidebar": "Reset to default",
+    "reorderItem": "Reorder {name}",
+    "reorderHint": "Drag to reorder. Or press the up and down arrow keys; moving past More hides the row from the sidebar.",
+    "reorderAnnouncement": "{name}: {group}, position {position} of {total}",
+    "more": "More",
+    "inSidebar": "Sidebar",
+    "underMore": "More",
+    "sidebarEmpty": "Drag a row here to show it in the sidebar.",
+    "moreEmpty": "Drag a row here to move it under More.",
+    "moreCaption": "Rows under More open from the More menu, below the nav.",
     "goals": "Goals",
     "evals": "Evals",
     "referAndEarn": "Refer & Earn",
@@ -2086,7 +2098,7 @@ const catalog = {
       "oneMoment": "One moment…",
       "useDifferentEmail": "Use a different email",
       "usePasswordInstead": "Use a password",
-      "emailLinkInstead": "Email me a code",
+      "emailLinkInstead": "Email me a link",
       "forgotPassword": "Forgot password?",
       "automaticAccount": "Sign in or create an account.",
       "sso": {
@@ -2100,12 +2112,12 @@ const catalog = {
       },
       "link": {
         "title": "Check your email",
-        "description": "Enter the code sent to <address>{email}</address>.",
+        "description": "Open the link we sent to <address>{email}</address>.",
         "confirmDescription": "Confirm the email we sent to <address>{email}</address> to continue.",
-        "unknownDescription": "Enter the code sent to <address>{email}</address>.",
-        "closedDescription": "If <address>{email}</address> has an account, a code is on its way.",
+        "unknownDescription": "Open the link we sent to <address>{email}</address>.",
+        "closedDescription": "If <address>{email}</address> has an account, a sign-in link is on its way.",
         "resendIn": "Resend in {seconds}s",
-        "resend": "Resend code"
+        "resend": "Resend link"
       },
       "credentials": {
         "signin": {
@@ -2129,8 +2141,7 @@ const catalog = {
         "ssoRequired": "Your organization requires single sign-on. Continue with SSO instead.",
         "incorrectPassword": "Incorrect password.",
         "existingAccountWrongPassword": "This email already has an account. Enter its password.",
-        "confirmAccount": "Check your email to confirm your account",
-        "invalidCode": "Invalid or expired code"
+        "confirmAccount": "Check your email to confirm your account"
       },
       "or": "or"
     },
@@ -2156,7 +2167,7 @@ const catalog = {
       },
       "success": {
         "title": "Password updated",
-        "description": "You can now sign in with your new password.",
+        "description": "You can now sign in with your new password. Your other devices, CLI logins and connected apps were signed out.",
         "signIn": "Go to sign in"
       },
       "form": {
@@ -2193,6 +2204,12 @@ const catalog = {
       "description": "Continue to finish. This step keeps email security scanners from using your link before you do.",
       "continue": "Continue",
       "continuing": "Continuing…",
+      "desktop": {
+        "title": "Continue in the Kortix app",
+        "description": "You asked for this link in the Kortix desktop app. Open the app to finish there.",
+        "open": "Open the Kortix app",
+        "inBrowser": "Continue in this browser"
+      },
       "invalid": {
         "title": "This link is incomplete",
         "description": "Request a new email from the sign-in page."
@@ -8135,6 +8152,7 @@ const catalog = {
     "disconnected": "Browser disconnected",
     "disconnectFailed": "Could not disconnect the browser. Try again.",
     "updateFailed": "Could not save the change. Try again.",
+    "updateRequired": "Kortix in Chrome on this browser is out of date. Agents cannot use it until it updates. Chrome updates it within a few hours. To update now, open chrome://extensions, turn on Developer mode and click Update.",
     "loadFailed": "Could not load your browsers.",
     "retry": "Try again",
     "access": {
@@ -12571,6 +12589,8 @@ const catalog = {
       "loadFailed": "Could not load agents",
       "archived": "Archived",
       "allBots": "All agents",
+      "showBots": "Show agents",
+      "hideBots": "Hide agents",
       "showArchived": "Show archived"
     },
     "home": {

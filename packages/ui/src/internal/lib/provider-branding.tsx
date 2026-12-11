@@ -231,7 +231,7 @@ function initialsFor(providerID: string, name?: string) {
 
 /** A third-party logo on a white tile with a hairline: black marks stay
  *  legible in both themes, so the tile never follows the theme. */
-const LOGO_TILE_LIGHT = 'border-border rounded-md border bg-white';
+const LOGO_TILE_LIGHT = 'border-border rounded-lg border bg-white';
 const LOGO_TILE_LIGHT_TEXT = 'text-black';
 
 /** The Kortix mark has no built-in padding, so it gets its own size per tile
@@ -300,10 +300,10 @@ export function ProviderLogo({
         // the other sizes read as an avatar, and at 16px a tile around a 12px
         // mark is all frame and no logo. The initials fallback keeps its tile
         // at every size: two bare letters at 9px read as debris, not a logo.
-        (src || kortix || platinum) && size === 'xs' ? 'bg-transparent' : light ? LOGO_TILE_LIGHT : 'bg-muted rounded-md',
+        (src || kortix || platinum) && size === 'xs' ? 'bg-transparent' : light ? LOGO_TILE_LIGHT : 'bg-muted rounded-lg',
         sizeClasses[size],
         className,
-        brandImage && cn('overflow-hidden bg-transparent', size === 'xs' ? 'rounded-sm' : 'rounded-md'),
+        brandImage && cn('overflow-hidden bg-transparent', size === 'xs' ? 'rounded-md' : 'rounded-lg'),
       )}
       aria-hidden="true"
     >

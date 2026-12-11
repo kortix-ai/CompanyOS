@@ -29,7 +29,7 @@ function ListRows() {
       {ROWS.map((name) => (
         <li
           key={name}
-          className="bg-popover border-border flex items-center gap-3 rounded-md border px-3 py-2"
+          className="bg-popover border-border flex items-center gap-3 rounded-lg border px-3 py-2"
         >
           <span className="flex size-5 shrink-0 items-center justify-center">
             <SolidCheckIcon className="text-kortix-green size-3.5" />

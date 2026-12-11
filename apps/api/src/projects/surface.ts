@@ -154,6 +154,18 @@ export function loadAgentSplit(): Promise<typeof import('./agent-split')> {
   return import('./agent-split');
 }
 
+// Then each agent's live config rule becomes config grants (Drive-style Access Plan A2.3; consumed by
+// feature-flags/write.ts, whose refusal the two `features` routes answer with `agentSplitHttpAnswer`, and the operator script).
+export async function seedPathAccess(
+  ...args: Parameters<typeof import('./path-access-seed').seedPathAccess>
+): ReturnType<typeof import('./path-access-seed').seedPathAccess> {
+  const { seedPathAccess: seed } = await import('./path-access-seed');
+  return seed(...args);
+}
+export function loadPathAccessSeed(): Promise<typeof import('./path-access-seed')> {
+  return import('./path-access-seed');
+}
+
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 
@@ -218,6 +230,8 @@ export { isSpawnAncestor, loadVisibleSession, loadVisibleSessionsForList, sessio
 // The workspace gate of the session routes, for a service that acts on many
 // sessions at once (accounts/data-boundary-sessions.ts).
 export { authorizeProjectAccess, loadProjectRow } from './lib/project-access';
+// Sharing a config tree path from the Drive access routes (Drive-style Access Plan A2.5).
+export { configGrantById, configGranteeInWorkspace, configShareView, removalDropsAgentRead, shareConfigPath, unshareConfigGrant } from './config-share';
 export { resolveHandlerAgent } from './lib/handler-agent';
 export { callerHasManagerStanding } from './lib/session-visibility';
 export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';
@@ -225,7 +239,13 @@ export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';
 export { sandboxKeepsMessageIds } from './session-lifecycle/inbox-admission';
 
 // Project access, the route app and the secret envelope.
-export { assertProjectCapability, loadProjectForUser, projectCapabilityAllowed } from './lib/access';
+export {
+  agentSessionWorkspaceAllowsRepository,
+  assertAgentSessionWorkspaceAllowsRepository,
+  assertProjectCapability,
+  loadProjectForUser,
+  projectCapabilityAllowed,
+} from './lib/access';
 
 // An App delete takes the triggers that name the App (consumed by ../apps routes and app-manifest).
 export { dropRetiredAppTriggers, runtimeTriggersNamingApp, withoutAppTriggers } from './lib/app-trigger-retire';
@@ -413,9 +433,28 @@ export {
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
 export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
 export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
+// The config write gates with `path_access` on (Drive-style Access Plan PR4): the connector access route's.
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
 export { notifyConfigSourceSwitched } from './lib/config-convergence-triggers';
+// The config in the Files tree while `path_access` is on (Drive-style Access Plan A2.1; consumed by drives/routes.ts).
+export {
+  CONFIG_TREE_PATH_INVALID_CODE,
+  configTreeAccess,
+  configTreeShown,
+  configTreeTopEntries,
+  configTreeWriter,
+  listConfigTreeFolder,
+  loadConfigTree,
+  moveConfigTreePath,
+  readConfigTreeFile,
+  removeConfigTreePath,
+  writeConfigTreeFile,
+  type ConfigTree,
+  type ConfigTreeRequest,
+  type ConfigTreeWrite,
+  type ConfigTreeWriter,
+} from './config-tree';
 
 // The transfer engine and the workspace split's data movement (consumed by workspaces/split).
 export {

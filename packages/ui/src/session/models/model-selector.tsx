@@ -313,7 +313,7 @@ function ModelRow({
               });
             }}
             className={cn(
-              'absolute inset-0 flex cursor-pointer items-center justify-center rounded-md',
+              'absolute inset-0 flex cursor-pointer items-center justify-center rounded-lg',
               'text-muted-foreground hover:text-foreground hover:bg-foreground/10',
               /* `opacity` is NOT in this list, on purpose — see above. These
                  only ever run on the one row the cursor is on, so they cannot
@@ -525,7 +525,7 @@ export function ModelSelector({
   const displayName = (current && pickerModelName(current)) || unsetLabel || t('noModel');
   const triggerLoading = !current && modelsLoading;
   const triggerLabel = triggerLoading
-    ? <span className="bg-primary/10 inline-block h-3.5 w-20 animate-pulse rounded-md" aria-hidden="true" />
+    ? <span className="bg-primary/10 inline-block h-3.5 w-20 animate-pulse rounded-lg" aria-hidden="true" />
     : displayName;
 
   // A subscription model names the login that pays for it: the picker grows a
@@ -740,7 +740,7 @@ export function ModelSelector({
           type="button"
           aria-label={tModel('addProvider')}
           onClick={() => handleOpenProviderModal('providers')}
-          className="text-muted-foreground hover:text-foreground hover:bg-muted flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors"
+          className="text-muted-foreground hover:text-foreground hover:bg-muted flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors"
         >
           <Plus className="size-4" />
         </button>
@@ -750,7 +750,7 @@ export function ModelSelector({
           type="button"
           aria-label={tModel('manageModels')}
           onClick={() => handleOpenProviderModal('models')}
-          className="text-muted-foreground hover:text-foreground hover:bg-muted flex size-8 cursor-pointer items-center justify-center rounded-md transition-colors"
+          className="text-muted-foreground hover:text-foreground hover:bg-muted flex size-8 cursor-pointer items-center justify-center rounded-lg transition-colors"
         >
           <SlidersHorizontal className="size-4" />
         </button>
@@ -994,7 +994,7 @@ export function ModelSelector({
             'min-h-0 flex-1 rounded-none bg-transparent',
             '[&_[cmdk-group]]:px-1 [&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0',
             // No hairlines in a host pane: the search is a filled field, groups part by space.
-            '[&_[data-slot=command-input-wrapper]]:bg-muted [&_[data-slot=command-input-wrapper]]:mx-2 [&_[data-slot=command-input-wrapper]]:h-8 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:rounded-md [&_[data-slot=command-input-wrapper]]:border-b-0 [&_[data-slot=command-input-wrapper]]:px-2.5',
+            '[&_[data-slot=command-input-wrapper]]:bg-muted [&_[data-slot=command-input-wrapper]]:mx-2 [&_[data-slot=command-input-wrapper]]:h-8 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:rounded-lg [&_[data-slot=command-input-wrapper]]:border-b-0 [&_[data-slot=command-input-wrapper]]:px-2.5',
             '[&_[data-slot=command-input]]:h-8 [&_[data-slot=command-input]]:text-sm',
             '[&_[data-slot=command-separator]]:hidden [&_[data-slot=command-group]]:py-1',
           )}

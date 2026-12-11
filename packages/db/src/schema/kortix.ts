@@ -4991,6 +4991,12 @@ export const oauthRefreshTokens = kortixSchema.table(
   (table) => [
     uniqueIndex('idx_oauth_refresh_token_hash').on(table.tokenHash),
     index('idx_oauth_refresh_tokens_client').on(table.clientId),
+    // The password-change trigger revokes a person's live refresh tokens
+    // inside GoTrue's password write; rotation leaves every used row behind,
+    // so without this the revoke scans the whole table.
+    index('idx_oauth_refresh_tokens_user_live')
+      .on(table.userId)
+      .where(sql`${table.revokedAt} is null`),
   ],
 );
 
@@ -8041,7 +8047,7 @@ export const permissions = kortixSchema.table(
  * new scopable object type is data, not a branch.
  */
 export const objectPolicies = kortixSchema.table('object_policies', {
-  /** 'agent' | 'skill' | 'secret' | 'app' | 'trigger' | 'connection'. */
+  /** 'agent' | 'skill' | 'secret' | 'app' | 'trigger' | 'connection' | 'folder' | 'config'. */
   objectType: varchar('object_type', { length: 16 }).primaryKey(),
   /** 'closed' | 'open' — what a member-tier caller gets when the object has NO
    *  grant rows at all. Manager tier always gets the open default. */
@@ -8096,7 +8102,8 @@ export const roleAssignments = kortixSchema.table(
     scopeId: uuid('scope_id'),
     /** NULL = the whole scope. Otherwise the object TYPE this assignment is
      *  narrowed to ('agent' | 'skill' | 'secret' | 'app' | 'trigger' |
-     *  'connection'). */
+     *  'connection' | 'folder' (a Files folder) | 'config' (a config tree
+     *  path, Drive-style access)). */
     objectType: varchar('object_type', { length: 16 }),
     /** TEXT, not uuid: an agent name / skill slug from the git manifest, an
      *  uppercased secret identifier, or a `connector_connections.connection_id`. */
@@ -8104,9 +8111,11 @@ export const roleAssignments = kortixSchema.table(
     /** Optional auto-revoke. Filtered in SQL on every read. */
     expiresAt: timestamp('expires_at', { withTimezone: true }),
     grantedBy: uuid('granted_by'),
-    /** 'manual' | 'scim' | 'sso' | 'invite' | 'system' — who wrote the row.
-     *  SCIM and SSO JIT keep bypassing user-authz by design, but no longer
-     *  bypass the store or the audit event. */
+    /** 'manual' | 'scim' | 'sso' | 'invite' | 'system' | 'seed' — who wrote
+     *  the row. SCIM and SSO JIT keep bypassing user-authz by design, but no
+     *  longer bypass the store or the audit event. `seed`: a config grant the
+     *  `path_access` switch derived from an agent's live rule; a re-seed
+     *  rewrites only these. */
     source: varchar('source', { length: 16 }).default('manual').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -8421,6 +8430,22 @@ export const accountSessionActivity = kortixSchema.table(
     index('idx_account_session_activity_user').on(table.accountId, table.userId),
   ],
 );
+
+/**
+ * When a person's password last changed. The `auth.users` trigger
+ * `revoke_login_credentials_on_password_change` writes it in the same
+ * transaction as the password write, and revokes the credentials that have a
+ * row there. A credential with no row (the App access cookie, the preview
+ * cookie, an open Chrome extension socket) is refused when it predates this
+ * time (apps/api/src/shared/password-change.ts).
+ */
+export const passwordChanges = kortixSchema.table(
+  'password_changes',
+  {
+    userId: uuid('user_id').primaryKey(),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull(),
+  },
+).enableRLS();
 
 // Claim-value → IAM group mapping. A SAML user with claim "Engineers" in
 // their token gets added to whichever IAM group is mapped to that claim.
@@ -11829,6 +11854,9 @@ export const botHandleThrottle = kortixSchema.table(
  * whether its own Drive folder `/Agents/<agent_name>` mounts, and which
  * experimental capabilities it may use. A missing row means the defaults
  * (no owner, Drive folder on, no capabilities).
+ *
+ * SQL-managed: agent_profiles_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
  */
 export const agentProfiles = kortixSchema.table(
   'agent_profiles',
@@ -11863,6 +11891,9 @@ export const agentProfiles = kortixSchema.table(
  * per (project, agent, person). The chat runs on one session at a time; the API
  * replaces it when it can no longer continue (`generation` + 1, compare-and-set)
  * and the older sessions stay readable as its history.
+ *
+ * SQL-managed: agent_chats_project_id_workspaces_fk is NO ACTION,
+ * DEFERRABLE INITIALLY DEFERRED (the R2a workspace twin).
  */
 export const agentChats = kortixSchema.table(
   'agent_chats',

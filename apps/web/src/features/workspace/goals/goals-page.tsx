@@ -281,7 +281,7 @@ export function GoalsPage({ projectId }: { projectId: string }) {
           ) : goals.isLoading ? (
             <div className="flex flex-col gap-2">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-14 w-full rounded-md" />
+                <Skeleton key={i} className="h-14 w-full rounded-lg" />
               ))}
             </div>
           ) : !hasGoals ? (
@@ -448,7 +448,7 @@ function GoalRow({
     <li>
       <Link
         href={goalHref(projectId, goal) ?? '#'}
-        className="hover:bg-hover flex items-start gap-3 rounded-md px-3 py-2.5"
+        className="hover:bg-hover flex items-start gap-3 rounded-lg px-3 py-2.5"
         data-testid="goal-row"
       >
         <GoalStatusIcon

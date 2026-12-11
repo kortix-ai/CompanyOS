@@ -78,7 +78,7 @@ export function CustomProviderRow({
       aria-current={selected || undefined}
       onClick={() => onSelect(provider)}
       className={cn(
-        'group flex min-h-12 w-full items-center gap-3 rounded-md px-3 py-2 text-left',
+        'group flex min-h-12 w-full items-center gap-3 rounded-lg px-3 py-2 text-left',
         'hover:bg-muted/60 transition-[background-color] duration-(--duration-normal) ease-out',
         'focus-visible:ring-ring/50 outline-none focus-visible:ring-2',
         selected && 'bg-muted hover:bg-muted',
@@ -548,7 +548,7 @@ export function CustomProviderPanel({
       {/* Paper board CP02: what this project already has, above the form.
           Only when there is something to show — the form is the tab. */}
       {custom.isLoading ? (
-        <Skeleton className="h-12 rounded-md" />
+        <Skeleton className="h-12 rounded-lg" />
       ) : providers.length > 0 ? (
         <section className="flex flex-col gap-0.5" aria-label={t('group', { count: providers.length })}>
           <h3 className="text-muted-foreground px-3 pb-1 text-xs font-medium tabular-nums">

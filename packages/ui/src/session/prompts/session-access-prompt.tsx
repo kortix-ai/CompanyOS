@@ -155,7 +155,7 @@ export function SessionAccessPrompt({
   return (
     <>
       <NeedsInputStatus ask="access" />
-      <div className="bg-background w-full overflow-hidden rounded-lg border">
+      <div className="bg-background w-full overflow-hidden rounded-xl border">
         <SessionAccessNotice
           asks={shown}
           current={deciding?.ask.id ?? current}
@@ -180,7 +180,7 @@ function catalogueMatch(
 }
 
 const ICON_BUTTON_CLASS =
-  'text-muted-foreground hover:text-foreground hover:bg-muted hit-area-2 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30';
+  'text-muted-foreground hover:text-foreground hover:bg-muted hit-area-2 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors disabled:pointer-events-none disabled:opacity-30';
 
 interface SessionAccessNoticeProps {
   /** Open `access` asks, oldest first. Empty: nothing renders. */

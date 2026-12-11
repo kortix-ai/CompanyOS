@@ -389,8 +389,9 @@ test('kortix_bot off: no Bots row and no spinner', async () => {
   taskCounts = { needs_you: 2, ready: 1, working: 0, scheduled: 0 };
   const host = await mountNav();
   expect(host.querySelector('a[href^="/workspaces/p1/bot"]')).toBeNull();
-  // The plain rows: no Tasks row and no More fold.
+  // The plain rows: no Tasks row and no agents' More fold. The plain More row (a menu: Customize sidebar) stays.
   expect(host.querySelector('a[href^="/workspaces/p1/tasks"]')).toBeNull();
-  expect(Array.from(host.querySelectorAll('button')).some((button) => button.textContent?.includes('More'))).toBe(false);
+  const mores = Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.includes('More'));
+  expect(mores.every((button) => button.getAttribute('aria-haspopup') === 'menu')).toBe(true);
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });

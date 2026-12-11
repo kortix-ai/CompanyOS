@@ -429,7 +429,7 @@ export function SecretsView({
         {secretsQuery.isLoading ? (
           <div className="space-y-1">
             {Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} className="h-10 rounded-md" />
+              <Skeleton key={i} className="h-10 rounded-lg" />
             ))}
           </div>
         ) : secretsQuery.isError ? (
@@ -485,7 +485,7 @@ export function SecretsView({
                 />
               )
             ) : (
-              <Table className="overflow-hidden rounded-md">
+              <Table className="overflow-hidden rounded-lg">
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead>{tI18nComplete.raw('text9b10587f84a2')}</TableHead>
@@ -1492,7 +1492,7 @@ function SecretDialog({
               {isEdit && row ? (
                 <Field>
                   <FieldLabel>{tI18nComplete.raw('text9b10587f84a2')}</FieldLabel>
-                  <div className="bg-muted flex min-h-9 min-w-0 flex-col justify-center gap-0.5 rounded-md px-3 py-2">
+                  <div className="bg-muted flex min-h-9 min-w-0 flex-col justify-center gap-0.5 rounded-lg px-3 py-2">
                     <code className="text-foreground truncate font-mono text-sm">{row.identifier}</code>
                     {row.key !== row.identifier ? (
                       <code className="text-muted-foreground truncate font-mono text-xs">
@@ -1641,7 +1641,7 @@ function SecretDialog({
                      gateway and connector rows it was always true of. */
                   <div
                     id="secret-dialog-delivery"
-                    className="border-border bg-sidebar rounded-md border p-3"
+                    className="border-border bg-sidebar rounded-lg border p-3"
                   >
                     <Badge variant={selectedDelivery.tone} size="sm" className="normal-case">
                       {selectedDelivery.label}
@@ -1748,14 +1748,14 @@ function SecretDialog({
                       {agentGrantErrorMessage(grant.error)}
                     </span>
                   )}
-                  <pre className="border-border bg-muted mt-2 overflow-x-auto rounded-sm border p-2 font-mono text-xs leading-relaxed">
+                  <pre className="border-border bg-muted mt-2 overflow-x-auto rounded-md border p-2 font-mono text-xs leading-relaxed">
                     {grantManifest}
                   </pre>
                 </BannerAlertDescription></BannerAlert>
               )}
 
               {needsHosts && (
-                <div className="border-border bg-sidebar space-y-4 rounded-md border p-3">
+                <div className="border-border bg-sidebar space-y-4 rounded-lg border p-3">
                   <div className="space-y-1">
                     <p className="text-sm font-medium">{tI18nComplete.raw('textd3297c00f7a2')}</p>
                     <p className="text-muted-foreground text-xs text-pretty">
@@ -1769,7 +1769,7 @@ function SecretDialog({
                       box instead of forcing the whole dialog to scroll. */}
                   <BannerAlert variant="default" className="[&_[data-slot=alert-content]]:min-w-0"><BannerAlertTitle>{echoNotice.title}</BannerAlertTitle><BannerAlertDescription>
                     <span className="block text-pretty">{echoNotice.body}</span>
-                    <pre className="border-border bg-muted mt-2 overflow-x-auto rounded-sm border p-2 font-mono text-xs leading-relaxed">
+                    <pre className="border-border bg-muted mt-2 overflow-x-auto rounded-md border p-2 font-mono text-xs leading-relaxed">
                       {echoNotice.probe}
                     </pre>
                     <Link
@@ -1805,7 +1805,7 @@ function SecretDialog({
                       it would leave an author unable to see why their request
                       carries a header they never configured here. */}
                   {legacyDetail && (
-                    <div className="border-border bg-popover space-y-2 rounded-md border p-3">
+                    <div className="border-border bg-popover space-y-2 rounded-lg border p-3">
                       <p className="text-sm font-medium">{legacyDetail.title}</p>
                       <p className="text-muted-foreground text-xs text-pretty">
                         {legacyDetail.body}
@@ -1832,20 +1832,20 @@ function SecretDialog({
                   is read-only, but WHICH connectors resolve this secret is a
                   real choice and this is where it is made. */}
               {row?.consumer === 'connector' && nextConsumer === 'connector' && (
-                <div className="border-border bg-sidebar space-y-4 rounded-md border p-3">
+                <div className="border-border bg-sidebar space-y-4 rounded-lg border p-3">
                   <Field>
                     <FieldLabel>{tI18nComplete.raw('textc3d2e79ebdd0')}</FieldLabel>
                     {connectorsLoading ? (
                       <div className="space-y-2">
-                        <Skeleton className="h-12 rounded-md" />
-                        <Skeleton className="h-12 rounded-md" />
+                        <Skeleton className="h-12 rounded-lg" />
+                        <Skeleton className="h-12 rounded-lg" />
                       </div>
                     ) : connectorOptions.length === 0 ? (
                       <BannerAlert variant="default" ><BannerAlertTitle>{tI18nComplete.raw('text10798ef769fd')}</BannerAlertTitle><BannerAlertDescription>
                         {tI18nComplete.raw('text0b834e60371f')}
                       </BannerAlertDescription></BannerAlert>
                     ) : (
-                      <div className="bg-popover overflow-hidden rounded-md border">
+                      <div className="bg-popover overflow-hidden rounded-lg border">
                         {connectorOptions.map((option, index) => (
                           <label
                             key={option.slug}

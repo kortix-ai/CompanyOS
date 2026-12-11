@@ -124,7 +124,7 @@ export function ChromePanelHome() {
     <main className="bg-background text-foreground flex min-h-svh flex-col">
       <header className="flex h-12 shrink-0 items-center px-2">
         {listsLoading && !project ? (
-          <Skeleton className="h-6 w-32 rounded-md" />
+          <Skeleton className="h-6 w-32 rounded-lg" />
         ) : projects.length ? (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -203,7 +203,7 @@ export function ChromePanelHome() {
                     <li key={session.id}>
                       <Link
                         href={`/workspaces/${projectId}/sessions/${session.id}`}
-                        className="hover:bg-muted -mx-2 flex items-center rounded-md px-2 py-1.5 text-sm"
+                        className="hover:bg-muted -mx-2 flex items-center rounded-lg px-2 py-1.5 text-sm"
                       >
                         <span className="truncate">{session.title}</span>
                       </Link>
@@ -223,9 +223,9 @@ export function ChromePanelHome() {
           void send();
         }}
       >
-        <div className="bg-popover border-border flex flex-col gap-2 rounded-xl border p-2">
+        <div className="bg-popover border-border flex flex-col gap-2 rounded-2xl border p-2">
           {quote?.quote ? (
-            <div className="bg-muted flex items-start gap-2 rounded-md py-1.5 pr-1 pl-2">
+            <div className="bg-muted flex items-start gap-2 rounded-lg py-1.5 pr-1 pl-2">
               <QuotesIcon className="text-muted-foreground mt-0.5 size-3.5 shrink-0" />
               <p className="line-clamp-4 flex-1 text-xs">{quote.quote}</p>
               <Button
@@ -347,7 +347,7 @@ function TabChip({
   const chip = (
     <span
       className={cn(
-        'bg-muted inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md pr-0.5 pl-2 text-xs',
+        'bg-muted inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-lg pr-0.5 pl-2 text-xs',
         !tab.readable && 'text-muted-foreground',
       )}
     >
@@ -417,7 +417,7 @@ function TabPicker({
           <ul className="max-h-64 overflow-y-auto">
             {tabs.map((tab) => (
               <li key={tab.id}>
-                <label className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5">
+                <label className="hover:bg-muted flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5">
                   <Checkbox checked={ticked.has(tab.id)} onCheckedChange={(on) => toggle(tab.id, on === true)} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{tab.title}</span>

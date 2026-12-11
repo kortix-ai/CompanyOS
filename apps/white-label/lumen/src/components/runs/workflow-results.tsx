@@ -38,7 +38,7 @@ export const SEVERITY: Record<Severity, { label: string; className: string }> = 
 
 export function SeverityBadge({ severity }: { severity: Severity }) {
   const s = SEVERITY[severity];
-  return <span className={cn('inline-flex h-5 items-center rounded-md px-1.5 text-xs font-medium ring-1 ring-inset', s.className)} data-severity={severity}>{s.label}</span>;
+  return <span className={cn('inline-flex h-5 items-center rounded-lg px-1.5 text-xs font-medium ring-1 ring-inset', s.className)} data-severity={severity}>{s.label}</span>;
 }
 
 const ASSESSMENT: Record<string, string> = { aligned: 'Aligned', deviates: 'Deviates', missing: 'Missing', unmatched: 'Not in the playbook' };
@@ -73,7 +73,7 @@ function DocxPreview({ runId, file }: { runId: Id<'runs'>; file: RunFile }) {
   const fetchBlob = useCallback(() => read(file.name), [read, file.name]);
   const source = useBlobFileSource(`lumen-run-file:${runId}:${file.name}`, DOCX, fetchBlob);
   return (
-    <div className="h-[36rem] overflow-hidden rounded-xl border border-border bg-background" data-testid="docx-preview">
+    <div className="h-[36rem] overflow-hidden rounded-2xl border border-border bg-background" data-testid="docx-preview">
       <FileSourceProvider value={source}>
         <FileContentRenderer key={source.id} filePath={file.name} readOnly showHeader={false} fitOnOpen className="h-full" />
       </FileSourceProvider>
@@ -82,7 +82,7 @@ function DocxPreview({ runId, file }: { runId: Id<'runs'>; file: RunFile }) {
 }
 
 const Waiting = ({ text }: { text: string }) => (
-  <section className="space-y-2 rounded-xl border border-border bg-card p-5">
+  <section className="space-y-2 rounded-2xl border border-border bg-card p-5">
     <p className="pb-1 text-sm text-muted-foreground">{text}</p>
     <Skeleton className="h-4 w-2/3" />
     <Skeleton className="h-4 w-1/2" />
@@ -98,7 +98,7 @@ function IssueCard({ issue }: { issue: Issue }) {
   const cites = showAll ? issue.citations : issue.citations.slice(0, 1);
   return (
     <li
-      className={cn('space-y-3 rounded-xl border border-border bg-card p-4', issue.decision === 'dismissed' && 'opacity-60')}
+      className={cn('space-y-3 rounded-2xl border border-border bg-card p-4', issue.decision === 'dismissed' && 'opacity-60')}
       data-testid="issue"
       data-rule={issue.ruleId}
       data-decision={issue.decision}
@@ -111,10 +111,10 @@ function IssueCard({ issue }: { issue: Issue }) {
       </div>
       <p className="max-w-[72ch] text-sm leading-relaxed">{issue.finding}</p>
       {issue.redline && (
-        <div className="rounded-lg border border-border bg-background p-3 text-sm leading-relaxed" data-testid="redline">
+        <div className="rounded-xl border border-border bg-background p-3 text-sm leading-relaxed" data-testid="redline">
           <p className="mb-1 text-xs text-muted-foreground">Suggested redline</p>
-          <del className="rounded-sm bg-destructive/10 text-destructive decoration-destructive/60">{issue.redline.from}</del>{' '}
-          <ins className="rounded-sm bg-verified/15 text-verified no-underline">{issue.redline.to}</ins>
+          <del className="rounded-md bg-destructive/10 text-destructive decoration-destructive/60">{issue.redline.from}</del>{' '}
+          <ins className="rounded-md bg-verified/15 text-verified no-underline">{issue.redline.to}</ins>
           {issue.redline.comment && <p className="mt-1.5 text-xs text-muted-foreground">{issue.redline.comment}</p>}
         </div>
       )}
@@ -189,7 +189,7 @@ export function IssuesView({ view, runId }: { view: RunView; runId: Id<'runs'> }
   const doc = view.documents[0]?.filename ?? 'contract';
   return (
     <div className="space-y-4" data-testid="issues-view">
-      <section className="space-y-3 rounded-xl border border-border bg-card p-5">
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-medium">Against {view.libraryItem?.name ?? 'the playbook'}</h3>
           {view.perspective && <span className="text-xs text-muted-foreground">· for {view.perspective}</span>}
@@ -282,7 +282,7 @@ export function ReportView({ view, matterId, runId }: { view: RunView; matterId:
           <CopyIcon className="size-4" /> Copy
         </Button>
       </div>
-      <section className="overflow-hidden rounded-xl border border-border bg-card">
+      <section className="overflow-hidden rounded-2xl border border-border bg-card">
         <header className="border-b border-border px-5 py-3">
           <h3 className="text-sm font-medium">Red flags · {flags.length}</h3>
         </header>
@@ -315,7 +315,7 @@ export function ReportView({ view, matterId, runId }: { view: RunView; matterId:
           </tbody>
         </table>
       </section>
-      <section className="rounded-xl border border-border bg-card">
+      <section className="rounded-2xl border border-border bg-card">
         <CitationLayer matterId={matterId}>
           <article className="space-y-6 p-6">
             {(view.result.sections ?? []).map((s, i) => (
@@ -345,7 +345,7 @@ export function DraftView({ view, runId }: { view: RunView; runId: Id<'runs'> })
   const name = `${(view.result.title ?? 'draft').replace(/[^\w.-]+/g, '-').replace(/^-|-$/g, '')}.docx`;
   return (
     <div className="space-y-4" data-testid="draft-view">
-      <section className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4">
+      <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4">
         <h3 className="text-sm font-medium">{view.result.title}</h3>
         {unfilled.length > 0 ? (
           <span className="text-xs text-muted-foreground">To confirm: {unfilled.map(fieldLabel).join(', ')}</span>
@@ -369,7 +369,7 @@ export function DraftView({ view, runId }: { view: RunView; runId: Id<'runs'> })
           </TabsContent>
         )}
         <TabsContent value="markdown" className="mt-3">
-          <article className="max-w-[72ch] rounded-xl border border-border bg-card p-6 text-[15px] leading-relaxed">
+          <article className="max-w-[72ch] rounded-2xl border border-border bg-card p-6 text-[15px] leading-relaxed">
             <UnifiedMarkdown content={draftPreview(view.result.markdown ?? '')} trust="agent" />
           </article>
         </TabsContent>

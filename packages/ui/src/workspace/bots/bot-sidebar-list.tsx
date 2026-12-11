@@ -190,7 +190,7 @@ export function BotSidebarRow({
         tooltip={compact ? bot.name : undefined}
         className={cn(
           'text-sidebar-foreground [&_[data-slot=agent-mark]>svg]:size-auto!',
-          compact ? 'gap-2' : 'h-13 gap-3 rounded-lg px-2',
+          compact ? 'gap-2' : 'h-13 gap-3 rounded-xl px-2',
         )}
       >
         <HoverPrefetchLink
@@ -215,8 +215,10 @@ export function BotSidebarRow({
               ) : null}
             </span>
           )}
-          {/* A fixed lane at the row's end, so every name ends on one x whether or not it has a state. */}
-          <span className="flex w-6 shrink-0 items-center justify-end">
+          {/* A lane at the row's end, at least 22px, so every name ends on one x whether or not it has a
+              state. It grows for a wide count ("99+"): the menu button truncates its last child, and a
+              fixed lane clipped the count's left edge. */}
+          <span className="flex min-w-6 shrink-0 items-center justify-end">
             <BotRowState projectId={projectId} bot={bot} />
           </span>
         </HoverPrefetchLink>

@@ -290,7 +290,7 @@ function PreviewBar({
 export function Line({ line, className }: { line: string; className: string }) {
   return (
     <div className={line}>
-      <Skeleton className={cn('inline-block rounded-sm py-0 align-middle', className)} />
+      <Skeleton className={cn('inline-block rounded-md py-0 align-middle', className)} />
     </div>
   );
 }

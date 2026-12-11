@@ -275,7 +275,7 @@ export function SessionRemindersIndicator({ runtimeSessionId }: { runtimeSession
                     }}
                     className={cn(
                       REMINDER_ROW_GRID,
-                      'hover:bg-hover focus-visible:ring-ring data-active:bg-hover rounded-lg px-2.5 py-1.5 outline-none focus-visible:ring-2',
+                      'hover:bg-hover focus-visible:ring-ring data-active:bg-hover rounded-xl px-2.5 py-1.5 outline-none focus-visible:ring-2',
                     )}
                   >
                     <ReminderRowCells reminder={reminder} view={v} />

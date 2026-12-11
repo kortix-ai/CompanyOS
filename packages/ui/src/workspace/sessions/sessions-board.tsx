@@ -332,7 +332,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
                 aria-label={t('listLabel')}
                 aria-activedescendant={selection ? `board-row-${selection}` : undefined}
                 onKeyDown={onListKeyDown}
-                className="focus-visible:ring-ring space-y-4 rounded-md pb-6 outline-none focus-visible:ring-2"
+                className="focus-visible:ring-ring space-y-4 rounded-lg pb-6 outline-none focus-visible:ring-2"
               >
                 {groups.map((group) => (
                   <BoardGroupSection
@@ -489,7 +489,7 @@ function BoardRow({
       onClick={() => onSelect(session.session_id)}
       className={cn(
         // Keyboard moves repaint at once: no transition on the selection (motion.md).
-        'group/board-row flex min-w-0 cursor-pointer items-center gap-3 rounded-md px-3 py-2 transition-none',
+        'group/board-row flex min-w-0 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 transition-none',
         selected ? 'bg-muted' : 'hover:bg-muted/40',
       )}
     >

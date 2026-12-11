@@ -53,7 +53,7 @@ export function AppAccessModal({
         </ModalHeader>
         {access.policy.isLoading ? (
           <ModalBody>
-            <Skeleton className="h-48 w-full rounded-md" />
+            <Skeleton className="h-48 w-full rounded-lg" />
           </ModalBody>
         ) : access.policy.isError ? (
           <>
@@ -257,7 +257,7 @@ function AppAgentsWithAccess({ projectId, appId }: { projectId: string; appId: s
     <div className="space-y-2" data-testid="app-agents-with-access">
       <Label>{t('appAgentsTitle')}</Label>
       {agentsQuery.isLoading ? (
-        <Skeleton className="h-10 w-full rounded-md" />
+        <Skeleton className="h-10 w-full rounded-lg" />
       ) : agentsQuery.isError ? (
         <p className="text-muted-foreground text-xs">{(agentsQuery.error as Error).message}</p>
       ) : (agentsQuery.data ?? []).length === 0 ? (
@@ -267,7 +267,7 @@ function AppAgentsWithAccess({ projectId, appId }: { projectId: string; appId: s
           {(agentsQuery.data ?? []).map((agent) => (
             <li
               key={agent.agent_name}
-              className="bg-popover flex items-center gap-2.5 rounded-md border px-3 py-2"
+              className="bg-popover flex items-center gap-2.5 rounded-lg border px-3 py-2"
             >
               <AgentMark slug={agent.agent_name} />
               <div className="min-w-0 flex-1">

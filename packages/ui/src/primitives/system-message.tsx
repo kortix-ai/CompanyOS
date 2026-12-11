@@ -7,7 +7,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import React from 'react';
 
 const systemMessageVariants = cva(
-  'flex flex-row items-center gap-3 rounded-md border py-2 pr-2 pl-3',
+  'flex flex-row items-center gap-3 rounded-lg border py-2 pr-2 pl-3',
   {
     variants: {
       variant: {

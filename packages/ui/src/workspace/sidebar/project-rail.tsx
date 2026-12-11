@@ -28,10 +28,10 @@ import { PinnedRailItem, useRailPins, type PinnablePage } from './rail-pins';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 const modSymbol = isMac ? '⌘' : 'Ctrl';
-/** Every rail control: Button size `icon` (`size-8`), `rounded-md`, with a ~17px glyph (`size-4.5`). */
+/** Every rail control: Button size `icon` (`size-8`), `rounded-lg`, with a ~17px glyph (`size-4.5`). */
 // `!`: Button's own `[&_svg:not([class*='size-'])]:size-4` is more specific and kept every
 // Phosphor glyph at its own size while Home (which carries a size class) took ours.
-export const RAIL_CONTROL = 'shrink-0 rounded-md [&_svg]:size-4.5!';
+export const RAIL_CONTROL = 'shrink-0 rounded-lg [&_svg]:size-4.5!';
 /** The gap between a `size-9` rail item and its name; a `size-8` control adds 2px so every name starts at one x. */
 export const RAIL_HINT_OFFSET = 10;
 
@@ -262,7 +262,7 @@ export function ProjectRail({
 
       <div className="mt-auto flex flex-col items-center gap-1">
         {/* The help menu brings its own trigger: sized here to match the rail. */}
-        {help ? <div className="[&_button]:size-8 [&_button]:rounded-md [&_svg]:size-4.5!">{help}</div> : null}
+        {help ? <div className="[&_button]:size-8 [&_button]:rounded-lg [&_svg]:size-4.5!">{help}</div> : null}
         {customizeHref ? (
           <RailButton
             label={t('customize')}

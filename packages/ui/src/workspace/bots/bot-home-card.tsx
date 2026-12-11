@@ -70,12 +70,12 @@ export function BotHomeCard({
   const lastAt = bot.last_message?.at ?? null;
   const quiet = !activityPending && !activityFailed && runs.length === 0;
   return (
-    <article className="bg-card border-border flex h-full min-w-0 flex-col gap-2 rounded-md border p-2">
+    <article className="bg-card border-border flex h-full min-w-0 flex-col gap-2 rounded-lg border p-2">
       <Link
         {...intent}
         href={href}
         prefetch
-        className="hover:bg-hover focus-visible:ring-ring flex h-13 min-w-0 shrink-0 items-center gap-3 rounded-md px-2 outline-none transition-colors duration-fast focus-visible:ring-2"
+        className="hover:bg-hover focus-visible:ring-ring flex h-13 min-w-0 shrink-0 items-center gap-3 rounded-lg px-2 outline-none transition-colors duration-fast focus-visible:ring-2"
       >
         <BotMarkTile bot={bot} size={21} tile={32} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">

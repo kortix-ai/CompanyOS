@@ -18,7 +18,7 @@ One rule decides every conflict:
 | A value: color, spacing, type, radius, shadow, duration, copy, whether to animate | [`kortix-brand`](../kortix-brand/SKILL.md) (`references/visual/*.md`, `visual-system.json`) |
 | Which component, layout shell or structure | This skill |
 | Polish detail (concentric radius, optical alignment, hit areas) | [`make-interfaces-feel-better`](../../../apps/web/.agents/skills/make-interfaces-feel-better/SKILL.md), under the brand's motion ceiling |
-| A control size, radius or variant named by memory (`mem rules`), chat or another branch | The primitives on the branch you are on. Run `node .agents/skills/kortix-design-system/scripts/controls.mjs`. Memory's 24/28/32/40px ladder, "`lg` = 32px default" and `rounded-lg` controls belong to the unmerged `design-system-v2` branch and do not exist on `dev`. |
+| A control size, radius or variant named by memory (`mem rules`), chat or another branch | The primitives on the branch you are on. Run `node .agents/skills/kortix-design-system/scripts/controls.mjs`. Memory's 24/28/32/40px ladder and "`lg` = 32px default" belong to the unmerged `design-system-v2` branch and do not exist on `dev`. Its radius ladder (D56) does: `rounded-lg` (8px) controls are current. |
 | The shipped code disagrees with any file | The code wins: `apps/web/src/app/globals.css`, `packages/ui/src/styles/theme.css`, `packages/ui/src/primitives/`. Report the drift. |
 
 ## Five facts that break stock-Tailwind habits
@@ -27,7 +27,7 @@ One rule decides every conflict:
 | --- | --- |
 | `--spacing: 0.23rem`, not `0.25rem` | Every spacing class is 8% smaller. One step is 3.68px. A 16px mockup padding is `p-4`, never `p-[16px]`. Measured: `h-8` 29px, `h-11` 40px, `w-36` 132px, `w-72` 265px. |
 | `text-xs` is 13px | It is the workhorse. There is no rung below it. About 7px per character. |
-| `--radius: 0.625rem`, so `rounded-md` is 8px | `rounded-md` is the default for panels, rows, tables, cards and buttons. |
+| `--radius: 0.625rem` is the `xl` step (10px) | The ladder (D56): `xs` 2, `sm` 4, `md` 6, `lg` 8, `xl` 10, `2xl` 12, `3xl` 16, `4xl` 20, `5xl` 24, `full` pill. `rounded-lg` (8px) is the default for buttons, fields, rows and in-flow panels; floating panels are `rounded-xl`; cards and dialogs `rounded-2xl`. |
 | Color is semantic tokens plus the `kortix-*` accents | No raw palette, no hex, no `dark:` for color. Tokens flip with the theme. |
 | In-flow surfaces are flat: a border, no shadow | A shadow means the surface floats above the page. |
 
@@ -37,7 +37,7 @@ Most ugly screens come from three control mistakes: two heights in one row, a
 height forced with a class, and a random variant. The full guide, with
 copy-paste recipes, is [`controls.md`](references/controls.md). The short form
 (heights are fixed: a bordered button is as tall as a filled one, and every
-text Button is `rounded-md`, the radius of `Input` and `SelectTrigger`):
+text Button is `rounded-lg`, the radius of `Input` and `SelectTrigger`):
 
 | Surface | Height | Write |
 | --- | --- | --- |
@@ -160,7 +160,7 @@ Every primitive is in `packages/ui/src/primitives/<name>.tsx`. apps/web imports 
 | Form field | `Field`, `FieldLabel`, `FieldGroup` | A raw `<label>` |
 | Search field | `InputGroupSearch` + `InputGroupSearchInput size="sm"` (`xs` in a 29px row); `ExpandableSearch size="md"` in a page header | A hand-built search input; no `size` (it renders 37px) |
 | Expandable config / optional fields | `Disclosure` + `Button variant="popover"` / a ghost trigger | A custom accordion, `Collapsible` |
-| A group of rows | `SettingsRowGroup` (or `SETTINGS_ROW_GROUP_CLASS`), `Table` | A hand-rolled `rounded-md border p-4` card, a box in a box, `SectionCard` |
+| A group of rows | `SettingsRowGroup` (or `SETTINGS_ROW_GROUP_CLASS`), `Table` | A hand-rolled `rounded-lg border p-4` card, a box in a box, `SectionCard` |
 | A section | A small heading and space | A card around it, a `Separator` above it |
 | List on a page | Hairline rows (list-rows recipe) | `List` / `ListRow`, a card per row |
 | Bulk selection, unsaved edits | `SelectionBar` / `ActionBar` in an `ActionBarDock` | A sticky footer, a Save button in the header |
@@ -237,7 +237,7 @@ the rest by hand:
 | A reference file and `kortix-brand` disagree on a value | `kortix-brand` wins. Report the drift. |
 | A rule is marked OPEN in `kortix-brand` | Follow the current code and name the OPEN rule in the handoff. Do not pick a side. |
 | The component you need is missing from `@kortix/ui` | Add it in `packages/ui/src/primitives/`, tokens only, and add it to `/design-system`. Never build it locally in apps/web. |
-| Memory (`mem rules`) or chat says 32px steps, "`lg` is the default" or `rounded-lg` controls | Those rules describe the unmerged `design-system-v2` ladder. Run `controls.mjs` and follow its output. If it exits `2`, your branch has a different ladder: read its primitives by hand. Name the conflict in the handoff. |
+| Memory (`mem rules`) or chat says 32px steps or "`lg` is the default" size | Those rules describe the unmerged `design-system-v2` size ladder. Run `controls.mjs` and follow its output. If it exits `2`, your branch has a different ladder: read its primitives by hand. Name the conflict in the handoff. |
 | Typecheck rejects a `size` on a `Button` | Button sizes: no prop 29px, `xs`, `sm`, `lg`; icon-only `icon`, `icon-xs`, `icon-sm`, `icon-lg`. |
 | An icon button stands shorter than the controls beside it | Do not add `size-*`. Check that its row holds a 29px control as its parent or grandparent; the rule in `styles/components.css` grows it. |
 | `/design-system` or a JSDoc example shows a legacy variant, a sized icon or `h-8` on an `Input` | Those examples predate the ladder. Follow [`controls.md`](references/controls.md). |

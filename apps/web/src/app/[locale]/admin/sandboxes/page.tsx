@@ -307,7 +307,7 @@ export default function AdminSandboxesPage() {
           >
             <AdminPanel className="space-y-5">
               {distQ.isLoading ? (
-                <Skeleton className="h-24 w-full rounded-md" />
+                <Skeleton className="h-24 w-full rounded-lg" />
               ) : (
                 <>
                   <div className="flex flex-wrap gap-4">
@@ -544,7 +544,7 @@ export default function AdminSandboxesPage() {
           {anQ.isLoading ? (
             <>
               <StatGridSkeleton />
-              <Skeleton className="h-72 w-full rounded-md" />
+              <Skeleton className="h-72 w-full rounded-lg" />
             </>
           ) : !an || an.totals.provisions + an.totals.wakes === 0 ? (
             <AdminEmptyFrame>
@@ -960,7 +960,7 @@ export default function AdminSandboxesPage() {
 /** Shape-matched placeholder for the live-fleet table. */
 function FleetTableSkeleton() {
   return (
-    <div className="bg-popover overflow-hidden rounded-md border">
+    <div className="bg-popover overflow-hidden rounded-lg border">
       <div className="bg-accent border-b px-5 py-2">
         <Skeleton className="h-4 w-40" />
       </div>

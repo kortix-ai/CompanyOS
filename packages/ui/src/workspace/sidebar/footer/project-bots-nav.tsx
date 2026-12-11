@@ -1,12 +1,13 @@
 'use client';
 
 import { useBots, useFeatureFlag } from '@kortix/sdk/react';
-import { PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { PlusIcon, RobotIcon, SquaresFourIcon } from '@phosphor-icons/react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
+import { CaretRightSolidIcon } from '../../../icons/caret-right-solid';
 import { useTranslations } from '../../../i18n';
+import { ProjectNavRow } from '../../../internal/layout/project-nav-row';
 import { cn } from '../../../lib/utils';
-import { SESSION_MENU_TRIGGER_CLASS, SESSION_ROW_HEIGHT_CLASS } from '../../../session/list/session-list-chrome';
 import { uiRoutes } from '../../../lib/routes';
 import { Button } from '../../../primitives/button';
 import { CountBadge } from '../../../primitives/count-badge';
@@ -41,11 +42,35 @@ function writeRows(projectId: string, rows: number) {
   }
 }
 
+/** Whether the Bots list under the row is folded, per workspace (open by default). */
+const collapsedKey = (projectId: string) => `kortix:bots-nav-collapsed:${projectId}`;
+const collapseListeners = new Set<() => void>();
+function subscribeCollapsed(listener: () => void) {
+  collapseListeners.add(listener);
+  return () => collapseListeners.delete(listener);
+}
+function readCollapsed(projectId: string): boolean {
+  try {
+    return window.localStorage.getItem(collapsedKey(projectId)) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeCollapsed(projectId: string, collapsed: boolean) {
+  try {
+    if (collapsed) window.localStorage.setItem(collapsedKey(projectId), '1');
+    else window.localStorage.removeItem(collapsedKey(projectId));
+  } catch {
+    // Storage off (private mode): the fold lasts until the next load.
+  }
+  collapseListeners.forEach((listener) => listener());
+}
+
 /**
  * The Bots block of the sidebar (`kortix_bot`), after the nav rows and before
- * Pinned and Sessions: a "Bots" heading in the Sessions heading's style (the
- * name links All Bots; All Bots and New Bot (+) at its right edge on hover),
- * then one row per Bot (`BotSidebarRow compact`: the mark, the name, and only
+ * Pinned and Sessions: a "Bots" nav row to the Bots page (its glyph turns into
+ * a caret on hover that folds the list; All Bots and New Bot (+) at its right
+ * edge on hover), then one row per Bot (`BotSidebarRow compact`: the mark, the name, and only
  * an unread dot or a working ring, never a count), My Kortix first. Past
  * `SIDEBAR_BOTS` a quiet "All Bots N" row links to the Bots page. A Bot page
  * then shows the chat alone (`sidebarListsBots`). The icon rail draws its own
@@ -66,6 +91,8 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
   const bots = useBots(flag.enabled && base ? projectId : null, { archived: true });
   const held = useSyncExternalStore(noSubscribe, () => readRows(projectId), () => 0);
   const [creating, setCreating] = useState(false);
+  const collapsed = useSyncExternalStore(subscribeCollapsed, () => readCollapsed(projectId), () => false);
+  const toggleCollapsed = useCallback(() => writeCollapsed(projectId, !readCollapsed(projectId)), [projectId]);
 
   const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
   const openBotId = botIdFromPath(projectId, pathname);
@@ -84,53 +111,64 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
 
   const active = !!pathname && (pathname === base || pathname === templatesHref);
   const pending = flag.isLoading || bots.isLoading;
-  const control = cn(SESSION_MENU_TRIGGER_CLASS, 'opacity-0 group-focus-within/bots-header:opacity-100 group-hover/bots-header:opacity-100 focus-visible:opacity-100 max-md:opacity-100');
+  // NAV_ROW_ACTION_CLASS's place and reveal, for a pair of controls instead of one.
+  const actions =
+    'absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 opacity-100 transition-opacity group-focus-within/nav-row:opacity-100 group-hover/nav-row:opacity-100 has-[[data-state=open]]:opacity-100 md:opacity-0';
   return (
     <>
-      {/* The section heading, in the Sessions heading's ink and height: the name links All Bots;
-          All Bots (grid) and New Bot (+) wait at the right edge until the row is hovered or focused. */}
-      <li
-        className={cn(
-          'group/bots-header hover:bg-sidebar-row flex w-full shrink-0 items-center gap-1 rounded-md px-2 transition-colors',
-          SESSION_ROW_HEIGHT_CLASS,
-        )}
-      >
-        <Link
-          href={base}
-          prefetch
-          aria-current={active ? 'page' : undefined}
-          className={cn(
-            'group-hover/bots-header:text-sidebar-foreground flex min-w-0 flex-1 items-center self-stretch text-sm font-medium focus-visible:outline-none',
-            active ? 'text-sidebar-foreground' : 'text-muted-foreground',
-          )}
-        >
-          <span className="truncate">{t('bot')}</span>
-        </Link>
-        {flag.enabled ? (
+      <ProjectNavRow
+        active={active}
+        label={t('bot')}
+        href={base}
+        prefetch
+        className={flag.enabled ? 'pr-14' : undefined}
+        action={
           <>
-            <Hint label={tBot('sidebar.allBots')} side="top">
-              <Button asChild variant="ghost" size="icon" className={control}>
-                <Link href={base} prefetch aria-label={tBot('sidebar.allBots')}>
-                  <SquaresFourIcon className="size-3.5" />
-                </Link>
-              </Button>
-            </Hint>
-            <Hint label={tBot('newBot')} side="top">
-              <Button
-                variant="ghost"
-                size="icon"
-                type="button"
-                aria-label={tBot('newBot')}
-                className={control}
-                onClick={() => setCreating(true)}
-              >
-                <PlusIcon className="size-3.5" />
-              </Button>
-            </Hint>
+            {/* As a space row: the glyph turns into the caret on hover; the caret folds the Bots under the row. */}
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? tBot('sidebar.showBots') : tBot('sidebar.hideBots')}
+              onClick={toggleCollapsed}
+              className="text-muted-foreground hover:text-sidebar-foreground hit-area-1.5 absolute top-1/2 left-2 flex size-4 -translate-y-1/2 items-center justify-center rounded-md opacity-0 group-focus-within/nav-row:opacity-100 group-hover/nav-row:opacity-100 focus-visible:opacity-100"
+            >
+              <CaretRightSolidIcon
+                aria-hidden
+                className={cn('duration-normal size-4 transition-transform ease-out', !collapsed && 'rotate-90')}
+              />
+            </button>
+            {flag.enabled ? (
+              // All Bots (grid) and New Bot (+) at the right edge, shown with the row's hover or focus.
+              <div className={actions}>
+                <Hint label={tBot('sidebar.allBots')} side="top">
+                  <Button asChild variant="secondary" size="icon">
+                    <Link href={base} prefetch aria-label={tBot('sidebar.allBots')}>
+                      <SquaresFourIcon />
+                    </Link>
+                  </Button>
+                </Hint>
+                <Hint label={tBot('newBot')} side="top">
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    type="button"
+                    aria-label={tBot('newBot')}
+                    onClick={() => setCreating(true)}
+                  >
+                    <PlusIcon />
+                  </Button>
+                </Hint>
+              </div>
+            ) : null}
           </>
-        ) : null}
-      </li>
-      {pending ? (
+        }
+      >
+        <span className="shrink-0 group-focus-within/nav-row:invisible group-hover/nav-row:invisible">
+          <RobotIcon />
+        </span>
+        <span className="truncate">{t('bot')}</span>
+      </ProjectNavRow>
+      {collapsed ? null : pending ? (
         // The held room: the spinner in the first row, blank rows under it.
         Array.from({ length: Math.max(1, held) }, (_, index) => (
           <li key={index} aria-busy={index === 0 || undefined} aria-hidden={index > 0 || undefined} className="flex h-8 items-center pl-2">

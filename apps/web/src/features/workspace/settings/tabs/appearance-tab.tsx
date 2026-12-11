@@ -254,11 +254,11 @@ function DensityCard({
       aria-checked={isActive}
       data-density={option.id}
       onClick={onSelect}
-      className="group relative cursor-pointer rounded-md text-left"
+      className="group relative cursor-pointer rounded-lg text-left"
     >
       <div
         className={cn(
-          'bg-popover duration-moderate relative h-24 w-full overflow-hidden rounded-md border p-3 transition-colors',
+          'bg-popover duration-moderate relative h-24 w-full overflow-hidden rounded-lg border p-3 transition-colors',
           isActive ? 'border-primary/40' : 'border-border',
         )}
       >

@@ -141,15 +141,15 @@ export function DeviceTimelineView({
   if (devices.isLoading) {
     return (
       <main className="flex flex-col gap-4 px-6 pt-4">
-        <Skeleton className="h-6 w-64 rounded-md" />
-        <Skeleton className="aspect-video max-h-96 rounded-md" />
+        <Skeleton className="h-6 w-64 rounded-lg" />
+        <Skeleton className="aspect-video max-h-96 rounded-lg" />
       </main>
     );
   }
   if (!device) {
     return (
       <CapturePage title={tDevices('title')}>
-        <div className="bg-background rounded-md border px-4 py-12">
+        <div className="bg-background rounded-lg border px-4 py-12">
           <EmptyState
             size="sm"
             title={t('notFound', { name: area.accountName })}
@@ -781,7 +781,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
           aria-label={t('player')}
           className="flex min-w-0 grow-999 basis-xl flex-col gap-3"
         >
-          <div className="bg-muted relative flex aspect-16/10 max-h-[calc(100svh-24rem)] min-h-48 w-full overflow-hidden rounded-md border">
+          <div className="bg-muted relative flex aspect-16/10 max-h-[calc(100svh-24rem)] min-h-48 w-full overflow-hidden rounded-lg border">
             {layers.screen && pick === 'all' && multi ? (
               <AllDisplaysStage
                 accountId={accountId}
@@ -819,14 +819,14 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
                 ) : null}
                 {bounds && !stageDimmed ? (
                   <div className="absolute bottom-3 left-3 z-10 flex flex-wrap gap-2">
-                    <span className="bg-foreground text-background rounded-sm px-2 py-0.5 text-xs tabular-nums">
+                    <span className="bg-foreground text-background rounded-md px-2 py-0.5 text-xs tabular-nums">
                       {time}
                     </span>
                     {metaApp ? (
-                      <span className="bg-popover text-foreground flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs">
+                      <span className="bg-popover text-foreground flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
                         <span
                           aria-hidden
-                          className="ring-border flex size-4 items-center justify-center rounded-sm text-xs font-semibold ring-1"
+                          className="ring-border flex size-4 items-center justify-center rounded-md text-xs font-semibold ring-1"
                           style={{ background: APP_TILE, color: appInkCss(metaApp) }}
                         >
                           {metaApp.charAt(0).toUpperCase()}
@@ -836,7 +836,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
                     ) : null}
                     {liveLabel ? (
                       <span
-                        className="bg-popover text-muted-foreground rounded-sm border px-2 py-0.5 text-xs"
+                        className="bg-popover text-muted-foreground rounded-md border px-2 py-0.5 text-xs"
                         aria-live="polite"
                       >
                         {liveLabel}
@@ -845,7 +845,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
                   </div>
                 ) : null}
                 {shownDisplayInfo ? (
-                  <span className="bg-popover text-foreground absolute top-3 left-3 z-10 rounded-sm border px-2 py-0.5 text-xs">
+                  <span className="bg-popover text-foreground absolute top-3 left-3 z-10 rounded-md border px-2 py-0.5 text-xs">
                     {displayLabel(shownDisplayInfo, displays, t)}
                     {pick === 'active' ? (
                       <span className="text-muted-foreground"> · {t('display.activeBadge')}</span>
@@ -942,7 +942,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
           </div>
 
           <div
-            className="bg-background relative flex overflow-hidden rounded-md border select-none"
+            className="bg-background relative flex overflow-hidden rounded-lg border select-none"
             style={{ height: TRACK_HEIGHT }}
           >
             <div aria-hidden className="bg-popover relative w-24 shrink-0 border-r">
@@ -1006,7 +1006,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
                 {/* The track's own tile: the letter tells apart two apps that share a hue. */}
                 <span
                   aria-hidden
-                  className="ring-border flex size-4 items-center justify-center rounded-sm text-xs font-semibold ring-1"
+                  className="ring-border flex size-4 items-center justify-center rounded-md text-xs font-semibold ring-1"
                   style={{ background: APP_TILE, color: appInkCss(app) }}
                 >
                   {app.charAt(0).toUpperCase()}

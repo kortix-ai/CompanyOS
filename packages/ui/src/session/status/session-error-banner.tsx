@@ -74,7 +74,7 @@ function StatusTile({
   children: ReactNode;
 }) {
   return (
-    <ItemMedia className={cn('size-8 rounded-sm', TONE_TILE[tone], className)}>
+    <ItemMedia className={cn('size-8 rounded-md', TONE_TILE[tone], className)}>
       {children}
     </ItemMedia>
   );
@@ -504,7 +504,7 @@ function TurnErrorCheckpoint({
                 <FailureList failures={failures} className="text-muted-foreground list-decimal space-y-1 pl-4 text-xs wrap-anywhere" />
               ) : null}
               {detail ? (
-                <pre className="bg-muted text-muted-foreground max-h-40 overflow-auto rounded-md px-3 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+                <pre className="bg-muted text-muted-foreground max-h-40 overflow-auto rounded-lg px-3 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
                   {detail}
                 </pre>
               ) : null}

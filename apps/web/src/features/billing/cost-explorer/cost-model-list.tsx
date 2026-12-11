@@ -42,7 +42,7 @@ export function CostModelList({ models }: CostModelListProps) {
   const rest = models.slice(VISIBLE_COUNT);
 
   return (
-    <div className="bg-popover divide-border divide-y overflow-hidden rounded-md border">
+    <div className="bg-popover divide-border divide-y overflow-hidden rounded-lg border">
       {visible.map((row) => (
         <ModelRow key={`${row.provider}/${row.model}`} row={row} maxCost={maxCost} />
       ))}

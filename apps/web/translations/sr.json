@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Prilagodi bočnu traku",
+    "customizeSidebarDescription": "Prevuci stavke između dve grupe.",
+    "resetSidebar": "Vrati podrazumevano",
+    "reorderItem": "Promeni redosled: {name}",
+    "reorderHint": "Prevuci za promenu redosleda. Ili pritisni strelice gore i dole; prelazak preko „Više“ sakriva stavku iz bočne trake.",
+    "reorderAnnouncement": "{name}: {group}, pozicija {position} od {total}",
+    "more": "Više",
+    "inSidebar": "Bočna traka",
+    "underMore": "Više",
+    "sidebarEmpty": "Prevuci stavku ovde da bi se prikazala u bočnoj traci.",
+    "moreEmpty": "Prevuci stavku ovde da bi je premestio u Više.",
+    "moreCaption": "Stavke u Više otvaraju se iz menija Više, ispod navigacije.",
     "goals": "Ciljevi",
     "evals": "Evals",
     "referAndEarn": "Препоручи и заради",
@@ -3342,7 +3354,7 @@
       "oneMoment": "Само тренутак…",
       "useDifferentEmail": "Користи другу имејл адресу",
       "usePasswordInstead": "Користи лозинку",
-      "emailLinkInstead": "Пошаљи ми код",
+      "emailLinkInstead": "Пошаљи ми линк",
       "forgotPassword": "Заборавио си лозинку?",
       "automaticAccount": "Пријави се или направи налог.",
       "sso": {
@@ -3356,10 +3368,10 @@
       },
       "link": {
         "title": "Проверите имејл",
-        "description": "Унеси код послат на <address>{email}</address>.",
+        "description": "Отвори линк послат на <address>{email}</address>.",
         "confirmDescription": "Потврди имејл који смо послали на <address>{email}</address> да наставиш.",
-        "unknownDescription": "Унеси код послат на <address>{email}</address>.",
-        "closedDescription": "Ако <address>{email}</address> има налог, код стиже.",
+        "unknownDescription": "Отвори линк послат на <address>{email}</address>.",
+        "closedDescription": "Ако <address>{email}</address> има налог, линк за пријаву стиже.",
         "resendIn": "Поново пошаљи за {seconds} s",
         "resend": "Пошаљи поново"
       },
@@ -3385,8 +3397,7 @@
         "ssoRequired": "Ваша организација захтева јединствену пријаву. Уместо тога наставите са SSO пријавом.",
         "incorrectPassword": "Нетачна лозинка.",
         "existingAccountWrongPassword": "Овај имејл већ има налог. Унеси лозинку.",
-        "confirmAccount": "Проверите имејл да бисте потврдили налог",
-        "invalidCode": "Неважећи или истекао код"
+        "confirmAccount": "Проверите имејл да бисте потврдили налог"
       },
       "or": "или"
     },
@@ -3412,7 +3423,7 @@
       },
       "success": {
         "title": "Лозинка је ажурирана",
-        "description": "Сада можете да се пријавите са новом лозинком.",
+        "description": "Сада можете да се пријавите са новом лозинком. Ваши други уређаји, CLI пријаве и повезане апликације су одјављени.",
         "signIn": "Иди на пријаву"
       },
       "form": {
@@ -3449,6 +3460,12 @@
       "description": "Nastavite da biste završili. Ovaj korak sprečava bezbednosne skenere imejla da iskoriste vaš link pre vas.",
       "continue": "Nastavi",
       "continuing": "Nastavlja se…",
+      "desktop": {
+        "title": "Nastavite u Kortix aplikaciji",
+        "description": "Ovaj link ste zatražili u Kortix desktop aplikaciji. Otvorite aplikaciju da završite tamo.",
+        "open": "Otvori Kortix aplikaciju",
+        "inBrowser": "Nastavi u ovom pregledaču"
+      },
       "invalid": {
         "title": "Ovaj link je nepotpun",
         "description": "Zatražite novi imejl sa stranice za prijavu."
@@ -23404,6 +23421,7 @@
     "disconnected": "Веза са прегледачем је прекинута",
     "disconnectFailed": "Није могуће прекинути везу са прегледачем. Покушајте поново.",
     "updateFailed": "Није могуће сачувати измену. Покушајте поново.",
+    "updateRequired": "Kortix u Chrome-u je zastareo u ovom pregledaču. Agenti ne mogu da ga koriste dok se ne ažurira. Chrome ga ažurira u roku od nekoliko sati. Da ga ažurirate odmah, otvorite chrome://extensions, uključite režim za programere i kliknite na Ažuriraj.",
     "loadFailed": "Није могуће учитати твоје прегледаче.",
     "retry": "Покушајте поново",
     "access": {
@@ -29572,6 +29590,8 @@
       "loadFailed": "Није могуће учитати агенте",
       "archived": "Arhivirani",
       "allBots": "Сви агенти",
+      "showBots": "Прикажи агенте",
+      "hideBots": "Сакриј агенте",
       "showArchived": "Prikaži arhivirane"
     },
     "home": {

@@ -71,7 +71,7 @@ const SKELETON_ROWS = 9;
 // the rows; a header is ink, never a fill or a second outline.
 // The settings card (`SettingsRowGroup`): soft 60% edge and separators, hung
 // `sm:-mx-4` so each row's `px-4` text sits on the headings' keyline.
-const BOX = 'bg-popover divide-border/40 border-border/60 divide-y overflow-hidden rounded-lg border sm:-mx-4';
+const BOX = 'bg-popover divide-border/40 border-border/60 divide-y overflow-hidden rounded-xl border sm:-mx-4';
 const LIST = 'divide-border/40 divide-y';
 const ROW = 'flex min-h-14 items-center gap-3 px-4 py-2';
 const HEADER = 'flex items-center gap-3 px-4 pt-3 pb-1.5';

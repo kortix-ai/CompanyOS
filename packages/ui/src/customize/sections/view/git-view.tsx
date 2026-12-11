@@ -158,7 +158,7 @@ function DocsLink({ href, children = 'Learn more' }: { href: string; children?: 
  * One copyable line — a command to paste into a terminal, or an address.
  *
  * **It has no border and no background of its own.** It used to be a
- * `rounded-md` bordered box, which put a rounded surface inside the rounded
+ * `rounded-lg` bordered box, which put a rounded surface inside the rounded
  * panel that held it — the nested rounding the design system bans, and the
  * reason the local-setup section read as cluttered: an outer panel inset,
  * plus a step inset, plus a box inset, for a single line of text. The line now
@@ -184,7 +184,7 @@ function CommandLine({
     // `-mx-3 px-3`: the fill bleeds out by its own padding, so the command's
     // first character sits on the step title's edge. The copy button is always
     // shown: a hover-only control does not exist on a touch screen.
-    <div aria-label={label} className="bg-muted -mx-3 flex min-w-0 items-center gap-2 rounded-md py-1 pr-1 pl-3">
+    <div aria-label={label} className="bg-muted -mx-3 flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 pl-3">
       <code className="text-foreground scrollbar-hide min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap">
         {value}
       </code>
@@ -1149,8 +1149,8 @@ export function GitView({ projectId }: { projectId: string }) {
 
       {detail.isLoading ? (
         <div className="space-y-5">
-          <Skeleton className="h-44 rounded-md" />
-          <Skeleton className="h-56 rounded-md" />
+          <Skeleton className="h-44 rounded-lg" />
+          <Skeleton className="h-56 rounded-lg" />
         </div>
       ) : null}
 

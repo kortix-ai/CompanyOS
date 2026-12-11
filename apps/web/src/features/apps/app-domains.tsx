@@ -77,7 +77,7 @@ export function AppDomainsModal({
                   <AddDomainForm add={domains.add} />
                 ) : null}
                 {list.domains.length > 0 ? (
-                  <ul className="divide-border border-border divide-y rounded-md border" data-testid="app-domains-list">
+                  <ul className="divide-border border-border divide-y rounded-lg border" data-testid="app-domains-list">
                     {list.domains.map((domain) => (
                       <DomainRow
                         key={domain.domain_id}
@@ -215,7 +215,7 @@ function DomainRow({
               href={domain.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-foreground focus-visible:ring-ring block truncate rounded-sm text-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2"
+              className="text-foreground focus-visible:ring-ring block truncate rounded-md text-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2"
             >
               {domain.hostname}
             </a>

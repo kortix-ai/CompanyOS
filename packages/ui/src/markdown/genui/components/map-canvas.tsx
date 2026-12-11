@@ -105,7 +105,7 @@ function MapPin({ place }: { place: MapPlace }) {
         ) : (
           <span className="bg-foreground border-background block size-3.5 rounded-full border-2 shadow-md" />
         )}
-        <span className="bg-background/80 text-foreground absolute top-full mt-1 max-w-36 truncate rounded-sm px-1 text-xs font-medium whitespace-nowrap">
+        <span className="bg-background/80 text-foreground absolute top-full mt-1 max-w-36 truncate rounded-md px-1 text-xs font-medium whitespace-nowrap">
           {place.label}
         </span>
       </button>
@@ -132,7 +132,7 @@ function PlaceCard({ place }: { place: MapPlace }) {
     <MarkerPopup anchor="bottom" focusAfterOpen={false} className="w-80 max-w-none p-3">
       <div className="flex gap-3">
         {place.image ? (
-          <div className="bg-muted size-16 shrink-0 overflow-hidden rounded-lg [&>span]:size-full [&_img]:size-full [&_img]:rounded-none [&_img]:object-cover [&_img]:outline-0">
+          <div className="bg-muted size-16 shrink-0 overflow-hidden rounded-xl [&>span]:size-full [&_img]:size-full [&_img]:rounded-none [&_img]:object-cover [&_img]:outline-0">
             <MarkdownImage src={place.image} alt="" flush compact />
           </div>
         ) : null}

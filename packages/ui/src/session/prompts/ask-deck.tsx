@@ -208,7 +208,7 @@ export function AskDeck({
   const skip = useCallback((ask: SessionAsk) => setSkipped((prev) => [...prev.filter((id) => id !== ask.id), ask.id]), []);
 
   if (paused) return null;
-  if (isLoading) return <Skeleton className="h-64 w-full rounded-lg" />;
+  if (isLoading) return <Skeleton className="h-64 w-full rounded-xl" />;
   if (isError) {
     return (
       <EmptyState
@@ -400,7 +400,7 @@ function AskCard({
         ) : null}
       </div>
       {/* The composer card under it: the answer line for a question, where it was asked for both. */}
-      <div className="bg-background border-border flex w-full flex-col rounded-lg border">
+      <div className="bg-background border-border flex w-full flex-col rounded-xl border">
         {question ? (
           <div className="flex items-end gap-2 px-3 pt-3 pb-2">
             <textarea

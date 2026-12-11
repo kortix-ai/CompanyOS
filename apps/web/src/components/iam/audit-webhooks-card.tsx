@@ -119,8 +119,8 @@ export function AuditWebhooksCard({ accountId, canManage }: AuditWebhooksCardPro
 
       {hooksQuery.isLoading && (
         <div className="space-y-2">
-          <Skeleton className="h-12 rounded-md" />
-          <Skeleton className="h-12 rounded-md" />
+          <Skeleton className="h-12 rounded-lg" />
+          <Skeleton className="h-12 rounded-lg" />
         </div>
       )}
 

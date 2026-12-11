@@ -35,7 +35,7 @@ import { AgentShareDialog, grantsForAgent } from './agent-share-dialog';
 
 type Grant = ReturnType<typeof grantsForAgent>[number];
 
-/** A member's face, or the group / whole-project glyph, as a `rounded-sm` tile, never a circle. */
+/** A member's face, or the group / whole-project glyph, as a `rounded-md` tile, never a circle. */
 function GrantAvatar({ grant, size }: { grant: Grant; size: 'sm' | 'md' }) {
   if (grant.principal_type === 'group' || grant.principal_type === 'project') {
     return (
@@ -97,7 +97,7 @@ export function AgentShareControl({
               aria-label={label}
               className={cn(
                 // The header's control height (h-8, the 29px of Share and every header button) and its fill.
-                'bg-secondary hover:bg-secondary/90 flex h-8 items-center rounded-md px-1 transition-colors duration-fast',
+                'bg-secondary hover:bg-secondary/90 flex h-8 items-center rounded-lg px-1 transition-colors duration-fast',
                 'focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:outline-none',
               )}
             >

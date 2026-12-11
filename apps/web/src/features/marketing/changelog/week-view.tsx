@@ -86,7 +86,7 @@ export async function WeekView({ data }: { data: ChangelogWeekDetail }) {
               <Link
                 href={release.href}
                 title={release.headline}
-                className="hover:bg-hover focus-visible:bg-hover duration-fast flex items-baseline gap-2 rounded-md px-2 py-1 text-sm transition-colors outline-none"
+                className="hover:bg-hover focus-visible:bg-hover duration-fast flex items-baseline gap-2 rounded-lg px-2 py-1 text-sm transition-colors outline-none"
               >
                 <span className="text-foreground font-mono tabular-nums">{release.tag}</span>
                 <time dateTime={release.publishedAt} className="text-muted-foreground tabular-nums">

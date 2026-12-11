@@ -215,8 +215,8 @@ export function AgentShareDialog({
           <ul className="divide-border divide-y">
             {[0, 1].map((i) => (
               <li key={i} className="flex items-center gap-3 py-2.5">
-                <Skeleton className="size-8 rounded-md" />
-                <Skeleton className="h-4 w-40 rounded-sm" />
+                <Skeleton className="size-8 rounded-lg" />
+                <Skeleton className="h-4 w-40 rounded-md" />
               </li>
             ))}
           </ul>

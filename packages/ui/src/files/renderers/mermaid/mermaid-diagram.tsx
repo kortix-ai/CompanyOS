@@ -198,7 +198,7 @@ export function MermaidDiagram({ source, fileName, onShowSource, className }: Me
             {t('text751dfdcf3878', { value0: line })}
           </span>
         )}
-        <pre className="bg-muted/50 text-muted-foreground max-h-48 w-full max-w-lg overflow-auto rounded-md p-3 text-left font-mono text-xs whitespace-pre-wrap">
+        <pre className="bg-muted/50 text-muted-foreground max-h-48 w-full max-w-lg overflow-auto rounded-lg p-3 text-left font-mono text-xs whitespace-pre-wrap">
           {message}
         </pre>
         {onShowSource && (

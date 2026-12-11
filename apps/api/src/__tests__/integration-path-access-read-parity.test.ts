@@ -17,7 +17,7 @@
  * config versions. Each answer is the same with the flag off and on (the
  * status and the paths and names the body lists) but one rule: with the flag
  * on, an agent file `agents/<name>.yaml` reads as none for a principal IAM
- * closes that agent to, as the Files tree reads it (`configTreeReadable`).
+ * closes that agent to, as the Files tree reads it (`configTreeLevels`).
  * Today the scope leaves a split agent's own file readable. Principals: the owner, a
  * manager, a viewer (reads files), a member (no file read), a service
  * account, a governed agent session, My Kortix (a session that acts as its
@@ -301,7 +301,9 @@ describe('path_access on: config reads answer through the level, exactly as toda
     const hidden = await readAs(on.w, manager, READS[0]!);
     const none = await readAs(on.w, manager, 'files/content?path=skills/notes/none.md');
     expect([hidden[1], hidden[2]]).toEqual([none[1], none[2]]);
-  });
+    // Every principal reads every surface twice (flag off and on). The 30 s default
+    // passed on dev and timed out on a loaded release runner (lane 2x slower, 2026-12-11).
+  }, 90_000);
 });
 
 /** Store one grant of `level` on `path` of `w`, as a share would: `config` (the config tree) or `folder` (Files). */
@@ -493,7 +495,8 @@ describe("a session never reaches its person's config grants (AD12): per credent
       'session-bound PAT': ['borrowed', []],
       'My Kortix': ['borrowed', []],
       'ungoverned agent session': ['borrowed', []],
-      'activated agent session': ['borrowed', ['/Config/workflows']],
+      // Activated: IAM authorizes it as its service account, so it acts as its agent (PR4 decision on AD26).
+      'activated agent session': ['agent', ['/Config/workflows']],
       'governed agent session': ['agent', ['/Config/workflows']],
       'agent key': ['service_account', ['/Config/workflows']],
       'service account': ['service_account', ['/Config/workflows']],

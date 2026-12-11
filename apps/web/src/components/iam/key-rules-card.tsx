@@ -84,7 +84,7 @@ export function KeyRulesCard({ accountId, canManage }: KeyRulesCardProps) {
       />
 
       {query.isLoading ? (
-        <Skeleton className="h-40 w-full rounded-md" />
+        <Skeleton className="h-40 w-full rounded-lg" />
       ) : query.isError || !query.data ? (
         <ErrorState
           size="sm"

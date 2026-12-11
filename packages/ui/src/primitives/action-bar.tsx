@@ -132,7 +132,7 @@ export function ActionBar({
         transition: { duration: 0.18, ease: EASE_OUT },
       }}
       className={cn(
-        'bg-popover text-popover-foreground border-border @container/action-bar w-full rounded-lg border p-2 pl-3.5 shadow-md',
+        'bg-popover text-popover-foreground border-border @container/action-bar w-full rounded-xl border p-2 pl-3.5 shadow-md',
         className,
       )}
     >

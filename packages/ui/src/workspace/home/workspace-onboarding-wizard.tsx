@@ -466,7 +466,7 @@ function ProfileStep({
               disabled={saving !== null}
               onClick={() => void pick(id)}
               className={cn(
-                "bg-popover text-foreground hover:bg-accent flex h-12 items-center gap-3 rounded-md border px-4 text-left text-sm transition-colors duration-fast disabled:opacity-60",
+                "bg-popover text-foreground hover:bg-accent flex h-12 items-center gap-3 rounded-lg border px-4 text-left text-sm transition-colors duration-fast disabled:opacity-60",
                 "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
                 saved.use_case === id && "border-foreground",
               )}
@@ -560,7 +560,7 @@ function ModelStep({
           </AlertActions>
         </Alert>
       ) : models.ready > 0 ? (
-        <div className="bg-popover flex items-center gap-3 rounded-md border px-3 py-3 text-sm">
+        <div className="bg-popover flex items-center gap-3 rounded-lg border px-3 py-3 text-sm">
           <StatusMark done />
           <span className="text-foreground">
             {t("model.ready", { count: models.ready })}
@@ -989,7 +989,7 @@ function AppTile({ entry, selected, connected, onToggle }: {
       aria-disabled={connected || undefined}
       onClick={connected ? undefined : onToggle}
       className={cn(
-        "bg-popover flex h-12 w-full items-center gap-2.5 rounded-md border px-2.5 text-left transition-colors duration-fast outline-none",
+        "bg-popover flex h-12 w-full items-center gap-2.5 rounded-lg border px-2.5 text-left transition-colors duration-fast outline-none",
         "focus-visible:ring-ring/50 focus-visible:ring-[3px]",
         connected
           ? "cursor-default"
@@ -1318,7 +1318,7 @@ function InviteeMark({ email }: { email: string }) {
   return (
     <span
       aria-hidden
-      className="bg-muted flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-md"
+      className="bg-muted flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg"
       style={missing ? { backgroundColor: chalk.background, color: chalk.foreground } : undefined}
     >
       {missing ? (
@@ -1359,7 +1359,7 @@ function AppRow({
 }) {
   const t = useTranslations("workspaceOnboarding");
   return (
-    <li className="bg-popover flex items-center gap-3 rounded-lg border px-3 py-2.5">
+    <li className="bg-popover flex items-center gap-3 rounded-xl border px-3 py-2.5">
       {logo}
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-foreground truncate text-sm font-medium">{name}</span>

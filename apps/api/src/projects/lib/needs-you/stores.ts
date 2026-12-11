@@ -32,6 +32,7 @@ import { and, desc, eq, getTableColumns, gte, inArray, isNotNull, isNull, ne, or
 import type { Actor } from '../../../iam/actor';
 import { db } from '../../../shared/db';
 import { hiddenSpaceIds } from '../../../shared/space-access';
+import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { changeRequestRowsVisible } from '../../change-requests';
 import { changeRequestToReviewItem } from '../../review-adapters';
 import { REVIEW_PAGE_MAX_LIMIT, listInboxItems, serializeReviewItem, statusesForSegment } from '../../review-items';
@@ -442,7 +443,7 @@ export async function readOpenGoals(caller: NeedsYouCaller): Promise<SourceItem[
       ownerSessionId: projectGoals.ownerSessionId,
       updatedAt: projectGoals.updatedAt,
       // When it started to wait: its newest move into waiting_on_user.
-      waitingSince: sql<string | null>`(select max(e.at) from ${projectGoalEvents} e where e.goal_id = ${projectGoals.goalId} and e.to_state = 'waiting_on_user')`,
+      waitingSince: sql<string | null>`(select max(e.at) from ${projectGoalEvents} e where e.goal_id = ${qualifiedColumn(projectGoals.goalId)} and e.to_state = 'waiting_on_user')`,
     })
     .from(projectGoals)
     .where(
@@ -478,7 +479,7 @@ export async function readResolvedGoals(caller: NeedsYouCaller, since: Date): Pr
       ownerSessionId: projectGoals.ownerSessionId,
       message: projectGoalEvents.message,
       at: projectGoalEvents.at,
-      waitingSince: sql<string | null>`(select max(w.at) from ${projectGoalEvents} w where w.goal_id = ${projectGoals.goalId} and w.to_state = 'waiting_on_user' and w.at <= ${projectGoalEvents.at})`,
+      waitingSince: sql<string | null>`(select max(w.at) from ${projectGoalEvents} w where w.goal_id = ${qualifiedColumn(projectGoals.goalId)} and w.to_state = 'waiting_on_user' and w.at <= ${qualifiedColumn(projectGoalEvents.at)})`,
     })
     .from(projectGoalEvents)
     .innerJoin(projectGoals, eq(projectGoals.goalId, projectGoalEvents.goalId))

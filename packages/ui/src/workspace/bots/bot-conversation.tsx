@@ -504,6 +504,10 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
                   {session.hasOlder ? <EarlierButton loading={session.isLoadingOlder} load={session.loadOlder} keepPlace={keepPlace} /> : null}
                 </>
               )}
+              {/* The agent's hello stays as the thread's first message once the chat starts;
+                  only the first-task picks go (no `onPick`). It is the start, so it draws
+                  once nothing older is left to load. */}
+              {!history && !session.hasOlder && !(dmMode && dm.hasOlder) ? <BotConversationEmpty bot={bot} /> : null}
               {rows.map((row, index) => (
                 <Fragment key={row.key}>
                   {row.type === 'group' && row.items[0]?.key === unread.key ? <UnreadLine lineRef={unread.lineRef} /> : null}
@@ -639,7 +643,7 @@ function ElsewhereAsks({ projectId, sessionId, botId }: { projectId: string; ses
 function ClosedComposer() {
   const t = useTranslations('botPage');
   return (
-    <div className="bg-background text-muted-foreground flex min-h-11 items-center justify-center gap-3 rounded-xl border px-3.5 text-sm">
+    <div className="bg-background text-muted-foreground flex min-h-11 items-center justify-center gap-3 rounded-2xl border px-3.5 text-sm">
       <span className="text-pretty">{t('chat.noAccessLine')}</span>
     </div>
   );

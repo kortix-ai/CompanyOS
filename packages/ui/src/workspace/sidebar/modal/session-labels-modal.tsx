@@ -132,7 +132,7 @@ export function SessionLabelsModal({ projectId, session, open, onOpenChange }: S
                     <span className="max-w-60 truncate">{label}</span>
                     <button
                       type="button"
-                      className="text-muted-foreground hover:text-foreground rounded-sm transition-colors duration-fast"
+                      className="text-muted-foreground hover:text-foreground rounded-md transition-colors duration-fast"
                       aria-label={t('remove', { label })}
                       onClick={() => setLabels(labels.filter((item) => item !== label))}
                     >

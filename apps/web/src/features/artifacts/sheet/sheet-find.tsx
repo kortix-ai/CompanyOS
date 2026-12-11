@@ -133,7 +133,7 @@ export function SheetFind({
         e.stopPropagation();
         onClose();
       }}
-      className="bg-popover motion-safe:animate-in motion-safe:fade-in-0 pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-lg border shadow-xs"
+      className="bg-popover motion-safe:animate-in motion-safe:fade-in-0 pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-xl border shadow-xs"
     >
       <div className="flex items-center gap-0.5 p-1">
         <MagnifyingGlassIcon

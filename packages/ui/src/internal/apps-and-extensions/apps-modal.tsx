@@ -119,7 +119,7 @@ export function AppsModal({
                 onClick={(event) => {
                   if (openExternalRoute(DESKTOP_DOWNLOAD_URL)) event.preventDefault();
                 }}
-                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 self-start rounded-sm text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 self-start rounded-md text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
               >
                 {t('allDownloads')}
                 <ArrowUpRightIcon className="size-3 shrink-0" />
@@ -375,7 +375,7 @@ function AppRow({
 }) {
   return (
     <li className="flex items-center gap-3 py-3">
-      <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-sm">
+      <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-md">
         <RowIcon className="size-5" />
       </span>
       <div className="min-w-0 flex-1 space-y-0.5">

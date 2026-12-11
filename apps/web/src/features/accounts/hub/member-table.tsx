@@ -165,7 +165,7 @@ export function MemberTableRow({
       aria-selected={select ? selected : undefined}
       className={cn(
         MEMBER_GRID,
-        'group/member relative h-11 rounded-lg px-2',
+        'group/member relative h-11 rounded-xl px-2',
         selected ? 'bg-active' : 'hover:bg-hover',
       )}
     >

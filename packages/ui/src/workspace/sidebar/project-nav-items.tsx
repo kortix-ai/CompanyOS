@@ -20,9 +20,24 @@ import Hint from '../../primitives/hint';
 import { SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
 import { useIsMobile } from '../../internal/hooks';
 import { useTranslations } from '../../i18n';
-import { DotsThreeIcon, PlusIcon, StackSimpleIcon } from '@phosphor-icons/react';
+import { DotsThreeIcon, DotsThreeOutlineIcon, PlusIcon, StackSimpleIcon } from '@phosphor-icons/react';
 import { useFeatureFlag } from '@kortix/sdk/react';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../primitives/dropdown-menu';
+import { SidebarGlyph } from '../../icons/sidebar-toggle';
+import { useNavRowMeta } from './nav-row-meta';
+import {
+  SIDEBAR_NAV_DEFAULTS,
+  openCustomizeSidebar,
+  useSidebarNavStore,
+  type SidebarNavEntry,
+} from '../../internal/stores/sidebar-nav-store';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { adminPath, uiRoutes } from '../../lib/routes';
 import { CaretRightSolidIcon } from '../../icons/caret-right-solid';
@@ -31,7 +46,7 @@ import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitiv
 import { SidebarMenu } from '../../primitives/sidebar';
 import { selectExpandedIds, useSessionExpandedStore } from '../../internal/stores/session-expanded-store';
 import { ProjectNavRow } from '../../internal/layout/project-nav-row';
-import { BOT_MORE_ROWS, BOT_NAV_ROWS, PLAIN_NAV_ROWS, type BotMoreRow, type PlainNavRow } from '../bots/bot-nav-model';
+import { BOT_MORE_ROWS, BOT_NAV_ROWS, type BotMoreRow } from '../bots/bot-nav-model';
 
 /**
  * The nav rows under New session, in one fixed order. Each row applies its
@@ -54,8 +69,27 @@ import { BOT_MORE_ROWS, BOT_NAV_ROWS, PLAIN_NAV_ROWS, type BotMoreRow, type Plai
  * never push the fixed rows down. The icon rail (`sidebar_rail`) draws its own
  * Bots button, so its More menu leaves it out.
  */
-const NAV_ROWS = PLAIN_NAV_ROWS;
-type NavRowId = PlainNavRow | BotMoreRow | 'tasks';
+/** The customizable rows, Bots, and the rows only the `kortix_bot` layout draws (`ProjectBotNavItems`). */
+type NavRowId = SidebarNavEntry['id'] | 'bots' | BotMoreRow | 'tasks';
+
+const subscribeNoop = () => () => {};
+
+/** Time to cross the gap between the More row and its menu before it closes. */
+const HOVER_CLOSE_DELAY_MS = 150;
+
+/**
+ * The rows in the order and visibility chosen in "Customize sidebar"
+ * (`customize-sidebar-modal.tsx`), then Bots. The layout lives in
+ * localStorage, which the server cannot read: the first client render uses the
+ * defaults, the same as the server HTML, and the saved layout applies right
+ * after hydration.
+ */
+function useNavRows(): { shown: NavRowId[]; layout: readonly SidebarNavEntry[] } {
+  const saved = useSidebarNavStore((s) => s.items);
+  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
+  const layout = hydrated ? saved : SIDEBAR_NAV_DEFAULTS;
+  return { shown: [...layout.filter((e) => e.visibility !== 'never').map((e) => e.id), 'bots'], layout };
+}
 
 /** `review={false}`: the host shows the Review row elsewhere (`chat` on: first in `ProjectSpacesNav`). */
 export function ProjectNavItems({
@@ -77,12 +111,15 @@ export function ProjectNavItems({
   pin?: { pins: readonly PinnablePage[]; toggle: (id: PinnablePage) => void };
   /** False (the rail's More menu): no count badges. */
   counts?: boolean;
-  /** The rows to draw, in order (default: `PLAIN_NAV_ROWS`, the sidebar with `kortix_bot` off). */
+  /** The rows to draw, in order (default: the "Customize sidebar" layout, then Bots; with `pin`, every row). */
   rows?: readonly NavRowId[];
 }) {
+  const { shown, layout } = useNavRows();
+  // The rail's More menu (`pin`) lists every row; the plain sidebar follows the layout.
+  const drawn: readonly NavRowId[] = rows ?? (pin ? [...SIDEBAR_NAV_DEFAULTS.map((e) => e.id), 'bots'] : shown);
   return (
     <>
-      {(rows ?? NAV_ROWS).filter((id) => (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
+      {drawn.filter((id) => (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
         pin && id !== 'customize' && id !== 'bots' && id !== 'memory' && id !== 'botTemplates' && id !== 'tasks' ? (
           <PinnableRow key={id} pinned={pin.pins.includes(id as PinnablePage)} onToggle={() => pin.toggle(id as PinnablePage)}>
             <NavItem id={id} projectId={projectId} counts={counts} />
@@ -91,7 +128,100 @@ export function ProjectNavItems({
           <NavItem key={id} id={id} projectId={projectId} counts={counts} />
         ),
       )}
+      {pin ? null : <MoreNavItem projectId={projectId} layout={layout} />}
     </>
+  );
+}
+
+/**
+ * The last nav row. Its menu holds every row moved under More, so hiding a row
+ * never makes its page unreachable, then "Customize sidebar". Absent when the
+ * project offers the caller no row.
+ */
+function MoreNavItem({ projectId, layout }: { projectId: string; layout: readonly SidebarNavEntry[] }) {
+  const t = useTranslations('sidebar');
+  const meta = useNavRowMeta(projectId);
+  const isMobile = useIsMobile();
+  const { setOpenMobile } = useSidebar();
+  const [open, setOpen] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const hidden = layout.filter((e) => e.visibility === 'never' && meta[e.id]);
+
+  const closeSheet = () => {
+    if (isMobile) setOpenMobile(false);
+  };
+
+  // A mouse opens the menu on hover. Touch and keyboard keep the click and Enter/Space toggle.
+  const cancelClose = () => clearTimeout(closeTimer.current);
+  const hoverOpen = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    cancelClose();
+    setOpen(true);
+  };
+  const hoverClose = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    cancelClose();
+    closeTimer.current = setTimeout(() => setOpen(false), HOVER_CLOSE_DELAY_MS);
+  };
+  useEffect(() => cancelClose, []);
+
+  if (Object.keys(meta).length === 0) return null;
+
+  return (
+    <SidebarMenuItem>
+      {/* Non-modal: a modal menu blocks pointer events on the body, which fires
+          pointerleave on the row and closes the menu it just opened. */}
+      <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
+        <DropdownMenuTrigger asChild>
+          <SidebarMenuButton
+            tooltip={t('more')}
+            className="group/menu-button text-sidebar-foreground relative"
+            onPointerEnter={hoverOpen}
+            onPointerLeave={hoverClose}
+            // Hover already opened it: the click must not toggle it shut.
+            onPointerDown={(e) => {
+              if (e.pointerType === 'mouse' && open) e.preventDefault();
+            }}
+          >
+            <span className="shrink-0">
+              <DotsThreeOutlineIcon weight="fill" />
+            </span>
+            <span className="truncate">{t('more')}</span>
+          </SidebarMenuButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          side="right"
+          sideOffset={8}
+          className="w-[15rem]"
+          onPointerEnter={hoverOpen}
+          onPointerLeave={hoverClose}
+        >
+          {hidden.map((entry) => {
+            const row = meta[entry.id]!;
+            return (
+              <DropdownMenuItem key={entry.id} asChild>
+                <Link href={row.href} prefetch={false} onClick={closeSheet}>
+                  {row.icon}
+                  {row.label}
+                </Link>
+              </DropdownMenuItem>
+            );
+          })}
+          {hidden.length > 0 ? <DropdownMenuSeparator /> : null}
+          {/* Opens a modal from a menu: let the menu close and return focus first. */}
+          <DropdownMenuItem
+            onClick={() => {
+              setOpen(false);
+              requestAnimationFrame(openCustomizeSidebar);
+            }}
+          >
+            <SidebarGlyph />
+            {t('customizeSidebar')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </SidebarMenuItem>
   );
 }
 
@@ -153,7 +283,7 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
         <Hint side="top" label={tTabs('newAgent')}>
           <Button
             variant="secondary"
-            size="icon"
+            size="icon-xs"
             type="button"
             aria-label={tTabs('newAgent')}
             className="absolute top-1/2 right-1 -translate-y-1/2 opacity-100 transition-opacity group-focus-within/customize:opacity-100 group-hover/customize:opacity-100 md:opacity-0"

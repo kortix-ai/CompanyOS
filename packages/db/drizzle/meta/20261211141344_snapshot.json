@@ -1,5 +1,5 @@
 {
-  "id": "cb577a83-07b7-48ea-83b6-a9c7024c0695",
+  "id": "8404cbd0-329c-41e5-be74-16e64501f82e",
   "prevId": "c0d23c1a-0a0b-4c40-b2eb-19eab3d546ce",
   "version": "7",
   "dialect": "postgresql",
@@ -2872,26 +2872,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "report": {
-          "name": "report",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outputs": {
-          "name": "outputs",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
       "indexes": {
@@ -2975,205 +2955,6 @@
         "agent_chat_runs_status_check": {
           "name": "agent_chat_runs_status_check",
           "value": "\"kortix\".\"agent_chat_runs\".\"status\" in ('running', 'done', 'failed')"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "kortix.agent_chat_tasks": {
-      "name": "agent_chat_tasks",
-      "schema": "kortix",
-      "columns": {
-        "task_id": {
-          "name": "task_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "chat_id": {
-          "name": "chat_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "brief": {
-          "name": "brief",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "origin": {
-          "name": "origin",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "session_id": {
-          "name": "session_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by_session_id": {
-          "name": "created_by_session_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "done_at": {
-          "name": "done_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "archived_at": {
-          "name": "archived_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "idx_agent_chat_tasks_chat": {
-          "name": "idx_agent_chat_tasks_chat",
-          "columns": [
-            {
-              "expression": "chat_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "updated_at",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "uniq_agent_chat_tasks_session": {
-          "name": "uniq_agent_chat_tasks_session",
-          "columns": [
-            {
-              "expression": "session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"kortix\".\"agent_chat_tasks\".\"session_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_agent_chat_tasks_run": {
-          "name": "idx_agent_chat_tasks_run",
-          "columns": [
-            {
-              "expression": "run_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "agent_chat_tasks_chat_id_agent_chats_chat_id_fk": {
-          "name": "agent_chat_tasks_chat_id_agent_chats_chat_id_fk",
-          "tableFrom": "agent_chat_tasks",
-          "tableTo": "agent_chats",
-          "schemaTo": "kortix",
-          "columnsFrom": [
-            "chat_id"
-          ],
-          "columnsTo": [
-            "chat_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "agent_chat_tasks_run_id_agent_chat_runs_run_id_fk": {
-          "name": "agent_chat_tasks_run_id_agent_chat_runs_run_id_fk",
-          "tableFrom": "agent_chat_tasks",
-          "tableTo": "agent_chat_runs",
-          "schemaTo": "kortix",
-          "columnsFrom": [
-            "run_id"
-          ],
-          "columnsTo": [
-            "run_id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "agent_chat_tasks_state_check": {
-          "name": "agent_chat_tasks_state_check",
-          "value": "\"kortix\".\"agent_chat_tasks\".\"state\" in ('suggested', 'started', 'done', 'archived')"
-        },
-        "agent_chat_tasks_origin_check": {
-          "name": "agent_chat_tasks_origin_check",
-          "value": "\"kortix\".\"agent_chat_tasks\".\"origin\" in ('person', 'bot', 'suggestion')"
-        },
-        "agent_chat_tasks_title_check": {
-          "name": "agent_chat_tasks_title_check",
-          "value": "char_length(\"kortix\".\"agent_chat_tasks\".\"title\") <= 200"
-        },
-        "agent_chat_tasks_brief_check": {
-          "name": "agent_chat_tasks_brief_check",
-          "value": "char_length(\"kortix\".\"agent_chat_tasks\".\"brief\") <= 8000"
         }
       },
       "isRLSEnabled": true
@@ -23629,6 +23410,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "idx_oauth_refresh_tokens_user_live": {
+          "name": "idx_oauth_refresh_tokens_user_live",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"kortix\".\"oauth_refresh_tokens\".\"revoked_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -23712,6 +23509,31 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
+    },
+    "kortix.password_changes": {
+      "name": "password_changes",
+      "schema": "kortix",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
     },
     "kortix.permission_push_claims": {
       "name": "permission_push_claims",

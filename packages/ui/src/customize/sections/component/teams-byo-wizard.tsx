@@ -324,7 +324,7 @@ function InstructionCard({
   items: string[];
 }) {
   return (
-    <div className="rounded-lg border">
+    <div className="rounded-xl border">
       <div className="flex items-center justify-between gap-3 px-4 pt-3">
         <div className="flex items-center gap-2 text-sm font-medium">
           {icon}
@@ -361,7 +361,7 @@ function StepRegisterBot({ endpoint }: { endpoint: string | null }) {
     <>
       <div className="space-y-2">
         <Label>{tI18nComplete.raw('text8dcb943dc3b2')}</Label>
-        <div className="bg-secondary flex items-center gap-2 rounded-lg border py-1.5 ps-3 pe-1.5">
+        <div className="bg-secondary flex items-center gap-2 rounded-xl border py-1.5 ps-3 pe-1.5">
           <code className="min-w-0 flex-1 truncate font-mono text-xs" title={endpoint ?? undefined}>
             {endpoint}
           </code>
@@ -499,8 +499,8 @@ function StepUpload({
   const ready = !loading && !error && manifestText.length > 0;
   return (
     <>
-      <div className="flex items-center gap-3 rounded-lg border p-3">
-        <span className="bg-secondary text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-md">
+      <div className="flex items-center gap-3 rounded-xl border p-3">
+        <span className="bg-secondary text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-lg">
           <FileCodeIcon className="size-5" />
         </span>
         <div className="min-w-0 flex-1">

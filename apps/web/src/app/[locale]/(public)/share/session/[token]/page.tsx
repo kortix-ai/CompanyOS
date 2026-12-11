@@ -220,7 +220,7 @@ export default function PublicSessionSharePage() {
     'autoAppPublicShareSessionTokenPageJsxTextOpenAppa9aa1bb9',
   );
 
-  // `overflow-clip` is what makes `rounded-t-md` visible: without it the
+  // `overflow-clip` is what makes `rounded-t-lg` visible: without it the
   // iframe paints its square background over the corners. `clip` rather
   // than `hidden` so this never becomes a scrollable box — the scrolling
   // belongs to the child.
@@ -299,7 +299,7 @@ export default function PublicSessionSharePage() {
           />
         )
       }
-      sheetClassName="bg-background border-border relative h-dvh min-h-0 flex-1 overflow-clip rounded-t-md border-x border-t"
+      sheetClassName="bg-background border-border relative h-dvh min-h-0 flex-1 overflow-clip rounded-t-lg border-x border-t"
     >
       {offline ? (
         hasAuth ? (

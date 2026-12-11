@@ -160,7 +160,7 @@ export function ProfileTabView({
             type="button"
             onClick={onOpenFilePicker}
             disabled={isUploadingAvatar}
-            className="group focus-visible:ring-ring duration-normal relative shrink-0 cursor-pointer overflow-hidden rounded-md transition-[scale] ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96]"
+            className="group focus-visible:ring-ring duration-normal relative shrink-0 cursor-pointer overflow-hidden rounded-lg transition-[scale] ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96]"
             aria-label={copy.uploadProfilePicture}
           >
             <Avatar className="border-border size-9 border">

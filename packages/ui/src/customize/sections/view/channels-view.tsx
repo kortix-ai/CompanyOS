@@ -318,7 +318,7 @@ export function ChannelsSection({ projectId, platform }: { projectId: string; pl
     <ChannelHeroLayoutProvider>
       <div className="w-full space-y-6">
         {loading
-          ? platforms.map((pf) => <Skeleton key={pf} className="h-72 w-full rounded-lg" />)
+          ? platforms.map((pf) => <Skeleton key={pf} className="h-72 w-full rounded-xl" />)
           : platforms.map((pf) => (
               <div key={pf} className="space-y-4">
                 {hero(pf)}
@@ -546,8 +546,8 @@ function ChannelBindingsDialog({
             ) : null}
             {bindingsQuery.isLoading ? (
               <div className="space-y-2">
-                <Skeleton className="h-12 rounded-md" />
-                <Skeleton className="h-12 rounded-md" />
+                <Skeleton className="h-12 rounded-lg" />
+                <Skeleton className="h-12 rounded-lg" />
               </div>
             ) : visible.length === 0 ? (
               <p className="text-muted-foreground px-3 py-6 text-center text-xs">
@@ -780,7 +780,7 @@ function ChannelSettingsModalContent({
         {/* The header and footer take 153px: the whole form fits from 720px tall,
             and the footer stays on screen at the 720 × 480 desktop minimum. */}
         <ModalBody className="max-h-[calc(100dvh-15rem)] space-y-5 overflow-y-auto pt-4">
-          <div className="bg-popover flex min-w-0 items-center gap-3 rounded-md border px-3 py-2.5">
+          <div className="bg-popover flex min-w-0 items-center gap-3 rounded-lg border px-3 py-2.5">
             <BindingBrandMark platform={binding.platform} />
             <div className="min-w-0">
               <p className="truncate text-sm font-medium" title={binding.channelId}>

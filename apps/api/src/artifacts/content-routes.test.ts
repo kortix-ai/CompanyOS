@@ -174,3 +174,25 @@ test('a quoted attribute value with > does not hide a notes aside from the cut',
   const pub = await (await artifactContentApp.request(`http://api.example.test/p/${artifactId}/index.html`)).text();
   expect(pub).toBe('<body><section class="slide"><p>Kept</p></section></body>');
 });
+
+test('a public link cuts comments and notes from every HTML file in the folder, download and Range included', async () => {
+  const copy = '<body><section class="slide"><aside class="notes">copy-note</aside><p>Kept</p></section>'
+    + '<template data-comments="">[{"id":"c1","text":"copy-comment"}]</template></body>';
+  files.set('deck (copy).html', copy);
+  files.set('nested/page.html', copy);
+  for (const path of ['deck%20(copy).html', 'nested/page.html', 'nested/page']) {
+    for (const query of ['', '?download=1']) {
+      reads.length = 0;
+      const res = await artifactContentApp.request(`http://api.example.test/p/${artifactId}/${path}${query}`, { headers: { range: 'bytes=10-50' } });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('<body><section class="slide"><p>Kept</p></section></body>');
+      expect(reads.filter((r) => r.path.endsWith('.html')).map((r) => r.range)).toEqual([undefined]);
+    }
+  }
+  expect(await (await signed('nested/page.html')).text()).toBe(copy);
+  // A non-HTML file keeps its Range read on the public link.
+  reads.length = 0;
+  const css = await artifactContentApp.request(`http://api.example.test/p/${artifactId}/style.css`, { headers: { range: 'bytes=0-3' } });
+  expect(css.status).toBe(206);
+  expect(reads[0]?.range).toBe('bytes=0-3');
+});

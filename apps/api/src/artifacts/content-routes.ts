@@ -47,15 +47,20 @@ function restOf(c: Context, key: string): string | null {
   }
 }
 
+/** True when a file at `path` is served as an HTML page. */
+const isHtmlPath = (path: string) => /^(text\/html|application\/xhtml\+xml)\b/i.test(contentTypeFor(path));
+
 /**
  * Read one file of the artifact, trying `x/index.html` and `x.html` for a path without one. Null
- * when none exists. The entry page is always read whole, whatever path names it: a public deck is
- * cut from the whole page, so a Range read must never reach it.
+ * when none exists. The entry page, and on a public link every HTML page, is always read whole,
+ * whatever path names it: a public page is cut (`stripPublicDeck`) from the whole file, so a Range
+ * read must never reach it.
  */
-async function readFirst(row: ArtifactRow, paths: string[], at: string | null, range?: string) {
+async function readFirst(row: ArtifactRow, paths: string[], at: string | null, range: string | undefined, publicView: boolean) {
   for (const path of paths) {
+    const whole = path === row.entry || (publicView && isHtmlPath(path));
     try {
-      return { path, response: await readArtifactFile(row, path, at, path === row.entry ? undefined : range) };
+      return { path, response: await readArtifactFile(row, path, at, whole ? undefined : range) };
     } catch (err) {
       if (!(err instanceof DriveStorageError && err.status === 404)) throw err;
     }
@@ -116,7 +121,7 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
   const wanted = rest === '' ? row.entry : normalizeArtifactPath(rest.endsWith('/') ? `${rest}index.html` : rest);
   if (!wanted) return notFound(c);
   // A Range read (a video seeking) passes through; the entry page is always read whole (`readFirst`).
-  const found = await readFirst(row, /\.[a-z0-9]+$/i.test(wanted) ? [wanted] : [wanted, `${wanted}/index.html`, `${wanted}.html`], at, c.req.header('range'));
+  const found = await readFirst(row, /\.[a-z0-9]+$/i.test(wanted) ? [wanted] : [wanted, `${wanted}/index.html`, `${wanted}.html`], at, c.req.header('range'), publicView);
   if (!found) return notFound(c);
   const headers: Record<string, string> = {
     'Content-Type': contentTypeFor(found.path),
@@ -133,7 +138,9 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
     const html = renderDoc(await found.response.text(), { print: c.req.query('print') === '1' });
     return c.body(html, 200, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
   }
-  if (publicView && found.path === row.entry && row.type === 'html' && /\.html?$/i.test(found.path)) {
+  // Every HTML page a public link serves, not only the entry: a copy of the deck under another
+  // name carries the same comments and notes. `?download=1` too.
+  if (publicView && isHtmlPath(found.path)) {
     return c.body(stripPublicDeck(await found.response.text()), 200, headers);
   }
   for (const name of ['content-length', 'content-range', 'etag', 'last-modified']) {

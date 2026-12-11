@@ -145,6 +145,14 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
    - `automation`: a session's own token in a trigger, channel, API or system
      session. The event counts for the account's earliest owner.
    An API key, a service account or an OAuth app still sends nothing.
+   Third exception, decided 2026-12-11: `bot_message_posted` (a message joined
+   a Bot chat's DM) counts both sides of the chat. A person's prompt goes
+   through `capturePersonEvent`; an agent's `kortix board post` (a session's
+   own token) goes through `captureActorEvent`; the turn-end post the platform
+   writes counts for the person whose chat it is, as `bot_task_ready` does.
+   Counts only: `author`, `via` (`person`, `cli`, `auto`) and `bot_kind`,
+   never the text or a file name. `via`, not `source`: both capture paths set
+   `source` to the request surface.
 
 ## Mobile app (decision 2026-11-30)
 
@@ -342,6 +350,34 @@ PostHog stores the first campaign a person arrived with as person properties
 `subscription_activated` from the API, can be broken down by them. Ad platforms
 that add a click id (`gclid`, `fbclid`, `msclkid`, `li_fat_id`, `ttclid`) need
 no tagging beyond their own auto-tagging.
+
+### Google Ads conversions
+
+Google Ads counts two conversions, uploaded from PostHog by the destination
+"Google Ads Conversions" (template `template-google-ads`, import from clicks):
+
+| Google Ads conversion action | PostHog event |
+|---|---|
+| Sign-up (PostHog) | `auth_completed` with `kind: signup` |
+| Call booked (PostHog) | `demo_booked` |
+
+The upload matches the ad click by its click ID. The destination reads
+`event.properties.gclid` first, then the person's `gclid` and `$initial_gclid`
+(the same order for `gbraid` and `wbraid`). Read the event first: posthog-js
+keeps the landing page's campaign parameters on later events of the visit, but
+the person gets them only after the sign-up merge. Measured 2026-12-11 over 30
+days: 14 of 17 tagged sign-ups carried `utm_source` on `auth_completed`, and
+only 3 had it on the person at that moment. An event without a click ID is not
+sent. The email field stays empty, so no hashed email goes to Google. The
+destination drops internal and test users (the project's test-account filter).
+
+Both send only events with `ad_consent: granted` (decision 2026-12-11). Every
+web event carries `ad_consent` (`granted`, `denied`, `unknown`), read from the
+CookieYes `advertisement` category (`readAdConsent` in `posthog-config.ts`).
+A visitor who rejected or never answered the advertising category is never
+sent to Google. The sign-up is the web event, not `user_signed_up`: the API
+cannot read the banner cookie. GTM cannot fire these conversions because it
+never loads on signed-in pages.
 
 Tag every link we publish. Lowercase, `_` between words, no spaces:
 

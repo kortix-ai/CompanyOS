@@ -436,6 +436,30 @@ const feed = await kortix.workspace(workspaceId).needsYou({ bot: 'release-helper
 
 React: `useBots`, `useBot`, `useBotChat`, `useBotRuns`, `useAllBotRuns(workspaceId)` (re-reads every 5 s while a run runs, else every 60 s), `useNeedsYou(workspaceId, { bot })` (re-reads every 15 s), `useMarkBotRead(workspaceId)` (optimistic, rolls back on a refusal), `useCreateBot` and `useUpdateBot`.
 
+**Messages.** The chat is a stored DM, apart from the sessions that do the work. Every prompt a person sends is a `person` message. A Bot posts an `agent` message with `kortix board post` (`source: 'cli'`), and the platform posts a chat session turn's last visible text when the turn ends (`source: 'auto'`), unless the Bot already posted that text since the turn's prompt. `seq` orders the chat from 1, across all its sessions.
+
+```ts
+const page = await bots.messages('release-helper'); // { messages, has_more }: the newest 50, oldest first
+const older = await bots.messages('release-helper', { before: page.messages[0].seq, limit: 50 });
+const found = await bots.messages('release-helper', { q: 'weekly update' }); // text contains, case-insensitive
+```
+
+The REST function is `listBotMessages(workspaceId, botId, { before, limit, q })`, and it rejects with 404 `bot_not_found` while `kortix_bot` is off. React: `useBotMessages(workspaceId, botId, { sessionId, live })` reads the pages newest first and serves `{ messages, hasOlder, loadOlder, refetch }`, every message once, oldest first. With `sessionId` (the chat's current session), it reads the DM again when that session's log says a prompt landed, a tool call finished or a turn settled; a streamed word never re-reads it. `live: true` adds a read every 5 s (a task's post is not in the chat's log). `botLiveReply(messages, thread, { sessionId, busy })` is the reply the turn writes now, from the session's root thread: its `text`, `streaming`, the turn's `activity` ("Reading files..."), and `postedAs`, the stored message that carries it once one does. Draw the live reply until `postedAs` is set, then draw that message instead.
+
+**Tasks.** A task is one unit of Bot work the caller sees, opens, replies to and closes. Each belongs to the caller's chat with one Bot and is private to the caller. The quick-add field starts one (`origin: 'person'`), and every background session the Bot starts from its chat is one too (`origin: 'bot'`). The server derives `status` on every read: `needs_you`, `working`, `scheduled` (`next_at`), `failed`, `ready_for_review`, `done`, `archived`. The task's `session_id` is also its reply thread.
+
+```ts
+const tasks = kortix.workspace(workspaceId).bots.tasks;
+const { tasks: open, counts } = await tasks.list({ view: 'open' }); // counts: { needs_you, ready, working, scheduled }
+const task = await tasks.create('release-helper', { task_id: generateSessionId(), title: 'Draft the weekly update' }); // status 'working'; idempotent on task_id
+const detail = await tasks.get(task.task_id); // + report, outputs, reminders, open_ask_ids; never boots the box
+await tasks.update(task.task_id, { state: 'done' }); // or 'archived', 'started' (re-open), or { title }
+```
+
+The REST functions are `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`. Refusals: 404 `bot_task_not_found`, 409 `bot_task_limit` (with `retry_at`), 409 `bot_task_exists`, 400 `bot_invalid`. A task that is ready for review is also a `task_ready` item in Needs you.
+
+React: `useBotTasks(workspaceId, { view, botId })` (re-reads every 5 s while a task works or needs you, else every 60 s; paused in a background tab), `useBotTaskCounts(workspaceId)` (the same cache, counts only), `useBotTask(workspaceId, taskId)` (never calls `/start`), `usePrefetchBotTask(workspaceId)` / `prefetchBotTask(queryClient, workspaceId, taskId)` (hover intent), `useCreateBotTask(workspaceId, botId)`, `useUpdateBotTask(workspaceId)`, `useBotTaskReply(workspaceId, taskId)` with `useBotTaskReplies(workspaceId, taskId)` (the reply bubbles), and `useCreateSessionReminder(workspaceId, sessionId)`. Every write is optimistic and rolls back on a refusal.
+
 **Retired in v1.** Archive, unarchive, the inbox, channels, members and iMessage answer `410 bot_route_retired`. Their functions and hooks stay exported, unchanged, and carry `@deprecated`.
 
 Refusals reject with an `ApiError`: 404 `bot_not_found`, 403 `bot_forbidden`, 400 `bot_invalid`, 409 `bot_exists`, 410 `bot_route_retired`.
@@ -1571,12 +1595,15 @@ Kortix is at capacity). React: `useDriveUsage(driveId)` and
 A Files path has three levels: read, write and manage. To change who has
 access, you need manage on the path.
 
-- A Files folder can be shared with agents only (`shared_drives` on). A
-  person reaches it through an agent they may use.
+- A Files folder can be shared with agents (`shared_drives` on). A person
+  reaches it through an agent they may use.
 - With `path_access` on, Files also shows the workspace config (`/Agents`,
-  `/Skills`, `/Config`). A config path can be shared with a person
-  (`user`), a team (`group`) or an `agent`. People and teams are accepted
-  on config paths only, until the API accepts them on Files folders.
+  `/Skills`, `/Config`). Any path, a config path or a Files folder, can be
+  shared with a person (`user`), a team (`group`) or an `agent`. A share
+  with a person or a team counts for them, never for a session of theirs.
+  `/Project` is the exception: people reach it at their repository level,
+  so only an agent is shared there.
+- With `path_access` off, no path takes a person or a team.
 - The `project` principal is deprecated. The API has not returned or
   accepted it since 2026-11-03.
 
@@ -1595,7 +1622,7 @@ try {
 } catch (err) {
   const refusal = driveAccessRefusal(err); // null when it is not a sharing refusal
   if (refusal?.code === "principal_not_accepted") {
-    // a person or a team on a Files folder, or on any path while path_access is off
+    // a person or a team on any path while path_access is off
   }
 }
 
@@ -1607,10 +1634,11 @@ try {
 }
 ```
 
-- `DRIVE_ACCESS_REFUSAL_CODES` lists every code. The API sends two
-  refusals without a code, so the SDK names them:
+- `DRIVE_ACCESS_REFUSAL_CODES` lists every code. The SDK names the
+  refusals an API sends without a code:
   - `level_insufficient` (403): the caller has less than write to write.
-    An API before 2026-12-11 also sends a manage refusal without a code.
+    The API sends this code from 2026-12-11. An earlier API sends no code
+    for it, nor for a manage refusal.
   - `principal_not_accepted` (400): see the example above.
 
   The other codes come from the API:
@@ -1619,8 +1647,14 @@ try {
   - `session_cannot_share`, `key_scope_insufficient` (403);
   - `grantee_not_in_workspace`, `config_path_follows_agent` (400);
   - `project_folder_not_shareable` (400, or 409 on a move);
-  - `agent_view_follows_release`, `files_reserved_name_taken` (409; its
-    `folders` names them), `files_move_crosses_config` (409);
+  - `project_folder_follows_repository` (409): a person or a team named in
+    `/Project` while `path_access` is on. Their access there is their
+    repository access; share the folder with an agent instead;
+  - `files_reserved_name_taken` (409; its `folders` names them),
+    `files_move_crosses_config` (409);
+  - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
+    the API now removes an agent's config grant, and the agent's running
+    sessions take their narrower view;
   - `config_tree_folder_needs_file`, `config_tree_block_upload` (400).
 
   `shareFolder` and `unshareFolder` raise no app-wide error. The caller
@@ -1670,11 +1704,18 @@ await changeRequests.close(change_request.cr_id); // reject
 - A suggestion's `held.reason` and a held write's `reason.code`
   (`CONFIG_HOLD_REASON_CODES`): `config_level_insufficient` (a level below
   the change's need), `removal_needs_manage` (the change removes what
-  another person, team or agent holds a grant on: AD37), `automerge` (an
-  agent may not save it alone), or another check's code.
+  another person, team or agent holds a grant on: AD37),
+  `skill_not_readable` (the change adds a skill to an agent's list, and
+  the writer does not read that skill: AD39), `automerge` (an agent may
+  not save it alone), or another check's code.
+- `held.requires.reads` lists the skill folders an accepter must read
+  (`/Skills/<name>`, or `/Skills` for a list that gives an agent every
+  skill). It is absent when the suggestion adds no skill to an agent.
 - `CONFIG_SUGGESTION_REFUSAL_CODES` lists every code:
   - `config_level_insufficient`, `removal_needs_manage` (403; `action`
     names the workspace action the caller is missing);
+  - `skill_not_readable` (403, `action` `project.file.read`: the
+    accepter does not read a skill the suggestion adds to an agent);
   - `CR_HELD_NEEDS_PERSON` (403: a session, a service account or a bot key
     never accepts one);
   - `suggestion_changed` (409, `revision`: read it again);

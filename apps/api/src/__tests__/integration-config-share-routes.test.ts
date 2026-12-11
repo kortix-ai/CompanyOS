@@ -1,7 +1,7 @@
 /**
  * Integration test (real Postgres, the real Drive routes, Platinum faked at
  * `fetch`): sharing a config tree path while `path_access` is on
- * (Drive-style Access Plan A2.5, AD18, T7, T15; A2.7 for `/Project`).
+ * (Drive-style Access Plan A2.5, AD18, T7; A2.7 for `/Project`).
  *
  * `PUT /v1/drives/:id/access` on `/Agents`, `/Skills`, `/Config` or a path
  * below them writes a config grant (`object_type = 'config'`, never a Files
@@ -13,8 +13,9 @@
  *   of the account (400 `grantee_not_in_workspace`);
  * - `GET …/access` lists the config grants on the path and above it, and the
  *   role rule as `generalAccess`; a principal that cannot see the path gets 404;
- * - `DELETE …/access/:grantId` removes a config grant, except the one that
- *   gives a seeded agent its read at the path (409 `agent_view_follows_release`).
+ * - `DELETE …/access/:grantId` removes a config grant, the one that gives a
+ *   seeded agent its read at the path too (T15 is gone with A5.2: the agent's
+ *   running sessions take their narrower view, integration-config-view-revocation).
  * With `path_access` on, `/Project` is shared like any folder; off, it is
  * refused as before. Every fixture is synthetic.
  */
@@ -114,11 +115,14 @@ describe('sharing a config path', () => {
       [`user:${member.userId}`, 'read'],
     ]);
 
-    // A team of the account; /Config's general access is project.file.write at write.
+    // A team of the account; /Config's general access is project.file.write at write. A plain member (no
+    // project.file.read) reads nothing in /Config and /Skills by the role rule: `others` says none there (A2.11).
     const [team] = await db.insert(accountGroups).values({ accountId: w.accountId, name: 'Synthetic team' }).returning({ groupId: accountGroups.groupId });
     await db.insert(accountGroupMembers).values({ groupId: team!.groupId, userId: member.userId });
     expect((await put(w, { path: '/Config', principalType: 'group', principalId: team!.groupId, level: 'write' })).status).toBe(200);
-    expect((await get(w, '/Config')).body).toMatchObject({ access: 'write', generalAccess: { action: 'project.file.write', level: 'write', others: 'read' } });
+    expect((await get(w, '/Config')).body).toMatchObject({ access: 'write', generalAccess: { action: 'project.file.write', level: 'write', others: 'none' } });
+    expect((await get(w, '/Skills')).body).toMatchObject({ generalAccess: { action: 'project.skill.write', level: 'write', others: 'none' } });
+    expect((await get(w, '/Agents')).body).toMatchObject({ generalAccess: { action: 'project.agent.write', level: 'manage', others: 'read' } });
   });
 
   test('who may share: manage there, or an owner or admin; write → 403; a session never shares', async () => {
@@ -178,7 +182,7 @@ describe('sharing a config path', () => {
     expect((await put(viewer.w, body('/Agents/writer.yaml'))).status).toBe(403);
   });
 
-  test('refusals: a path the config does not hold, an unknown agent → 404; an unknown person or team → 400 grantee_not_in_workspace; a Files folder shared with a person → 400', async () => {
+  test('refusals: a path the config does not hold, an unknown agent → 404; an unknown person or team → 400 grantee_not_in_workspace; a Files folder shared with a person → a Files grant, never a config one (A2.10)', async () => {
     const { w, put } = await sharing();
     const member = await person(w, { actions: READS_FILES });
     const share = (path: string, principalType: string, principalId: string) => put(w, { path, principalType, principalId, level: 'read' });
@@ -193,7 +197,7 @@ describe('sharing a config path', () => {
       expect([notUuid.status, notUuid.body.code]).toEqual([400, 'grantee_not_in_workspace']);
     }
     const files = await share('/Shared', 'user', member.userId);
-    expect(files.status).toBe(400);
+    expect(files.status).toBe(200);
     expect((await configRows(w)).filter((r) => r.source === 'manual')).toEqual([]);
   });
 });
@@ -255,7 +259,7 @@ describe('a grantee must reach the workspace (400 grantee_not_in_workspace)', ()
 });
 
 describe('removing a config grant', () => {
-  test("a person's grant → 204; the grant that holds a seeded agent's read → 409 agent_view_follows_release; a write above a read → 204", async () => {
+  test("a person's grant → 204; the grant that holds a seeded agent's read → 204 (no 409 since A5.2); a write above a read → 204", async () => {
     const { w, put, get, del } = await sharing();
     const member = await person(w, { actions: READS_FILES });
     const { grantId } = (await put(w, { path: '/Skills/triage', principalType: 'user', principalId: member.userId, level: 'write' })).body as { grantId: string };
@@ -265,13 +269,13 @@ describe('removing a config grant', () => {
     const grants = ((await get(w, '/Skills')).body as unknown as Access).grants;
     const drafterSkills = grants.find((g) => g.path === '/Skills' && g.label === 'drafter')!;
     expect(drafterSkills.level).toBe('read');
-    const refused = await del(w, drafterSkills.grantId);
-    expect([refused.status, refused.body.code]).toEqual([409, 'agent_view_follows_release']);
-    expect((await configRows(w)).some((r) => r.who === 'agent:drafter' && r.path === '/Skills')).toBe(true);
-
-    // drafter keeps /Skills read, so a write on a skill folder goes.
+    // A write on a skill folder above the read goes.
     const raised = (await put(w, { path: '/Skills/triage', principalType: 'agent', principalId: 'drafter', level: 'write' })).body as { grantId: string };
     expect((await del(w, raised.grantId)).status).toBe(204);
+
+    // The grant that holds drafter's read on /Skills goes too: its running sessions converge onto the narrower view.
+    expect((await del(w, drafterSkills.grantId)).status).toBe(204);
+    expect((await configRows(w)).some((r) => r.who === 'agent:drafter' && r.path === '/Skills')).toBe(false);
 
     // A person who only writes there cannot remove it.
     const writer = await person(w, { actions: READS_FILES });
@@ -432,12 +436,12 @@ describe('path_access off: a share with a person answers as before config shares
     issues: [{ code: 'invalid_value', values: ['agent'], path: ['principalType'], message: 'Invalid input: expected "agent"' }],
   };
 
-  test('a Files folder: the same 400 body, before any read (a Drive that does not exist answers it too)', async () => {
+  test('a Files folder: the same 400 body, with no caller loaded (a Drive that does not exist answers it too)', async () => {
     const { w, put } = await sharing('off');
     const member = await person(w, { actions: READS_FILES });
     const body = { path: '/Sales', principalType: 'user', principalId: member.userId, level: 'read' };
     expect(await put(w, body)).toMatchObject({ status: 400, body: BEFORE });
-    // No Drive is read: an unknown Drive gives the validation answer, not a 404.
+    // Only the Drive's flag is read: an unknown Drive gives the validation answer, not a 404.
     expect(await call(w, 'PUT', `/v1/drives/${crypto.randomUUID()}/access`, body)).toMatchObject({ status: 400, body: BEFORE });
     expect(await call(w, 'PUT', `/v1/drives/${crypto.randomUUID()}/access`, { ...body, principalType: 'group' })).toMatchObject({ status: 400 });
   });
@@ -457,13 +461,14 @@ describe('path_access off: a share with a person answers as before config shares
     }
   });
 
-  test('a config tree path with the flag off: the same 400 body; on, a person on a Files folder: the same 400 too', async () => {
+  test('a config tree path with the flag off: the same 400 body; on, a person on a Files folder: a Files share (A2.10), never a config grant', async () => {
     const off = await sharing('off');
     const member = await person(off.w, { actions: READS_FILES });
     expect(await off.put(off.w, { path: '/Agents/writer.yaml', principalType: 'user', principalId: member.userId, level: 'read' })).toMatchObject({ status: 400, body: BEFORE });
     const on = await sharing();
     const onMember = await person(on.w, { actions: READS_FILES });
-    expect(await on.put(on.w, { path: '/Sales', principalType: 'user', principalId: onMember.userId, level: 'read' })).toMatchObject({ status: 400, body: BEFORE });
+    expect(await on.put(on.w, { path: '/Sales', principalType: 'user', principalId: onMember.userId, level: 'read' })).toMatchObject({ status: 200 });
+    expect((await configRows(on.w)).some((r) => r.who === `user:${onMember.userId}`)).toBe(false);
   });
 });
 

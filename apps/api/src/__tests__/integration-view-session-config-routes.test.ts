@@ -79,7 +79,7 @@ const CONFIG: Record<string, string> = {
 const CONTENT = { 'memory/notes.md': '# Synthetic notes\n' };
 
 /** A workspace served from its config volume, automerge on; `view`: `path_access` on and seeded (view mode). */
-async function workspace(view: boolean, opts: { readsEveryTop?: boolean } = {}): Promise<Workspace> {
+async function workspace(view: boolean, opts: { reads?: string[] } = {}): Promise<Workspace> {
   const w = await fx.workspace('on', { main: CONFIG, volume: { ...CONFIG, ...CONTENT } });
   const experimental = { config_volume: true, change_request_automerge: true, ...(view ? { path_access: true } : {}) };
   const seed = view ? { path_access_seed: { version: 'synthetic', at: new Date().toISOString() } } : {};
@@ -87,8 +87,7 @@ async function workspace(view: boolean, opts: { readsEveryTop?: boolean } = {}):
   const worker = { type: 'service_account' as const, id: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' }) };
   await storeGrant(w, 'config', '/Agents/b.yaml', worker, 'write');
   await storeGrant(w, 'config', '/Skills', worker, 'read');
-  // Read on every top folder: no config path is below read, so no agent scope applies; content stays hidden.
-  if (opts.readsEveryTop) for (const top of ['/Agents', '/Config']) await storeGrant(w, 'config', top, worker, 'read');
+  for (const top of opts.reads ?? []) await storeGrant(w, 'config', top, worker, 'read');
   return w;
 }
 
@@ -173,9 +172,10 @@ describe('view mode: a session keeps the config API at its level; git and worksp
     expect([detail.status, body.files.map((f) => f.path), body.diff.map((d) => d.path)]).toEqual([200, ['agents/b.yaml', 'skills/triage/SKILL.md'], []]);
   });
 
-  test('a version that touches workspace content and /Agents/b.yaml: the session (read on every top folder) sees b.yaml alone in the list and the detail; the owner sees all three', async () => {
-    const w = await workspace(true, { readsEveryTop: true });
-    const parent = fx.headOf(w);
+  // More read grants: on every top folder no agent scope applies; on /Config the scope hides /Agents/worker.yaml alone;
+  // with none the scope hides /Config too. Workspace content stays hidden in all three.
+  test.each([[['/Agents', '/Config']], [['/Config']], [[]]])('a version that touches workspace content and /Agents/b.yaml: the session (read grants %p) sees b.yaml alone in the list and the detail; the owner sees all three', async (reads) => {
+    const w = await workspace(true, { reads });
     const mixed = await landed(w, MIXED);
     const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
     const pathsOf = async (token: string) => {
@@ -190,17 +190,17 @@ describe('view mode: a session keeps the config API at its level; git and worksp
     expect([detail.status, body.version.paths, body.diff.map((d) => d.path)]).toEqual([200, ['agents/b.yaml'], ['agents/b.yaml']]);
     // No content file of the version is named or hashed: the new ones, or `memory/notes.md` it already held.
     expect(body.files.map((f) => f.path).filter(isContent)).toEqual([]);
-    expect(body.files.map((f) => f.path)).toContain('workflows/daily.md');
+    // A config file the session reads is still listed.
+    expect(body.files.map((f) => f.path)).toContain(reads.includes('/Config') ? 'workflows/daily.md' : 'agents/b.yaml');
     const text = JSON.stringify(detail.body);
     expect([text.includes('memory/'), text.includes('apps/a'), text.includes('synthetic app'), text.includes('Synthetic memory')]).toEqual([false, false, false, false]);
     // The owner's detail is unchanged: the content files are listed and diffed.
     const owner = (await get(w, w.token, `config/versions/${mixed}`)).body as { diff: Array<{ path: string }> };
     expect(owner.diff.map((d) => d.path).sort()).toEqual(['agents/b.yaml', 'apps/a/index.html', 'memory/x.md']);
-    expect(parent).not.toBe(mixed);
   });
 
   test('a revert that would touch workspace content is refused with no name (404 config_file_not_found, as a hidden path); a restore leaves content out and writes b.yaml alone', async () => {
-    const w = await workspace(true, { readsEveryTop: true });
+    const w = await workspace(true, { reads: ['/Agents', '/Config'] });
     const parent = fx.headOf(w);
     const mixed = await landed(w, MIXED);
     const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);

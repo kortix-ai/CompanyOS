@@ -26,6 +26,7 @@ import {
   sessionWorkspaceAllowsRepositoryAccess,
   sessionWorkspaceRepositoryVerdict,
 } from './session-workspace-access';
+import type { ViewedProject } from './session-repository-access';
 
 export async function resolveProjectAccount(c: Context<AppEnv>, body?: Record<string, unknown>) {
   const userId = c.get('userId') as string;
@@ -171,26 +172,45 @@ function agentSessionIdFromRequest(c: Context): string | null {
   return typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : null;
 }
 
+/**
+ * The project row `loadProjectForUser` read for this request. A repository
+ * gate decides a session's stored access against view mode from it (M1),
+ * with no read: `assertProjectCapability` and `projectCapabilityAllowed`
+ * take no row, and their callers hold the one this request loaded.
+ */
+// replica-local: one entry per request, keyed by its context; released with it.
+const requestProjectRows = new WeakMap<Context, ViewedProject>();
+
+/** The project row of the request for `projectId`: `project` when the caller passed it, else the one `loadProjectForUser` read. */
+function requestProjectRow(c: Context, projectId: string, project?: ViewedProject): ViewedProject | undefined {
+  const row = project ?? requestProjectRows.get(c);
+  return row?.projectId === projectId ? row : undefined;
+}
+
+/** `project`: the project row the route read ({@link requestProjectRow}); without one the gate reads it for a stored grant. */
 export async function agentSessionWorkspaceAllowsRepository(
   c: Context,
   accountId: string,
   projectId: string,
+  project?: ViewedProject,
 ): Promise<boolean> {
   const sessionId = agentSessionIdFromRequest(c);
   if (!sessionId) return true;
-  return sessionWorkspaceAllowsRepositoryAccess({ sessionId, accountId, projectId });
+  return sessionWorkspaceAllowsRepositoryAccess({ sessionId, accountId, projectId, project: requestProjectRow(c, projectId, project) });
 }
 
 export const SESSION_REPOSITORY_ACCESS_DENIED = 'session_repository_access_denied';
 
+/** `project`: the project row the route read ({@link requestProjectRow}); without one the gate reads it for a stored grant. */
 export async function assertAgentSessionWorkspaceAllowsRepository(
   c: Context,
   accountId: string,
   projectId: string,
+  project?: ViewedProject,
 ): Promise<void> {
   const sessionId = agentSessionIdFromRequest(c);
   if (!sessionId) return;
-  const verdict = await sessionWorkspaceRepositoryVerdict({ sessionId, accountId, projectId });
+  const verdict = await sessionWorkspaceRepositoryVerdict({ sessionId, accountId, projectId, project: requestProjectRow(c, projectId, project) });
   if (verdict.access) return;
   // Typed: the CLI keys its remedy on the code. The check above already asked
   // the current kortix.yaml again, so `hint` names the grant that is missing;
@@ -217,6 +237,7 @@ export async function loadProjectForUser(c: Context<AppEnv>, projectId: string, 
   const userId = c.get('userId') as string;
   const row = await loadProjectRow(projectId);
   if (!row) return null;
+  requestProjectRows.set(c, row);
 
   // ONE structured principal for the whole request, built from the credential
   // that authenticated it. Rebuilt here only when the project's account differs

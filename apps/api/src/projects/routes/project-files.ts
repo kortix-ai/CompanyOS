@@ -408,7 +408,7 @@ export function registerProjectFilesRoutes(): void {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
+      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
       const body = c.req.valid('json');
       // `project.file.write`, then `project.gitops.push`; with `path_access` on and the config volume serving the
       // workspace, read on the file (config-write-gate.ts): the save decides between a save and a suggestion.

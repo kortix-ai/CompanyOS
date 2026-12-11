@@ -280,7 +280,7 @@ export function registerAgentConfigRoutes(): void {
       const agentName = c.req.param('agentName');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
+      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
 
       // The manifest read stays forced: a GET right after a PUT may land on
       // another replica, and the editor must read back what was saved. It proves the default branch
@@ -400,7 +400,7 @@ export function registerAgentConfigRoutes(): void {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
+      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
       await assertProjectCapability(
         c,
         loaded.userId,
@@ -541,7 +541,7 @@ export function registerAgentConfigRoutes(): void {
       const agentName = c.req.param('agentName');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
+      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
       // `project.agent.write`; with `path_access` on, read on the agent's file (the save decides: config-write-gate.ts).
       await assertConfigWriteGate(c, loaded, 'agent', () => [agentTreePath(agentName)]);
 

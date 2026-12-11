@@ -37,11 +37,11 @@
  * session's box holds its view, and git is for workspace owners and admins
  * (workspace-git-access.ts). View mode is decided in full
  * ({@link repositoryAccessDecidedByView}): outside it no query. A session
- * created before the flip holds a stored `true`, so in view mode a
- * repository gate decides a stored `true` again: a repository route from
- * the project row it reads for a session that holds the marker
- * ({@link REPOSITORY_ACCESS_BY_VIEW}). The Git proxy refuses every session
- * in view mode on its own (projects/lib/git.ts).
+ * created before the flip holds a stored `true` (a legacy row holds no key,
+ * which reads as `true`), so a repository gate decides every stored `true`
+ * again against view mode: from the project row the route already read
+ * (`project`), else from the row it loads. The Git proxy refuses every
+ * session in view mode on its own (projects/lib/git.ts).
  */
 import { projectSessions } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
@@ -49,7 +49,7 @@ import { logger } from '../../lib/logger';
 import { isServiceAccountActive } from '../../repositories/service-accounts';
 import { db } from '../../shared/db';
 import { errorMessage } from '../../shared/error-message';
-import { viewModeOn } from '../../config-releases/view-mode';
+import { viewModeOn, viewModePossible } from '../../config-releases/view-mode';
 // Types only: the agents module loads the manifest stack, and the session
 // lifecycle modules that import this one must not pull it in at load time.
 import type { LoadedAgents } from '../agents';
@@ -123,7 +123,7 @@ export interface SessionRepositoryAccessRow {
 export interface RefreshRepositoryAccessDeps {
   /** The agents, and the project row they were read for (`project`: its `metadata` decides view mode, M1). */
   loadAgents: (projectId: string) => Promise<(LoadedAgents & { project?: ViewedProject }) | null>;
-  /** The project row, for a repository route's gate on a session that holds the view-mode marker. Default: one row read. */
+  /** The project row, for a repository gate whose caller has none (a stored `true` is decided against view mode). Default: one row read. */
   loadProject?: (projectId: string) => Promise<ViewedProject | null>;
   isServiceAccount: (accountId: string, userId: string) => Promise<boolean>;
   launcherMayRead: typeof launcherMayReadRepository;
@@ -170,9 +170,10 @@ async function loadAgentsAtGate(projectId: string): Promise<LoadedAgents | null>
 
 /**
  * The session metadata key that marks repository access decided in view
- * mode: a repository route's gate, which reads no project row, decides a
- * stored `true` again only for a session that holds it. Session create sets
- * it in view mode, and every refresh sets or clears it with the decision.
+ * mode: a refusal names its reason (M1, `git_needs_manage`). Session create
+ * sets it in view mode, and every refresh sets or clears it with the
+ * decision. A gate does not trust its absence: a session from before the
+ * flip holds none.
  */
 export const REPOSITORY_ACCESS_BY_VIEW = 'repository_access_view';
 
@@ -237,17 +238,25 @@ const gateDeps: RefreshRepositoryAccessDeps = { ...defaultDeps, loadAgents: load
  *
  * `only: 'grant'` asks only to turn access on (a refusing gate); a stored
  * `true` is then returned as is, but in view mode: a session created before
- * the flip holds a stored `true`, and in view mode no session gets the
- * repository (M1), so the gate decides it again, with no read. View mode is
- * decided in full ({@link repositoryAccessDecidedByView}) on `project`, the
- * project row the caller read; a repository route reads the row only for a
- * session that holds the marker ({@link REPOSITORY_ACCESS_BY_VIEW}).
- * Outside view mode (the flag off, the workspace unseeded, its volume no
- * longer serving) a stored `true` stands, marker or not.
+ * the flip holds a stored `true` (a legacy row with no key too), and in view
+ * mode no session gets the repository (M1), so the gate decides it again,
+ * with no roster read. View mode is decided in full
+ * ({@link repositoryAccessDecidedByView}) on `project`, the project row the
+ * caller read: its flags decide with no query, and only a seeded workspace
+ * with `path_access` on reads its volume head. A gate with no row loads it
+ * (one read), unless no project of this platform can be in view mode
+ * (`viewModePossible`). Outside view mode (the flag off, the workspace
+ * unseeded, its volume no longer serving) a stored `true` stands, marker or
+ * not.
  *
- * A failed read decides nothing: the stored value stands. A gate
- * (`only: 'grant'`) that cannot tell view mode for a stored `true` fails
- * closed instead: it answers `false` for this request and stores nothing.
+ * `project` also lets a refresh of both directions (a new box, the daemon's
+ * config request) decide view mode first: in view mode it answers `false`
+ * with no roster read, so no missing default branch or failed compile keeps
+ * a stored `true`.
+ *
+ * A failed read decides nothing: the stored value stands. A view mode that
+ * cannot be told (the row or the volume head read failed) fails closed
+ * instead: `false` for this request, nothing stored.
  */
 export async function refreshSessionRepositoryAccess(
   session: SessionRepositoryAccessRow,
@@ -273,13 +282,18 @@ export async function refreshSessionRepositoryVerdict(
   const stored = repositoryAccessFromSessionMetadata(session.metadata);
   const storedByView = decidedByView(session.metadata);
   const keep = (): SessionRepositoryVerdict => ({ access: stored, byView: storedByView });
+  const gate = opts.only === 'grant';
+  // View mode first, from the caller's project row: in view mode nothing else decides (M1). A gate decides
+  // every stored `true` against it, marker or not (a session from before the flip holds no marker: Strix,
+  // PR5c round 3), and loads the row when the caller has none.
   let viewed = false;
-  if (stored && opts.only === 'grant') {
+  const viewKnown = !!opts.project || (gate && stored);
+  if (viewKnown) {
     try {
-      const project = opts.project ?? (storedByView ? await (deps.loadProject ?? loadViewedProject)(session.projectId) : null);
+      const project = opts.project ?? (viewModePossible() ? await (deps.loadProject ?? loadViewedProject)(session.projectId) : null);
       viewed = !!project && (await repositoryAccessDecidedByView(project));
     } catch (error) {
-      // Reached only in view mode (its flags, or the session's marker): fail closed for this request, store nothing.
+      // A failed project or volume head read: no access for this request, nothing stored.
       logger.warn('[session-repository-access] could not tell view mode; this request is refused, the stored value stays', {
         session_id: session.sessionId,
         project_id: session.projectId,
@@ -287,7 +301,7 @@ export async function refreshSessionRepositoryVerdict(
       });
       return { access: false, byView: true };
     }
-    if (!viewed) return { access: true, byView: storedByView };
+    if (gate && stored && !viewed) return { access: true, byView: storedByView };
   }
   let byView = storedByView;
   let decided: boolean;
@@ -300,7 +314,8 @@ export async function refreshSessionRepositoryVerdict(
       const loadedAgents = await deps.loadAgents(session.projectId);
       // No default branch: no kortix.yaml to decide from. Keep what create decided.
       if (!loadedAgents) return keep();
-      byView = !!loadedAgents.project && (await repositoryAccessDecidedByView(loadedAgents.project));
+      // Asked above from the caller's row: not in view mode.
+      byView = !viewKnown && !!loadedAgents.project && (await repositoryAccessDecidedByView(loadedAgents.project));
       if (byView) {
         // M1: in view mode a session never gets the repository.
         decided = false;
@@ -360,15 +375,27 @@ export async function refreshSessionRepositoryVerdict(
  * publish after a save).
  */
 export async function sessionRepositoryAccessNow(
-  input: { sessionId: string; accountId: string; projectId: string },
+  input: SessionRepositoryGateInput,
   deps?: RefreshRepositoryAccessDeps,
 ): Promise<boolean> {
   return (await sessionRepositoryVerdictNow(input, deps)).access;
 }
 
+/**
+ * What a repository gate asks about: the session and its project, and the
+ * project row the route already read (`project`): view mode is decided from
+ * it with no read. Without it the gate loads the row for a stored `true`.
+ */
+export interface SessionRepositoryGateInput {
+  sessionId: string;
+  accountId: string;
+  projectId: string;
+  project?: ViewedProject;
+}
+
 /** {@link sessionRepositoryAccessNow} with the reason of its answer ({@link SessionRepositoryVerdict}): the same reads. */
 export async function sessionRepositoryVerdictNow(
-  input: { sessionId: string; accountId: string; projectId: string },
+  input: SessionRepositoryGateInput,
   deps?: RefreshRepositoryAccessDeps,
 ): Promise<SessionRepositoryVerdict> {
   const [session] = await db
@@ -387,5 +414,8 @@ export async function sessionRepositoryVerdictNow(
     )
     .limit(1);
   if (!session) return { access: false, byView: false };
-  return refreshSessionRepositoryVerdict({ ...input, ...session }, { only: 'grant' }, deps ?? gateDeps);
+  const { project, ...ids } = input;
+  // The caller's row counts only for this project.
+  const viewed = project && project.projectId === input.projectId ? { project } : {};
+  return refreshSessionRepositoryVerdict({ ...ids, ...session }, { only: 'grant', ...viewed }, deps ?? gateDeps);
 }

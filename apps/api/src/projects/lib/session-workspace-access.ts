@@ -2,7 +2,7 @@ import { PROJECT_ACTIONS } from '../../iam/actions';
 import {
   repositoryAccessFromSessionMetadata,
 } from './session-sandbox-metadata';
-import { sessionRepositoryAccessNow, sessionRepositoryVerdictNow, type SessionRepositoryVerdict } from './session-repository-access';
+import { sessionRepositoryAccessNow, sessionRepositoryVerdictNow, type SessionRepositoryGateInput, type SessionRepositoryVerdict } from './session-repository-access';
 
 const REPOSITORY_ACTIONS = new Set<string>([
   PROJECT_ACTIONS.PROJECT_FILE_READ,
@@ -22,22 +22,16 @@ export function workspaceMetadataAllowsRepositoryAccess(metadata: unknown): bool
 
 /**
  * May this session use the repository? A stored `false` is decided again from
- * the current kortix.yaml before it refuses (session-repository-access.ts).
+ * the current kortix.yaml before it refuses, and a stored `true` against view
+ * mode, from `input.project` when the caller read it
+ * (session-repository-access.ts).
  */
-export async function sessionWorkspaceAllowsRepositoryAccess(input: {
-  sessionId: string;
-  accountId: string;
-  projectId: string;
-}): Promise<boolean> {
+export async function sessionWorkspaceAllowsRepositoryAccess(input: SessionRepositoryGateInput): Promise<boolean> {
   return sessionRepositoryAccessNow(input);
 }
 
 /** {@link sessionWorkspaceAllowsRepositoryAccess} with the reason of its answer: a refusal in view mode names M1. */
-export async function sessionWorkspaceRepositoryVerdict(input: {
-  sessionId: string;
-  accountId: string;
-  projectId: string;
-}): Promise<SessionRepositoryVerdict> {
+export async function sessionWorkspaceRepositoryVerdict(input: SessionRepositoryGateInput): Promise<SessionRepositoryVerdict> {
   return sessionRepositoryVerdictNow(input);
 }
 

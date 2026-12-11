@@ -663,7 +663,7 @@ async function configTreeOf(c: DriveContext, caller: Caller): Promise<ConfigTree
     actor,
     fileRead: () => may(PROJECT_ACTIONS.PROJECT_FILE_READ),
     may,
-    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId),
+    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId, row),
   });
 }
 
@@ -674,7 +674,7 @@ async function configTreeOf(c: DriveContext, caller: Caller): Promise<ConfigTree
  * caller.
  */
 async function configTreeReadGate(c: DriveContext, caller: Caller, tree: ConfigTree): Promise<void> {
-  if (!tree.repository) await assertAgentSessionWorkspaceAllowsRepository(c, caller.project.row.accountId, caller.project.row.projectId);
+  if (!tree.repository) await assertAgentSessionWorkspaceAllowsRepository(c, caller.project.row.accountId, caller.project.row.projectId, caller.project.row);
 }
 
 /** One entry of a Files listing (`DriveEntrySchema`). */

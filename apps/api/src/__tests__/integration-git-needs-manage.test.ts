@@ -52,6 +52,7 @@ const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { __resetGitProxyAuthzMemoForTests } = await import('../projects/lib/git');
 const { refreshSessionRepositoryAccess } = await import('../projects/lib/session-repository-access');
 const { sessionWorkspaceAllowsRepositoryAccess } = await import('../projects/lib/session-workspace-access');
+const { loadProjectRow } = await import('../projects/lib/project-access');
 
 /** One program agent (`program_agents`: a session create needs no model) that may read the repository with the flag off. */
 const FILES = {
@@ -319,6 +320,62 @@ describe('M1: a session never gets the repository in view mode', () => {
     expect(body.hint).toContain('git is admin-only');
     expect(body.hint).toContain('`kortix config pull`');
     expect(body.hint).not.toContain('Merge the grant');
+  });
+
+  test('a session that holds repository access from before the flip (no marker), or a legacy row with no repository_access key: every repository route refuses it in view mode', async () => {
+    const asSession = (path: string) => app.request(`/v1/projects/${w.projectId}${path}`, { headers: { Authorization: `Bearer ${tokens.sessionPat}` } });
+    const answers: Array<[string, string, number, string | undefined, string | undefined]> = [];
+    for (const [label, metadata] of [['pre-flip', { repository_access: true }], ['legacy', {}]] as const) {
+      await setMetadata(ON);
+      for (const path of ['/files/content?path=AGENTS.md', '/branches', '/commits']) {
+        await db.update(projectSessions).set({ metadata }).where(eq(projectSessions.sessionId, sessionId));
+        const res = await asSession(path);
+        const body = (await res.json()) as { code?: string; reason?: string };
+        answers.push([label, path, res.status, body.code, body.reason]);
+      }
+    }
+    expect(answers).toEqual(
+      ['pre-flip', 'legacy'].flatMap((label) =>
+        ['/files/content?path=AGENTS.md', '/branches', '/commits'].map((path) => [label, path, 403, 'session_repository_access_denied', 'git_needs_manage'] as [string, string, number, string, string]),
+      ),
+    );
+    // The gate stored the decision: the next request reads the marker.
+    expect(await storedSession(sessionId)).toMatchObject({ repository_access: false, repository_access_view: true });
+  });
+
+  test('flag off: a session with stored repository access reads the repository routes, as today', async () => {
+    await setMetadata(OFF);
+    for (const metadata of [{ repository_access: true }, {}]) {
+      await db.update(projectSessions).set({ metadata }).where(eq(projectSessions.sessionId, sessionId));
+      const statuses = [];
+      for (const path of ['/files/content?path=AGENTS.md', '/branches', '/commits']) {
+        statuses.push((await app.request(`/v1/projects/${w.projectId}${path}`, { headers: { Authorization: `Bearer ${tokens.sessionPat}` } })).status);
+      }
+      expect(statuses).toEqual([200, 200, 200]);
+    }
+  });
+
+  test('a new box or the daemon config request, given the project row: in view mode it stores false with no roster read, so an unreadable kortix.yaml no longer keeps a stored true', async () => {
+    const persisted: unknown[] = [];
+    const deps = {
+      loadAgents: async (): Promise<never> => {
+        throw new Error('roster read must not run in view mode');
+      },
+      isServiceAccount: async () => false,
+      launcherMayRead: async () => true,
+      persist: async (...args: unknown[]) => {
+        persisted.push(args);
+      },
+    };
+    const session = { sessionId, projectId: w.projectId, accountId, agentName: 'worker', createdBy: null, metadata: { repository_access: true } };
+    await setMetadata(ON);
+    expect(await refreshSessionRepositoryAccess(session, { project: (await loadProjectRow(w.projectId))! }, deps)).toBe(false);
+    expect(persisted).toEqual([[sessionId, false, w.projectId, true]]);
+    // Flag off: the roster decides, and a failed read keeps the stored value, as today.
+    await setMetadata(OFF);
+    persisted.length = 0;
+    expect(await refreshSessionRepositoryAccess(session, { project: (await loadProjectRow(w.projectId))! }, deps)).toBe(true);
+    expect(persisted).toEqual([]);
   });
 
   test('flag off: the refresh path keeps the access of today', async () => {

@@ -30,9 +30,9 @@ interface ChromeWsData {
   type: 'chrome-extension';
   authTimer?: ReturnType<typeof setTimeout>;
   chromeId?: string;
-  /** Who opened the socket, when (epoch seconds), and whether with a sign-in token (`kortix_oat_`). */
+  /** Who opened the socket, when (epoch ms), and whether with a sign-in token (`kortix_oat_`). */
   userId?: string;
-  authAtSeconds?: number;
+  authAtMs?: number;
   signInToken?: boolean;
 }
 
@@ -156,7 +156,7 @@ async function authenticate(ws: Socket, frame: Record<string, unknown>): Promise
   if (ws.data.authTimer) clearTimeout(ws.data.authTimer);
   ws.data.chromeId = row.chromeId;
   ws.data.userId = principal.userId;
-  ws.data.authAtSeconds = Math.floor(Date.now() / 1000);
+  ws.data.authAtMs = Date.now();
   ws.data.signInToken = principal.signInToken;
   registerSocket(row.chromeId, ws);
   const sessions = await activeSessionsFor([row.chromeId]);
@@ -179,9 +179,9 @@ async function authenticate(ws: Socket, frame: Record<string, unknown>): Promise
  * personal access token opened stays open: those keys survive a password change.
  */
 async function openedBeforePasswordChange(ws: Socket): Promise<boolean> {
-  const { userId, authAtSeconds, signInToken } = ws.data;
-  if (!signInToken || !userId || authAtSeconds === undefined) return false;
-  return issuedBeforePasswordChange(userId, authAtSeconds);
+  const { userId, authAtMs, signInToken } = ws.data;
+  if (!signInToken || !userId || authAtMs === undefined) return false;
+  return issuedBeforePasswordChange(userId, authAtMs);
 }
 
 async function routeFrame(ws: Socket, chromeId: string, frame: Record<string, unknown>): Promise<void> {

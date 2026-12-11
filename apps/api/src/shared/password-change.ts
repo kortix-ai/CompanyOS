@@ -28,7 +28,7 @@ const CACHE_MAX = 10_000;
 // replica-local: a read-through copy of one row per person. An entry lives at
 // most CACHE_MS, which bounds how long a password change takes to void this
 // replica's stateless credentials.
-const cache = new Map<string, { changedAtSeconds: number | null; readAtMs: number }>();
+const cache = new Map<string, { changedAtMs: number | null; readAtMs: number }>();
 
 type Loader = (userId: string) => Promise<Date | null>;
 
@@ -43,26 +43,29 @@ async function readChangedAt(userId: string): Promise<Date | null> {
 
 let loader: Loader = readChangedAt;
 
-/** The person's last password change in epoch seconds, or null when none is recorded. Throws when the read fails. */
-export async function passwordChangedAtSeconds(userId: string, nowMs = Date.now()): Promise<number | null> {
+/** The person's last password change in epoch milliseconds, or null when none is recorded. Throws when the read fails. */
+export async function passwordChangedAtMs(userId: string, nowMs = Date.now()): Promise<number | null> {
   if (!isUuid(userId)) return null;
   const hit = cache.get(userId);
-  if (hit && nowMs - hit.readAtMs < CACHE_MS) return hit.changedAtSeconds;
+  if (hit && nowMs - hit.readAtMs < CACHE_MS) return hit.changedAtMs;
   const changedAt = await loader(userId);
-  const changedAtSeconds = changedAt ? Math.floor(changedAt.getTime() / 1000) : null;
+  const changedAtMs = changedAt ? changedAt.getTime() : null;
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
-  cache.set(userId, { changedAtSeconds, readAtMs: nowMs });
-  return changedAtSeconds;
+  cache.set(userId, { changedAtMs, readAtMs: nowMs });
+  return changedAtMs;
 }
 
 /**
- * True when a credential `userId` was issued at `issuedAtSeconds` predates
- * their last password change. Whole seconds: a credential issued in the
- * second of the change stays valid. Throws when the read fails.
+ * True when a credential `userId` was issued at `issuedAtMs` predates their
+ * last password change. A credential that records whole seconds passes
+ * `seconds * 1000`, the start of its second: one issued in the second of the
+ * change counts as issued before it. It is refused and the client mints a new
+ * one, so no credential from before the change survives it. Throws when the
+ * read fails.
  */
-export async function issuedBeforePasswordChange(userId: string, issuedAtSeconds: number, nowMs = Date.now()): Promise<boolean> {
-  const changedAt = await passwordChangedAtSeconds(userId, nowMs);
-  return changedAt !== null && issuedAtSeconds < changedAt;
+export async function issuedBeforePasswordChange(userId: string, issuedAtMs: number, nowMs = Date.now()): Promise<boolean> {
+  const changedAt = await passwordChangedAtMs(userId, nowMs);
+  return changedAt !== null && issuedAtMs < changedAt;
 }
 
 /** Test seam: replace the row read (null restores it) and clear the cache. */

@@ -170,9 +170,12 @@ describe('a password change revokes every login-derived credential', () => {
 
   test('the change time voids stateless credentials issued before it, not after', async () => {
     __setPasswordChangeLoaderForTests(null);
-    const changed = await count(sql`select extract(epoch from changed_at)::bigint n from kortix.password_changes where user_id = ${PERSON}::uuid`);
-    expect(await issuedBeforePasswordChange(PERSON, changed - 60)).toBe(true);
-    expect(await issuedBeforePasswordChange(PERSON, changed)).toBe(false);
-    expect(await issuedBeforePasswordChange(OTHER, changed - 60)).toBe(false);
+    const changedMs = await count(sql`select floor(extract(epoch from changed_at) * 1000)::bigint n from kortix.password_changes where user_id = ${PERSON}::uuid`);
+    expect(await issuedBeforePasswordChange(PERSON, changedMs - 60_000)).toBe(true);
+    expect(await issuedBeforePasswordChange(PERSON, changedMs - 1)).toBe(true);
+    expect(await issuedBeforePasswordChange(PERSON, changedMs + 1)).toBe(false);
+    // A credential that records whole seconds, issued in the second of the change, counts as before it.
+    expect(await issuedBeforePasswordChange(PERSON, Math.floor(changedMs / 1000) * 1000)).toBe(changedMs % 1000 !== 0);
+    expect(await issuedBeforePasswordChange(OTHER, changedMs - 60_000)).toBe(false);
   });
 });

@@ -240,7 +240,7 @@ export async function previewSessionVoided(session: PreviewSession | null): Prom
   if (session.principalKind && session.principalKind !== 'user') return false;
   const issuedAt = session.iat ?? session.exp - PREVIEW_SESSION_TTL_SECONDS;
   try {
-    return await issuedBeforePasswordChange(session.userId, issuedAt);
+    return await issuedBeforePasswordChange(session.userId, issuedAt * 1000);
   } catch {
     return false;
   }

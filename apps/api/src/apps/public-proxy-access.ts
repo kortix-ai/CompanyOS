@@ -55,7 +55,7 @@ async function accessTokenAuthorizesRequest(
   if (!token!.userId) return false;
   // A person's link or cookie issued before their last password change is
   // void (CASA ASVS 2.2.2): they open the App from Kortix again.
-  if (await issuedBeforePasswordChange(token!.userId, appAccessIssuedAt(token!))) return false;
+  if (await issuedBeforePasswordChange(token!.userId, appAccessIssuedAt(token!) * 1000)) return false;
   return verifyUserAccess(app, token!.userId);
 }
 
@@ -372,7 +372,7 @@ async function currentAppViewerUserId(
 ): Promise<string | null> {
   const session = resolveAppViewerSession(request, url, app);
   if (!session) return null;
-  return (await issuedBeforePasswordChange(session.userId, session.issuedAt)) ? null : session.userId;
+  return (await issuedBeforePasswordChange(session.userId, session.issuedAt * 1000)) ? null : session.userId;
 }
 
 /**

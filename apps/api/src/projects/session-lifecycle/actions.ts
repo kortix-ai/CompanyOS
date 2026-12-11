@@ -16,7 +16,7 @@ import {
   projectImageAllowedForSession,
   sandboxSlugFromSessionMetadata,
 } from '../lib/session-sandbox-metadata';
-import { refreshSessionRepositoryAccess } from '../lib/session-repository-access';
+import { refreshSessionRepositoryVerdict } from '../lib/session-repository-access';
 import {
   buildSessionSandboxEnvVars,
   sandboxCallbackDeadTunnelReason,
@@ -317,7 +317,7 @@ async function provisionReplacementRuntime(
 
   await transitionSession('provision', sessionId, { error: null, sandboxUrl: null });
   // A new box takes its env and image from the agent's grant of NOW, both ways.
-  const repositoryAccess = await refreshSessionRepositoryAccess({
+  const { access: repositoryAccess, byView: repositoryAccessByView } = await refreshSessionRepositoryVerdict({
     sessionId,
     projectId,
     accountId: loaded.row.accountId,
@@ -362,6 +362,7 @@ async function provisionReplacementRuntime(
         // A restarted My Kortix session must keep its runtime and config.
         platformMetaAgent: isMyKortixAgentName(session.agentName ?? ''),
         repositoryAccess,
+        repositoryAccessByView,
       }),
     resolveGitProject: async () => withProjectGitAuth(loaded.row as any),
   });

@@ -309,6 +309,18 @@ describe('M1: a session never gets the repository in view mode', () => {
     expect(await sessionWorkspaceAllowsRepositoryAccess({ sessionId, accountId, projectId: w.projectId })).toBe(false);
   });
 
+  test('a repository route refuses the session in view mode with the reason of M1: git is admin-only, files are read with `kortix config pull` or in Files', async () => {
+    await setMetadata(ON);
+    // As the refresh left it: no access, decided by view mode.
+    await db.update(projectSessions).set({ metadata: { repository_access: false, repository_access_view: true } }).where(eq(projectSessions.sessionId, sessionId));
+    const res = await app.request(`/v1/projects/${w.projectId}/files/content?path=AGENTS.md`, { headers: { Authorization: `Bearer ${tokens.sessionPat}` } });
+    const body = (await res.json()) as { code?: string; hint?: string };
+    expect([res.status, body.code]).toEqual([403, 'session_repository_access_denied']);
+    expect(body.hint).toContain('git is admin-only');
+    expect(body.hint).toContain('`kortix config pull`');
+    expect(body.hint).not.toContain('Merge the grant');
+  });
+
   test('flag off: the refresh path keeps the access of today', async () => {
     await setMetadata(OFF);
     await db.update(projectSessions).set({ metadata: { repository_access: true } }).where(eq(projectSessions.sessionId, sessionId));

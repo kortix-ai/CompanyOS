@@ -20,10 +20,11 @@ import { authorizeProjectAccess, loadProjectRow, resolveRequestedProjectAccount 
 import { projectCreationDenial } from './project-quota';
 import { normalizeString } from './serializers';
 import {
-  SESSION_REPOSITORY_ACCESS_DENIED_HINT,
   SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE,
   isRepositoryProjectAction,
+  sessionRepositoryAccessHint,
   sessionWorkspaceAllowsRepositoryAccess,
+  sessionWorkspaceRepositoryVerdict,
 } from './session-workspace-access';
 
 export async function resolveProjectAccount(c: Context<AppEnv>, body?: Record<string, unknown>) {
@@ -187,9 +188,13 @@ export async function assertAgentSessionWorkspaceAllowsRepository(
   accountId: string,
   projectId: string,
 ): Promise<void> {
-  if (await agentSessionWorkspaceAllowsRepository(c, accountId, projectId)) return;
+  const sessionId = agentSessionIdFromRequest(c);
+  if (!sessionId) return;
+  const verdict = await sessionWorkspaceRepositoryVerdict({ sessionId, accountId, projectId });
+  if (verdict.access) return;
   // Typed: the CLI keys its remedy on the code. The check above already asked
-  // the current kortix.yaml again, so `hint` names the grant that is missing.
+  // the current kortix.yaml again, so `hint` names the grant that is missing;
+  // in view mode it says git is admin-only (M1), which no grant changes.
   const message = SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE;
   throw new HTTPException(403, {
     message,
@@ -197,7 +202,7 @@ export async function assertAgentSessionWorkspaceAllowsRepository(
       JSON.stringify({
         error: true,
         message,
-        hint: SESSION_REPOSITORY_ACCESS_DENIED_HINT,
+        hint: sessionRepositoryAccessHint(verdict.byView),
         status: 403,
         code: SESSION_REPOSITORY_ACCESS_DENIED,
       }),

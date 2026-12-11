@@ -1873,6 +1873,8 @@ async function provisionCreatedSession(params: {
   sessionModel: string | null;
   platformMetaAgent: boolean;
   repositoryAccess: boolean;
+  /** View mode decided `repositoryAccess` (M1): the box's `repos_skipped` says why. */
+  repositoryAccessByView: boolean;
   providerName: SandboxProviderName;
   providerLocked: boolean;
   initialTurn: ReturnType<typeof prepareInitialSandboxTurn> | null;
@@ -1891,6 +1893,7 @@ async function provisionCreatedSession(params: {
     sessionModel,
     platformMetaAgent,
     repositoryAccess,
+    repositoryAccessByView,
     providerName,
     providerLocked,
     initialTurn,
@@ -1923,6 +1926,7 @@ async function provisionCreatedSession(params: {
       projectMetadata: project.metadata,
       configPin: configVersion,
       repositoryAccess,
+      repositoryAccessByView,
     })
       .then((envVars) => {
         tl.mark('env-vars');
@@ -2324,6 +2328,8 @@ export async function createProjectSession(rawInput: {
           bootClaimUntil: new Date(Date.now() + BOOT_CLAIM_WINDOW_MS),
         })
       : identity.pendingPromptConversion;
+  // View mode in full (flag, seed, served volume); off or unseeded: no query.
+  const repositoryAccessByView = await repositoryAccessDecidedByView({ projectId, manifestPath: project.manifestPath, metadata: project.metadata });
   const { initiator, metadata } = buildSessionCreateMetadata({
     input,
     projectId,
@@ -2342,8 +2348,7 @@ export async function createProjectSession(rawInput: {
     sessionModelSource,
     parentSession,
     repositoryAccess,
-    // View mode in full (flag, seed, served volume); off or unseeded: no query.
-    repositoryAccessByView: await repositoryAccessDecidedByView({ projectId, manifestPath: project.manifestPath, metadata: project.metadata }),
+    repositoryAccessByView,
     sandboxSlug,
     filed: requestedSpace.filed,
     configVersion,
@@ -2570,6 +2575,7 @@ export async function createProjectSession(rawInput: {
     sessionModel,
     platformMetaAgent,
     repositoryAccess,
+    repositoryAccessByView,
     providerName,
     providerLocked,
     initialTurn,

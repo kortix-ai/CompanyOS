@@ -19,7 +19,7 @@ import { withProjectGitAuth } from '../lib/git';
 import { EU_BOUNDARY_SANDBOX_PROVIDER } from '../lib/provider-precedence';
 import { type ProjectRow } from '../lib/serializers';
 import { allocateSessionRuntime } from '../lib/session-runtime-allocator';
-import { refreshSessionRepositoryAccess } from '../lib/session-repository-access';
+import { refreshSessionRepositoryVerdict } from '../lib/session-repository-access';
 import {
   projectImageAllowedForSession,
   sandboxSlugFromSessionMetadata,
@@ -101,7 +101,7 @@ export async function allocateRuntimeOnOpen(
   if (sandboxCallbackUnreachableReason()) return;
   await transitionSession('provision', sessionId, { error: null });
   // A new box takes its env and image from the agent's grant of NOW, both ways.
-  const repositoryAccess = await refreshSessionRepositoryAccess({
+  const { access: repositoryAccess, byView: repositoryAccessByView } = await refreshSessionRepositoryVerdict({
     sessionId,
     projectId,
     accountId: loaded.row.accountId,
@@ -154,6 +154,7 @@ export async function allocateRuntimeOnOpen(
         manifestPath: loaded.row.manifestPath,
         projectMetadata: loaded.row.metadata,
         repositoryAccess,
+        repositoryAccessByView,
       }),
     resolveGitProject: async () => withProjectGitAuth(loaded.row),
   });

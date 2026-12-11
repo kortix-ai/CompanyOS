@@ -254,8 +254,25 @@ export async function refreshSessionRepositoryAccess(
   opts: { only?: 'grant'; project?: ViewedProject } = {},
   deps: RefreshRepositoryAccessDeps = defaultDeps,
 ): Promise<boolean> {
+  return (await refreshSessionRepositoryVerdict(session, opts, deps)).access;
+}
+
+/** {@link refreshSessionRepositoryAccess}'s answer, and whether view mode decided it (M1): a refusal names its reason. */
+export interface SessionRepositoryVerdict {
+  access: boolean;
+  /** View mode decided `access` (the session's marker, {@link REPOSITORY_ACCESS_BY_VIEW}, as stored after this call). */
+  byView: boolean;
+}
+
+/** {@link refreshSessionRepositoryAccess} with the reason of its answer ({@link SessionRepositoryVerdict}): the same reads and writes. */
+export async function refreshSessionRepositoryVerdict(
+  session: SessionRepositoryAccessRow,
+  opts: { only?: 'grant'; project?: ViewedProject } = {},
+  deps: RefreshRepositoryAccessDeps = defaultDeps,
+): Promise<SessionRepositoryVerdict> {
   const stored = repositoryAccessFromSessionMetadata(session.metadata);
   const storedByView = decidedByView(session.metadata);
+  const keep = (): SessionRepositoryVerdict => ({ access: stored, byView: storedByView });
   let viewed = false;
   if (stored && opts.only === 'grant') {
     try {
@@ -268,9 +285,9 @@ export async function refreshSessionRepositoryAccess(
         project_id: session.projectId,
         error: errorMessage(error),
       });
-      return false;
+      return { access: false, byView: true };
     }
-    if (!viewed) return true;
+    if (!viewed) return { access: true, byView: storedByView };
   }
   let byView = storedByView;
   let decided: boolean;
@@ -282,7 +299,7 @@ export async function refreshSessionRepositoryAccess(
     try {
       const loadedAgents = await deps.loadAgents(session.projectId);
       // No default branch: no kortix.yaml to decide from. Keep what create decided.
-      if (!loadedAgents) return stored;
+      if (!loadedAgents) return keep();
       byView = !!loadedAgents.project && (await repositoryAccessDecidedByView(loadedAgents.project));
       if (byView) {
         // M1: in view mode a session never gets the repository.
@@ -313,10 +330,10 @@ export async function refreshSessionRepositoryAccess(
         project_id: session.projectId,
         error: errorMessage(error),
       });
-      return stored;
+      return keep();
     }
   }
-  if (decided === stored && byView === storedByView) return stored;
+  if (decided === stored && byView === storedByView) return keep();
   // The marker moves only when view mode did: outside it, the statement of today.
   await deps.persist(session.sessionId, decided, session.projectId, byView === storedByView ? undefined : byView);
   if (decided !== stored) {
@@ -328,7 +345,7 @@ export async function refreshSessionRepositoryAccess(
       to: decided,
     });
   }
-  return decided;
+  return { access: decided, byView };
 }
 
 /**
@@ -346,6 +363,14 @@ export async function sessionRepositoryAccessNow(
   input: { sessionId: string; accountId: string; projectId: string },
   deps?: RefreshRepositoryAccessDeps,
 ): Promise<boolean> {
+  return (await sessionRepositoryVerdictNow(input, deps)).access;
+}
+
+/** {@link sessionRepositoryAccessNow} with the reason of its answer ({@link SessionRepositoryVerdict}): the same reads. */
+export async function sessionRepositoryVerdictNow(
+  input: { sessionId: string; accountId: string; projectId: string },
+  deps?: RefreshRepositoryAccessDeps,
+): Promise<SessionRepositoryVerdict> {
   const [session] = await db
     .select({
       agentName: projectSessions.agentName,
@@ -361,6 +386,6 @@ export async function sessionRepositoryAccessNow(
       ),
     )
     .limit(1);
-  if (!session) return false;
-  return refreshSessionRepositoryAccess({ ...input, ...session }, { only: 'grant' }, deps ?? gateDeps);
+  if (!session) return { access: false, byView: false };
+  return refreshSessionRepositoryVerdict({ ...input, ...session }, { only: 'grant' }, deps ?? gateDeps);
 }

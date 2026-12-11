@@ -90,7 +90,7 @@ export function BotInstructionsField({
         <div
           aria-hidden
           className={cn(
-            'from-popover pointer-events-none absolute inset-x-px bottom-px h-12 rounded-b-md bg-gradient-to-t to-transparent',
+            'from-popover pointer-events-none absolute inset-x-px bottom-px h-12 rounded-b-lg bg-gradient-to-t to-transparent',
             below ? 'opacity-100' : 'opacity-0',
           )}
         />

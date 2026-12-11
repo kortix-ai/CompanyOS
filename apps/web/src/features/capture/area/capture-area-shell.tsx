@@ -148,7 +148,7 @@ function CaptureTopBar({ accountId }: { accountId: string }) {
         <Hint label={t('backToKortix')}>
           <Link
             href="/workspaces"
-            className="text-muted-foreground hover:bg-hover hover:text-foreground flex h-8 items-center gap-2 rounded-md px-2 text-sm font-medium transition-colors"
+            className="text-muted-foreground hover:bg-hover hover:text-foreground flex h-8 items-center gap-2 rounded-lg px-2 text-sm font-medium transition-colors"
           >
             <KortixLogo variant="icon" size={14} />
             {t('kortix')}
@@ -174,7 +174,7 @@ function CaptureTopBar({ accountId }: { accountId: string }) {
                 href={captureHref(accountId, item)}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'flex h-8 items-center rounded-md px-3 text-sm font-medium transition-colors',
+                  'flex h-8 items-center rounded-lg px-3 text-sm font-medium transition-colors',
                   active
                     ? 'bg-active text-foreground'
                     : 'text-muted-foreground hover:bg-hover hover:text-foreground',

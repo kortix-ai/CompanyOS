@@ -11,7 +11,9 @@
  * `POST /v1/projects/:id/config/changes` to both, in the same order, each on
  * the head it read. Each answer is the same with the flag off and on: the
  * HTTP status, applied, held or refused, the held reason and detail, the
- * refusal code and action.
+ * refusal code and action. PR4 (A3.1) changes the answers it means to
+ * change with the flag on, each listed (`PR4_CHANGES`): the level decides
+ * between a save and a suggestion, people included.
  *
  * Principals: the owner, a manager, a custom project role that adds only
  * `project.agent.write` (and the reads and the push the route asks), a
@@ -40,7 +42,7 @@ const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
 const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { and, eq, sql } = await import('drizzle-orm');
-const { accountGroupMembers, accountGroups, accountMembers, changeRequests, iamPolicies, iamRoleActions, iamRoles, projectMembers, projects } = await import('@kortix/db');
+const { accountGroupMembers, accountGroups, changeRequests, iamPolicies, iamRoleActions, iamRoles, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
@@ -50,6 +52,8 @@ const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { createServiceAccount, ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+const { agentFile, allowConfigGrants, personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
+type PersonRole = import('./helpers/path-access-fixtures').PersonRole;
 
 const fake = fakePlatinum();
 const cache = createLocalGitUpstream('path-access-parity');
@@ -100,10 +104,6 @@ const PRINCIPALS = ['owner', 'manager', 'agentw', 'member', 'viewer', ...Object.
 
 const SKILL_MD = '---\nname: triage\ndescription: synthetic\n---\n\n# triage\n';
 
-/** One agent file, in the shape of the roster's agents: it grants nothing, so no write of it escalates. */
-const agentFile = (name: string, description: string) =>
-  `agents:\n  ${name}:\n    description: ${description}\n    tools: "*"\n    kortix_permissions: []\n    connectors: []\n    secrets: []\n`;
-
 const ROOT = ['default_agent: worker', 'imports:', '  - agents/', 'skills:', '  triage: skills/triage', 'connectors:', KORTIX_AGENTS_RULE_ENTRY, ''].join('\n');
 
 /** The config of both workspaces: split, one agent to edit and one to remove per principal. */
@@ -133,27 +133,8 @@ const CHANGES: Record<string, Change> = {
 };
 
 /** A new account member of `w`, its system project role (`manager`) or custom project role of `actions`, and its bearer. */
-async function person(w: Workspace, role: { projectRole: 'manager' } | { actions: string[] } | null): Promise<string> {
+async function person(w: Workspace, role: PersonRole): Promise<string> {
   return (await personWithId(w, role)).bearer;
-}
-
-async function personWithId(w: Workspace, role: { projectRole: 'manager' } | { actions: string[] } | null): Promise<{ userId: string; bearer: string }> {
-  const userId = crypto.randomUUID();
-  await db.execute(sql`
-    insert into auth.users (id, email, instance_id, aud, role)
-    values (${userId}::uuid, ${`parity-${userId.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
-  await insertIntoView(db, accountMembers, { userId, accountId: w.accountId, accountRole: 'member', isSuperAdmin: false });
-  if (role && 'projectRole' in role) await insertIntoView(db, projectMembers, { accountId: w.accountId, projectId: w.projectId, userId, projectRole: role.projectRole });
-  if (role && 'actions' in role) {
-    const roleId = crypto.randomUUID();
-    await db.insert(iamRoles).values({ roleId, accountId: w.accountId, key: `parity-${roleId.slice(0, 8)}`, name: 'Synthetic role', scopeType: 'project' });
-    await db.insert(iamRoleActions).values(role.actions.map((action) => ({ roleId, action })));
-    await db.execute(sql`
-      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
-      values (${w.accountId}, 'user', ${userId}, ${roleId}, 'project', ${w.projectId})`);
-  }
-  clearAuthorizeCaches();
-  return { userId, bearer: (await createAccountToken({ accountId: w.accountId, userId, name: 'synthetic-parity-person' })).secretKey };
 }
 
 /** A `kortix_sa_` bearer whose project role reads files, pushes, and writes files and skills, not agents. */
@@ -231,26 +212,80 @@ interface Answer {
   held: { reason: string; detail: string | null } | null;
 }
 
+/** One answer as the flag-off/on comparison reads it. */
+const cell = (status: number, outcome: string, code: string | null, action: string | null, reason: string | null) => ({ status, outcome, code, action, reason });
+/** The flag-on answer of a change below the writer's level: held, reason `config_level_insufficient` (the level and the first path). */
+const HELD_BY_LEVEL = cell(202, 'held', null, null, 'config_level_insufficient');
+/** A person's root section edit without its section right (AD29: the root takes section rights only): held with that refusal. */
+const HELD_BY_SECTION = cell(202, 'held', null, null, 'project_role_insufficient');
+const ALL_CHANGES = ['new-agent', 'edit-agent', 'remove-agent', 'skill', 'workflow', 'root-section'];
+
+/**
+ * The answers PR4 changes with the flag on (Drive-style Access Plan A3.1);
+ * every other answer equals the flag-off one:
+ * - a person below write: a suggestion (202, held by the person) instead of
+ *   403 (T1); the viewer too, as `project.gitops.push` no longer gates
+ *   `POST /config/changes` (the level decides, design §4);
+ * - an agent's held change: the reason is the level's (`config_level_insufficient`),
+ *   automerge being part of the agent's level (T3);
+ * - My Kortix: capped at read, always a suggestion (AD26);
+ * - a service account below write: still 403, with the level's code.
+ */
+const PR4_CHANGES = [
+  ...['skill', 'workflow', 'root-section'].map((change) => ({
+    principal: 'agentw',
+    change,
+    off: cell(403, 'refused', 'project_role_insufficient', { skill: SKILL, workflow: FILE, 'root-section': 'project.settings.write' }[change]!, null),
+    on: change === 'root-section' ? HELD_BY_SECTION : HELD_BY_LEVEL,
+  })),
+  ...ALL_CHANGES.map((change) => ({
+    principal: 'viewer',
+    change,
+    off: cell(403, 'refused', 'project_role_insufficient', 'project.gitops.push', null),
+    on: change === 'root-section' ? HELD_BY_SECTION : HELD_BY_LEVEL,
+  })),
+  ...(
+    [
+      ['agent-f', ['agent_scope_insufficient', 'agent_scope_insufficient', 'agent_scope_insufficient', 'agent_scope_insufficient', 'automerge', 'agent_scope_insufficient']],
+      ['agent-fa', ['automerge', 'automerge', 'automerge', 'agent_scope_insufficient', 'automerge', 'agent_scope_insufficient']],
+      ['agent-fs', ['agent_scope_insufficient', 'agent_scope_insufficient', 'agent_scope_insufficient', 'automerge', 'automerge', 'agent_scope_insufficient']],
+    ] as const
+  ).flatMap(([principal, reasons]) => ALL_CHANGES.map((change, i) => ({ principal, change, off: cell(202, 'held', null, null, reasons[i]!), on: HELD_BY_LEVEL }))),
+  ...['new-agent', 'edit-agent', 'remove-agent', 'skill'].map((change) => ({ principal: 'agent-f-m', change, off: cell(202, 'held', null, null, 'agent_scope_insufficient'), on: HELD_BY_LEVEL })),
+  { principal: 'agent-fa-m', change: 'skill', off: cell(202, 'held', null, null, 'agent_scope_insufficient'), on: HELD_BY_LEVEL },
+  ...['new-agent', 'edit-agent', 'remove-agent'].map((change) => ({ principal: 'agent-fs-m', change, off: cell(202, 'held', null, null, 'agent_scope_insufficient'), on: HELD_BY_LEVEL })),
+  ...ALL_CHANGES.map((change) => ({ principal: 'borrowed', change, off: cell(200, 'applied', null, null, null), on: HELD_BY_LEVEL })),
+  ...['new-agent', 'edit-agent', 'remove-agent'].map((change) => ({
+    principal: 'sa',
+    change,
+    off: cell(403, 'refused', 'service_account_scope_insufficient', AGENT, null),
+    on: cell(403, 'refused', 'config_level_insufficient', AGENT, null),
+  })),
+];
+
 async function send(w: Workspace, bearer: Bearer, principal: string, change: string): Promise<Answer> {
   const { token, sessionId } = await bearer();
   const body = { base: fx.headOf(w), message: `synthetic: ${change} by ${principal}`, ...CHANGES[change]!(w, principal) };
   const r = await call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, body);
   let held: Answer['held'] = null;
-  if (r.status === 202 && sessionId) {
+  // The held change the answer names: a session's (`held:<session_id>`), or with `path_access` on a person's suggestion.
+  const crId = (r.body.change_request as { cr_id?: string } | undefined)?.cr_id;
+  if (r.status === 202 && crId) {
     const [cr] = await db
-      .select({ metadata: changeRequests.metadata })
+      .select({ metadata: changeRequests.metadata, headRef: changeRequests.headRef })
       .from(changeRequests)
-      .where(and(eq(changeRequests.projectId, w.projectId), eq(changeRequests.headRef, `held:${sessionId}`)));
+      .where(and(eq(changeRequests.projectId, w.projectId), eq(changeRequests.crId, crId)));
+    expect(cr?.headRef).toBe(sessionId ? `held:${sessionId}` : 'held:person');
     const record = (cr?.metadata as { held_change?: { reason: string; detail: string | null } } | undefined)?.held_change;
     held = record ? { reason: record.reason, detail: record.detail ?? null } : null;
   }
   return { principal, change, status: r.status, outcome: r.body.status ?? null, code: r.body.code ?? null, action: r.body.action ?? null, held };
 }
 
-describe('path_access on: check 2 answers through the Drive-style resolver, exactly as today', () => {
+describe('path_access on: the level decides (PR4); every other answer as today', () => {
   let off: Awaited<ReturnType<typeof parityWorkspace>>;
   let on: Awaited<ReturnType<typeof parityWorkspace>>;
-  const withFlag: Answer[] = [];
+  const answers = { off: [] as Answer[], on: [] as Answer[] };
   beforeAll(async () => {
     off = await parityWorkspace(false);
     on = await parityWorkspace(true);
@@ -258,20 +293,26 @@ describe('path_access on: check 2 answers through the Drive-style resolver, exac
 
   // Keep the original write order on each head, with a separate deadline per principal.
   for (const principal of PRINCIPALS) {
-    test(`${principal}: every change has the same answer with the flag off and on`, async () => {
+    test(`${principal}: every change answers with the flag off and on`, async () => {
       for (const change of Object.keys(CHANGES)) {
-        const without = await send(off.w, off.principals[principal]!, principal, change);
-        const withAccess = await send(on.w, on.principals[principal]!, principal, change);
-        expect(withAccess).toEqual(without);
-        withFlag.push(withAccess);
+        answers.off.push(await send(off.w, off.principals[principal]!, principal, change));
+        answers.on.push(await send(on.w, on.principals[principal]!, principal, change));
       }
     });
   }
 
-  test('applied, held, and refused outcomes are not vacuous', () => {
-    // The table is not vacuous: check 2 decided for people, service accounts and agents, with the flag on too.
+  test('every principal × every change: the same status, outcome, held reason and refusal, flag off and on, but the answers PR4 changes', () => {
+    // PR4 (Drive-style Access Plan A3.1): with the flag on the level decides; each answer that differs is listed.
+    const changed = answers.on.flatMap((on, i) => {
+      const off = answers.off[i]!;
+      const pick = (a: Answer) => ({ status: a.status, outcome: a.outcome, code: a.code, action: a.action, reason: a.held?.reason ?? null });
+      return JSON.stringify(pick(on)) === JSON.stringify(pick(off)) ? [] : [{ principal: on.principal, change: on.change, off: pick(off), on: pick(on) }];
+    });
+    expect(changed).toEqual(PR4_CHANGES);
+
+    // The table is not vacuous: check 2 decided for people, service accounts and agents, with the flag off.
     const at = (principal: string, change: string) => {
-      const a = withFlag.find((x) => x.principal === principal && x.change === change)!;
+      const a = answers.off.find((x) => x.principal === principal && x.change === change)!;
       return { status: a.status, outcome: a.outcome, code: a.code, action: a.action, held: a.held };
     };
     // Saved: the owner and the manager everywhere; My Kortix as its owner, automerge on.
@@ -307,21 +348,11 @@ describe('path_access on: check 2 answers through the Drive-style resolver, exac
   });
 });
 
-/** Store one grant of `level` on `path` of `w` for a principal, as a share would: `config` (the config tree) or `folder` (Files). */
-async function storeGrant(w: Workspace, objectType: 'config' | 'folder', path: string, principal: { type: 'user' | 'group' | 'service_account'; id: string }, level: 'read' | 'write') {
-  await db.execute(sql`
-    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
-    select ${w.accountId}, ${principal.type}, ${principal.id}, r.role_id, 'project', ${w.projectId}, ${objectType}, ${path}, 'manual'
-      from kortix.roles r where r.account_id is null and r.key = ${`folder-${level === 'read' ? 'reader' : 'writer'}`}`);
-}
-
 describe('config grants: read only with path_access on, never a Files grant', () => {
   test('a person, a team and an agent with a config grant save where their rule reads, flag on only; a folder grant of the same path opens nothing', async () => {
     // The config object type, as the migration that lets a share write config grants will add it (role_assignments
     // names its object type in kortix.object_policies). This suite's database is its own.
-    await db.execute(sql`
-      insert into kortix.object_policies (object_type, unscoped_default_for_member, description)
-      values ('config', 'closed', 'Synthetic: a path of the config tree.') on conflict (object_type) do nothing`);
+    await allowConfigGrants();
     const WRITES_AGENTS = ['project.read', 'project.file.read', 'project.gitops.push', AGENT];
     const answers: Record<'off' | 'on', Array<[string, number, unknown]>> = { off: [], on: [] };
     for (const flag of ['off', 'on'] as const) {
@@ -368,12 +399,13 @@ describe('config grants: read only with path_access on, never a Files grant', ()
       ['folder grant', 403, FILE],
       ['agent grant', 202, 'held'],
     ]);
+    // PR4: a person below write suggests (202, their held change) instead of 403; a grant still saves.
     expect(answers.on).toEqual([
       ['user grant', 200, 'applied'],
-      ['user grant, other folder', 403, FILE],
-      ['read grant', 403, SKILL],
+      ['user grant, other folder', 202, 'held'],
+      ['read grant', 202, 'held'],
       ['team grant', 200, 'applied'],
-      ['folder grant', 403, FILE],
+      ['folder grant', 202, 'held'],
       ['agent grant', 200, 'applied'],
     ]);
   });

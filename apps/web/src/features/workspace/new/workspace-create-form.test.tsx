@@ -280,7 +280,7 @@ for (const route of ROUTES) {
           renderer.root.findByProps({ id: 'workspace-name' }).props.onChange({ target: { value: 'Harbor Lantern Two' } });
         });
         const retry = alertShowing(renderer, 'Bad Gateway').findByType(Button);
-        expect(retry.props).toMatchObject({ type: 'button', variant: 'ghost', size: 'sm' });
+        expect(retry.props).toMatchObject({ type: 'button', variant: 'ghost' });
         expect(retry.props.className).toBe('text-muted-foreground hover:text-foreground');
         const button = retry.findByType('button');
         expect(button.props.disabled).toBeFalsy();

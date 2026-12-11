@@ -266,7 +266,7 @@ function SessionRow({
       onClick={onSelect}
       aria-current={active || undefined}
       className={cn(
-        'focus-visible:ring-kortix-base flex h-9 w-full shrink-0 items-center justify-between rounded-md px-2 text-left outline-none focus-visible:ring-1',
+        'focus-visible:ring-kortix-base flex h-9 w-full shrink-0 items-center justify-between rounded-lg px-2 text-left outline-none focus-visible:ring-1',
         active ? 'bg-active' : 'hover:bg-hover',
       )}
     >
@@ -286,7 +286,7 @@ function Sidebar({ session }: { session?: string }) {
     <aside className="bg-sidebar border-sidebar-border flex w-68 shrink-0 flex-col border-r">
       <div className="flex h-15 shrink-0 items-center justify-between pr-4 pl-4">
         <div className="flex items-center gap-2">
-          <span className="bg-foreground text-background flex size-6 items-center justify-center rounded-sm text-xs font-semibold">
+          <span className="bg-foreground text-background flex size-6 items-center justify-center rounded-md text-xs font-semibold">
             A
           </span>
           <span className="text-sm font-medium">Arcadia</span>
@@ -303,7 +303,7 @@ function Sidebar({ session }: { session?: string }) {
           <NavigationArrowIcon className="size-4 shrink-0 rotate-90" />
           <span className="text-sm">New session</span>
         </div>
-        <div className="flex h-9 items-center justify-between rounded-md px-2">
+        <div className="flex h-9 items-center justify-between rounded-lg px-2">
           <span className="flex items-center gap-2.5">
             <CustomizeGlyph className="size-4 shrink-0" />
             <span className="text-sm">Customize</span>
@@ -357,7 +357,7 @@ function Sidebar({ session }: { session?: string }) {
 export function Composer({ text }: { text: string }) {
   return (
     <div className="bg-background absolute bottom-0 left-1/2 flex w-152 -translate-x-1/2 flex-col pt-4">
-      <div className="bg-background border-border relative w-full rounded-xl border pt-3">
+      <div className="bg-background border-border relative w-full rounded-2xl border pt-3">
         <div className="flex min-w-0 flex-col px-2 pb-2">
           <div className="relative min-w-0 cursor-text px-1 pb-9 text-sm">
             {text ? (
@@ -379,7 +379,7 @@ export function Composer({ text }: { text: string }) {
               <Button
                 type="button"
                 variant="ghost"
-                className="text-muted-foreground rounded-lg"
+                className="text-muted-foreground rounded-xl"
               >
                 <span className="max-w-30 truncate">Sonnet 5.5</span>
                 <CaretDownIcon className="size-3" />
@@ -387,7 +387,7 @@ export function Composer({ text }: { text: string }) {
               <Button
                 type="button"
                 variant="ghost"
-                className="text-muted-foreground gap-1.5 rounded-lg"
+                className="text-muted-foreground gap-1.5 rounded-xl"
               >
                 <GaugeIcon className="size-4 shrink-0" />
                 <span>Auto</span>
@@ -420,7 +420,7 @@ export function Composer({ text }: { text: string }) {
           <Button
             type="button"
             variant="ghost"
-            className="text-muted-foreground rounded-lg"
+            className="text-muted-foreground rounded-xl"
           >
             <span className="max-w-[100px] truncate">Kortix</span>
             <CaretDownIcon className="size-3" />
@@ -442,7 +442,7 @@ function Thread({ stage }: { stage: Stage }) {
     <div className="mx-auto flex w-152 flex-col pt-2.5">
       <Reveal
         on={stage.sent}
-        className="bg-secondary flex w-122 flex-col gap-2.5 self-end rounded-lg px-4 py-3"
+        className="bg-secondary flex w-122 flex-col gap-2.5 self-end rounded-xl px-4 py-3"
       >
         <p className="text-sm leading-relaxed">{PROMPT}</p>
         <p className="text-sm leading-relaxed">{PROMPT_MORE}</p>
@@ -456,7 +456,7 @@ function Thread({ stage }: { stage: Stage }) {
             onClick={() => setOpen((o) => !o)}
             disabled={!stage.done}
             aria-expanded={open}
-            className="text-muted-foreground hover:text-foreground focus-visible:ring-kortix-base flex items-center gap-1.5 rounded-sm text-sm outline-none focus-visible:ring-1"
+            className="text-muted-foreground hover:text-foreground focus-visible:ring-kortix-base flex items-center gap-1.5 rounded-md text-sm outline-none focus-visible:ring-1"
           >
             {stage.done
               ? `Worked for ${formatWorked(stage.worked)}`
@@ -502,7 +502,7 @@ function Thread({ stage }: { stage: Stage }) {
           </p>
         </Reveal>
         <Reveal on={shown(6)}>
-          <dl className="border-border flex overflow-hidden rounded-lg border">
+          <dl className="border-border flex overflow-hidden rounded-xl border">
             {STATS.map((s, i) => (
               <div
                 key={s.label}
@@ -560,7 +560,7 @@ export function HeaderTools({ sharing }: { sharing: boolean }) {
         variant="ghost"
         aria-pressed={open === 'share'}
         onClick={() => toggle('share')}
-        className="aria-pressed:bg-active cursor-pointer rounded-md active:scale-[0.96]"
+        className="aria-pressed:bg-active cursor-pointer rounded-lg active:scale-[0.96]"
       >
         <ShareIcon />
         Share
@@ -614,7 +614,7 @@ export function AppBoard({
     <div
       className={cn(
         'bg-background text-foreground relative flex size-full overflow-hidden',
-        framed && 'rounded-xl border',
+        framed && 'rounded-2xl border',
       )}
     >
       <Sidebar session={session} />
@@ -629,7 +629,7 @@ export function AppBoard({
       >
         {/* Glass ring: an 8px lip of the band showing through, then the app. */}
         {framed ? (
-          <div className="bg-background/20 ring-border flex size-full rounded-2xl p-2 ring-1">
+          <div className="bg-background/20 ring-border flex size-full rounded-3xl p-2 ring-1">
             {app}
           </div>
         ) : (

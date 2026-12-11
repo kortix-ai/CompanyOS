@@ -492,7 +492,7 @@ export function SessionBriefCardHost() {
     >
       <div
         ref={setSlot}
-        className={cn(FLOATING_PANEL_SURFACE, 'w-72 overflow-hidden rounded-md shadow-xs')}
+        className={cn(FLOATING_PANEL_SURFACE, 'w-72 overflow-hidden rounded-lg shadow-xs')}
       />
     </div>,
     container ?? document.body,

@@ -621,7 +621,7 @@ function ComputerSetup({ machine }: { machine: TunnelConnection | undefined }) {
   const done = missing.length === 0;
 
   return (
-    <section className="space-y-3 rounded-md border p-4">
+    <section className="space-y-3 rounded-lg border p-4">
       <div className="space-y-1">
         <p className="text-sm font-medium">{done ? t('setup.doneTitle') : t('setup.title')}</p>
         <p className="text-muted-foreground text-xs text-pretty">
@@ -633,7 +633,7 @@ function ComputerSetup({ machine }: { machine: TunnelConnection | undefined }) {
           const allowed = !missing.includes(key);
           return (
             <li key={key} className="flex items-center gap-3 py-2.5">
-              <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-sm">
+              <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
                 <StepIcon className="size-4" />
               </span>
               <div className="min-w-0 flex-1 space-y-0.5">

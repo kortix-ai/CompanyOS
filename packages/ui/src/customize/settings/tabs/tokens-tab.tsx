@@ -134,7 +134,7 @@ const STATUS_BADGE: Record<ApiKeyStatus, { variant: 'success' | 'update' | 'mute
 /** The account can demand a second factor before any key is readable. */
 /** The settings card (fill, edge, radius, keyline hang) without the row
  *  hairlines: the header row and the list draw their own. */
-const KEY_CARD_CLASS = 'bg-popover border-border/60 overflow-hidden rounded-lg border sm:-mx-4';
+const KEY_CARD_CLASS = 'bg-popover border-border/60 overflow-hidden rounded-xl border sm:-mx-4';
 
 function isMfaRequired(error: unknown): boolean {
   return (error as { code?: string } | null)?.code === 'account_mfa_required';
@@ -460,7 +460,7 @@ export function TokensTab({
                     className="focus-visible:ring-ring absolute inset-0 outline-none focus-visible:ring-1 focus-visible:ring-inset"
                     onClick={() => setDetailRow(row)}
                   />
-                  <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
+                  <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
                     <KeyIcon className="size-4" />
                   </span>
                   <span className="min-w-0 flex-1">
@@ -686,7 +686,7 @@ function ApiKeyDetailModal({
               </div>
             </ModalHeader>
             <ModalBody>
-              <dl className="divide-y rounded-lg border">
+              <dl className="divide-y rounded-xl border">
                 {fields.map((field) => (
                   <div key={field.label} className="space-y-1 px-4 py-3">
                     <dt className="text-foreground text-sm font-medium">{field.label}</dt>
@@ -1040,9 +1040,9 @@ export function PermissionPicker({
   if (query.isLoading) {
     return (
       <div className="space-y-1">
-        <Skeleton className="h-7 rounded-md" />
-        <Skeleton className="h-7 rounded-md" />
-        <Skeleton className="h-7 rounded-md" />
+        <Skeleton className="h-7 rounded-lg" />
+        <Skeleton className="h-7 rounded-lg" />
+        <Skeleton className="h-7 rounded-lg" />
       </div>
     );
   }
@@ -1066,7 +1066,7 @@ export function PermissionPicker({
     byArea.set(permission.area, list);
   }
   return (
-    <div className="bg-popover max-h-64 space-y-4 overflow-y-auto rounded-md border px-4 py-3">
+    <div className="bg-popover max-h-64 space-y-4 overflow-y-auto rounded-lg border px-4 py-3">
       {[...byArea.entries()].map(([area, permissions]) => (
         <div key={area} className="space-y-2">
           <p className="text-muted-foreground text-xs font-medium">{area}</p>

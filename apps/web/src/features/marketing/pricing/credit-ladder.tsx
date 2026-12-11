@@ -186,7 +186,7 @@ export function CreditLadder({
           The 16px inset keeps the end bars and the focus outline's sides
           inside; y stays visible, so the outline's top and bottom show. */}
       <div
-        className={cn('bg-background mt-4 overflow-x-clip rounded-md border px-4', disabled && 'opacity-50')}
+        className={cn('bg-background mt-4 overflow-x-clip rounded-lg border px-4', disabled && 'opacity-50')}
       >
         <div
           ref={track}
@@ -202,7 +202,7 @@ export function CreditLadder({
           onPointerMove={onPointerMove}
           onKeyDown={onKeyDown}
           className={cn(
-            'outline-ring relative h-12 touch-none rounded-sm select-none focus-visible:outline-2 focus-visible:outline-offset-4',
+            'outline-ring relative h-12 touch-none rounded-md select-none focus-visible:outline-2 focus-visible:outline-offset-4',
             disabled ? 'cursor-not-allowed' : 'cursor-pointer',
           )}
         >

@@ -158,7 +158,7 @@ function SearchPicker({
           <div aria-busy="true" className="p-1">
             {SKELETON_WIDTHS.map((width) => (
               <div key={width} className={cn(menuRow('md', 'default'), 'pointer-events-none')}>
-                <span className={cn('bg-muted h-3 rounded-sm motion-safe:animate-pulse', width)} />
+                <span className={cn('bg-muted h-3 rounded-md motion-safe:animate-pulse', width)} />
               </div>
             ))}
           </div>

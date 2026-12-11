@@ -164,7 +164,7 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
         <DropdownMenuTrigger asChild>
           <Button
             variant="secondary"
-            size="icon"
+            size="icon-xs"
             aria-label={label}
             aria-busy={create.isPending || undefined}
             data-testid="sidebar-artifact-create"

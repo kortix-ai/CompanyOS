@@ -44,8 +44,8 @@ export function FolderAccessPanel({
   } else if (access.isLoading || !access.data) {
     body = (
       <div className="space-y-2 py-3.5">
-        <Skeleton className="h-11 w-full rounded-md" />
-        <Skeleton className="h-11 w-full rounded-md" />
+        <Skeleton className="h-11 w-full rounded-lg" />
+        <Skeleton className="h-11 w-full rounded-lg" />
       </div>
     );
   } else if (!access.data.grantable) {

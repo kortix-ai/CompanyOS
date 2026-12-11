@@ -89,7 +89,7 @@ export function DocViewControls({
   const t = useTranslations('artifacts.docPage');
   const mod = useModKey();
   return (
-    <div className="bg-background rounded-md">
+    <div className="bg-background rounded-lg">
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button variant="secondary" aria-label={t('zoomLabel')} className="tabular-nums">
@@ -315,7 +315,7 @@ export function DocTabStrip({
           aria-current={i === active ? 'page' : undefined}
           onClick={() => onPick(i)}
           className={cn(
-            'rounded-md px-2 py-1 text-sm transition-colors duration-fast',
+            'rounded-lg px-2 py-1 text-sm transition-colors duration-fast',
             i === active
               ? 'bg-accent text-foreground'
               : 'text-muted-foreground hover:text-foreground hover:bg-accent/60',
@@ -396,7 +396,7 @@ export function DocToolbar({
       <div
         role="toolbar"
         aria-label={t('toolbar')}
-        className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border p-1 shadow-xs"
+        className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border p-1 shadow-xs"
       >
         {toolGroups(onPickMedia).map((group, index) => (
               <Fragment key={index}>
@@ -498,7 +498,7 @@ export function DocFindBar({
       role="search"
       aria-label={t(replace ? 'findReplace' : 'find')}
       onKeyDown={onKey}
-      className="bg-popover pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-lg border shadow-xs motion-safe:animate-in motion-safe:fade-in-0"
+      className="bg-popover pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-xl border shadow-xs motion-safe:animate-in motion-safe:fade-in-0"
     >
       {/* Each row carries its own inset, so the rule between them runs edge to edge. */}
       <div className="flex items-center gap-0.5 p-1">

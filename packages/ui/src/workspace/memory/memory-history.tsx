@@ -195,7 +195,7 @@ function VersionRow({
   return (
     <li
       aria-current={previewed || undefined}
-      className={cn('flex items-start gap-2.5 rounded-md px-2.5 py-2', previewed && 'bg-active')}
+      className={cn('flex items-start gap-2.5 rounded-lg px-2.5 py-2', previewed && 'bg-active')}
     >
       <MemoryAuthorAvatar author={version.author} name={name} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">

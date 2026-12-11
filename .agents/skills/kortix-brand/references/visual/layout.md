@@ -117,7 +117,7 @@ Name the column before pass 3. Color, spacing and the ban on `ease-in` never for
 | | app | marketing | mobile | deck | image | email | CLI |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Type ceiling | `text-2xl` | `text-7xl` | `Text` variants | pt scale (`typography.md`) | 1 to 5 words | `--email-title-size` | none |
-| Radius | `rounded-md` | `rounded-2xl` allowed | 6/8/10 tokens; `rounded-xl` is 12 | `rounded-sm` panels | one family | `--email-button-radius` | none |
+| Radius | `rounded-lg` | `rounded-3xl` allowed | 6/8/10 tokens; `rounded-2xl` is 12 | `rounded-md` panels | one family | `--email-button-radius` | none |
 | Shadow | overlays only | large previews may use `shadow-2xl` | `LIGHT_SHADOW` on sheets | none | soft, subtle | none | none |
 | Density | dense, `text-xs` workhorse | open, `text-base` prose | 16pt edges | one idea per slide | strong whitespace | single column | one line per fact |
 | Color | semantic + `kortix-*` | same. No exception | same roles | same + verdicts | neutral + one accent | `tokens.css` hex | ANSI |

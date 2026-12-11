@@ -549,14 +549,14 @@ export function parseReply(text: string): { quote: string | null; text: string }
 
 /**
  * The corners of one bubble in a run from the same side: the run's outer
- * corners are round (`rounded-xl`), the joins between bubbles small
- * (`rounded-sm`). A bubble on its own is round all over.
+ * corners are round (`rounded-2xl`), the joins between bubbles small
+ * (`rounded-md`). A bubble on its own is round all over.
  */
 export function bubbleCorners(index: number, count: number): string {
-  if (count <= 1) return 'rounded-xl';
-  if (index === 0) return 'rounded-t-xl rounded-b-sm';
-  if (index === count - 1) return 'rounded-t-sm rounded-b-xl';
-  return 'rounded-sm';
+  if (count <= 1) return 'rounded-2xl';
+  if (index === 0) return 'rounded-t-2xl rounded-b-md';
+  if (index === count - 1) return 'rounded-t-md rounded-b-2xl';
+  return 'rounded-md';
 }
 
 

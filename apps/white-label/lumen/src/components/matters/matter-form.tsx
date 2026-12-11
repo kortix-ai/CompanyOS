@@ -94,7 +94,7 @@ export function VisibilityField({
         </label>
       </RadioGroup>
       {visibility === 'restricted' && (
-        <div className="rounded-lg border border-border p-3">
+        <div className="rounded-xl border border-border p-3">
           <p className="mb-2 text-xs text-muted-foreground">Lawyers on this matter</p>
           {directory === undefined && <Loading className="size-4" />}
           {directory && lawyers.length === 0 && <p className="text-sm text-muted-foreground">No other lawyers in the firm yet.</p>}

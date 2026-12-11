@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Personalizar barra lateral",
+    "customizeSidebarDescription": "Arraste os itens entre os dois grupos.",
+    "resetSidebar": "Restaurar padrão",
+    "reorderItem": "Reordenar {name}",
+    "reorderHint": "Arraste para reordenar. Ou use as setas para cima e para baixo; passar de «Mais» oculta o item da barra lateral.",
+    "reorderAnnouncement": "{name}: {group}, posição {position} de {total}",
+    "more": "Mais",
+    "inSidebar": "Barra lateral",
+    "underMore": "Mais",
+    "sidebarEmpty": "Arraste um item para cá para mostrá-lo na barra lateral.",
+    "moreEmpty": "Arraste um item para cá para movê-lo para Mais.",
+    "moreCaption": "Os itens em Mais abrem pelo menu Mais, abaixo da navegação.",
     "goals": "Objetivos",
     "evals": "Evals",
     "referAndEarn": "Indicar e Ganhar",
@@ -3338,7 +3350,7 @@
       "oneMoment": "Aguarde um momento…",
       "useDifferentEmail": "Usar outro e-mail",
       "usePasswordInstead": "Usar senha",
-      "emailLinkInstead": "Enviar-me um código",
+      "emailLinkInstead": "Enviar-me um link",
       "forgotPassword": "Esqueceu a senha?",
       "automaticAccount": "Entre ou crie uma conta.",
       "sso": {
@@ -3352,10 +3364,10 @@
       },
       "link": {
         "title": "Verifique seu e-mail",
-        "description": "Digite o código enviado para <address>{email}</address>.",
+        "description": "Abra o link enviado para <address>{email}</address>.",
         "confirmDescription": "Confirme o e-mail enviado para <address>{email}</address> para continuar.",
-        "unknownDescription": "Digite o código enviado para <address>{email}</address>.",
-        "closedDescription": "Se <address>{email}</address> tiver uma conta, um código está a caminho.",
+        "unknownDescription": "Abra o link enviado para <address>{email}</address>.",
+        "closedDescription": "Se <address>{email}</address> tiver uma conta, um link de login está a caminho.",
         "resendIn": "Reenviar em {seconds} s",
         "resend": "Reenviar"
       },
@@ -3381,8 +3393,7 @@
         "ssoRequired": "Sua organização exige login único. Continue com SSO.",
         "incorrectPassword": "Senha incorreta.",
         "existingAccountWrongPassword": "Este e-mail já tem uma conta. Digite a senha.",
-        "confirmAccount": "Verifique seu e-mail para confirmar sua conta",
-        "invalidCode": "Código inválido ou expirado"
+        "confirmAccount": "Verifique seu e-mail para confirmar sua conta"
       },
       "or": "ou"
     },
@@ -3408,7 +3419,7 @@
       },
       "success": {
         "title": "Senha atualizada",
-        "description": "Agora você pode entrar com sua nova senha.",
+        "description": "Agora você pode entrar com sua nova senha. Seus outros dispositivos, logins da CLI e apps conectados foram desconectados.",
         "signIn": "Ir para o login"
       },
       "form": {
@@ -3445,6 +3456,12 @@
       "description": "Continue para concluir. Esta etapa impede que scanners de segurança de e-mail usem seu link antes de você.",
       "continue": "Continuar",
       "continuing": "Continuando…",
+      "desktop": {
+        "title": "Continue no app Kortix",
+        "description": "Você pediu este link no app Kortix para desktop. Abra o app para concluir lá.",
+        "open": "Abrir o app Kortix",
+        "inBrowser": "Continuar neste navegador"
+      },
       "invalid": {
         "title": "Este link está incompleto",
         "description": "Solicite um novo e-mail na página de login."
@@ -29884,6 +29901,8 @@
       "loadFailed": "Não foi possível carregar os bots",
       "archived": "Arquivados",
       "allBots": "Todos os bots",
+      "showBots": "Mostrar bots",
+      "hideBots": "Ocultar bots",
       "showArchived": "Mostrar arquivados"
     },
     "home": {

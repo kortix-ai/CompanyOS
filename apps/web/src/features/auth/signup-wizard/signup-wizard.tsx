@@ -287,7 +287,7 @@ function ChannelPicker({
           aria-pressed={value === option.id}
           onClick={() => onPick(option.id)}
           className={cn(
-            'bg-popover text-foreground hover:bg-accent duration-fast flex h-12 items-center gap-3 rounded-md border px-4 text-left text-sm transition-colors',
+            'bg-popover text-foreground hover:bg-accent duration-fast flex h-12 items-center gap-3 rounded-lg border px-4 text-left text-sm transition-colors',
             'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
             value === option.id && 'border-foreground',
           )}

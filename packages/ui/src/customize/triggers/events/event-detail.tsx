@@ -128,7 +128,7 @@ function EventPanel({ projectId, eventId }: { projectId: string; eventId: string
           <div className="space-y-2" aria-busy>
             {Array.from({ length: 5 }).map((_, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length placeholder
-              <Skeleton key={i} className="h-4 rounded-sm" />
+              <Skeleton key={i} className="h-4 rounded-md" />
             ))}
           </div>
         ) : !detail ? (
@@ -202,7 +202,7 @@ function EventBody({ projectId, detail }: { projectId: string; detail: Workspace
             <button
               type="button"
               onClick={copyId}
-              className="hover:text-foreground focus-visible:ring-ring inline-flex cursor-pointer items-center gap-1.5 rounded-sm text-left font-mono outline-none focus-visible:ring-2"
+              className="hover:text-foreground focus-visible:ring-ring inline-flex cursor-pointer items-center gap-1.5 rounded-md text-left font-mono outline-none focus-visible:ring-2"
             >
               {event.id}
               <Copy className="size-3 shrink-0" />
@@ -254,7 +254,7 @@ function EventBody({ projectId, detail }: { projectId: string; detail: Workspace
       ) : null}
 
       <Section title={t('dataTitle')}>
-        <pre className="bg-muted text-foreground overflow-auto rounded-md px-3.5 py-3 font-mono text-xs leading-normal whitespace-pre">
+        <pre className="bg-muted text-foreground overflow-auto rounded-lg px-3.5 py-3 font-mono text-xs leading-normal whitespace-pre">
           {formatEventData(event.data)}
         </pre>
       </Section>
@@ -414,7 +414,7 @@ function ClaimBlock({ projectId, event }: { projectId: string; event: WorkspaceE
   return (
     <Section title={t('claimTitle')}>
       {claims.isLoading ? (
-        <Skeleton className="h-4 w-48 rounded-sm" />
+        <Skeleton className="h-4 w-48 rounded-md" />
       ) : (
         <div className="flex flex-col items-start gap-2">
           <p className="text-muted-foreground text-xs text-pretty">

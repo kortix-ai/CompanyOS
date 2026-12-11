@@ -410,6 +410,10 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
               {/* The older sessions sit above this one's own older pages: they load once those are all in. */}
               {history && !session.hasOlder ? <BotEarlierSessions projectId={session.projectId} sessionIds={previousSessionIds} senderName={senderName} onReply={onReply} runs={runList} shared={memberCount > 1} /> : null}
               {session.hasOlder ? <EarlierButton session={session} keepPlace={keepPlace} /> : null}
+              {/* The Bot's hello stays as the thread's first message once the chat starts;
+                  only the first-task picks go (no `onPick`). It is the start, so it draws
+                  once nothing older is left to load. */}
+              {!history && !session.hasOlder ? <BotConversationEmpty bot={bot} /> : null}
               {rows.map((row, index) => (
                 <Fragment key={row.key}>
                   {row.type === 'group' && row.items[0]?.key === unread.key ? <UnreadLine lineRef={unread.lineRef} /> : null}
@@ -542,7 +546,7 @@ function ElsewhereAsks({ projectId, sessionId, botId }: { projectId: string; ses
 function ClosedComposer() {
   const t = useTranslations('botPage');
   return (
-    <div className="bg-background text-muted-foreground flex min-h-11 items-center justify-center gap-3 rounded-xl border px-3.5 text-sm">
+    <div className="bg-background text-muted-foreground flex min-h-11 items-center justify-center gap-3 rounded-2xl border px-3.5 text-sm">
       <span className="text-pretty">{t('chat.noAccessLine')}</span>
     </div>
   );

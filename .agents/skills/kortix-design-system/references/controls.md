@@ -10,7 +10,7 @@ node .agents/skills/kortix-design-system/scripts/controls.mjs
 
 The script reads `packages/ui/src/primitives/button.tsx`, `input.tsx`, `trigger-variants.ts`, `tabs.tsx`, `toggle.tsx` and `input-group.tsx`, and prints the height ladder below. When its output, this file and a memory rule disagree, the script wins. Exit `2` means the primitives on your branch use a different ladder: read them by hand, and do not use the tables in this file.
 
-**Memory describes another branch.** `mem rules` returns the control ladder of the `design-system-v2` branch, which is not merged: 24/28/32/40px steps, "every control defaults to `lg` (32px)", `rounded-lg` controls, an ESLint rule for group sizes. On `dev` none of it exists: Button `sm` is the 29px default, and `size="lg"` renders 37px, not 32px. Follow the primitives of the branch you are on. On `design-system-v2` the script exits `2` and that branch's own primitives and decisions apply.
+**Memory describes another branch.** `mem rules` returns the control ladder of the `design-system-v2` branch, which is not merged: 24/28/32/40px steps, "every control defaults to `lg` (32px)", an ESLint rule for group sizes. On `dev` none of it exists: Button `sm` is the 29px default, and `size="lg"` renders 37px, not 32px. Follow the primitives of the branch you are on. On `design-system-v2` the script exits `2` and that branch's own primitives and decisions apply.
 
 ## Choose a control in three steps
 
@@ -22,7 +22,7 @@ Then write no `className` that changes height, padding, radius or font size. A w
 
 ## Control sizes: one height ladder
 
-Every height is a whole number of spacing units (`--spacing`, 3.68px). A Button has a fixed height (`h-8` for no prop, `size-8` for `icon`), so a bordered variant is the same height as a filled one. A Button is `rounded-lg` (10px); `xs`/`sm` and `icon-xs`/`icon-sm` take a smaller corner. Focus rings are Kortix prod's: a Button draws a 0.6px `ring-kortix-base` ring; Input, InputGroup and InputOTP draw a `ring` border plus a 3px `ring/15` halo.
+Every height is a whole number of spacing units (`--spacing`, 3.68px). A Button has a fixed height (`h-8` for no prop, `size-8` for `icon`), so a bordered variant is the same height as a filled one. A Button is `rounded-xl` (10px); `xs`/`sm` and `icon-xs`/`icon-sm` take a smaller corner. Focus rings are Kortix prod's: a Button draws a 0.6px `ring-kortix-base` ring; Input, InputGroup and InputOTP draw a `ring` border plus a 3px `ring/15` halo.
 
 | Height | Button text | Button icon | Input | SelectTrigger | TabsList (horizontal) | Toggle |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ With no size prop, `Button`, `Input` and `SelectTrigger` are all 29px. The field
 - **Button sizes:** no prop (`default`) 29px, `xs` 22px, `sm` 26px, `lg` 33px; icon-only `icon` 29px, `icon-xs` 22px, `icon-sm` 26px, `icon-lg` 33px. Write no prop for a text button and `size="icon"` for an icon-only one; take another step only when the whole row takes it. Never pin a Button with a `size-*` or `h-*` class. Typecheck rejects any other name.
 - **No size prop is 29px** on `Button`, `Input`, `SelectTrigger`, `InputGroup` and `InputGroupSearchInput`. `TabsList` and `Toggle` with no size prop are 33px: pass `size="sm"` in an app row.
 - **Field variants.** `Input` has one look: its `variant` prop is deprecated and ignored, so never pass it. `SelectTrigger` defaults to `secondary`, the field look (`outline` is the same look); write no variant in a form. `variant="transparent"` is only for a borderless select in a toolbar.
-- **A button inside a field** is an `InputGroupButton`: `xs` or `icon-xs` (22px, the default), `sm` or `icon-sm` (29px). Its corners are the radius less 3px.
+- **A button inside a field** is an `InputGroupButton`: `xs` or `icon-xs` (22px, the default), `sm` or `icon-sm` (29px). Its corners are `rounded-md` (6px), concentric inside the field's `rounded-lg` (8px).
 - **Fields share one inset.** A bare `Input`, `Textarea` and `SelectTrigger` pad `px-3`, so their text starts on one x. A search field indents its text past the glyph (`pl-9`); an `InputGroup` with an add-on insets by its parts.
 - **Menus.** Rows are `px-2`, `gap-2`, with a `size-4` icon slot; the panel is `p-1`. The recipe is `packages/ui/src/primitives/menu-recipe.ts`: never restyle a row.
 
@@ -175,7 +175,7 @@ A destructive confirmation is `ConfirmDialog` with `confirmVariant="destructive"
 - A size class on an icon inside a `Button`, `InputGroupButton` or `InputGroupSearchIcon`. The control sizes its icon for its step; let it. Write `<PlusIcon />`, not `<PlusIcon className="size-4" />`.
 - Two heights in one row: `Button size="lg"` (33px) beside an `Input` with no size (29px), or a `size-*` class that pins a Button.
 - `size="sm"` on a Button, an Input or a SelectTrigger. It is the default: write no prop.
-- A size, radius or variant name from memory or from another branch: "`lg` is 32px", `rounded-lg` on a control.
+- A size, radius or variant name from memory or from another branch: "`lg` is 32px", or any radius class on a control: every control is `rounded-lg` (8px) already.
 - A Button size that is not one of the four, or a legacy variant.
 - The `SettingsRow` JSDoc example `Input className="h-8 w-56"`. Write `className="w-48"` with no height.
 

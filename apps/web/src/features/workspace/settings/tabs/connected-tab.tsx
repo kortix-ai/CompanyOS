@@ -69,7 +69,7 @@ const DEFAULT_CONNECTED_ACCOUNTS_COPY: ConnectedAccountsTabCopy = {
 };
 
 function ActionSkeleton() {
-  return <Skeleton className="h-8 w-24 rounded-md" />;
+  return <Skeleton className="h-8 w-24 rounded-lg" />;
 }
 
 export function ConnectedAccountsTabView({

@@ -154,7 +154,7 @@ export const OutcomeCard = memo(function OutcomeCard({
         {media ?? (
           <span
             className={cn(
-              'flex size-9 shrink-0 items-center justify-center rounded-sm ring-1',
+              'flex size-9 shrink-0 items-center justify-center rounded-md ring-1',
               tint.ring,
               tint.bg,
             )}

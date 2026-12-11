@@ -2,8 +2,9 @@
 
 import { useBots, useFeatureFlag } from '@kortix/sdk/react';
 import { PlusIcon, RobotIcon } from '@phosphor-icons/react';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
+import { CaretRightSolidIcon } from '../../../icons/caret-right-solid';
 import { useTranslations } from '../../../i18n';
 import { NAV_ROW_ACTION_CLASS, ProjectNavRow } from '../../../internal/layout/project-nav-row';
 import { uiRoutes } from '../../../lib/routes';
@@ -11,6 +12,7 @@ import { Button } from '../../../primitives/button';
 import { CountBadge } from '../../../primitives/count-badge';
 import Hint from '../../../primitives/hint';
 import Loading from '../../../primitives/loading';
+import { cn } from '../../../lib/utils';
 import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../../providers/ui-provider';
 import { sidebarBotRows } from '../../bots/bot-nav-model';
@@ -40,6 +42,30 @@ function writeRows(projectId: string, rows: number) {
   }
 }
 
+/** Whether the Bots list under the row is folded, per workspace (open by default). */
+const collapsedKey = (projectId: string) => `kortix:bots-nav-collapsed:${projectId}`;
+const collapseListeners = new Set<() => void>();
+function subscribeCollapsed(listener: () => void) {
+  collapseListeners.add(listener);
+  return () => collapseListeners.delete(listener);
+}
+function readCollapsed(projectId: string): boolean {
+  try {
+    return window.localStorage.getItem(collapsedKey(projectId)) === '1';
+  } catch {
+    return false;
+  }
+}
+function writeCollapsed(projectId: string, collapsed: boolean) {
+  try {
+    if (collapsed) window.localStorage.setItem(collapsedKey(projectId), '1');
+    else window.localStorage.removeItem(collapsedKey(projectId));
+  } catch {
+    // Storage off (private mode): the fold lasts until the next load.
+  }
+  collapseListeners.forEach((listener) => listener());
+}
+
 /**
  * The Bots section of the plain sidebar (`sidebar_rail` off), with `kortix_bot`
  * on: a "Bots" row to the Bots page with New Bot (+) at its edge, then one row
@@ -64,6 +90,8 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
   const bots = useBots(flag.enabled && base ? projectId : null, { archived: true });
   const held = useSyncExternalStore(noSubscribe, () => readRows(projectId), () => 0);
   const [creating, setCreating] = useState(false);
+  const collapsed = useSyncExternalStore(subscribeCollapsed, () => readCollapsed(projectId), () => false);
+  const toggleCollapsed = useCallback(() => writeCollapsed(projectId, !readCollapsed(projectId)), [projectId]);
 
   const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
   const openBotId = botIdFromPath(projectId, pathname);
@@ -90,7 +118,21 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
         href={base}
         prefetch
         action={
-          flag.enabled ? (
+          <>
+            {/* As a space row: the glyph turns into the caret on hover; the caret folds the Bots under the row. */}
+            <button
+              type="button"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? tBot('sidebar.showBots') : tBot('sidebar.hideBots')}
+              onClick={toggleCollapsed}
+              className="text-muted-foreground hover:text-sidebar-foreground hit-area-1.5 absolute top-1/2 left-2 flex size-4 -translate-y-1/2 items-center justify-center rounded-md opacity-0 group-focus-within/nav-row:opacity-100 group-hover/nav-row:opacity-100 focus-visible:opacity-100"
+            >
+              <CaretRightSolidIcon
+                aria-hidden
+                className={cn('duration-normal size-4 transition-transform ease-out', !collapsed && 'rotate-90')}
+              />
+            </button>
+          {flag.enabled ? (
             <Hint label={tBot('newBot')} side="top">
               <Button
                 variant="secondary"
@@ -103,15 +145,16 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
                 <PlusIcon />
               </Button>
             </Hint>
-          ) : null
+          ) : null}
+          </>
         }
       >
-        <span className="shrink-0">
+        <span className="shrink-0 group-focus-within/nav-row:invisible group-hover/nav-row:invisible">
           <RobotIcon />
         </span>
         <span className="truncate">{t('bot')}</span>
       </ProjectNavRow>
-      {pending ? (
+      {collapsed ? null : pending ? (
         // The held room: the spinner in the first row, blank rows under it.
         Array.from({ length: Math.max(1, held) }, (_, index) => (
           <li key={index} aria-busy={index === 0 || undefined} aria-hidden={index > 0 || undefined} className="flex h-8 items-center pl-2">

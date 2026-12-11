@@ -305,7 +305,7 @@ export function ProjectIconField({
                   <EntityAvatar
                     label={fallbackLabel}
                     size="md"
-                    className="size-full rounded-md text-lg"
+                    className="size-full rounded-lg text-lg"
                   />
                 ) : (
                   <SmileyIcon className="text-muted-foreground size-4" />

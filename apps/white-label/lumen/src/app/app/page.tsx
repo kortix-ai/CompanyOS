@@ -116,7 +116,7 @@ export default function Home() {
       </div>
 
       <div className="relative mx-auto mt-8 max-w-2xl">
-        <div className="rounded-xl border border-border bg-card shadow-md focus-within:border-foreground/25">
+        <div className="rounded-2xl border border-border bg-card shadow-md focus-within:border-foreground/25">
           {workflow && (
             <div className="flex items-center gap-2 px-4 pt-3">
               <span className="flex items-center gap-2 rounded-full border border-border py-0.5 pr-1 pl-1 text-[13px]" data-testid="composer-workflow">
@@ -188,7 +188,7 @@ export default function Home() {
         </div>
 
         {menu.length > 0 && (
-          <div role="listbox" aria-label="Workflows" className="absolute inset-x-0 top-full z-20 mt-2 max-h-80 overflow-y-auto rounded-xl border border-border bg-popover p-1.5 text-left shadow-lg" data-testid="slash-menu">
+          <div role="listbox" aria-label="Workflows" className="absolute inset-x-0 top-full z-20 mt-2 max-h-80 overflow-y-auto rounded-2xl border border-border bg-popover p-1.5 text-left shadow-lg" data-testid="slash-menu">
             <p className="px-2 pt-1 pb-1.5 text-xs text-muted-foreground">Workflows</p>
             {menu.map((m, i) => (
               <Button
@@ -198,7 +198,7 @@ export default function Home() {
                 aria-selected={i === cursor}
                 onMouseEnter={() => setCursor(i)}
                 onClick={() => pick(m)}
-                className={cn('flex h-9 w-full justify-start gap-2.5 rounded-md px-2 text-left text-sm font-normal', i === cursor && 'bg-accent')}
+                className={cn('flex h-9 w-full justify-start gap-2.5 rounded-lg px-2 text-left text-sm font-normal', i === cursor && 'bg-accent')}
               >
                 {m.builtin ? <Spine letter="L" tone="navy" /> : <Spine letter={m.name} tone={toneFor(m.name)} />}
                 <span className="min-w-0 flex-1 truncate">{m.name}</span>

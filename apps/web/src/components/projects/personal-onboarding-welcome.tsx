@@ -106,7 +106,7 @@ export function PersonalOnboardingWelcome({ projectId }: { projectId?: string } 
               transition={{ ...enterTransition, delay: motionOff ? 0 : 0.04 }}
               className="flex items-center gap-3 pe-8"
             >
-              <div className="bg-muted size-10 shrink-0 overflow-hidden rounded-md">
+              <div className="bg-muted size-10 shrink-0 overflow-hidden rounded-lg">
                 <Image
                   src="/marko.png"
                   alt={tI18nHardcoded.raw('i18nComplete.text2219a1d40514')}

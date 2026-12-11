@@ -1266,7 +1266,7 @@ function ThreadPanel({
             <button
               type="button"
               onClick={onClose}
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring min-w-0 truncate rounded-sm text-xs outline-none hover:underline focus-visible:ring-2"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring min-w-0 truncate rounded-md text-xs outline-none hover:underline focus-visible:ring-2"
             >
               {context}
             </button>

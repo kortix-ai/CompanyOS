@@ -39,8 +39,8 @@ import { errorToast, successToast } from '../../primitives/toast';
 import { UiLink } from '../../providers/ui-provider';
 
 /** The two halves of the split button: square inner corners (`--radius` − 6px, the button group's), a 1px seam. */
-const JOIN_LEFT = 'rounded-r-[calc(var(--radius)-6px)]';
-const JOIN_RIGHT = 'ml-px rounded-l-[calc(var(--radius)-6px)]';
+const JOIN_LEFT = 'rounded-r-sm';
+const JOIN_RIGHT = 'ml-px rounded-l-sm';
 
 export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; crId: string }) {
   const t = useTranslations('sessionUi.changeRequest');
@@ -129,7 +129,7 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
       data-testid="change-request-link-card"
       data-cr-id={cr.cr_id}
       aria-busy={busy || undefined}
-      className="bg-card mt-2 border flex flex-col overflow-hidden rounded-lg"
+      className="bg-card mt-2 border flex flex-col overflow-hidden rounded-xl"
     >
       {/* What it is: its state and number, then the title with where it lands under it (one group, tight). */}
       <div className="flex flex-col gap-2 px-3 py-2.5">

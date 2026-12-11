@@ -624,7 +624,7 @@ function AskAgentEmpty({ artifact, disabled, onPick }: { artifact: ArtifactDetai
                 type="button"
                 disabled={disabled}
                 onClick={() => onPick(text)}
-                className="group/pick text-muted-foreground hover:text-foreground hover:bg-accent/60 focus-visible:ring-ring/50 flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50"
+                className="group/pick text-muted-foreground hover:text-foreground hover:bg-accent/60 focus-visible:ring-ring/50 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50"
               >
                 <span className="min-w-0 flex-1">{text}</span>
                 <ArrowUpIcon aria-hidden className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover/pick:opacity-100 group-focus-visible/pick:opacity-100" />
@@ -653,7 +653,7 @@ function ArtifactTab({ artifact }: { artifact: ArtifactDetail }) {
       data-composer-tab
       className="relative z-20 flex [[data-smooth-height]:has([data-composer-stack]>:not(:empty))~*>&]:hidden"
     >
-      <span className="bg-background text-foreground after:border-t-background relative flex max-w-[calc(100%-1rem)] min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs after:absolute after:inset-x-0 after:top-full after:box-content after:h-0 after:border-t">
+      <span className="bg-background text-foreground after:border-t-background relative flex max-w-[calc(100%-1rem)] min-w-0 items-center gap-1.5 rounded-t-xl border border-b-0 px-2.5 py-1 text-xs after:absolute after:inset-x-0 after:top-full after:box-content after:h-0 after:border-t">
         <Glyph className="size-3.5" />
         <span className="truncate">{artifact.title}</span>
         <TabFoot />

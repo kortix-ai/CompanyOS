@@ -135,4 +135,4 @@ on one line.
 | No-match empty search      | `px-3 py-6 text-center text-xs`                                           |
 | `Card` slot rhythm         | `px-4` all slots; `pt-5` header / `pb-5` last slot; `gap-5` between slots |
 
-**Padding never sits on a bordered element that hosts flush children** (tables, lists, seams) — put it on the slots/inner sections. A single padded block may use the one-div shorthand `bg-popover rounded-md border px-4 py-5`.
+**Padding never sits on a bordered element that hosts flush children** (tables, lists, seams) — put it on the slots/inner sections. A single padded block may use the one-div shorthand `bg-popover rounded-lg border px-4 py-5`.

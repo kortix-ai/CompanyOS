@@ -80,7 +80,7 @@ function Members() {
             </span>
           )}
         </div>
-        <div className="rounded-xl border border-border bg-card">
+        <div className="rounded-2xl border border-border bg-card">
           <Table>
             <TableHeader>
               <TableRow>
@@ -139,7 +139,7 @@ function Members() {
       {pending.length > 0 && (
         <section>
           <h2 className="mb-2 text-sm font-medium">Pending invitations</h2>
-          <ul className="divide-y divide-border rounded-xl border border-border bg-card" aria-label="Pending invitations">
+          <ul className="divide-y divide-border rounded-2xl border border-border bg-card" aria-label="Pending invitations">
             {pending.map((i) => (
               <li key={i.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 truncate">{i.email}</span>
@@ -192,7 +192,7 @@ function InviteForm({ full, seats, onInvited }: { full: boolean; seats?: number;
   }
 
   return (
-    <section className="rounded-xl border border-border bg-card p-5">
+    <section className="rounded-2xl border border-border bg-card p-5">
       <h2 className="text-sm font-medium">Invite a colleague</h2>
       <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={invite}>
         <div className="min-w-60 flex-1 space-y-1.5">
@@ -213,7 +213,7 @@ function InviteForm({ full, seats, onInvited }: { full: boolean; seats?: number;
         </Button>
       </form>
       {(refused || full) && (
-        <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/60 px-3 py-2 text-sm">
+        <div role="alert" className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/60 px-3 py-2 text-sm">
           <span>{refused ?? `All ${seats} seats are in use. Add seats to invite more people.`}</span>
           <Button asChild variant="secondary">
             <Link href="/app/settings/billing">Add seats</Link>

@@ -37,13 +37,15 @@ export const SESSION_MENU_TRIGGER_CLASS = cn(
   // `sidebar-row-control` is one opaque step above the row's own fill
   // (`--sidebar-row`) on hover, in both themes. The square reads as lifted, stays a solid
   // mask, and needs no pseudo-element to stack a tint above a fill.
-  'hover:bg-sidebar-row-control data-[state=open]:bg-sidebar-row-control',
+  // Button's ghost variant also sets `dark:hover:bg-muted/50` and `aria-expanded:bg-muted`:
+  // the same fill must win in dark mode and while the menu is open.
+  'hover:bg-sidebar-row-control dark:hover:bg-sidebar-row-control data-[state=open]:bg-sidebar-row-control aria-expanded:bg-sidebar-row-control data-popup-open:bg-sidebar-row-control',
   // Full contrast once the pointer is on it — the glyph is a control now, not a
   // marker.
   'hover:text-foreground data-[state=open]:text-foreground',
 );
 
-/** Every row that can carry a `⋯` is this tall (29px), so the trigger's 24px `icon`
+/** Every row that can carry a `⋯` is this tall (29px), so the trigger's 22px `icon-xs`
  *  square is centered at all three levels. */
 export const SESSION_ROW_HEIGHT_CLASS = 'h-8';
 

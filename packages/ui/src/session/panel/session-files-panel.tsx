@@ -168,7 +168,7 @@ export function SessionFilesPanel({
                   key={file.path}
                   type="button"
                   onClick={() => openPreview(file.path)}
-                  className="hover:bg-muted/60 flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors"
+                  className="hover:bg-muted/60 flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs transition-colors"
                 >
                   <span
                     className={cn('w-3 shrink-0 text-center font-mono font-semibold', badge.cls)}

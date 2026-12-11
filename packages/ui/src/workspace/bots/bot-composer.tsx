@@ -256,7 +256,7 @@ function isEmptyField(target: EventTarget): boolean {
 }
 
 /**
- * The Bot card: a pill while it is one row, the card's own `rounded-xl` once
+ * The Bot card: a pill while it is one row, the card's own `rounded-2xl` once
  * the text wraps (`data-composer-collapsed` is the shared card's one-row
  * state). The attach button takes the round shape of the mic and send
  * buttons beside it: three `size-8` circles with `size-4` glyphs on one line.

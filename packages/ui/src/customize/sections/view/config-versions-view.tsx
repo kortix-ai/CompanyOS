@@ -372,7 +372,7 @@ function DiffFile({ file, canRestore, onRestore }: { file: ConfigVersionDiffFile
         ) : null}
       </div>
       {file.patch !== null ? (
-        <pre className="bg-muted text-foreground max-h-64 overflow-auto rounded-md p-3 font-mono text-xs whitespace-pre">{file.patch}</pre>
+        <pre className="bg-muted text-foreground max-h-64 overflow-auto rounded-lg p-3 font-mono text-xs whitespace-pre">{file.patch}</pre>
       ) : (
         <p className="text-muted-foreground text-xs">{file.patch_omitted === 'binary' ? t('noPreviewBinary') : t('noPreviewLarge')}</p>
       )}

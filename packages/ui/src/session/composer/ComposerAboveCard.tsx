@@ -144,7 +144,7 @@ export function ComposerAboveCard({
             // wrapper's sibling rule). Under a docked question it also
             // carries the side ring.
             className={cn(
-              'bg-card border-border flex w-full items-center gap-2 rounded-t-xl border border-b-0 px-3 py-1.5',
+              'bg-card border-border flex w-full items-center gap-2 rounded-t-2xl border border-b-0 px-3 py-1.5',
               questionActive && DOCKED_MIDDLE_LAYER_CLASS,
             )}
           >

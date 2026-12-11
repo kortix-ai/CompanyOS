@@ -76,7 +76,7 @@ export function botSettingsPanes(
  * label, `bg-hover` / `bg-active`), as Space settings draws it.
  */
 const RAIL_ROW =
-  'h-8 flex-none gap-2 rounded-md border-0 px-2 has-[>svg]:px-2 text-sm font-medium transition-none max-lg:w-auto lg:w-full lg:justify-start ' +
+  'h-8 flex-none gap-2 rounded-lg border-0 px-2 has-[>svg]:px-2 text-sm font-medium transition-none max-lg:w-auto lg:w-full lg:justify-start ' +
   'data-[state=inactive]:text-sidebar-foreground data-[state=active]:bg-active data-[state=active]:text-foreground hover:data-[state=inactive]:bg-hover [&_svg]:size-4';
 
 type Icon = ComponentType<{ className?: string }>;
@@ -388,7 +388,7 @@ function IdentityHero({
   };
 
   return (
-    <div className="bg-muted flex flex-col items-center gap-3 rounded-md px-6 pt-6 pb-5 text-center">
+    <div className="bg-muted flex flex-col items-center gap-3 rounded-lg px-6 pt-6 pb-5 text-center">
       <BotMarkTile bot={bot} size={42} />
       <div className="flex w-full max-w-md min-w-0 flex-col items-center gap-1">
         {editing === 'name' ? (
@@ -463,7 +463,7 @@ function InlineText({
         type="button"
         onClick={onEdit}
         className={cn(
-          'hover:bg-hover focus-visible:ring-ring duration-fast flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 transition-colors outline-none focus-visible:ring-2',
+          'hover:bg-hover focus-visible:ring-ring duration-fast flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-2 transition-colors outline-none focus-visible:ring-2',
           className,
         )}
       >

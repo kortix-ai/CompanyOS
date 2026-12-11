@@ -182,7 +182,7 @@ export function NotificationInboxView({
           {state === 'loading' ? (
             <div className="space-y-0.5">
               {[0, 1, 2].map((index) => (
-                <Skeleton key={index} className="h-14 w-full rounded-lg" />
+                <Skeleton key={index} className="h-14 w-full rounded-xl" />
               ))}
             </div>
           ) : state === 'error' ? (
@@ -248,7 +248,7 @@ function InboxRow({ row, onOpen }: { row: InboxNotification; onOpen: () => void 
       href={withoutNotificationParam(row.url)}
       onClick={onOpen}
       data-unread={unread ? '' : undefined}
-      className="hover:bg-hover focus-visible:ring-ring flex items-start gap-3 rounded-lg px-3 py-2.5 outline-none focus-visible:ring-2"
+      className="hover:bg-hover focus-visible:ring-ring flex items-start gap-3 rounded-xl px-3 py-2.5 outline-none focus-visible:ring-2"
     >
       <mark.icon className={cn('mt-0.5 size-4 shrink-0', mark.className, !unread && 'opacity-60')} aria-hidden />
       <span className="min-w-0 flex-1">

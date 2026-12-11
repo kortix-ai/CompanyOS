@@ -125,7 +125,7 @@ export function SessionOverridesControlContent({
                   aria-current={active}
                   onClick={() => setFocusedId(row.id)}
                   className={cn(
-                    'focus-visible:ring-ring flex min-h-10 w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-2 text-left outline-none focus-visible:ring-2',
+                    'focus-visible:ring-ring flex min-h-10 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-2 text-left outline-none focus-visible:ring-2',
                     active ? 'bg-active' : 'hover:bg-hover',
                   )}
                 >

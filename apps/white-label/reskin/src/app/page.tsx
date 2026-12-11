@@ -135,7 +135,7 @@ function Dashboard({
         <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
           {projects.isLoading &&
             Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-[72px] rounded-xl" />
+              <Skeleton key={i} className="h-[72px] rounded-2xl" />
             ))}
           {projects.isError && (
             <Card className="col-span-full p-4 text-sm text-destructive">
@@ -166,7 +166,7 @@ function Dashboard({
               label={p.name}
               className="flex-row items-center gap-3 border border-border/60 p-4"
             >
-              <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted">
+              <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted">
                 <FolderIcon className="size-4 text-muted-foreground" />
               </div>
               <div className="min-w-0 flex-1">

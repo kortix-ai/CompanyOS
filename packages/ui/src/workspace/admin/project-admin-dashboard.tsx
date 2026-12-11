@@ -388,7 +388,7 @@ export function ProjectAdminDashboard({
                   </Tabs>
                 </div>
               ) : (
-                <Skeleton className="mx-3 h-7 w-64 rounded-md" />
+                <Skeleton className="mx-3 h-7 w-64 rounded-lg" />
               )}
             </FadedScrollArea>
           </nav>

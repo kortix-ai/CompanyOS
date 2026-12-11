@@ -109,7 +109,7 @@ import { rootRem, useElementWidth } from './use-element-width';
 /** An icon-only button (a narrow header) names itself in a hint; a labelled one needs none. */
 /** A small status mark beside the title (visibility, pinned): focusable for its hint. */
 const HEADER_MARK =
-  'text-muted-foreground focus-visible:ring-ring flex shrink-0 rounded-sm outline-none focus-visible:ring-2';
+  'text-muted-foreground focus-visible:ring-ring flex shrink-0 rounded-md outline-none focus-visible:ring-2';
 
 /** The glyph of each download row: the file type it saves. */
 /** One row of the Download menu: a file as it is, a doc printed as PDF, or every file zipped. */

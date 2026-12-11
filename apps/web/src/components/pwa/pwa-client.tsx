@@ -233,7 +233,7 @@ function PwaCard({
   return (
     <div className="fixed right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1rem,env(safe-area-inset-bottom))] z-[110] w-[360px] max-w-[calc(100vw-2rem)]">
       {/* audit:allow device safe-area inset, not a spacing step */}
-      <div className="bg-background relative flex items-start gap-3 rounded-md border p-4 shadow-md">
+      <div className="bg-background relative flex items-start gap-3 rounded-lg border p-4 shadow-md">
         <div className="min-w-0 flex-1 pr-6">
           <h3 className="text-foreground text-sm font-semibold text-balance">
             {t.raw('i18nComplete.text569ca49f4aaf')}
@@ -245,7 +245,7 @@ function PwaCard({
           type="button"
           aria-label={t.raw('i18nComplete.text48845bff334a')}
           onClick={onDismiss}
-          className="text-muted-foreground hover:text-foreground hover:bg-muted-foreground/10 absolute top-2.5 right-2.5 flex size-7 items-center justify-center rounded-md transition-colors active:scale-[0.96]"
+          className="text-muted-foreground hover:text-foreground hover:bg-muted-foreground/10 absolute top-2.5 right-2.5 flex size-7 items-center justify-center rounded-lg transition-colors active:scale-[0.96]"
         >
           <X className="size-3.5" />
         </button>

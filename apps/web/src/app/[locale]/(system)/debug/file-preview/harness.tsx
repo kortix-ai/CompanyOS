@@ -93,7 +93,7 @@ export function DebugFilePreviewHarness() {
 
       <div
         data-testid="preview-host"
-        className="relative h-[70vh] w-full overflow-hidden rounded-md border"
+        className="relative h-[70vh] w-full overflow-hidden rounded-lg border"
       >
         <FilePreviewModal
           selectedFilePath={PATHS[index]}

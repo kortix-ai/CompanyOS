@@ -21,7 +21,7 @@ export const BOT_COLORS = AGENT_COLORS.map((color) => ({
 }));
 
 const SWATCH = cn(
-  'size-5 shrink-0 cursor-pointer rounded-sm',
+  'size-5 shrink-0 cursor-pointer rounded-md',
   'ring-offset-background transition-[scale,box-shadow] duration-fast active:scale-[0.96]',
   'focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:outline-none disabled:cursor-default',
 );
@@ -229,7 +229,7 @@ function BotModelRow({ model, onChange }: { model: string | null; onChange: (nex
             <button
               type="button"
               onClick={() => onChange(null)}
-              className="text-foreground decoration-border hover:decoration-foreground focus-visible:ring-ring duration-fast rounded-sm underline underline-offset-4 transition-colors outline-none focus-visible:ring-2"
+              className="text-foreground decoration-border hover:decoration-foreground focus-visible:ring-ring duration-fast rounded-md underline underline-offset-4 transition-colors outline-none focus-visible:ring-2"
             >
               {t('modelUseDefault')}
             </button>

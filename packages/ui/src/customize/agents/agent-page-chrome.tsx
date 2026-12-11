@@ -220,11 +220,11 @@ export function AgentRail({
     const Icon = item.key in SECTION_ICON ? SECTION_ICON[item.key as keyof typeof SECTION_ICON] : null;
     const className = horizontal
       ? cn(
-          'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm whitespace-nowrap transition-colors duration-fast',
+          'flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-sm whitespace-nowrap transition-colors duration-fast',
           on ? 'bg-active text-foreground font-medium' : 'text-muted-foreground hover:bg-hover hover:text-foreground',
         )
       : cn(
-          'flex h-8 w-full shrink-0 items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors duration-fast',
+          'flex h-8 w-full shrink-0 items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors duration-fast',
           'text-foreground hover:bg-hover',
           on && 'bg-active font-medium',
           on ? '[&>svg]:text-foreground' : '[&>svg]:text-muted-foreground',
@@ -334,22 +334,22 @@ export function AgentPageSkeleton() {
         data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
       >
         {framed ? null : <SidebarToggle />}
-        <Skeleton className="h-3.5 w-14 rounded-sm py-0" />
-        <Skeleton className="h-4 w-40 rounded-sm py-0" />
+        <Skeleton className="h-3.5 w-14 rounded-md py-0" />
+        <Skeleton className="h-4 w-40 rounded-md py-0" />
       </header>
       <div className="flex min-h-0 flex-1" aria-hidden>
         <div className="hidden shrink-0 space-y-1.5 border-r px-2 pt-3 md:block" style={{ width: SETTINGS_SIDEBAR_WIDTH_PX }}>
-          <Skeleton className="mb-2 h-3 w-16 rounded-sm py-0" />
+          <Skeleton className="mb-2 h-3 w-16 rounded-md py-0" />
           {Array.from({ length: 4 }).map((_, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length placeholder
-            <Skeleton key={i} className="h-8 w-full rounded-md py-0" />
+            <Skeleton key={i} className="h-8 w-full rounded-lg py-0" />
           ))}
         </div>
         <div className="min-h-0 flex-1 overflow-hidden px-4 pt-8 md:px-8 lg:pt-12">
           <div className="mx-auto w-full max-w-3xl space-y-6">
-            <Skeleton className="h-6 w-32 rounded-sm py-0" />
-            <Skeleton className="h-20 w-full rounded-md py-0" />
-            <Skeleton className="h-80 w-full rounded-lg py-0" />
+            <Skeleton className="h-6 w-32 rounded-md py-0" />
+            <Skeleton className="h-20 w-full rounded-lg py-0" />
+            <Skeleton className="h-80 w-full rounded-xl py-0" />
           </div>
         </div>
       </div>

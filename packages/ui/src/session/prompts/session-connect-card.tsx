@@ -196,7 +196,7 @@ export function PersonActionRow({
 }) {
   return (
     <li
-      className="border-border flex min-w-0 items-center gap-3 rounded-sm border px-3 py-2"
+      className="border-border flex min-w-0 items-center gap-3 rounded-md border px-3 py-2"
       data-testid={testId}
       data-connected={done || undefined}
     >

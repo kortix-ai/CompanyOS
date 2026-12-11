@@ -159,7 +159,7 @@ export function ReminderFacts({
         </dd>
       </div>
       {failed && reminder.last_error ? (
-        <p className="text-foreground bg-kortix-red/15 mt-2 rounded-md px-2 py-1.5 font-mono break-words">
+        <p className="text-foreground bg-kortix-red/15 mt-2 rounded-lg px-2 py-1.5 font-mono break-words">
           {reminder.last_error}
         </p>
       ) : null}

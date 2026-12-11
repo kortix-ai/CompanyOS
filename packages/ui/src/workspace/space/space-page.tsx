@@ -201,7 +201,7 @@ function SpaceAgents({ projectId, agents }: { projectId: string; agents: string[
   return (
     <span role="group" aria-label={t('agents')} className="flex items-center -space-x-1">
       {agents.slice(0, PILE).map((name) => (
-        <Link key={name} href={agentHref(projectId, name)} className="rounded-sm" aria-label={t('openAgent', { name })}>
+        <Link key={name} href={agentHref(projectId, name)} className="rounded-md" aria-label={t('openAgent', { name })}>
           <AgentMark slug={name} tile={22} className="ring-background ring-2" />
         </Link>
       ))}
@@ -212,7 +212,7 @@ function SpaceAgents({ projectId, agents }: { projectId: string; agents: string[
 
 function PileMore({ count }: { count: number }) {
   return (
-    <span className="bg-muted text-muted-foreground ring-background relative flex h-6 min-w-6 items-center justify-center rounded-sm px-1 text-xs tabular-nums ring-2">
+    <span className="bg-muted text-muted-foreground ring-background relative flex h-6 min-w-6 items-center justify-center rounded-md px-1 text-xs tabular-nums ring-2">
       +{count}
     </span>
   );
@@ -235,7 +235,7 @@ function SpaceNeedsYou({ projectId, agents }: { projectId: string; agents: strin
     </>
   );
   return href ? (
-    <Link href={href} className="hover:bg-hover flex h-7 items-center gap-1.5 rounded-md px-1.5 transition-colors">
+    <Link href={href} className="hover:bg-hover flex h-7 items-center gap-1.5 rounded-lg px-1.5 transition-colors">
       {body}
     </Link>
   ) : (

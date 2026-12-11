@@ -1688,6 +1688,18 @@
     }
   },
   "sidebar": {
+    "customizeSidebar": "Personnaliser la barre latérale",
+    "customizeSidebarDescription": "Faites glisser les éléments d'un groupe à l'autre.",
+    "resetSidebar": "Rétablir par défaut",
+    "reorderItem": "Déplacer {name}",
+    "reorderHint": "Faites glisser pour réorganiser. Ou utilisez les flèches haut et bas ; dépasser « Plus » masque l'élément de la barre latérale.",
+    "reorderAnnouncement": "{name} : {group}, position {position} sur {total}",
+    "more": "Plus",
+    "inSidebar": "Barre latérale",
+    "underMore": "Plus",
+    "sidebarEmpty": "Déposez un élément ici pour l'afficher dans la barre latérale.",
+    "moreEmpty": "Déposez un élément ici pour le placer dans Plus.",
+    "moreCaption": "Les éléments dans Plus s'ouvrent depuis le menu Plus, sous la navigation.",
     "goals": "Objectifs",
     "evals": "Evals",
     "referAndEarn": "Parrainer et Gagner",
@@ -3338,7 +3350,7 @@
       "oneMoment": "Un instant…",
       "useDifferentEmail": "Utiliser une autre adresse e-mail",
       "usePasswordInstead": "Utiliser un mot de passe",
-      "emailLinkInstead": "M’envoyer un code",
+      "emailLinkInstead": "M’envoyer un lien",
       "forgotPassword": "Mot de passe oublié ?",
       "automaticAccount": "Connectez-vous ou créez un compte.",
       "sso": {
@@ -3352,10 +3364,10 @@
       },
       "link": {
         "title": "Consultez votre boîte e-mail",
-        "description": "Saisissez le code envoyé à <address>{email}</address>.",
+        "description": "Ouvrez le lien envoyé à <address>{email}</address>.",
         "confirmDescription": "Confirmez l’e-mail envoyé à <address>{email}</address> pour continuer.",
-        "unknownDescription": "Saisissez le code envoyé à <address>{email}</address>.",
-        "closedDescription": "Si <address>{email}</address> a un compte, un code est en route.",
+        "unknownDescription": "Ouvrez le lien envoyé à <address>{email}</address>.",
+        "closedDescription": "Si <address>{email}</address> a un compte, un lien de connexion est en route.",
         "resendIn": "Renvoyer dans {seconds} s",
         "resend": "Renvoyer"
       },
@@ -3381,8 +3393,7 @@
         "ssoRequired": "Votre organisation exige l’authentification unique. Continuez plutôt avec le SSO.",
         "incorrectPassword": "Mot de passe incorrect.",
         "existingAccountWrongPassword": "Cet e-mail a déjà un compte. Saisissez son mot de passe.",
-        "confirmAccount": "Consultez votre boîte e-mail pour confirmer votre compte",
-        "invalidCode": "Code invalide ou expiré"
+        "confirmAccount": "Consultez votre boîte e-mail pour confirmer votre compte"
       },
       "or": "ou"
     },
@@ -3408,7 +3419,7 @@
       },
       "success": {
         "title": "Mot de passe mis à jour",
-        "description": "Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.",
+        "description": "Vous pouvez maintenant vous connecter avec votre nouveau mot de passe. Vos autres appareils, connexions CLI et applications connectées ont été déconnectés.",
         "signIn": "Accéder à la connexion"
       },
       "form": {
@@ -3445,6 +3456,12 @@
       "description": "Continuez pour terminer. Cette étape empêche les scanners de sécurité des e-mails d’utiliser votre lien avant vous.",
       "continue": "Continuer",
       "continuing": "Poursuite…",
+      "desktop": {
+        "title": "Continuer dans l’app Kortix",
+        "description": "Vous avez demandé ce lien dans l’app de bureau Kortix. Ouvrez l’app pour terminer là-bas.",
+        "open": "Ouvrir l’app Kortix",
+        "inBrowser": "Continuer dans ce navigateur"
+      },
       "invalid": {
         "title": "Ce lien est incomplet",
         "description": "Demandez un nouvel e-mail depuis la page de connexion."
@@ -29884,6 +29901,8 @@
       "loadFailed": "Impossible de charger les bots",
       "archived": "Archivés",
       "allBots": "Tous les bots",
+      "showBots": "Afficher les bots",
+      "hideBots": "Masquer les bots",
       "showArchived": "Afficher les archivés"
     },
     "home": {

@@ -45,7 +45,7 @@ export function SetupBanner({ projectId, className }: { projectId: string; class
       className={cn(
         // Floats over the home page: the light preset of the soft layered shadow
         // (shadow.floriankiem.com `ring-sm`, the toasts' shadow), hairline included.
-        'bg-popover smooth-shadow-ring-sm flex items-center gap-3 rounded-xl py-2 pr-2 pl-3',
+        'bg-popover smooth-shadow-ring-sm flex items-center gap-3 rounded-2xl py-2 pr-2 pl-3',
         'animate-in fade-in-0 zoom-in-95 duration-normal ease-out motion-reduce:animate-none',
         className,
       )}

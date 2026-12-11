@@ -331,7 +331,7 @@ export function SettingsPanelView({
         // `side="fullscreen"` pins `inset-0`, and the
         // important-marked classes beat the centred-dialog defaults
         // `ModalVariants` adds at `lg:` (`top-1/2`, `-translate-x-1/2`,
-        // `max-w-lg`, `rounded-xl`) plus the rounding `ModalContent` appends
+        // `max-w-lg`, `rounded-2xl`) plus the rounding `ModalContent` appends
         // after `className`.
         side="fullscreen"
         className={cn(

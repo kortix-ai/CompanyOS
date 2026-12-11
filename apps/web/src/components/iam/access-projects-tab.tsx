@@ -500,7 +500,7 @@ function ProjectPicker({
       ) : projectsQuery.isLoading ? (
         <div className="space-y-1">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-md" />
+            <Skeleton key={i} className="h-11 w-full rounded-lg" />
           ))}
         </div>
       ) : filtered.length === 0 ? (
@@ -589,7 +589,7 @@ function ProjectListRow({ project, onSelect }: { project: KortixProject; onSelec
   return (
     <div
       role="row"
-      className={cn(PROJECT_GRID, 'group/project hover:bg-hover relative h-11 rounded-lg px-2')}
+      className={cn(PROJECT_GRID, 'group/project hover:bg-hover relative h-11 rounded-xl px-2')}
     >
       {/* The whole row opens the project's access. */}
       <button
@@ -1035,7 +1035,7 @@ export function ProjectAccessPanel({
         ) : (
         <div className="flex min-w-0 items-center gap-3">
           {projectQuery.isLoading ? (
-            <Skeleton className="size-8 rounded-md" />
+            <Skeleton className="size-8 rounded-lg" />
           ) : (
             <EntityAvatar
               label={project?.name}
@@ -1069,7 +1069,7 @@ export function ProjectAccessPanel({
       {accessQuery.isLoading || (showAccessRequests && accessRequestsQuery.isLoading) ? (
         <div className="space-y-1">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-md" />
+            <Skeleton key={i} className="h-11 w-full rounded-lg" />
           ))}
         </div>
       ) : accessQuery.isError ? (

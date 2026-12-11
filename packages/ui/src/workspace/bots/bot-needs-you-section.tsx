@@ -43,7 +43,7 @@ export const NEEDS_YOU_KIND_ICON: Record<NeedsYouKind, Icon> = {
  * All bots page can draw the same rows.
  */
 export const BOT_NAV_ROW =
-  'hover:bg-hover focus-visible:ring-ring flex w-full min-w-0 items-center gap-2 rounded-md px-2 text-sm outline-none focus-visible:ring-2 [&_svg]:size-4 [&_svg]:shrink-0';
+  'hover:bg-hover focus-visible:ring-ring flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-sm outline-none focus-visible:ring-2 [&_svg]:size-4 [&_svg]:shrink-0';
 
 /** The list around those rows. */
 export const BOT_NAV_LIST = 'flex w-full min-w-0 flex-col gap-px';

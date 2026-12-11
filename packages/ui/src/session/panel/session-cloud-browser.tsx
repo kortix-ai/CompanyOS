@@ -298,7 +298,7 @@ export function SessionCloudBrowser({
           </Centered>
         )}
         {error && (
-          <div role="alert" className="bg-background/95 text-destructive absolute inset-x-3 bottom-3 rounded-md border px-3 py-2 text-xs">
+          <div role="alert" className="bg-background/95 text-destructive absolute inset-x-3 bottom-3 rounded-lg border px-3 py-2 text-xs">
             {error}
           </div>
         )}

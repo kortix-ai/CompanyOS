@@ -232,7 +232,7 @@ export function VideoRenderer({
     return (
       <div
         className={cn(
-          'relative overflow-hidden rounded-2xl bg-black/5 dark:bg-black/20',
+          'relative overflow-hidden rounded-3xl bg-black/5 dark:bg-black/20',
           className,
         )}
       >
@@ -380,7 +380,7 @@ export function VideoRenderer({
 
           {/* Video info overlay */}
           {showInfo && videoInfo && (
-            <div className="absolute top-14 right-4 z-10 min-w-[180px] rounded-2xl bg-black/80 p-4 text-sm text-white">
+            <div className="absolute top-14 right-4 z-10 min-w-[180px] rounded-3xl bg-black/80 p-4 text-sm text-white">
               <div className="space-y-2">
                 <div className="flex justify-between gap-6">
                   <span className="text-white/60">

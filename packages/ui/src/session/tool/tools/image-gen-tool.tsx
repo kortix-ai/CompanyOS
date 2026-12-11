@@ -120,7 +120,7 @@ function FailureNote({ error, action, fill = false }: { error: ImageGenView['err
   return (
     <div
       className={cn(
-        'bg-muted flex flex-col items-start gap-1 rounded-md px-3 py-2.5 text-xs',
+        'bg-muted flex flex-col items-start gap-1 rounded-lg px-3 py-2.5 text-xs',
         // In a tile: the slot's box, scrolling a long message inside it.
         fill && 'h-full overflow-y-auto',
       )}
@@ -175,7 +175,7 @@ function ImageGenFrame({
   if (image.imagePath && !filePath && !image.directUrl) {
     // A path the file API cannot read: name it, as the old card did, instead of loading forever.
     return (
-      <div className={cn('bg-muted text-muted-foreground rounded-md px-3 py-2.5 font-mono text-xs break-all', fill && 'h-full overflow-y-auto')}>
+      <div className={cn('bg-muted text-muted-foreground rounded-lg px-3 py-2.5 font-mono text-xs break-all', fill && 'h-full overflow-y-auto')}>
         {image.imagePath}
       </div>
     );
@@ -223,7 +223,7 @@ function ImageGenFrame({
         <span
           data-image-gen-expand=""
           aria-hidden="true"
-          className="bg-popover text-foreground pointer-events-none absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-md opacity-0 shadow-xs transition-opacity duration-fast group-focus-within:opacity-100 group-hover:opacity-100"
+          className="bg-popover text-foreground pointer-events-none absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-lg opacity-0 shadow-xs transition-opacity duration-fast group-focus-within:opacity-100 group-hover:opacity-100"
         >
           <ArrowsOutSimpleIcon className="size-3.5" />
         </span>

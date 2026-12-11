@@ -7,6 +7,8 @@ import { FileTextIcon, FolderSimpleIcon, GlobeSimpleIcon, TerminalIcon } from '@
 import { useDriveAvailability, useDriveFolder, useProjectDrive } from '../../files/drives/use-drives';
 import { drivePathToParam } from '../../files/drives/drive-path-param';
 import { useTranslations } from '../../i18n';
+import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
+import { cn } from '../../lib/utils';
 import { Close } from '../../icons/close';
 import { uiRoutes } from '../../lib/routes';
 import { Button } from '../../primitives/button';
@@ -88,8 +90,9 @@ export function BotPanel({
 
   return (
     <aside aria-label={t('label', { name: bot.name })} className="bg-background relative flex min-h-0 w-full flex-1 flex-col">
-      <div className="kx-titlebar-row border-border relative flex shrink-0 items-center gap-2 border-b px-2">
-        <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center px-3">
+      {/* The chat's bar (`SESSION_BAR_CLASS`): the two rules meet as one line. */}
+      <div className={cn(SESSION_BAR_CLASS, 'kx-titlebar-row relative gap-2 px-2')}>
+        <div className="flex min-w-0 flex-1 items-center px-3">
           <h2 className="text-sm font-medium">{t('title')}</h2>
         </div>
         {tools.map((tool) => (
@@ -220,12 +223,12 @@ function FileRow({ projectId, entry }: { projectId: string; entry: DriveEntry })
   const Glyph = isDir ? FolderSimpleIcon : FileTextIcon;
   const name = <span className="text-foreground min-w-0 flex-1 truncate text-sm">{entry.name}</span>;
   return (
-    <li className="hover:bg-hover duration-fast relative flex h-8 items-center gap-2 rounded-md px-2.5 transition-colors">
+    <li className="hover:bg-hover duration-fast relative flex h-8 items-center gap-2 rounded-lg px-2.5 transition-colors">
       <Glyph aria-hidden className="text-muted-foreground size-4 shrink-0" />
       {href ? (
         <Link
           href={href}
-          className="focus-visible:after:ring-ring flex min-w-0 flex-1 outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2"
+          className="focus-visible:after:ring-ring flex min-w-0 flex-1 outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2"
         >
           {name}
         </Link>

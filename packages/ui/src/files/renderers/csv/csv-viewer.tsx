@@ -683,7 +683,7 @@ export function CsvViewer({
           </div>
         ) : parsed.rows.length === 0 ? (
           <div className="bg-muted/30 grid h-full place-items-center p-4">
-            <div className="bg-background max-w-md rounded-lg border p-4 text-center text-sm shadow-xs">
+            <div className="bg-background max-w-md rounded-xl border p-4 text-center text-sm shadow-xs">
               <p className="font-medium">{tI18nComplete.raw('textcf5bca2b2046')}</p>
               <p className="text-muted-foreground mt-1">
                 {tI18nComplete.raw('text16e6c9d96191')} <code>data</code>{' '}

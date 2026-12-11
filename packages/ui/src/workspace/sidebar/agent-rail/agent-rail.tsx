@@ -166,7 +166,7 @@ export function AgentRail({
             {...hover(next)}
           >
             {mine ? (
-              <span className="bg-sidebar-accent text-foreground flex size-7 items-center justify-center rounded-md">
+              <span className="bg-sidebar-accent text-foreground flex size-7 items-center justify-center rounded-lg">
                 <KortixLogo variant="icon" size={14} />
               </span>
             ) : (
@@ -209,7 +209,7 @@ export function AgentRail({
           </RailButton>
         ) : null}
         {/* The help menu brings its own trigger: sized here to match the rail. */}
-        {help ? <div className="[&_button]:size-8 [&_button]:rounded-md [&_svg]:size-4.5!">{help}</div> : null}
+        {help ? <div className="[&_button]:size-8 [&_button]:rounded-lg [&_svg]:size-4.5!">{help}</div> : null}
         {customizeHref ? (
           <RailButton
             label={t('customize')}
@@ -274,7 +274,7 @@ function PlaceButton({
         onPointerEnter={onPointerEnter}
         onPointerLeave={onPointerLeave}
         className={cn(
-          'size-9 shrink-0 rounded-lg p-0 opacity-80 hover:opacity-100',
+          'size-9 shrink-0 rounded-xl p-0 opacity-80 hover:opacity-100',
           current && 'bg-sidebar-accent opacity-100',
         )}
       >

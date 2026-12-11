@@ -51,6 +51,8 @@ import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 import { requestConfigWriter } from '../../middleware/config-writer';
 import { HELD_CHANGE_DESCRIPTION } from '../lib/held-change-response';
+import { agentTreePath } from '../../iam/path-access';
+import { assertConfigWriteGate } from '../lib/config-write-gate';
 
 // `'all'` = every item the launcher can see; a list = an explicit allowlist;
 // `[]` = none. Mirrors the AgentSpec GrantSet.
@@ -142,13 +144,8 @@ export function registerAgentScopeRoutes(): void {
       // 'manage' → project.write, so unchecking agent.write did nothing here.
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertProjectCapability(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
-      );
+      // With `path_access` on: read on the agent's file; the save decides (config-write-gate.ts).
+      await assertConfigWriteGate(c, loaded, 'agent', () => [agentTreePath(agentName)]);
 
       const parsed = AgentScopeBody.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ error: 'Invalid body', code: 'invalid_body' }, 400);
@@ -348,13 +345,8 @@ export function registerAgentScopeRoutes(): void {
       // the precise leaf — this writes the agent's `[[agents]]`/`agents:` entry.
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertProjectCapability(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
-      );
+      // With `path_access` on: read on the agent's file; the save decides (config-write-gate.ts).
+      await assertConfigWriteGate(c, loaded, 'agent', () => [agentTreePath(agentName)]);
       // BOTH leaves, because this route straddles two boundaries. Writing the
       // agent entry is `project.agent.write`, but deciding what to write means
       // reading secret metadata, and the secrets list itself is gated on

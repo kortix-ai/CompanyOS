@@ -141,15 +141,15 @@ export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
         >
           <div className="mb-1.5 flex h-8 shrink-0 items-center justify-between pr-1 pl-2">
             <div className="text-xs">
-              <Skeleton className="inline-block h-2.5 w-12 rounded-sm py-0 align-middle" />
+              <Skeleton className="inline-block h-2.5 w-12 rounded-md py-0 align-middle" />
             </div>
             <div className="flex size-6 items-center justify-center">
-              <Skeleton className="size-3.5 rounded-sm py-0" />
+              <Skeleton className="size-3.5 rounded-md py-0" />
             </div>
           </div>
           {['w-3/5', 'w-4/5', 'w-1/2', 'w-2/3', 'w-2/5', 'w-3/4'].map((width, index) => (
             <div key={index} className="flex h-8 shrink-0 items-center px-2 text-sm">
-              <Skeleton className={cn('inline-block h-3 rounded-sm py-0', width)} />
+              <Skeleton className={cn('inline-block h-3 rounded-md py-0', width)} />
             </div>
           ))}
         </div>

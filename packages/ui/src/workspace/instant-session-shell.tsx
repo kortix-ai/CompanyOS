@@ -289,7 +289,7 @@ export function InstantSessionShell({
       autoFocus
       // Hero radius pre-submit (matches the project home); back to the default
       // card radius once docked so the crossfade into SessionChat doesn't pop.
-      cardClassName={submitted ? undefined : 'rounded-xl'}
+      cardClassName={submitted ? undefined : 'rounded-2xl'}
     />
   );
 

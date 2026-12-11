@@ -4,8 +4,12 @@
  * config and turns `config_volume` on; `path_access` stays off at first.
  * OWNER's `kortix drive share /Agents/scout.yaml --user <email>` is refused in
  * one plain sentence (exit 1). With `path_access` on the same command shares
- * it, and `kortix drive access` prints the person grant and the role rule. A
- * member who reads the file runs `kortix drive put` on it: held as a
+ * it, and `kortix drive access` prints the person grant and the role rule.
+ * The member holds only the project role `member`: by the role rule they
+ * read `/Agents` and cannot open `/Config`; OWNER shares
+ * `/Config/kortix.yaml` with them at read, and `kortix drive access` there
+ * says nobody else opens it (`others: none`). The member, who reads the file,
+ * runs `kortix drive put` on it: held as a
  * suggestion (exit 3, its change request). OWNER's `kortix cr ls
  * --suggestions` lists it. The member's `kortix config push` of that file again
  * is refused (exit 1: their suggestion holds it); a push of `kortix.yaml`, a
@@ -28,7 +32,7 @@ import { flow } from '../core/flow';
 import { waitForStatus } from '../core/poll';
 import { openWorld } from '../fixtures/agent-principals';
 import { CliSandbox } from '../fixtures/cli';
-import { asPlatformAdmin, enableEnterpriseDemo } from '../fixtures/enterprise-access';
+import { asPlatformAdmin } from '../fixtures/enterprise-access';
 import { setFeatureAsOperator } from '../fixtures/feature-flags';
 
 const IMPORT = '/v1/admin/api/projects/:id/config-volume/import';
@@ -36,8 +40,6 @@ const FEATURES = '/v1/admin/api/projects/:id/features';
 const VERSIONS = '/v1/workspaces/:projectId/config/versions';
 const VERSION = '/v1/workspaces/:projectId/config/versions/:versionId';
 const CONTENT = '/v1/workspaces/:projectId/files/content';
-const ROLES = '/v1/accounts/:accountId/iam/roles';
-const POLICIES = '/v1/accounts/:accountId/iam/policies';
 
 /** A split config: the root imports `agents/`; two agents, one file each. */
 const SPLIT: Record<string, string> = {
@@ -65,9 +67,6 @@ flow(
     routes: [
       `POST ${IMPORT}`,
       `PUT ${FEATURES}`,
-      'PUT /v1/accounts/:accountId/iam/enterprise-demo',
-      `POST ${ROLES}`,
-      `POST ${POLICIES}`,
       'GET /v1/drives',
       'GET /v1/drives/:driveId/principals',
       'GET /v1/drives/:driveId/access',
@@ -104,16 +103,8 @@ flow(
         await setFeatureAsOperator(ctx, project.id, 'config_volume', true);
       });
 
-      await ctx.step('OWNER and a member log in to the CLI with their own tokens; the member may run scout and read files (a custom role: project.read, project.file.read), never write an agent', async () => {
+      await ctx.step('OWNER and a member (project role member only: no custom role) log in to the CLI with their own tokens; the member may run scout, never write an agent', async () => {
         await world.grantRun('scout', member);
-        // Workaround for an API gap, task A2.11 (general access stored per folder): the config read
-        // routes need project.file.read, which the project role member lacks, though general access
-        // says every member reads config paths. Until A2.11, a custom role gives the member that read.
-        // A custom role needs Enterprise: the demo turns it on for this synthetic account.
-        await enableEnterpriseDemo(ctx, team.id);
-        const key = `cfgread_${team.id.replace(/-/g, '').slice(0, 10)}`;
-        const role = (await owner.post(ROLES, { key, name: key, resourceType: 'project', actions: ['project.read', 'project.file.read'] }, { params: { accountId: team.id } })).status(201);
-        (await owner.post(POLICIES, { principalType: 'member', principalId: member.userId, roleId: role.json<{ role_id: string }>().role_id, scopeType: 'project', scopeId: project.id }, { params: { accountId: team.id } })).status(201);
         const ownerLogin = await ownerCli.login(await ctx.fixtures.pat({ name: ctx.fixtures.name('cli-drive9') }), { noProject: true });
         check(ownerLogin.exitCode === 0, 'OWNER logs in', ownerLogin.all);
         const minted = (await ctx.client.as(member).post('/v1/accounts/tokens', { name: ctx.fixtures.name('cli-drive9-member') })).status([200, 201]);
@@ -124,7 +115,6 @@ flow(
         check(memberLogin.exitCode === 0, 'the member logs in', memberLogin.all);
         // Each API process caches membership and IAM policies for up to 15 s.
         await waitForStatus(() => ctx.client.as(member).get('/v1/drives', { query: { projectId: project.id } }), 200);
-        await waitForStatus(() => ctx.client.as(member).get(VERSIONS, { params: { projectId: project.id }, query: { limit: 1 } }), 200);
       });
 
       await ctx.step(`path_access off: OWNER's kortix drive share ${path} --user <email> → exit 1, one plain sentence, no share`, async () => {
@@ -148,6 +138,19 @@ flow(
         check(r.exitCode === 0, 'exit 0', r.all);
         check(r.stdout.includes('General access: who holds project.agent.write manages it; everyone else in the workspace reads it.'), 'general access', r.all);
         check(r.stdout.split('\n').some((line) => line.trim().startsWith('person') && line.includes(email) && /\bread\b/.test(line)), 'the person grant at read', r.all);
+      });
+
+      const rootPath = '/Config/kortix.yaml';
+      await ctx.step(`OWNER's kortix drive share ${rootPath} --user <email> → exit 0; kortix drive access ${rootPath} → general access says nobody else opens it (others: none), and the person grant`, async () => {
+        const shared = await ownerCli.run(['drive', 'share', rootPath, '--user', email, ...at]);
+        check(shared.exitCode === 0 && shared.stdout.includes(`Shared ${rootPath} with ${email} (read)`), 'the share', shared.all);
+        const r = await ownerCli.run(['drive', 'access', rootPath, ...at]);
+        check(r.exitCode === 0, 'exit 0', r.all);
+        check(r.stdout.includes("; nobody else in the workspace can open it without a grant or a role that reads the workspace's files."), 'general access: others none', r.all);
+        check(!r.stdout.includes('everyone else in the workspace reads it'), 'never that everyone reads it', r.all);
+        check(r.stdout.split('\n').some((line) => line.trim().startsWith('person') && line.includes(email) && /\bread\b/.test(line)), 'the person grant at read', r.all);
+        // The member reads the config through the level now (PR6e): wait out the 15 s cache.
+        await waitForStatus(() => ctx.client.as(member).get(VERSIONS, { params: { projectId: project.id }, query: { limit: 1 } }), 200);
       });
 
       let number = 0;

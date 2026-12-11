@@ -21,6 +21,8 @@ const CR_ID = '5a1e0c0a-0000-4000-8000-0000000d0a05';
 const TOKEN = 'kortix_pat_synthetic_drive_share';
 const EMAIL = 'ana@example.test';
 const PATH = '/Agents/scout.yaml';
+/** A config path whose role rule gives a plain member nothing (`others: 'none'`). */
+const SKILL = '/Skills/review/SKILL.md';
 
 /** The held answer of a Files write in the config tree (202, `path_access` on), synthetic. */
 const HELD = {
@@ -83,6 +85,9 @@ function startApi() {
             ],
             generalAccess: { action: 'project.agent.write', level: 'manage', others: 'read' },
           });
+        }
+        if (path === SKILL && pathAccess) {
+          return Response.json({ path, access: 'write', grantable: false, grants: [], generalAccess: { action: 'project.skill.write', level: 'write', others: 'none' } });
         }
         return Response.json({
           path,
@@ -251,6 +256,17 @@ describe('kortix drive access', () => {
       `  person  ${EMAIL.padEnd(32)} read    grant-u`,
       `  team    ${'Sales'.padEnd(32)} write   grant-g`,
       `  agent   ${'scout'.padEnd(32)} read    grant-a (from /Agents)`,
+      '',
+    ]);
+  });
+
+  test("a config path a plain member may not open (others: 'none', /Skills and /Config): general access says nobody else opens it, never that everyone reads it", async () => {
+    pathAccess = true;
+    const run = await runCli(['drive', 'access', SKILL]);
+    expect(run.code).toBe(0);
+    expect(run.stdout.split('\n').map((line) => line.trimEnd())).toEqual([
+      `  ${SKILL} · your access: write`,
+      "  General access: who holds project.skill.write writes it; nobody else in the workspace can open it without a grant or a role that reads the workspace's files.",
       '',
     ]);
   });

@@ -276,8 +276,18 @@ const GRANT_KIND: Record<FolderGrant['principalType'], string> = { user: 'person
 /** What a level lets its holder do, as a verb. */
 const LEVEL_VERB = { read: 'reads', write: 'writes', manage: 'manages' } as const;
 
+/** The role rule of a config path (`path_access` on). */
+type FolderGeneralAccess = NonNullable<FolderAccessView['generalAccess']>;
+
+/** What the role rule gives everyone else in the workspace (a plain member): `others`. */
+const OTHERS_CLAUSE: Record<FolderGeneralAccess['others'], string> = {
+  read: 'everyone else in the workspace reads it',
+  none: "nobody else in the workspace can open it without a grant or a role that reads the workspace's files",
+};
+
 /** The role rule of a config path, as one sentence. */
-function generalAccessLine(general: NonNullable<FolderAccessView['generalAccess']>): string {
+function generalAccessLine(general: FolderGeneralAccess): string {
   const action = terminalText(general.action);
-  return `General access: who holds ${action} ${LEVEL_VERB[general.level] ?? terminalText(general.level)} it; everyone else in the workspace reads it.`;
+  const others = OTHERS_CLAUSE[general.others] ?? `everyone else in the workspace: ${terminalText(String(general.others))}`;
+  return `General access: who holds ${action} ${LEVEL_VERB[general.level] ?? terminalText(general.level)} it; ${others}.`;
 }

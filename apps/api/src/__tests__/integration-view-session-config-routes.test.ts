@@ -199,7 +199,7 @@ describe('view mode: a session keeps the config API at its level; git and worksp
     expect(owner.diff.map((d) => d.path).sort()).toEqual(['agents/b.yaml', 'apps/a/index.html', 'memory/x.md']);
   });
 
-  test('a revert that would touch workspace content is refused with no name (404 config_file_not_found, as a hidden path); a restore or a write never touches content; the owner's revert is refused as before', async () => {
+  test('a revert that would touch workspace content is refused with no name (404 config_file_not_found, as a hidden path); a restore or a write never touches content; the owner revert is refused as before', async () => {
     const w = await workspace(true, { reads: ['/Agents', '/Config'] });
     const parent = fx.headOf(w);
     const mixed = await landed(w, MIXED);

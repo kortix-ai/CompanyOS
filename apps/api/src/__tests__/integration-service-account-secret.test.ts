@@ -12,6 +12,7 @@ import { resolveGrantedSecretSelection } from '../projects/secrets/grant-policy'
 import { disableServiceAccount, validateServiceAccountToken } from '../repositories/service-accounts';
 import { deleteFromView, insertIntoView } from './helpers/compat-views';
 import { createAccountToken } from '../repositories/account-tokens';
+import { browserSession } from './helpers/browser-session';
 
 // No Git server in the DB lane. Keep the fixture's stored grants instead of
 // reconciling against a remote manifest. Auth, policy and replay are real.
@@ -193,6 +194,7 @@ test('HTTP caller matrix: approved session requests store a credential without r
     ['MY_KORTIX', 'user', null, PERSON],
     ['NAMED', 'user', AGENT, PERSON],
     ['CHILD', 'user', AGENT, PERSON],
+    ['UNATTENDED_CHILD', 'user', AGENT, null],
     ['TRIGGER', 'trigger', AGENT, null],
     ['CRON', 'schedule', AGENT, null],
     ['PERSON', null, null, null],
@@ -201,7 +203,7 @@ test('HTTP caller matrix: approved session requests store a credential without r
     if (sessionId && origin) {
       await db.insert(projectSessions).values({ sessionId, accountId: ACCOUNT, projectId: PROJECT, branchName: sessionId,
         createdBy: PERSON, status: 'running', origin, initiatorType: origin === 'user' ? 'member' : 'trigger', initiatorId: PERSON,
-        ...(label === 'CHILD' ? { parentSessionId: SESSION, metadata: { spawned_by_session: SESSION } } : {}),
+        ...(label === 'CHILD' || label === 'UNATTENDED_CHILD' ? { parentSessionId: SESSION, metadata: { spawned_by_session: SESSION } } : {}),
       });
       await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: ACCOUNT, projectId: PROJECT, status: 'active' });
     }
@@ -242,6 +244,53 @@ test('HTTP caller matrix: approved session requests store a credential without r
     const [persisted] = await db.select({ onBehalfOfUserId: accountTokens.onBehalfOfUserId })
       .from(accountTokens).where(eq(accountTokens.sessionId, sessionId));
     expect(persisted?.onBehalfOfUserId).toBe(onBehalfOfUserId);
+  }
+}, 30_000);
+
+test('MFA-required approval reuses the approving browser’s verified second factor, not the agent’s', async () => {
+  const request = (path: string, token: string, body?: unknown) => app.request(`/v1/workspaces/${PROJECT}${path}`, {
+    method: body === undefined ? 'GET' : 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const approver = crypto.randomUUID();
+  const sessionId = crypto.randomUUID();
+  const low = await browserSession(approver, 'aal1');
+  const high = await browserSession(approver, 'aal2');
+  try {
+    await db.update(accounts).set({ mfaRequired: true }).where(eq(accounts.accountId, ACCOUNT));
+    await insertIntoView(db, accountMembers, { userId: approver, accountId: ACCOUNT, accountRole: 'admin', isSuperAdmin: false });
+    clearAuthorizeCaches();
+    await ensurePlatformConnectors(PROJECT, ['kortix']);
+    await db.insert(projectSessions).values({ sessionId, accountId: ACCOUNT, projectId: PROJECT, branchName: sessionId,
+      createdBy: approver, status: 'running', origin: 'user', initiatorType: 'member', initiatorId: approver });
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: ACCOUNT, projectId: PROJECT, status: 'active' });
+    const token = await createAccountToken({ accountId: ACCOUNT, projectId: PROJECT, userId: approver, sessionId, name: 'synthetic-mfa',
+      onBehalfOfUserId: approver, agentGrant: { agent: 'mykortix', permissions: 'all', connectors: 'all' } });
+    for (const [label, approval, expected] of [['LOW', low, 'error'], ['HIGH', high, 'ok']] as const) {
+      const secretName = `HTTP_MFA_${label}`;
+      const res = await request('/secrets/service-account', token.secretKey, { secret_name: secretName, name: `http-mfa-${label}`, role: 'member' });
+      expect(res.status).toBe(202);
+      const { execution_id: id } = await res.json();
+      const decision = await request(`/approvals/${id}`, approval.token, { decision: 'approve' });
+      if (label === 'LOW' && decision.status === 403) continue;
+      expect(decision.status).toBe(200);
+      await runHeldCall(id);
+      const [held] = await db.select({ state: connectorHeldCalls.state }).from(connectorHeldCalls).where(eq(connectorHeldCalls.executionId, id));
+      expect({ label, state: held?.state, stored: (await secrets()).some(row => row.identifier === secretName) })
+        .toEqual({ label, state: expected, stored: expected === 'ok' });
+    }
+    const list = await request('/gateway/keys', token.secretKey);
+    expect(list.status).toBe(202);
+    const { execution_id: listId } = await list.json();
+    expect((await request(`/approvals/${listId}`, high.token, { decision: 'approve' })).status).toBe(200);
+    await runHeldCall(listId);
+    const [listed] = await db.select({ state: connectorHeldCalls.state }).from(connectorHeldCalls).where(eq(connectorHeldCalls.executionId, listId));
+    expect(listed?.state).toBe('ok');
+  } finally {
+    await db.update(accounts).set({ mfaRequired: false }).where(eq(accounts.accountId, ACCOUNT));
+    clearAuthorizeCaches();
+    await high.dispose();
+    await low.dispose();
   }
 }, 30_000);
 

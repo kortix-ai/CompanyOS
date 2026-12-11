@@ -6,6 +6,7 @@ import { accountMemberRow } from './membership-read';
 import type { PersonApprovedOperation } from './kortix-rules';
 import { db } from '../shared/db';
 import { principalScopedMemos } from '../shared/principal-scoped-memos';
+import { isUnattendedSession } from '../projects/surface';
 
 /** Resolve authority for a critical operation inside the mutation's transaction.
  * The in-process context is only set by held-call replay, after digest and
@@ -19,8 +20,10 @@ export async function approvedOperationPerson(actor: Actor, projectId: string, o
   const [binding] = await db.select({
     sessionId: projectSessions.sessionId,
     origin: projectSessions.origin,
+    metadata: projectSessions.metadata,
     onBehalfOfUserId: accountTokens.onBehalfOfUserId,
     approvedBy: connectorCalls.approvedBy,
+    approvalMfaVerified: sql<boolean>`coalesce(${connectorCalls.resultSummary}->'approval_mfa_verified' = 'true'::jsonb, false)`,
   }).from(accountTokens)
     .innerJoin(projectSessions, and(
       eq(projectSessions.sessionId, accountTokens.sessionId),
@@ -49,12 +52,15 @@ export async function approvedOperationPerson(actor: Actor, projectId: string, o
   // Never borrow a different person's authority when a chat changed hands.
   // Unattended runs intentionally have no person: only the approver gives
   // authority for this call, without changing the session token.
-  const unattended = binding.origin === 'trigger' || binding.origin === 'schedule' || binding.origin === 'system';
-  if (!unattended && (binding.onBehalfOfUserId !== actor.userId || binding.approvedBy !== actor.userId)) throw approvalRequired();
-  const personId = unattended ? binding.approvedBy : actor.userId;
+  if (!(binding.onBehalfOfUserId === null && isUnattendedSession(binding)) &&
+      (binding.onBehalfOfUserId !== actor.userId || binding.approvedBy !== actor.userId)) throw approvalRequired();
+  const personId = binding.approvedBy;
   if (!(await accountMemberRow(actor.accountId, personId)).length) throw approvalRequired();
   for (const memo of principalScopedMemos) memo.invalidateByPrefix(`${personId}|`);
-  const person = actorForUser(personId, actor.accountId, { ip: actor.ctx.ip, mfaAal: actor.ctx.mfaAal });
+  const person = actorForUser(personId, actor.accountId, {
+    ip: actor.ctx.ip,
+    ...(binding.approvalMfaVerified ? { mfaAal: 'aal2' } : {}),
+  });
   return { person, sessionId: binding.sessionId, tokenId, approvedBy: binding.approvedBy };
 }
 

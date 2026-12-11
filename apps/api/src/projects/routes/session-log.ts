@@ -51,7 +51,7 @@ import {
 } from '@kortix/api-contract/session-log';
 import type { Context } from 'hono';
 import { config } from '../../config';
-import { readManagedPiLogPage } from '../../managed-pi/session';
+import { managedPiSessionOf, readManagedPiLogPage } from '../../managed-pi/session';
 import { logger } from '../../lib/logger';
 import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
@@ -453,10 +453,14 @@ export function registerSessionLogRoutes(): void {
       const threadId = query.thread ?? null;
       // A Managed PI session (flag `managed_pi`) keeps its log in Managed PI, which serves any
       // page whether or not its sandbox runs: every page is read there.
-      const managed = await readManagedPiLogPage({ sessionId, threadId, beforeSeq, limit: limit.value }).catch((err: unknown) => {
-        logger.warn('[session-log] managed PI log read failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
-        return 'failed' as const;
-      });
+      // A failed lookup reads the stored log, as for any session.
+      const managedId = await managedPiSessionOf(sessionId).catch(() => null);
+      const managed = managedId
+        ? await readManagedPiLogPage(managedId, { threadId, beforeSeq, limit: limit.value }).catch((err: unknown) => {
+            logger.warn('[session-log] managed PI log read failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
+            return 'failed' as const;
+          })
+        : null;
       if (managed === 'failed') return c.json({ error: 'The managed agent did not answer; try again' }, 503);
       if (managed === 'unknown_thread') return c.json({ error: 'Unknown thread' }, 404);
       if (managed) return c.body(JSON.stringify({ ...managed, source: 'box' }), 200, { 'Content-Type': 'application/json' }) as never;

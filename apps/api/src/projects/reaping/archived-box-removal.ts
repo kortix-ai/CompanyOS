@@ -71,7 +71,7 @@ export function shouldAttemptRemoval(input: {
 }
 
 function isAllowedProvider(provider: string): boolean {
-  return (config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(provider);
+  return config.runsProvider(provider);
 }
 
 /** Write `metadata` on the archived row; `pendingOnly` also requires the removal stamp to be present. */

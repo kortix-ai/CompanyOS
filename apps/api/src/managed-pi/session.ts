@@ -97,14 +97,17 @@ export async function logPage(
  * from Managed PI, any page, whether or not its sandbox runs. Null when the
  * session is not on Managed PI (the caller reads the stored log).
  */
-export async function readManagedPiLogPage(input: { sessionId: string; threadId: string | null; beforeSeq: number | null; limit: number }) {
+/** The Managed PI session id of a Kortix session on the `managed_pi` provider, else null. */
+export async function managedPiSessionOf(sessionId: string): Promise<string | null> {
   const [row] = await db
     .select({ externalId: sessionSandboxes.externalId })
     .from(sessionSandboxes)
-    .where(and(eq(sessionSandboxes.sessionId, input.sessionId), eq(sessionSandboxes.provider, 'managed_pi')))
+    .where(and(eq(sessionSandboxes.sessionId, sessionId), eq(sessionSandboxes.provider, 'managed_pi')))
     .limit(1);
-  if (!row?.externalId) return null;
-  const id = row.externalId;
+  return row?.externalId ?? null;
+}
+
+export async function readManagedPiLogPage(id: string, input: { threadId: string | null; beforeSeq: number | null; limit: number }) {
   if (input.threadId && input.threadId !== id) return 'unknown_thread' as const;
   const session = await managedPiJson<ManagedPiSession>(sessionPath(id));
   return logPage(id, { beforeSeq: input.beforeSeq, afterSeq: null, limit: Math.min(input.limit, PAGE_MAX) }, session);

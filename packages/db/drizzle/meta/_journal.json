@@ -2189,8 +2189,15 @@
     {
       "idx": 312,
       "version": "7",
-      "when": 1797004409955,
-      "tag": "20261211155321_agent_chat_messages",
+      "when": 1797004885000,
+      "tag": "20261211160125_artifact_edit_user_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 313,
+      "version": "7",
+      "when": 1797007654104,
+      "tag": "20261211164734_agent_chat_messages",
       "breakpoints": true
     }
   ]

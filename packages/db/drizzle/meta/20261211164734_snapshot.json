@@ -1,6 +1,6 @@
 {
   "id": "eb08b281-9afa-40c5-8800-25d3cef8ad1d",
-  "prevId": "8404cbd0-329c-41e5-be74-16e64501f82e",
+  "prevId": "5f281724-0f94-4dcd-bc45-3930a8bf67cf",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7516,6 +7516,20 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::uuid[]"
+        },
+        "edit_user_ids": {
+          "name": "edit_user_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
+        },
+        "edit_granted_by": {
+          "name": "edit_granted_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "pinned_by_user_ids": {
           "name": "pinned_by_user_ids",

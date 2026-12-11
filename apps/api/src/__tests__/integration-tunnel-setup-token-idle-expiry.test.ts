@@ -14,6 +14,7 @@ import { wsHandlers } from '../tunnel';
 import { tunnelRelay } from '../tunnel/core/relay';
 import { verifyMachineCredential } from '../tunnel/machine-credential';
 import { registerTunnelRelayPersistence } from '../tunnel/relay-persistence';
+import { createTunnelSelfRouter } from '../tunnel/routes/connections';
 
 const DAY = 86_400_000;
 const T0 = Date.now();
@@ -145,5 +146,25 @@ describe('a connected computer expires 90 days after the last use of its setup t
 
     setSystemTime(new Date(T0 + 89 * DAY + 91 * DAY));
     expect(await verifyMachineCredential(tunnelId, token)).toEqual({ ok: false, expired: true });
+  });
+
+  test('an expired token cannot unpair the computer either: DELETE /v1/tunnel/self answers 401 credential_expired', async () => {
+    const { tunnelId, token } = await pairedComputer(T0);
+    const unpair = () =>
+      createTunnelSelfRouter().request('/', {
+        method: 'DELETE',
+        headers: { authorization: `Bearer ${token}`, 'x-tunnel-id': tunnelId },
+      });
+
+    setSystemTime(new Date(T0 + 91 * DAY));
+    const refused = await unpair();
+    expect(refused.status).toBe(401);
+    expect(await refused.json()).toEqual({ error: 'This computer was not used for 90 days; connect it again', code: 'credential_expired' });
+    expect(await lastUsedAt(tunnelId)).toBe(T0);
+
+    setSystemTime(new Date(T0 + 89 * DAY));
+    expect((await unpair()).status).toBe(200);
+    const [row] = await db.select().from(tunnelConnections).where(eq(tunnelConnections.tunnelId, tunnelId));
+    expect(row).toBeUndefined();
   });
 });

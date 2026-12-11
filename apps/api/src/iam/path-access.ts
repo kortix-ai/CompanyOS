@@ -574,7 +574,7 @@ export function projectFolderLevelOf(held: { read: boolean; write: boolean; push
 // ─── The write decision with path_access on (Drive-style Access Plan PR4) ─────
 
 /**
- * Decision AD26 (open; this is the recommended answer). A borrowed session
+ * Decision AD26 (decided 2026-12-11: the recommended answer). A borrowed session
  * (My Kortix, a session of a workspace with no agents, an ungoverned agent
  * session that is not activated) acts as the person who starts it, capped
  * at this level. An activated agent session is no borrowed session: it is
@@ -584,7 +584,7 @@ export function projectFolderLevelOf(held: { read: boolean; write: boolean; push
 export const BORROWED_CONFIG_LEVEL_CAP: Exclude<PathLevel, 'none'> = 'read';
 
 /**
- * Decision AD28 (open; this is the recommended answer). AD20 also compares
+ * Decision AD28 (decided 2026-12-11: the recommended answer). AD20 also compares
  * path grants: agent X writes agent B's file only when X holds at least B's
  * level on each config path B has a config grant on. False: only the action
  * grants compare ({@link agentHoldsAgent}).
@@ -592,7 +592,7 @@ export const BORROWED_CONFIG_LEVEL_CAP: Exclude<PathLevel, 'none'> = 'read';
 export const AD20_COMPARES_PATH_GRANTS = true;
 
 /**
- * Decision AD17 (recommended, not objected). A suggestion (a held change) is
+ * Decision AD17 (decided 2026-12-11: the recommended answer). A suggestion (a held change) is
  * accepted by a person with at least this level on every path it changes
  * (a path whose agent permission lines change needs manage anyway, AD13).
  */
@@ -609,7 +609,7 @@ export function mayAcceptSuggestion(caller: { person: boolean; session: boolean 
 }
 
 /**
- * Decision AD29 (open; this is the recommended answer). The root manifest
+ * Decision AD29 (decided 2026-12-11: the recommended answer). The root manifest
  * (`kortix.yaml`) and a file it imports at both sides that is no agent file
  * take section rights (check 3); the `/Config` level gates their write only
  * when the change edits bytes outside the sections it changes

@@ -37,7 +37,7 @@ import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { normalizeDrivePath } from '../drives/access';
 import { folderAccessAtLeast, grantReachesSessions, pathWithinFolder, PRIVATE_CHANNELS_DIR, privateChannelFolderOf, type FolderLevel } from '../drives/folders';
 import { pathLevel } from '../iam/path-access';
-import { editorsWithin, namedEditor } from './share-edit';
+import { editGrantRefusal, editorsWithin, namedEditor } from './share-edit';
 import { PROJECT_FOLDER_DIR } from '@kortix/shared';
 import { projectDriveState, projectFolderOwnsPath, type ProjectFolderRight } from '../drives/project-folder';
 import {
@@ -210,6 +210,10 @@ export interface Viewer {
   projectWrite: boolean;
   /** project.artifact.manage: may change how any artifact they can view is shared. */
   manageAny: boolean;
+  /** project.artifact.write, for the role and an agent's grant: without it no save passes the route. Absent: yes. */
+  artifactWrite?: boolean;
+  /** `artifact_feature_flag` resolves on: a share to edit (`edit_user_ids`) counts and may be granted. Absent: off. */
+  editShares?: boolean;
   /**
    * The private channel folders the caller may see (`privateChannelFoldersFor`,
    * with the caller's session binding): a token reaches only its own thread's channel.
@@ -464,18 +468,34 @@ async function driveOf(row: ArtifactRow): Promise<DriveRow> {
 }
 
 /**
- * May the viewer change the artifact's files? Who may write its path in Files,
- * or a person its creator shared it with to edit (`edit_user_ids`): through the
- * artifact only, never a session-bound credential.
+ * May the viewer change the artifact's files, and through what: `files` when Files lets them write
+ * its path, `share` when its creator shared it with them to edit (`edit_user_ids`, only through the
+ * artifact, never a session-bound credential), null otherwise.
  */
+export async function writeAccess(row: ArtifactRow, viewer: Viewer): Promise<'files' | 'share' | null> {
+  if (await accessAt(await driveOf(row), sharedPath(row), viewer, 'write')) return 'files';
+  return sharedToEdit(row, viewer) ? 'share' : null;
+}
+
+/** May the viewer change the artifact's files? See `writeAccess`. */
 export async function mayWrite(row: ArtifactRow, viewer: Viewer): Promise<boolean> {
-  if (sharedToEdit(row, viewer)) return true;
+  return (await writeAccess(row, viewer)) !== null;
+}
+
+/** May the viewer write the artifact's path in Files itself (not through a share)? */
+export async function filesWrite(row: ArtifactRow, viewer: Viewer): Promise<boolean> {
   return accessAt(await driveOf(row), sharedPath(row), viewer, 'write');
 }
 
-/** A person named in `edit_user_ids` of a private artifact they may view; never a session. */
+/** A person named in `edit_user_ids` of a private artifact they may view, with the feature on; never a session, never its creator. */
 function sharedToEdit(row: ArtifactRow, viewer: Viewer): boolean {
-  return !viewer.boundSessionId && namedEditor(row, viewer.userId) && canView(row, viewer);
+  return !!viewer.editShares && !viewer.boundSessionId && namedEditor(row, viewer.userId) && canView(row, viewer);
+}
+
+/** One async answer, asked at most once. */
+function memo<T>(ask: () => Promise<T>): () => Promise<T> {
+  let answer: Promise<T> | null = null;
+  return () => (answer ??= ask());
 }
 
 /** Storage ETags are content identities. Old storage without them hashes bytes, never timestamps. */
@@ -738,9 +758,15 @@ export function canManage(row: ArtifactRow, viewer: Viewer): boolean {
   return canView(row, viewer) && (row.createdByUserId === viewer.userId || viewer.manageAny);
 }
 
+/**
+ * Change an artifact's name, sharing or binding. `caller` is who asks: a new editor needs their
+ * write access in Files (`editGrantRefusal`), and a deck's `<title>` is rewritten only for them.
+ * Without a caller, no editor is added and no file is written.
+ */
 export async function updateArtifactMeta(
   row: ArtifactRow,
   patch: { title?: string; description?: string | null; visibility?: ArtifactVisibility; kind?: ArtifactKind; shared_with_user_ids?: string[]; edit_user_ids?: string[] } & Binding,
+  caller?: Viewer,
 ): Promise<ArtifactRow> {
   refuseKindMismatch(patch.kind, row.type, row.entry);
   if (patch.visibility && patch.visibility !== 'private') refuseWiderThanChannel(await artifactPrivateFolder(row), patch.visibility);
@@ -751,6 +777,16 @@ export async function updateArtifactMeta(
   const shared = patch.shared_with_user_ids ?? row.sharedWithUserIds;
   const editors = patch.edit_user_ids || patch.shared_with_user_ids ? editorsWithin(patch.edit_user_ids ?? row.editUserIds, shared) : null;
   const knownEditors = new Set(row.editUserIds.map((id) => id.toLowerCase()));
+  const added = (patch.edit_user_ids ?? []).filter((id) => !knownEditors.has(id.toLowerCase()));
+  const callerWrites = caller ? memo(() => filesWrite(row, caller)) : async () => false;
+  const refused = editGrantRefusal({
+    added,
+    callerId: caller?.userId ?? '',
+    creatorId: row.createdByUserId,
+    flagOn: !!caller?.editShares,
+    callerFilesWrite: added.length > 0 && (await callerWrites()),
+  });
+  if (refused) throw new ArtifactError(refused.status, refused.message, refused.code);
   const widens =
     (!!patch.visibility && VISIBILITY_RANK[patch.visibility] > VISIBILITY_RANK[row.visibility as ArtifactVisibility]) ||
     !!patch.shared_with_user_ids?.some((id) => !known.has(id.toLowerCase())) ||
@@ -762,7 +798,8 @@ export async function updateArtifactMeta(
     ...(patch.visibility ? { visibility: patch.visibility } : {}),
     ...(patch.kind && row.type !== 'file' ? { kind: patch.kind } : {}),
     ...(patch.shared_with_user_ids ? { sharedWithUserIds: [...new Set(patch.shared_with_user_ids)] } : {}),
-    ...(editors ? { editUserIds: editors } : {}),
+    // Editors count only on a private artifact: a wider visibility drops them, so a later return to private does not restore them.
+    ...(patch.visibility && patch.visibility !== 'private' ? { editUserIds: [] } : editors ? { editUserIds: editors } : {}),
   };
   const binding = {
     ...(patch.folder_id !== undefined ? { galleryFolderId: patch.folder_id } : {}),
@@ -786,7 +823,10 @@ export async function updateArtifactMeta(
     if (!updated) throw new ArtifactError(404, 'Artifact not found', 'not_found');
     return updated;
   }).then(async (updated) => {
-    if (meta.title && meta.title !== row.title && updated.type === 'html' && resolveArtifactKind(updated) === 'slides') await writeDeckTitle(updated, meta.title);
+    // Only a caller who writes its path in Files: anyone else's rename leaves the file to the next editor save.
+    if (meta.title && meta.title !== row.title && updated.type === 'html' && resolveArtifactKind(updated) === 'slides' && (await callerWrites())) {
+      await writeDeckTitle(updated, meta.title);
+    }
     return updated;
   });
 }

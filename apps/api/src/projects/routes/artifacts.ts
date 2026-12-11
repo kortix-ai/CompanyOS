@@ -42,7 +42,7 @@ import {
   listArtifacts,
   listFiles,
   listVersions,
-  mayWrite,
+  writeAccess,
   normalizeArtifactPath,
   publishChanges,
   publishNew,
@@ -115,7 +115,7 @@ const PatchBody = z.object({
   visibility: VisibilityEnum.optional(),
   kind: KindInput,
   shared_with_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'People who may view a private artifact. Replaces the list.' }),
-  edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped.' }),
+  edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped. Adding one needs artifact_feature_flag (403 feature_disabled), your write access to its path in Files (403 edit_grant_needs_files_write), and never names you or its creator (400 self_edit_grant).' }),
   ...BindingFields,
 });
 
@@ -163,7 +163,8 @@ const ParticipantsSchema = z.object({
 });
 
 const ArtifactDetailSchema = ArtifactSchema.extend({
-  can_edit: z.boolean().openapi({ description: 'May write its files: write access to its path in Files, or named in edit_user_ids.' }),
+  can_edit: z.boolean().openapi({ description: 'May write its files: project.artifact.write, and write access to its path in Files or a share to edit (edit_user_ids).' }),
+  can_edit_files: z.boolean().openapi({ description: 'can_edit through write access to its path in Files, not only through the share. A session the person starts writes only what Files lets it.' }),
   entry_version: z.string().nullable().openapi({ description: 'The entry file version now. Pass it as base_version when you save.' }),
   version: z.object({
     id: z.string().nullable().openapi({ description: 'The commit shown, null for the current state.' }),
@@ -254,10 +255,16 @@ async function participants(c: Context, access: { loaded: { userId: string | nul
 /** The artifact now, or at one commit: its files and a signed URL that shows exactly that. */
 async function detail(row: ArtifactRow, viewer: Viewer, at?: string) {
   const [base] = await serialize([row], viewer);
-  const [canEdit, version, files] = await Promise.all([mayWrite(row, viewer), entryVersion(row, at), listFiles(row, at)]);
+  // A save needs project.artifact.write on top of the artifact's own write access: without it every save answers 403.
+  const [via, version, files] = await Promise.all([
+    viewer.artifactWrite === false ? Promise.resolve(null) : writeAccess(row, viewer),
+    entryVersion(row, at),
+    listFiles(row, at),
+  ]);
   return {
     ...base!,
-    can_edit: canEdit,
+    can_edit: via !== null,
+    can_edit_files: via === 'files',
     entry_version: version,
     version: { id: at ?? null, files, view_url: artifactViewUrl(row.artifactId, at ?? null) },
   };
@@ -451,7 +458,7 @@ export function registerArtifactRoutes(): void {
     if (refused) return refused;
     let updated: ArtifactRow;
     try {
-      updated = await updateArtifactMeta(loaded.row, c.req.valid('json'));
+      updated = await updateArtifactMeta(loaded.row, c.req.valid('json'), loaded.viewer);
     } catch (err) {
       // 403 `private_channel`: a private channel's artifact stays private.
       if (err instanceof ArtifactError && (err.status === 400 || err.status === 403 || err.status === 404)) return c.json({ error: err.message, code: err.code }, err.status);

@@ -23,7 +23,7 @@ const CONTENT = '/v1/workspaces/:projectId/artifacts/:artifactId/content';
 
 type Detail = {
   artifact_id: string; title: string; type: string; path: string; entry: string; visibility: string;
-  can_edit: boolean; can_manage: boolean; pinned: boolean; entry_version: string | null;
+  can_edit: boolean; can_edit_files?: boolean; can_manage: boolean; pinned: boolean; entry_version: string | null;
   view_url: string; public_url: string | null; public_content_url: string | null;
   version: { id: string | null; files: { path: string }[]; view_url: string };
   participants?: { participants: { user_id: string; is_viewer: boolean }[]; total: number; multi_user: boolean };
@@ -62,6 +62,11 @@ flow(
       'PATCH /v1/workspaces/:projectId/features',
       'GET /v1/projects/:projectId/artifacts/:artifactId/comments',
       'GET /v1/drives',
+      'GET /v1/drives/:driveId/files',
+      'PUT /v1/drives/:driveId/files/content',
+      'PUT /v1/drives/:driveId/access',
+      'GET /v1/workspaces/:projectId/resource-grants',
+      'POST /v1/workspaces/:projectId/resource-grants',
       'GET /v1/workspaces/:projectId/link-preview',
       `GET ${TYPES}`, `GET ${LIST}`, `POST ${LIST}`, `POST ${SHARE}`, `GET ${ONE}`, `PUT ${ONE}`, `PATCH ${ONE}`, `DELETE ${ONE}`,
       `PUT ${PIN}`, `DELETE ${PIN}`, `GET ${VERSIONS}`, `POST ${RESTORE}`, `GET ${CONTENT}`,
@@ -226,17 +231,53 @@ flow(
       (await asMember.patch(ONE, { visibility: 'public' }, one())).status(403);
     });
 
+    await ctx.step("artifact_feature_flag off: a new editor → 403 feature_disabled; on: OWNER naming themselves an editor → 400 self_edit_grant", async () => {
+      (await owner.patch(ONE, { shared_with_user_ids: [member.userId], edit_user_ids: [member.userId] }, one())).status(403).body().has('$.code', 'feature_disabled');
+      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'artifact_feature_flag', enabled: true }, { params: p })).status(200);
+      (await owner.patch(ONE, { shared_with_user_ids: [member.userId, ctx.P.OWNER.userId], edit_user_ids: [ctx.P.OWNER.userId] }, one())).status(400).body().has('$.code', 'self_edit_grant');
+      const a = (await owner.get(ONE, one())).status(200).json<Detail>();
+      if (!a.can_edit || a.can_edit_files !== true) throw new Error(JSON.stringify({ can_edit: a.can_edit, can_edit_files: a.can_edit_files }));
+    });
+
     await ctx.step("shared with the member to edit (edit_user_ids): can_edit, their save passes the gate (a stale base → 409), still no manage; an editor not shared with is dropped; edit removed → 403 again", async () => {
       const r = (await owner.patch(ONE, { shared_with_user_ids: [member.userId], edit_user_ids: [member.userId, ctx.P.NONMEMBER.userId] }, one())).status(200).json<{ edit_user_ids: string[] }>();
       if (JSON.stringify(r.edit_user_ids) !== JSON.stringify([member.userId])) throw new Error(JSON.stringify(r.edit_user_ids));
       const a = (await asMember.get(ONE, one())).status(200).json<Detail>();
-      if (!a.can_edit || a.can_manage) throw new Error(JSON.stringify({ can_edit: a.can_edit, can_manage: a.can_manage }));
+      // Write through the share only: can_edit_files false (the web hides Ask Kortix: a session writes only what Files lets it).
+      if (!a.can_edit || a.can_edit_files !== false || a.can_manage) throw new Error(JSON.stringify({ can_edit: a.can_edit, can_edit_files: a.can_edit_files, can_manage: a.can_manage }));
       // Past the edit gate without a new version (the versions step below counts them): a stale base → 409, not 403.
       (await asMember.put(ONE, { base_version: 'stale-version', files: { 'index.md': { content: 'edited by the member' } } }, one())).status(409).body().has('$.code', 'version_conflict');
       (await asMember.patch(ONE, { edit_user_ids: [member.userId] }, one())).status(403).body().has('$.code', 'artifact_read_only');
       (await owner.patch(ONE, { edit_user_ids: [] }, one())).status(200);
       if ((await asMember.get(ONE, one())).status(200).json<Detail>().can_edit) throw new Error('can_edit after the edit right was removed');
       (await asMember.put(ONE, { files: { 'index.md': { content: 'x' } } }, one())).status(403).body().has('$.code', 'artifact_read_only');
+    });
+
+    await ctx.step("a member who can only read a folder in Files shares it: naming themselves an editor → 400 self_edit_grant, naming OWNER → 403 edit_grant_needs_files_write; the artifact stays read-only for them", async () => {
+      const driveId = (await owner.get('/v1/drives', { query: p })).status(200).json<{ drives: { driveId: string }[] }>().drives[0]!.driveId;
+      const files = (path: string) => ({ params: { driveId }, query: { path } });
+      const folder = '/Finance';
+      (await owner.put('/v1/drives/:driveId/files/content', '<!doctype html><title>Plan</title><p>Plan</p>', { ...files(`${folder}/plan/index.html`), raw: true })).status([200, 201]);
+      // Read access to /Finance through an agent the member may use (the Files rule for a shared folder).
+      const catalog = (await owner.get('/v1/workspaces/:projectId/resource-grants', { params: p })).status(200);
+      const agent = catalog.json<{ resources: { agents: Array<{ id: string }> } }>().resources.agents.map((x) => x.id).find((x) => x !== 'mykortix' && x !== 'meta');
+      if (!agent) throw new Error(`no agent to grant: ${catalog.text().slice(0, 400)}`);
+      (await owner.put('/v1/drives/:driveId/access', { path: folder, principalType: 'agent', principalId: agent, level: 'read' }, { params: { driveId } })).status(200);
+      (await owner.post('/v1/workspaces/:projectId/resource-grants', { resource_type: 'agent', resource_id: agent, principal_type: 'member', principal_id: member.userId }, { params: p })).status(201);
+      // Access caches per API process for up to 15 s: read until the member reads the folder.
+      const deadline = Date.now() + 45_000;
+      for (let streak = 0; streak < 6; ) {
+        if (Date.now() > deadline) throw new Error(`member never read ${folder}`);
+        const r = await asMember.get('/v1/drives/:driveId/files', files(folder));
+        streak = r.statusCode === 200 && r.json<{ access?: string }>().access === 'read' ? streak + 1 : 0;
+        if (streak === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      const shared = (await asMember.post(SHARE, { path: `${folder}/plan` }, { params: p })).status(201).json<Detail>().artifact_id;
+      (await asMember.patch(ONE, { shared_with_user_ids: [member.userId], edit_user_ids: [member.userId] }, one(shared))).status(400).body().has('$.code', 'self_edit_grant');
+      (await asMember.patch(ONE, { shared_with_user_ids: [ctx.P.OWNER.userId], edit_user_ids: [ctx.P.OWNER.userId] }, one(shared))).status(403).body().has('$.code', 'edit_grant_needs_files_write');
+      const d = (await asMember.get(ONE, one(shared))).status(200).json<Detail & { edit_user_ids: string[] }>();
+      if (d.can_edit || d.edit_user_ids.length) throw new Error(JSON.stringify({ can_edit: d.can_edit, edit_user_ids: d.edit_user_ids }));
+      (await asMember.put(ONE, { files: { 'index.html': { content: 'x' } } }, one(shared))).status(403).body().has('$.code', 'artifact_read_only');
     });
 
     await ctx.step("visibility project: every member lists it; the member cannot share a path in OWNER's folder (404)", async () => {

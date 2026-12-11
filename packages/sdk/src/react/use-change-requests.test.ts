@@ -21,10 +21,10 @@ beforeEach(() => {
 });
 
 describe('useChangeRequests', () => {
-  test('a merge refreshes the change requests and every read of the workspace: a merged held config change is a new config version', async () => {
+  test('a merge refreshes the change requests, every read of the workspace and Files: a merged held config change is a new config version, and Files shows the config (path_access on)', async () => {
     const { merge } = useChangeRequests('W1') as any;
     await merge.onSuccess();
-    expect(invalidated).toEqual([[...changeRequestsKey('W1')], [...qk.project.scope('W1')]]);
+    expect(invalidated).toEqual([[...changeRequestsKey('W1')], [...qk.project.scope('W1')], [...qk.drives.scope()]]);
   });
 
   test('open, close and request changes refresh the change requests only', async () => {

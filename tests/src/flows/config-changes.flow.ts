@@ -398,7 +398,7 @@ flow(
         check((await w.content("prompts/a.md")) === "A1\n", "prompts/a.md still reads A1", null);
       });
 
-      await ctx.step("OWNER reads the held change request (open, head `held:<kortix session>`, reason `automerge`), its diff (prompts/a.md and prompts/b.md), and merges it → 200: one version authored by OWNER", async () => {
+      await ctx.step("OWNER reads the held change request (open, head `held:<kortix session>`, reason `automerge`, no revision: path_access off), its diff (prompts/a.md and prompts/b.md), and merges it → 200: one version authored by OWNER", async () => {
         const params = { ...w.params, crId: held.cr_id };
         const read = await w.owner.get(CHANGE_REQUEST, { params });
         read
@@ -409,6 +409,9 @@ flow(
           .has("$.change_request.origin_session_id", kortix.sessionId)
           .has("$.change_request.metadata.held_change.reason", "automerge")
           .has("$.change_request.metadata.held_change.base", edited);
+        // path_access off: a session's held change keeps no revision, and its merge names none (as before the rule).
+        const record = read.json<{ change_request: { metadata: { held_change: Record<string, unknown> } } }>().change_request.metadata.held_change;
+        check(!("revision" in record), "no revision with path_access off", record);
         const diff = await w.owner.get(`${CHANGE_REQUEST}/diff`, { params });
         diff.status(200);
         const files = diff.json<{ files: Array<{ path: string; status: string }> }>().files.map((f) => `${f.path}:${f.status}`);

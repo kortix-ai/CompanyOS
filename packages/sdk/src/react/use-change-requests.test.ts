@@ -52,6 +52,6 @@ describe('useConfigSuggestions', () => {
     }) as unknown as typeof fetch;
     configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
     expect(await query.queryFn()).toEqual({ suggestions: [], next_cursor: null });
-    expect(urls).toEqual(['http://test.local/workspaces/W1/change-requests?status=all&limit=500']);
+    expect(urls).toEqual(['http://test.local/workspaces/W1/change-requests?status=all&held=any']);
   });
 });

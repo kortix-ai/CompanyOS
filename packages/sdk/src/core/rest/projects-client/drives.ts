@@ -29,7 +29,8 @@ export type FolderAccess = 'none' | FolderLevel;
  *   use. Its `user` and `group` grants are Kortix's own (a person's folder, a
  *   private channel's members).
  * - With `path_access` on, a config path (`/Agents`, `/Skills`, `/Config` and
- *   below) is shared with a person, a team or an agent.
+ *   below) is shared with a person, a team or an agent. People and teams on
+ *   config paths today; on Files folders when the API accepts them.
  * - `project`: deprecated. Never returned or accepted since 2026-11-03; kept
  *   so existing code compiles.
  */
@@ -200,13 +201,17 @@ export function driveLimitRefusal(error: unknown): DriveLimitRefusal | null {
  * that a host shows on its own ({@link DriveAccessRefusal}). Two have no code
  * of their own in the API, and the SDK names them:
  * - `level_insufficient` (403): the caller's level at the path is below what
- *   the call needs: manage to share or stop sharing, and to move or delete a
- *   shared folder; write to write. The API sends this 403 with no code.
+ *   the call needs, and the API names no code: write to write, and, from an
+ *   API before 2026-12-11, manage to change who has access (now
+ *   `share_needs_manage`).
  * - `principal_not_accepted` (400): a person or a team named on a Files
  *   folder, or on any path while `path_access` is off. A Files folder takes an
  *   agent only. The API answers its validation 400 on `principalType`.
  *
  * The API's own codes:
+ * - `share_needs_manage` (403): changing who has access needs manage there:
+ *   sharing, stopping a share, and moving or deleting a shared folder; on a
+ *   config path, manage or a workspace owner or admin.
  * - `session_cannot_share` (403): a session never changes who has access.
  * - `key_scope_insufficient` (403): the workspace key's scope does not hold the path's write action.
  * - `grantee_not_in_workspace` (400): the person does not reach the workspace, or the team is not one of the account.
@@ -221,6 +226,7 @@ export function driveLimitRefusal(error: unknown): DriveLimitRefusal | null {
  * A config change the writer may only suggest is no refusal: see {@link driveWriteHeld}.
  */
 export const DRIVE_ACCESS_REFUSAL_CODES = [
+  'share_needs_manage',
   'level_insufficient',
   'principal_not_accepted',
   'session_cannot_share',
@@ -320,7 +326,11 @@ function throwIfHeld<T>(data: T): T {
  * saved, and leave it to the caller: the app-wide `onError` does not hear it.
  * The answer names the change request a person accepts or rejects
  * (`change_request`, see `listConfigSuggestions`) and why it waits (`reason`,
- * absent from an API before 2026-12-07).
+ * absent from an API before 2026-12-07): `reason.code` is
+ * `config_level_insufficient` for a level below the change's need,
+ * `removal_needs_manage` for a removal of what another principal holds a
+ * grant on (AD37), `automerge` for an agent that may not save alone
+ * (`CONFIG_HOLD_REASON_CODES`).
  */
 export function driveWriteHeld(error: unknown): ConfigChangeHeld | null {
   if (!error || typeof error !== 'object' || (error as { code?: unknown }).code !== HELD_CODE) return null;
@@ -566,7 +576,9 @@ export async function listProjectMounts(driveId: string): Promise<AgentMountPlan
  *   The caller needs manage there, or is a workspace owner or admin. The path
  *   must exist in the config, and the person must reach the workspace.
  * - A person or a team anywhere else, or while `path_access` is off, is
- *   refused (400). `project` is refused.
+ *   refused (400): config paths today, Files folders when the API accepts
+ *   them. `project` is refused.
+ * - Below manage: 403 `share_needs_manage`.
  *
  * A refusal reads as one typed value with {@link driveAccessRefusal}. It is
  * the caller's to show: it raises no app-wide error.

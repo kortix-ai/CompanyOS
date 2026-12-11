@@ -3,6 +3,7 @@
 import { backendApi } from '../../http/api-client';
 import { unwrap } from './shared';
 import type { ProjectCommitFile } from './git-history';
+import type { ConfigHoldReasonCode } from './config-versions';
 
 // ---------------------------------------------------------------------------
 // Change Requests — Kortix-native PR layer. Backend-agnostic: the underlying
@@ -169,6 +170,18 @@ export interface ListChangeRequestsOptions {
   limit?: number;
   /** A previous page's `next_cursor`: continue the list after it. */
   cursor?: string;
+  /**
+   * Only held config changes (suggestions): a person's (`person`), an agent
+   * session's (`session`) or both (`any`). The API filters before it cuts the
+   * page. An API before 2026-12-11 ignores it.
+   */
+  held?: 'person' | 'session' | 'any';
+  /**
+   * Only the held config changes that change this Files tree path or a path
+   * below it (`/Agents`, `/Skills`, `/Config` and below). A merged or closed
+   * one keeps no held files and never matches. Another path answers 400.
+   */
+  path?: string;
 }
 
 /**
@@ -185,6 +198,8 @@ export async function listChangeRequests(
   const params = new URLSearchParams();
   if (status) params.set('status', status);
   if (options?.originSessionId) params.set('origin_session_id', options.originSessionId);
+  if (options?.held) params.set('held', options.held);
+  if (options?.path) params.set('path', options.path);
   if (options?.limit != null) params.set('limit', String(options.limit));
   if (options?.cursor) params.set('cursor', options.cursor);
   const query = params.toString() ? `?${params.toString()}` : '';
@@ -425,8 +440,8 @@ export interface HeldConfigChange {
   base: string;
   /** Who it is written as, and is saved as when accepted. */
   author: { kind: string; id: string | null; label: string };
-  /** Why it waits: `automerge` (an agent may not save it alone), or the code of the check a person decides (`config_level_insufficient`, ...). */
-  reason: string;
+  /** Why it waits: `automerge`, `config_level_insufficient`, `removal_needs_manage` (AD37), or another check's code ({@link ConfigHoldReasonCode}). */
+  reason: ConfigHoldReasonCode;
   /** That check's sentence; null for `automerge`. */
   detail: string | null;
   /** Set once merged: the config version its accept saved. */
@@ -447,7 +462,11 @@ export interface ConfigSuggestion {
 export interface ListConfigSuggestionsOptions {
   /** Default `open`: the suggestions that wait for a person. */
   status?: ChangeRequestStatus | 'all';
-  /** Change requests read per page, 1 to 500. Default 500, the most the API serves. */
+  /** Only a person's suggestions (`person`) or only agent sessions' held changes (`session`). Default: both. */
+  from?: HeldConfigChange['from'];
+  /** Only the ones that change this Files tree path or a path below it (`/Agents/<name>.yaml`, `/Skills/<slug>`, `/Config/...`); open ones only. */
+  path?: string;
+  /** Suggestions per page, 1 to 500. Default 50, the API's. */
   limit?: number;
   /** A previous page's `next_cursor`. */
   cursor?: string;
@@ -499,9 +518,8 @@ export function heldConfigChangeOf(cr: Pick<ChangeRequest, 'head_ref' | 'origin_
 /**
  * One page of the workspace's suggestions: the held config changes among its
  * change requests, newest number first. Open ones by default: what waits for
- * a person. The API lists change requests and filters none by kind or by
- * path, so this reads one page of change requests (500 by default) and keeps
- * the held ones: a page may hold none while `next_cursor` is not null. Walk
+ * a person. The API filters by kind (`from`) and by Files tree path (`path`)
+ * before it cuts the page (`held`, `path` on the change request list). Walk
  * the rest with `next_cursor` → `{ cursor }`. The list holds only what the
  * caller may read (with `path_access` on, a suggestion of paths they do not
  * write is not listed to them).
@@ -511,9 +529,12 @@ export async function listConfigSuggestions(
   options?: ListConfigSuggestionsOptions,
 ): Promise<{ suggestions: ConfigSuggestion[]; next_cursor: string | null }> {
   const page = await listChangeRequests(workspaceId, options?.status ?? 'open', {
-    limit: options?.limit ?? 500,
+    held: options?.from ?? 'any',
+    ...(options?.path ? { path: options.path } : {}),
+    ...(options?.limit != null ? { limit: options.limit } : {}),
     ...(options?.cursor ? { cursor: options.cursor } : {}),
   });
+  // An API before the `held` filter ignores it and lists every request: only a held one is a suggestion.
   const suggestions: ConfigSuggestion[] = [];
   for (const change_request of page.change_requests ?? []) {
     const held = heldConfigChangeOf(change_request);
@@ -528,6 +549,9 @@ export async function listConfigSuggestions(
  * - `config_level_insufficient` (403): accepting needs write (manage where its
  *   change needs manage) on every path it changes; `action` names the
  *   workspace action of the first path short of it.
+ * - `removal_needs_manage` (403): it removes what another person, team or
+ *   agent holds a grant on, and the accepter lacks manage there (AD37);
+ *   `action` as above.
  * - `CR_HELD_NEEDS_PERSON` (403): only a person accepts it; a session, a
  *   service account or a bot key never does.
  * - `suggestion_changed` (409): its author wrote again since the revision the
@@ -539,6 +563,7 @@ export async function listConfigSuggestions(
  */
 export const CONFIG_SUGGESTION_REFUSAL_CODES = [
   'config_level_insufficient',
+  'removal_needs_manage',
   'CR_HELD_NEEDS_PERSON',
   'suggestion_changed',
   'MERGE_CONFLICT',
@@ -553,7 +578,7 @@ export type ConfigSuggestionRefusalCode = (typeof CONFIG_SUGGESTION_REFUSAL_CODE
 export interface ConfigSuggestionRefusal {
   code: ConfigSuggestionRefusalCode;
   status?: number;
-  /** `config_level_insufficient`: the workspace action of the path short of its need. */
+  /** `config_level_insufficient`, `removal_needs_manage`: the workspace action of the path short of its need. */
   action?: string;
   /** `suggestion_changed`: the revision the suggestion is at now. */
   revision?: number;

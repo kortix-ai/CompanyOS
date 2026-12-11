@@ -22,7 +22,7 @@ import {
   type FolderAccessView,
   type FolderGeneralAccess,
 } from './drives';
-import type { ConfigChangeHeld } from './config-versions';
+import { CONFIG_HOLD_REASON_CODES, type ConfigChangeHeld, type ConfigHoldReasonCode } from './config-versions';
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
@@ -104,11 +104,18 @@ test('a config path is shared with a person, a team or an agent: the body names 
 test('every sharing and config tree refusal reads as one typed value', async () => {
   const cases: Array<{ call: () => Promise<unknown>; status: number; body: Record<string, unknown>; expected: DriveAccessRefusal }> = [
     {
-      // The API names no code for a level below manage: the SDK names it.
+      // Sharing, stopping a share, or moving or deleting a shared folder below manage: the API's code.
       call: () => shareFolder(D, { path: '/Agents/writer.yaml', principalType: 'user', principalId: PERSON, level: 'read' }),
       status: 403,
-      body: { error: true, message: 'You cannot change who has access to this path', status: 403 },
-      expected: { code: 'level_insufficient', status: 403, message: 'You cannot change who has access to this path' },
+      body: { error: true, message: 'You cannot change who has access to this path', status: 403, code: 'share_needs_manage' },
+      expected: { code: 'share_needs_manage', status: 403, message: 'You cannot change who has access to this path' },
+    },
+    {
+      // An API before share_needs_manage names no code for it; nor for a write below write: the SDK names it.
+      call: () => unshareFolder(D, 'g-1'),
+      status: 403,
+      body: { error: true, message: 'You cannot change who has access to this folder', status: 403 },
+      expected: { code: 'level_insufficient', status: 403, message: 'You cannot change who has access to this folder' },
     },
     {
       // A person or a team on a Files folder, or anywhere while `path_access` is off: the validation 400 on principalType.
@@ -202,6 +209,7 @@ test('the refusal codes are exactly the listed ones; any other error is not an a
       'principal_not_accepted',
       'project_folder_not_shareable',
       'session_cannot_share',
+      'share_needs_manage',
     ].sort(),
   );
   // A limit refusal is a limit refusal, not an access one.
@@ -284,4 +292,19 @@ test('only a held answer reads as held: an older held body without its reason do
   expect(driveWriteHeld(new ApiError('x', { status: 409, code: 'file_changed' }))).toBeNull();
   expect(driveWriteHeld(new Error('x'))).toBeNull();
   expect(driveWriteHeld(undefined)).toBeNull();
+});
+
+test('an AD37 hold (a removal of what another principal holds a grant on) reads with its own reason code', async () => {
+  const ad37: ConfigChangeHeld = {
+    ...HELD,
+    reason: {
+      code: 'removal_needs_manage',
+      text: 'Saving this change needs manage on /Skills/extra; the writer has write there. The change removes what another person, team or agent holds a grant on: that needs manage there (AD37).',
+    },
+  };
+  respond(202, ad37);
+  const held = driveWriteHeld(await caught(deleteDriveFile(D, '/Skills/extra', { recursive: true })));
+  const code: ConfigHoldReasonCode | undefined = held?.reason?.code;
+  expect(code).toBe('removal_needs_manage');
+  expect(CONFIG_HOLD_REASON_CODES).toContain('removal_needs_manage');
 });

@@ -12,6 +12,7 @@ import {
   closeChangeRequest,
   configSuggestionRefusal,
   heldConfigChangeOf,
+  listChangeRequests,
   listConfigSuggestions,
   mergeChangeRequest,
   type ChangeRequest,
@@ -107,20 +108,36 @@ test('a git change request, a held ref with no record, and a record of another s
   expect(odd?.requires).toBeUndefined();
 });
 
-test('listConfigSuggestions reads the open change requests, one page of the most the API serves, and keeps the held ones', async () => {
-  next = { status: 200, body: { change_requests: [suggestion, sessionHeld, gitRequest], next_cursor: '5' } };
+test('listConfigSuggestions asks the API for the open held changes (filtered before the page is cut), one page', async () => {
+  next = { status: 200, body: { change_requests: [suggestion, sessionHeld], next_cursor: '5' } };
   const page = await listConfigSuggestions(W);
-  expect(calls).toEqual([{ url: `http://test.local/workspaces/${W}/change-requests?status=open&limit=500`, method: 'GET', body: undefined }]);
+  expect(calls).toEqual([{ url: `http://test.local/workspaces/${W}/change-requests?status=open&held=any`, method: 'GET', body: undefined }]);
   const expected: ConfigSuggestion[] = [
     { change_request: suggestion, held: heldConfigChangeOf(suggestion)! },
     { change_request: sessionHeld, held: heldConfigChangeOf(sessionHeld)! },
   ];
   expect(page).toEqual({ suggestions: expected, next_cursor: '5' });
 
-  // Another status, page size and cursor; an API before KRTX-2316 sends no cursor.
-  next = { status: 200, body: { change_requests: [gitRequest] } };
-  expect(await listConfigSuggestions(W, { status: 'all', limit: 20, cursor: '9' })).toEqual({ suggestions: [], next_cursor: null });
-  expect(calls.at(-1)!.url).toBe(`http://test.local/workspaces/${W}/change-requests?status=all&limit=20&cursor=9`);
+  // A person's suggestions on one Files tree path, another status, page size and cursor.
+  next = { status: 200, body: { change_requests: [suggestion], next_cursor: null } };
+  await listConfigSuggestions(W, { status: 'all', from: 'person', path: '/Agents/writer.yaml', limit: 20, cursor: '9' });
+  expect(calls.at(-1)!.url).toBe(
+    `http://test.local/workspaces/${W}/change-requests?status=all&held=person&path=%2FAgents%2Fwriter.yaml&limit=20&cursor=9`,
+  );
+  // An agent session's held changes only.
+  await listConfigSuggestions(W, { from: 'session' });
+  expect(calls.at(-1)!.url).toBe(`http://test.local/workspaces/${W}/change-requests?status=open&held=session`);
+});
+
+test('an API before the held filter ignores it: a git request it answers is no suggestion; no cursor reads as the last page', async () => {
+  next = { status: 200, body: { change_requests: [gitRequest, suggestion] } };
+  expect(await listConfigSuggestions(W)).toEqual({ suggestions: [{ change_request: suggestion, held: heldConfigChangeOf(suggestion)! }], next_cursor: null });
+});
+
+test('listChangeRequests passes the held and path filters as the API names them', async () => {
+  next = { status: 200, body: { change_requests: [], next_cursor: null } };
+  await listChangeRequests(W, 'open', { held: 'any', path: '/Config/workflows' });
+  expect(calls.at(-1)!.url).toBe(`http://test.local/workspaces/${W}/change-requests?status=open&held=any&path=%2FConfig%2Fworkflows`);
 });
 
 test('an accept names the revision the person read; a reject closes the request', async () => {
@@ -152,6 +169,13 @@ test('every refusal of an accept or a reject reads as one typed value', async ()
         action: 'project.agent.write',
         message: 'Accepting this suggestion needs write on /Agents/writer.yaml; the merging person has read there.',
       },
+    },
+    {
+      // AD37 at the accept: the change removes what another principal holds a grant on, and the accepter lacks manage there.
+      call: () => mergeChangeRequest(W, 'cr-person'),
+      status: 403,
+      body: { error: 'Saving this change needs manage on /Skills/extra; the writer has write there.', code: 'removal_needs_manage', action: 'project.skill.write' },
+      expected: { code: 'removal_needs_manage', status: 403, action: 'project.skill.write', message: 'Saving this change needs manage on /Skills/extra; the writer has write there.' },
     },
     {
       call: () => mergeChangeRequest(W, 'cr-person', { expected_revision: 2 }),
@@ -205,7 +229,16 @@ test('every refusal of an accept or a reject reads as one typed value', async ()
 
 test('the refusal codes are exactly the listed ones; any other error is not a suggestion refusal', () => {
   expect([...CONFIG_SUGGESTION_REFUSAL_CODES].sort() as string[]).toEqual(
-    ['CR_HELD_BASE_UNAVAILABLE', 'CR_HELD_FILES_GONE', 'CR_HELD_MERGE_BUSY', 'CR_HELD_NEEDS_PERSON', 'MERGE_CONFLICT', 'config_level_insufficient', 'suggestion_changed'].sort(),
+    [
+      'CR_HELD_BASE_UNAVAILABLE',
+      'CR_HELD_FILES_GONE',
+      'CR_HELD_MERGE_BUSY',
+      'CR_HELD_NEEDS_PERSON',
+      'MERGE_CONFLICT',
+      'config_level_insufficient',
+      'removal_needs_manage',
+      'suggestion_changed',
+    ].sort(),
   );
   expect(configSuggestionRefusal(new ApiError('Self merge', { status: 403, code: 'CR_SELF_MERGE_REFUSED' }))).toBeNull();
   expect(configSuggestionRefusal(new ApiError('Not found', { status: 404, code: '404' }))).toBeNull();

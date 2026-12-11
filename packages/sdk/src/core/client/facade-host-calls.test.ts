@@ -34,7 +34,7 @@ test('project(id).changeRequests.revert POSTs the revert route', async () => {
 // Drive-style Access Plan A6.1: the suggestions (held config changes) on the workspace handle.
 test('workspace(id).changeRequests.suggestions lists the held config changes among the open change requests', async () => {
   const page = await kortix.workspace('W1').changeRequests.suggestions({ limit: 20, cursor: 'c9' });
-  expect(calls[0]).toEqual({ method: 'GET', url: 'http://test.local/workspaces/W1/change-requests?status=open&limit=20&cursor=c9', body: undefined });
+  expect(calls[0]).toEqual({ method: 'GET', url: 'http://test.local/workspaces/W1/change-requests?status=open&held=any&limit=20&cursor=c9', body: undefined });
   // The stub answers no change requests: nothing held, the last page.
   expect(page).toEqual({ suggestions: [], next_cursor: null });
 });

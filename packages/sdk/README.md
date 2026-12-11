@@ -1575,7 +1575,8 @@ access, you need manage on the path.
   person reaches it through an agent they may use.
 - With `path_access` on, Files also shows the workspace config (`/Agents`,
   `/Skills`, `/Config`). A config path can be shared with a person
-  (`user`), a team (`group`) or an `agent`.
+  (`user`), a team (`group`) or an `agent`. People and teams are accepted
+  on config paths only, until the API accepts them on Files folders.
 - The `project` principal is deprecated. The API has not returned or
   accepted it since 2026-11-03.
 
@@ -1608,11 +1609,13 @@ try {
 
 - `DRIVE_ACCESS_REFUSAL_CODES` lists every code. The API sends two
   refusals without a code, so the SDK names them:
-  - `level_insufficient` (403): the caller has less than manage to share,
-    or less than write to write.
+  - `level_insufficient` (403): the caller has less than write to write.
+    An API before 2026-12-11 also sends a manage refusal without a code.
   - `principal_not_accepted` (400): see the example above.
 
   The other codes come from the API:
+  - `share_needs_manage` (403): sharing, stopping a share, or moving or
+    deleting a shared folder needs manage there;
   - `session_cannot_share`, `key_scope_insufficient` (403);
   - `grantee_not_in_workspace`, `config_path_follows_agent` (400);
   - `project_folder_not_shareable` (400, or 409 on a move);
@@ -1643,7 +1646,7 @@ try {
 import { configSuggestionRefusal } from "@kortix/sdk";
 
 const changeRequests = kortix.workspace(workspaceId).changeRequests;
-const { suggestions, next_cursor } = await changeRequests.suggestions(); // open ones; { status, limit, cursor }
+const { suggestions, next_cursor } = await changeRequests.suggestions(); // open ones; { status, from, path, limit, cursor }
 const { change_request, held } = suggestions[0];
 const files = await changeRequests.diff(change_request.cr_id); // its files and patch
 try {
@@ -1657,13 +1660,21 @@ try {
 await changeRequests.close(change_request.cr_id); // reject
 ```
 
-- `listConfigSuggestions(workspaceId, { status, limit, cursor })` reads one
-  page of change requests (500 by default) and keeps the held ones. The API
-  cannot filter change requests by kind or by path. So a page can hold no
-  suggestion while `next_cursor` is not null.
+- `listConfigSuggestions(workspaceId, { status, from, path, limit, cursor })`
+  reads one page of suggestions. The API filters them before it cuts the
+  page: `from` is `person` or `session` (default: both), and `path` is a
+  Files tree path (`/Agents/writer.yaml`, `/Skills/triage`, `/Config`). A
+  `path` matches only open suggestions, because a merged or closed one
+  keeps no held files. `listChangeRequests` takes the same filters as
+  `held` (`person`, `session`, `any`) and `path`.
+- A suggestion's `held.reason` and a held write's `reason.code`
+  (`CONFIG_HOLD_REASON_CODES`): `config_level_insufficient` (a level below
+  the change's need), `removal_needs_manage` (the change removes what
+  another person, team or agent holds a grant on: AD37), `automerge` (an
+  agent may not save it alone), or another check's code.
 - `CONFIG_SUGGESTION_REFUSAL_CODES` lists every code:
-  - `config_level_insufficient` (403; `action` names the workspace action
-    the caller is missing);
+  - `config_level_insufficient`, `removal_needs_manage` (403; `action`
+    names the workspace action the caller is missing);
   - `CR_HELD_NEEDS_PERSON` (403: a session, a service account or a bot key
     never accepts one);
   - `suggestion_changed` (409, `revision`: read it again);

@@ -1,6 +1,6 @@
 /**
  * The Files names the config tree takes while `path_access` is on
- * (Drive-style Access Plan A2.1, PR6a; decision AD30, open).
+ * (Drive-style Access Plan A2.1, PR6a; decision AD30, decided 2026-12-11).
  *
  * With `path_access` on, the Files tree's top folders `/Agents`, `/Skills`
  * and `/Config` show the workspace's config (projects/config-tree.ts). A
@@ -70,7 +70,7 @@ function skeletonOf(name: string): string {
 const RESERVED = new Set(CONFIG_TREE_FOLDERS.map((folder) => skeletonOf(folder.slice(1))));
 
 /**
- * Decision AD30 (open; built as recommended): the Drive's top-level folder
+ * Decision AD30 (decided 2026-12-11: the recommended answer): the Drive's top-level folder
  * that Files path `path` is in or names, when a person could take its name
  * for one the config tree shows while `path_access` is on (`agents`,
  * `skills`, `config`; {@link skeletonOf}): `/agents` for

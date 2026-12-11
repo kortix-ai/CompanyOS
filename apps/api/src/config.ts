@@ -1,4 +1,4 @@
-import { storageBackendProblem } from './object-store/storage-public-base';
+import { storageBackendProblem } from './shared/storage-public-base';
 import { hydrateEnvironmentSecret } from '@kortix/shared';
 import { z } from '@hono/zod-openapi';
 import { SLACK_BOT_SCOPES } from './channels/slack-manifest';

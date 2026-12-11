@@ -31,7 +31,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config } from '../config';
 import { ObjectStore } from './s3';
-import { storagePublicBase } from './storage-public-base';
+import { storagePublicBase } from '../shared/storage-public-base';
 
 /** A failed call, in Supabase Storage's error shape. */
 export interface BucketError {
@@ -385,7 +385,7 @@ function publicBase(): string {
     publicUrl: config.KORTIX_STORAGE_S3_PUBLIC_URL,
     publicEndpoint: config.KORTIX_STORAGE_S3_PUBLIC_ENDPOINT,
     endpoint: config.KORTIX_STORAGE_S3_ENDPOINT,
-    region: config.KORTIX_STORAGE_S3_REGION || process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION,
+    region: config.KORTIX_STORAGE_S3_REGION,
   });
 }
 

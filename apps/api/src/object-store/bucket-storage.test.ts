@@ -16,7 +16,7 @@ import {
   storageBackend,
 } from './bucket-storage';
 import { ObjectStore } from './s3';
-import { storageBackendProblem, storagePublicBase } from './storage-public-base';
+import { storageBackendProblem, storagePublicBase } from '../shared/storage-public-base';
 
 const SETTINGS = [
   'KORTIX_STORAGE_BACKEND',

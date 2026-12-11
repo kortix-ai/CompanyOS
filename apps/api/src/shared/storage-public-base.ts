@@ -33,7 +33,7 @@ export function storageBackendProblem(raw: Record<string, unknown>): { var: stri
     publicUrl: str('KORTIX_STORAGE_S3_PUBLIC_URL'),
     publicEndpoint: str('KORTIX_STORAGE_S3_PUBLIC_ENDPOINT'),
     endpoint: str('KORTIX_STORAGE_S3_ENDPOINT'),
-    region: str('KORTIX_STORAGE_S3_REGION') || str('AWS_REGION') || str('AWS_DEFAULT_REGION'),
+    region: str('KORTIX_STORAGE_S3_REGION'),
   });
   if (!base) {
     return {

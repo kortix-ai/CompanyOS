@@ -67,7 +67,7 @@ export function PlanTab({ accountId }: { accountId: string | undefined }) {
       ) : (
         <SettingsRowGroup>
           <SettingsRow label={t('managedByAdmin')} description={t('adminOnly')}>
-            <Button asChild variant="secondary" size="sm">
+            <Button asChild variant="secondary">
               <HubLink to={hubTarget(accountId)}>{t('openAccount')}</HubLink>
             </Button>
           </SettingsRow>

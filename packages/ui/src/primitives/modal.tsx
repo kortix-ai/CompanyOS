@@ -26,7 +26,7 @@
  *     </ModalHeader>
  *     <ModalBody>{children}</ModalBody>
  *     <ModalFooter>
- *       <Button variant="outline-ghost">Cancel</Button>
+ *       <Button variant="outline">Cancel</Button>
  *       <Button>Confirm</Button>
  *     </ModalFooter>
  *   </ModalContent>

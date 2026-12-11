@@ -130,7 +130,7 @@ export function DriveUploadTray() {
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           aria-label={t('uploadsToggle')}
           aria-expanded={!collapsed}
           onClick={() => setCollapsed((c) => !c)}
@@ -144,7 +144,7 @@ export function DriveUploadTray() {
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             aria-label={t('uploadsDismiss')}
             onClick={clear}
             className="text-muted-foreground hover:text-foreground"
@@ -210,7 +210,6 @@ function UploadStatus({ upload, onRetry }: { upload: DriveUpload; onRetry: () =>
           <Button
             type="button"
             variant="ghost"
-            size="xs"
             onClick={onRetry}
             className="text-destructive hover:text-destructive -mr-1.5 shrink-0"
           >

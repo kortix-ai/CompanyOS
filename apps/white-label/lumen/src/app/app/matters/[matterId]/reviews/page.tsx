@@ -22,7 +22,7 @@ export default function ReviewsPage() {
           <h2 className="text-sm font-medium">Reviews</h2>
           <p className="text-xs text-muted-foreground">Each row is a document, each column a question. Every answer cites its clause.</p>
         </div>
-        <Button size="sm" asChild>
+        <Button asChild>
           <Link href={`${base}/new`}>
             <PlusIcon className="size-4" /> New review
           </Link>
@@ -39,7 +39,7 @@ export default function ReviewsPage() {
           <p className="mt-1 max-w-sm text-sm text-muted-foreground">
             Each row is a document, each column a question. Start from the commercial contract preset or write your own columns.
           </p>
-          <Button size="sm" className="mt-4" asChild>
+          <Button className="mt-4" asChild>
             <Link href={`${base}/new`}>
               <PlusIcon className="size-4" /> New review
             </Link>

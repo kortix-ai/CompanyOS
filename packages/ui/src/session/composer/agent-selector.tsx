@@ -272,7 +272,6 @@ export function AgentSelector({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
         disabled
         aria-label={unavailableHint ?? undefined}
       >
@@ -301,7 +300,6 @@ export function AgentSelector({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
         disabled
       >
         {triggerMark}
@@ -318,7 +316,6 @@ export function AgentSelector({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
         aria-label={compact ? `${t('selectAgent')}: ${displayName}` : t('selectAgent')}
       >
         {compact ? (

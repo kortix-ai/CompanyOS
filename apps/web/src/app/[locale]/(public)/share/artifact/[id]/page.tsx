@@ -66,7 +66,7 @@ export default async function PublicArtifactPage({ params }: PublicArtifactRoute
               {artifact.entry ? (
                 <PublicArtifactDownload contentUrl={artifact.content_url} entry={artifact.entry} files={artifact.files} />
               ) : null}
-              <Button size="sm" variant="secondary" asChild>
+              <Button variant="secondary" asChild>
                 <Link href="/">{t('tryKortix')}</Link>
               </Button>
             </ButtonGroup>

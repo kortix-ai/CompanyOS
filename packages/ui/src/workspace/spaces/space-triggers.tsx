@@ -39,7 +39,7 @@ export function SpaceTriggers({ projectId, space, place }: { projectId: string; 
   const isPrivate = space.visibility === 'private';
   const privateNote = isPrivate ? <p className="text-muted-foreground text-xs text-pretty">{t('triggers.privateNote')}</p> : null;
   const newButton = controls.canCreate && !isPrivate ? (
-    <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setCreating(true)}>
+    <Button variant="outline" className="gap-1.5" onClick={() => setCreating(true)}>
       <PlusIcon aria-hidden className="size-3.5 shrink-0" />
       {t('empty.triggers.action')}
     </Button>
@@ -52,7 +52,7 @@ export function SpaceTriggers({ projectId, space, place }: { projectId: string; 
         size="sm"
         title={t('triggers.loadError')}
         action={
-          <Button variant="outline" size="sm" onClick={() => listing.refetch()}>
+          <Button variant="outline" onClick={() => listing.refetch()}>
             {t('retry')}
           </Button>
         }

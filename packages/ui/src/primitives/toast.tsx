@@ -204,8 +204,7 @@ function ToastActions({
         <Button
           key={action.label}
           type="button"
-          variant="blue-ghost"
-          size="xs"
+          variant="ghost"
           className="hover:bg-kortix-blue/15 h-5.5 rounded-sm px-2 text-xs font-medium"
           onClick={() => {
             onDismiss();

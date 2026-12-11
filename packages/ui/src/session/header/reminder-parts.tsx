@@ -186,21 +186,20 @@ export function ReminderActions({
   return (
     <div className={cn('flex items-center gap-1', className)}>
       {isFailedReminder(reminder) ? (
-        <Button variant="secondary" size="xs" disabled={controls.running} onClick={() => controls.run(reminder)}>
+        <Button variant="secondary" disabled={controls.running} onClick={() => controls.run(reminder)}>
           <ArrowClockwiseIcon className="size-3.5" />
           {t('retry')}
         </Button>
       ) : null}
       <Button
         variant="secondary"
-        size="xs"
         disabled={controls.pending}
         onClick={() => controls.setEnabled(reminder, paused)}
       >
         {paused ? <PlayIcon className="size-3.5" /> : <PauseIcon className="size-3.5" />}
         {paused ? t('resume') : t('pause')}
       </Button>
-      <Button variant="ghost" size="xs" className="text-destructive" onClick={() => controls.requestRemove(reminder)}>
+      <Button variant="ghost" className="text-destructive" onClick={() => controls.requestRemove(reminder)}>
         {t('remove')}
       </Button>
       {manageHref ? (
@@ -209,7 +208,7 @@ export function ReminderActions({
           <Button
             asChild
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             className="text-muted-foreground ml-auto"
             aria-label={t('openInReminders')}
           >

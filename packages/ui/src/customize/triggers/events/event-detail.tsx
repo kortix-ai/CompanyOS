@@ -137,7 +137,7 @@ function EventPanel({ projectId, eventId }: { projectId: string; eventId: string
             title={notFound ? t('detailNotFound') : t('detailError')}
             action={
               notFound ? undefined : (
-                <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+                <Button variant="outline" onClick={() => query.refetch()}>
                   {t('tryAgain')}
                 </Button>
               )
@@ -354,7 +354,6 @@ function HandlerRuns({ projectId, detail }: { projectId: string; detail: Workspa
                 {canRetry ? (
                   <Button
                     variant="outline"
-                    size="xs"
                     className="gap-1.5 text-xs"
                     disabled={replay.isPending}
                     aria-busy={pending || undefined}
@@ -365,7 +364,7 @@ function HandlerRuns({ projectId, detail }: { projectId: string; detail: Workspa
                   </Button>
                 ) : null}
                 {run.session_id ? (
-                  <Button variant="ghost" size="xs" className="text-muted-foreground gap-1.5 text-xs" asChild>
+                  <Button variant="ghost" className="text-muted-foreground gap-1.5 text-xs" asChild>
                     <Link href={projectSessionHref(projectId, run.session_id)}>
                       <ArrowSquareOutIcon className="size-3 shrink-0" />
                       {t('openSession')}
@@ -428,7 +427,6 @@ function ClaimBlock({ projectId, event }: { projectId: string; event: WorkspaceE
           {canFire ? (
             <Button
               variant="outline"
-              size="xs"
               className="text-xs"
               disabled={emit.isPending}
               aria-busy={emit.isPending || undefined}

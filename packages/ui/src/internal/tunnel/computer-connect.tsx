@@ -682,7 +682,6 @@ function ComputerConnectOptions({
           <div className="flex justify-center">
             <Button
               variant="ghost"
-              size="sm"
               className="text-muted-foreground gap-1.5"
               onClick={copyCliCommand}
             >

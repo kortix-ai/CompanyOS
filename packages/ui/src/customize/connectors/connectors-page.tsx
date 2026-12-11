@@ -620,8 +620,7 @@ export function ConnectorsPage({
         <DropdownMenuTrigger asChild>
           <Button
             type="button"
-            variant="text"
-            size="sm"
+            variant="link"
             className={cn('gap-1 px-0 transition-colors', kindFilter !== 'all' && 'text-foreground')}
             aria-label={tPages('typeFilterLabel')}
           >
@@ -715,7 +714,7 @@ export function ConnectorsPage({
           size="sm"
           title={tI18nComplete.raw('text51ae0a7e3783')}
           action={
-            <Button variant="outline" size="sm" onClick={retry}>
+            <Button variant="outline" onClick={retry}>
               {tPages('retry')}
             </Button>
           }
@@ -812,7 +811,6 @@ export function ConnectorsPage({
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   variant="popover"
-                  size="sm"
                 />
               </InputGroupSearch>
             )
@@ -831,7 +829,7 @@ export function ConnectorsPage({
                 ? addMenu
                 : canWrite
                   ? (
-                      <Button size="sm" className="gap-1.5" onClick={() => setAdding(true)} data-testid="add-connector">
+                      <Button className="gap-1.5" onClick={() => setAdding(true)} data-testid="add-connector">
                         <PlusIcon className="size-4 shrink-0" />
                         {tTable('addConnector')}
                       </Button>
@@ -848,8 +846,7 @@ export function ConnectorsPage({
                     settings surface rather than a second selector. */}
                 <Button
                   type="button"
-                  variant="text"
-                  size="sm"
+                  variant="link"
                   onClick={() => setRulesOpen(true)}
                   className="ml-auto px-0 transition-colors"
                 >

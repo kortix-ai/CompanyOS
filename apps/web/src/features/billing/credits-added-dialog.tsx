@@ -160,7 +160,6 @@ function CreditsAddedBody({
           <Button
             type="button"
             variant="ghost"
-            size="xs"
             className="text-muted-foreground hover:text-foreground"
             onClick={() => void fresh.refetch()}
           >

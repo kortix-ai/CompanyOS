@@ -109,7 +109,7 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
     body = (
       <li className="text-muted-foreground flex items-center gap-2 px-2 py-1.5 text-sm">
         <span className="truncate">{t('sidebar.loadFailed')}</span>
-        <Button variant="ghost" size="xs" className="shrink-0" onClick={() => void bots.refetch()}>
+        <Button variant="ghost" className="shrink-0" onClick={() => void bots.refetch()}>
           {t('tryAgain')}
         </Button>
       </li>
@@ -139,7 +139,7 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
               <MagnifyingGlassIcon />
             </InputGroupSearchIcon>
             <InputGroupSearchInput
-              size="xs"
+              size="sm"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={t('sidebar.search')}
@@ -248,12 +248,12 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
   if (!href) return null;
   const control = 'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground';
   return (
-    // `-mr-1.75` cancels the `icon-sm` button's inset: the last glyph ends on the row's edge.
+    // `-mr-1.75` cancels the `icon` button's inset: the last glyph ends on the row's edge.
     <div className="-mr-1.75 flex shrink-0 items-center gap-0.5">
       <Hint label={t('newBot')} side="bottom">
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           className={control}
           aria-label={t('newBot')}
           onClick={() => (onCreate ? onCreate() : setCreating(true))}
@@ -262,7 +262,7 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
         </Button>
       </Hint>
       <Hint label={t('sidebar.allBots')} side="bottom">
-        <Button asChild variant="ghost" size="icon-sm" className={control}>
+        <Button asChild variant="ghost" size="icon" className={control}>
           <Link href={href} prefetch aria-label={t('sidebar.allBots')}>
             <SquaresFourIcon />
           </Link>

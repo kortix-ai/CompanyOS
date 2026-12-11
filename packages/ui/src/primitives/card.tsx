@@ -458,7 +458,7 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               onClick={onDismiss}
               aria-label="Dismiss"
               className="text-muted-foreground hover:text-foreground absolute top-2 right-2 z-30"
@@ -821,7 +821,7 @@ function CardButton({
   onClick,
   href,
   variant,
-  size = 'sm',
+  size = 'default',
   icon: Icon,
   iconPosition,
   external = false,

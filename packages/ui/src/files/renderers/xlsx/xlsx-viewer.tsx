@@ -498,7 +498,7 @@ function WorkbookFileActionsMenu({
         <Button
           type="button"
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           className="transition-transform active:scale-[0.96]"
           aria-label={tI18nComplete.raw('text456a5556852f')}
         >
@@ -532,8 +532,8 @@ export function WorkbookTableHeaderMenu({
           {...triggerProps}
           type="button"
           variant="ghost"
-          size="icon-sm"
-          className={cn('size-6 rounded-sm', triggerProps.className)}
+          size="icon"
+          className={cn('rounded-sm', triggerProps.className)}
           aria-label={tI18nComplete.raw('text0fdefeed5773')}
         >
           {triggerIcon ? triggerIcon : <Ellipsis className="size-3.5" />}
@@ -646,7 +646,7 @@ function WorkbookSearchPopover({
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             className="transition-transform active:scale-[0.96]"
             aria-label={tI18nComplete.raw('text6b11523da566')}
             disabled={controlsDisabled}
@@ -696,7 +696,7 @@ function WorkbookSearchPopover({
               <Button
                 type="button"
                 variant="outline"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 aria-label={tI18nComplete.raw('text965bc32426d7')}
                 disabled={isSearching || searchResults.length === 0}
@@ -707,7 +707,7 @@ function WorkbookSearchPopover({
               <Button
                 type="button"
                 variant="outline"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 aria-label={tI18nComplete.raw('textbf56a193cb9f')}
                 disabled={isSearching || searchResults.length === 0}
@@ -718,7 +718,7 @@ function WorkbookSearchPopover({
             </div>
           </div>
           <div className="flex justify-end">
-            <Button type="button" variant="outline" size="sm" onClick={clearSearch}>
+            <Button type="button" variant="outline" onClick={clearSearch}>
               {tI18nComplete.raw('text83b12c2216ef')}
             </Button>
           </div>
@@ -771,7 +771,7 @@ function WorkbookToolbar({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 disabled={!canZoomOut}
                 aria-label={tI18nComplete.raw('textbc7b631a689b')}
@@ -786,7 +786,7 @@ function WorkbookToolbar({
               modal={false}
             >
               <SelectTrigger
-                size="sm"
+                size="md"
                 className="w-[84px] min-w-[84px] tabular-nums"
                 aria-label={tI18nComplete.raw('text3926ced4e6c4')}
               >
@@ -807,7 +807,7 @@ function WorkbookToolbar({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 disabled={!canZoomIn}
                 aria-label={tI18nComplete.raw('text0e47f09a748f')}
@@ -1466,7 +1466,6 @@ function XlsxViewerContent({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               className="mt-4"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -1503,7 +1502,6 @@ function XlsxViewerContent({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               className="mt-4"
               onClick={() => fileInputRef.current?.click()}
             >

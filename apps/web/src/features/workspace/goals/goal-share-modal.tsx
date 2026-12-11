@@ -138,7 +138,7 @@ export function GoalShareModal({
           </ModalBody>
           <ModalFooter className="flex-row justify-between sm:justify-between">
             {/* The link names the goal by its id: it opens for everyone the API lets read the goal. */}
-            <Button type="button" variant="ghost" size="sm" className="gap-1.5" onClick={() => void copyLink()} data-testid="goal-share-copy">
+            <Button type="button" variant="ghost" className="gap-1.5" onClick={() => void copyLink()} data-testid="goal-share-copy">
               <LinkIcon className="size-3.5 shrink-0" aria-hidden />
               {t('copyLink')}
             </Button>
@@ -146,7 +146,6 @@ export function GoalShareModal({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={() => {
                   onOpenChange(false);
                   setManaging(true);

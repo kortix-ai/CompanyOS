@@ -335,7 +335,7 @@ export function FileContentRenderer({
               <p className="text-muted-foreground max-w-sm font-mono text-xs break-all">
                 {filePath}
               </p>
-              <Button variant="outline" size="sm" onClick={handleDownload}>
+              <Button variant="outline" onClick={handleDownload}>
                 <Download className="mr-1.5 h-3.5 w-3.5" />
                 {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
               </Button>
@@ -604,7 +604,7 @@ export function FileContentRenderer({
                     'featuresFilesComponentsFileContentRenderer.line844JsxTextBinaryFile',
                   )}
                 </p>
-                <Button variant="outline" size="sm" className="" onClick={handleDownload}>
+                <Button variant="outline" onClick={handleDownload}>
                   <Download className="mr-1.5 h-3.5 w-3.5" />
                   {tI18nHardcoded.raw('i18nComplete.textd6eafe823591')}
                 </Button>

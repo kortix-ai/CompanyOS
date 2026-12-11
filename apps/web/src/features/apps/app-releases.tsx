@@ -274,12 +274,12 @@ const ReleaseRow = memo(function ReleaseRow({
   // The action slot is fixed-width on every row so the age column lines up.
   const action =
     ready && canRollback ? (
-      <Button size="xs" variant="secondary" disabled={rollbackPending} onClick={() => onRollback(deployment)}>
+      <Button variant="secondary" disabled={rollbackPending} onClick={() => onRollback(deployment)}>
         {rollbackPending ? <Loading className="size-3.5 shrink-0" /> : null}
         {t.raw('texta76e13b98392')}
       </Button>
     ) : failed && !expanded ? (
-      <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => onToggle(deployment.deployment_id)}>
+      <Button variant="ghost" className="text-muted-foreground" onClick={() => onToggle(deployment.deployment_id)}>
         {t.raw('textb1a7e40c2d09')}
       </Button>
     ) : null;

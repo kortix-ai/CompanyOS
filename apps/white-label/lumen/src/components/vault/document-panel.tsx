@@ -84,7 +84,7 @@ export function DocumentPanel({ documentId, focus, onClose }: { documentId: stri
             <TabsTrigger value="text">Text</TabsTrigger>
           </TabsList>
           {onClose && (
-            <Button variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose}>
+            <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
               <XIcon className="size-4" />
             </Button>
           )}

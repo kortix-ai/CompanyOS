@@ -40,7 +40,7 @@ function PageSearchBar({
         <Button
           onClick={() => onChange("")}
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           aria-label="Clear search"
           className="absolute top-1/2 right-2 -translate-y-1/2"
         >

@@ -204,7 +204,7 @@ export function CustomWallpaperColors({
         </div>
 
         {onReset ? (
-          <Button type="button" variant="ghost" size="sm" className="w-full" onClick={onReset}>
+          <Button type="button" variant="ghost" className="w-full" onClick={onReset}>
             <ArrowCounterClockwiseIcon className="size-3.5" />
             {copy.resetColors}
           </Button>

@@ -154,7 +154,7 @@ function CodeBlockView({ node, editor, updateAttributes }: ReactNodeViewProps) {
                 <Hint label={editing ? t('diagramDone') : t('diagramEdit')} side="top">
                   <Button
                     variant="secondary"
-                    size="icon-sm"
+                    size="icon"
                     aria-label={editing ? t('diagramDone') : t('diagramEdit')}
                     aria-pressed={editing}
                     onClick={() => setEditing((v) => !v)}

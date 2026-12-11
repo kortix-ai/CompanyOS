@@ -131,7 +131,7 @@ export function BotSectionPending({ failed, onRetry }: { failed: boolean; onRetr
   return (
     <div className="text-muted-foreground flex h-8 items-center gap-2 px-2 text-xs">
       <span className="truncate">{t('loadFailed')}</span>
-      <Button variant="ghost" size="xs" className="shrink-0" onClick={onRetry}>
+      <Button variant="ghost" className="shrink-0" onClick={onRetry}>
         {tPage('tryAgain')}
       </Button>
     </div>
@@ -149,7 +149,7 @@ export function NeedsYouPartial({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="text-muted-foreground flex h-8 items-center gap-2 px-2 text-xs">
       <span className="truncate">{t('partial')}</span>
-      <Button variant="ghost" size="xs" className="shrink-0" onClick={onRetry}>
+      <Button variant="ghost" className="shrink-0" onClick={onRetry}>
         {tPage('tryAgain')}
       </Button>
     </div>
@@ -222,7 +222,6 @@ export function BotNeedsYouSection({
       {folds ? (
         <Button
           variant="ghost"
-          size="xs"
           aria-expanded={expanded}
           onClick={() => setExpanded((open) => !open)}
           className="text-muted-foreground hover:text-foreground w-fit"
@@ -261,7 +260,6 @@ export function NeedsYouResolvedFold({
     <>
       <Button
         variant="ghost"
-        size="xs"
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen((value) => !value)}

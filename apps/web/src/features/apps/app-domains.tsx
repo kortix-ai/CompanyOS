@@ -64,7 +64,7 @@ export function AppDomainsModal({
                 title={t('loadError')}
                 description={t('loadErrorHint', { app: app.name })}
                 action={
-                  <Button variant="outline" size="sm" onClick={() => void domains.refetch()}>
+                  <Button variant="outline" onClick={() => void domains.refetch()}>
                     {t('retry')}
                   </Button>
                 }
@@ -140,7 +140,7 @@ function AddDomainForm({ add }: { add: ReturnType<typeof useAppDomains>['add'] }
     <form onSubmit={submit} className="space-y-1.5">
       <div className="flex items-center gap-2">
         <Input
-          size="md"
+          size="lg"
           value={hostname}
           onChange={(event) => {
             setHostname(event.target.value);
@@ -234,13 +234,13 @@ function DomainRow({
         {canWrite ? (
           <ButtonGroup>
             {settled ? null : (
-              <Button size="sm" variant="secondary" disabled={verifying} aria-busy={verifying || undefined} onClick={onVerify}>
+              <Button variant="secondary" disabled={verifying} aria-busy={verifying || undefined} onClick={onVerify}>
                 {verifying ? <Loading className="size-3.5 shrink-0" /> : null}
                 {t('verify')}
               </Button>
             )}
             <Hint label={t('removeLabel', { hostname: domain.hostname })}>
-              <Button size="icon-sm" variant="secondary" aria-label={t('removeLabel', { hostname: domain.hostname })} onClick={onRemove}>
+              <Button size="icon" variant="secondary" aria-label={t('removeLabel', { hostname: domain.hostname })} onClick={onRemove}>
                 <TrashIcon className="size-3.5 shrink-0" />
               </Button>
             </Hint>

@@ -92,7 +92,6 @@ export function AgentModel({ projectId, agentName }: { projectId: string; agentN
             {explicit ? (
               <Button
                 variant="ghost"
-                size="sm"
                 onClick={() => {
                   void defaults.clearAgentDefault(agentName);
                   successToast(tI18nComplete('text86781ce4c5b4', { value0: agentName }));
@@ -261,7 +260,6 @@ function AgentScopeCard({
           <div className="border-border flex items-center justify-end gap-2 border-t pt-3">
             <Button
               variant="ghost"
-              size="sm"
               disabled={save.isPending}
               onClick={() => {
                 setEnv(scope.env);
@@ -271,7 +269,7 @@ function AgentScopeCard({
             >
               {tI18nComplete.raw('textdaee7606b339')}
             </Button>
-            <Button size="sm" disabled={save.isPending} onClick={() => save.mutate()}>
+            <Button disabled={save.isPending} onClick={() => save.mutate()}>
               {save.isPending && <Loading className="size-3.5 shrink-0" />}
               {tI18nComplete.raw('text1509f561f241')}
             </Button>

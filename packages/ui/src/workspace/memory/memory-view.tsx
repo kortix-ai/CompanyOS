@@ -113,7 +113,6 @@ export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
           action={
             <Button
               variant="outline"
-              size="sm"
               onClick={() => {
                 void layer.refetch();
                 void list.refetch();
@@ -179,7 +178,7 @@ export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
           action={
             canWrite ? (
               <RememberPopover {...rememberProps}>
-                <Button variant="outline" size="sm" className="gap-1.5">
+                <Button variant="outline" className="gap-1.5">
                   <SunDimIcon className="size-3.5 shrink-0" />
                   {t('remember.open')}
                 </Button>

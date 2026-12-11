@@ -73,7 +73,6 @@ export function WorkspaceAccessRequests({
               {busy ? <Loading className="text-muted-foreground size-4 shrink-0" /> : null}
               <Button
                 variant="ghost"
-                size="sm"
                 disabled={decide.isPending}
                 onClick={() => decide.mutate({ id: request.request_id, approve: false })}
               >
@@ -81,7 +80,6 @@ export function WorkspaceAccessRequests({
               </Button>
               <Button
                 variant="outline"
-                size="sm"
                 disabled={decide.isPending}
                 onClick={() => decide.mutate({ id: request.request_id, approve: true })}
               >

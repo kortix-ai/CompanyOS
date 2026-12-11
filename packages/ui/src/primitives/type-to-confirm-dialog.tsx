@@ -233,7 +233,7 @@ function TypeToConfirmBody({
         <ModalFooter className="sm:justify-between">
           <Button
             type="button"
-            variant="outline-ghost"
+            variant="outline"
             onClick={() => onOpenChange(false)}
             disabled={isPending}
             className="w-full sm:w-auto"

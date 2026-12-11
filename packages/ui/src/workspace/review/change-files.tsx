@@ -111,7 +111,6 @@ export function ChangeFiles({ crId }: { crId: string }) {
         {files.length > 1 && (
           <Button
             variant="ghost"
-            size="sm"
             onClick={() => setClosed(allClosed ? new Set() : new Set(files.map((f) => f.path)))}
           >
             {allClosed

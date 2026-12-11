@@ -257,7 +257,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
               : tI18nComplete.raw('texta0c2cc1374d9')
           }
           action={
-            <Button variant="outline" size="sm" onClick={() => void failed.refetch()}>
+            <Button variant="outline" onClick={() => void failed.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -275,7 +275,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
           title={t('notFoundTitle')}
           description={t('notFoundDescription')}
           action={
-            <Button asChild size="sm" variant="secondary">
+            <Button asChild variant="secondary">
               <Link href={connectorsHref(projectId)}>{t('backToConnectors')}</Link>
             </Button>
           }
@@ -325,7 +325,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
     const installed = installedFor(surface);
     if (installed && !surface.setupHref) {
       const addAccount = (
-        <Button asChild size="sm" variant={variant} className="shrink-0">
+        <Button asChild variant={variant} className="shrink-0">
           <Link
             href={connectorHref(projectId, installed.slug, { app, addAccount: true })}
             aria-label={t('addAccountNamed', { name: connectorDisplayName(installed) })}
@@ -344,7 +344,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
             <DropdownMenuTrigger asChild>
               <Button
                 type="button"
-                size="icon-sm"
+                size="icon"
                 variant="ghost"
                 aria-label={t('wayMoreNamed', { name })}
                 disabled={installing}
@@ -362,7 +362,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
       );
     }
     return surface.setupHref ? (
-      <Button asChild size="sm" variant={variant} className="shrink-0">
+      <Button asChild variant={variant} className="shrink-0">
         <Link href={surface.setupHref} aria-label={t('setUpNamed', { name })}>
           {t('waySetUp')}
         </Link>
@@ -419,7 +419,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
 
   return (
     <DetailPageShell>
-      <Button asChild variant="text" size="sm" className="-ml-1 w-fit px-0 has-[>svg]:px-0">
+      <Button asChild variant="link" className="-ml-1 w-fit px-0 has-[>svg]:px-0">
         <Link href={connectorsHref(projectId)}>
           <CaretLeftIcon className="size-3.5 shrink-0" />
           {tI18nComplete.raw('textc3d2e79ebdd0')}
@@ -566,8 +566,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
                 {surface.variantId && detail ? (
                   <Button
                     type="button"
-                    variant={shownWay?.variantId === surface.variantId ? 'secondary' : 'outline-ghost'}
-                    size="sm"
+                    variant={shownWay?.variantId === surface.variantId ? 'secondary' : 'outline'}
                     aria-pressed={shownWay?.variantId === surface.variantId}
                     onClick={() => {
                       setToolsWay(surface.variantId);
@@ -661,7 +660,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
                 </div>
               ))}
               {!allTools && toolsQuery.data.tools.length > TOOLS_PREVIEW ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => setAllTools(true)}>
+                <Button type="button" variant="outline" onClick={() => setAllTools(true)}>
                   {t('toolsShowAll', { count: toolsQuery.data.tools.length })}
                 </Button>
               ) : null}

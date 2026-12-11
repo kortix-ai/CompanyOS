@@ -161,7 +161,7 @@ export function NotificationInboxView({
               </TabsList>
             </Tabs>
             {unreadCount > 0 ? (
-              <Button variant="outline" size="sm" className="gap-1.5" onClick={onMarkAllRead}>
+              <Button variant="outline" className="gap-1.5" onClick={onMarkAllRead}>
                 <ChecksIcon className="size-3.5 shrink-0" />
                 {t('inbox.markAllRead')}
               </Button>
@@ -169,11 +169,11 @@ export function NotificationInboxView({
           </div>
           {prompt ? (
             <BannerAlert variant="default" ><BannerAlertMedia><BellIcon /></BannerAlertMedia><BannerAlertTitle>{prompt}</BannerAlertTitle><BannerAlertActions>{<ButtonGroup>
-                  <Button variant="secondary" size="xs" onClick={onTurnOn}>
+                  <Button variant="secondary" onClick={onTurnOn}>
                     {t('inbox.turnOn')}
                   </Button>
                   <Hint label={t('inbox.dismiss')} side="top">
-                    <Button variant="secondary" size="icon-sm" aria-label={t('inbox.dismiss')} onClick={onDismissPrompt}>
+                    <Button variant="secondary" size="icon" aria-label={t('inbox.dismiss')} onClick={onDismissPrompt}>
                       <XIcon className="size-3.5 shrink-0" />
                     </Button>
                   </Hint>
@@ -190,7 +190,7 @@ export function NotificationInboxView({
               size="sm"
               title={t('inbox.loadError')}
               action={
-                <Button variant="outline" size="sm" onClick={onRetry}>
+                <Button variant="outline" onClick={onRetry}>
                   {t('inbox.retry')}
                 </Button>
               }
@@ -216,11 +216,11 @@ export function NotificationInboxView({
           <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-muted-foreground text-sm text-pretty">{t('inbox.emailOptIn')}</p>
             {'href' in settings ? (
-              <Button asChild variant="outline" size="sm" className="gap-1.5 self-start sm:self-auto">
+              <Button asChild variant="outline" className="gap-1.5 self-start sm:self-auto">
                 <UiLink href={settings.href}>{settingsLabel}</UiLink>
               </Button>
             ) : (
-              <Button variant="outline" size="sm" className="gap-1.5 self-start sm:self-auto" onClick={settings.onOpen}>
+              <Button variant="outline" className="gap-1.5 self-start sm:self-auto" onClick={settings.onOpen}>
                 {settingsLabel}
               </Button>
             )}

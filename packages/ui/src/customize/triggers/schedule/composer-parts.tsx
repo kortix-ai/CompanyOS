@@ -27,8 +27,7 @@ export function FoldTrigger({ children }: { children: React.ReactNode }) {
     <DisclosureTrigger>
       <Button
         variant="ghost"
-        size="sm"
-        className="text-muted-foreground -mx-2 w-[calc(100%+1rem)] justify-between px-2"
+        className="text-muted-foreground -mx-2 w-[calc(100%+1rem)] justify-between px-2 has-[>svg]:px-2"
       >
         {children}
         <CaretDownIcon className="size-3.5 shrink-0 transition-transform group-data-[state=open]:rotate-180" />

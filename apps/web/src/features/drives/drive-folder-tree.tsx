@@ -160,7 +160,7 @@ function TreeChildren({ parent, ...tree }: TreeProps & { parent: string }) {
   if (list.isError || held.error) {
     return (
       <li>
-        <ErrorState size="sm" title={t('loadError')} action={<Button variant="outline" size="sm" onClick={() => { void list.refetch(); if (held.error) void held.retry(); }}>{t('retry')}</Button>} />
+        <ErrorState size="sm" title={t('loadError')} action={<Button variant="outline" onClick={() => { void list.refetch(); if (held.error) void held.retry(); }}>{t('retry')}</Button>} />
       </li>
     );
   }

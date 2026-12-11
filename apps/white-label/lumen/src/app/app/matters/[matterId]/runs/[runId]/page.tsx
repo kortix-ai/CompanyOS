@@ -219,12 +219,12 @@ export default function RunPage() {
         {isActive(run.status) && <Reconnecting />}
         <span data-testid="run-status" data-status={run.status}><RunStatusBadge status={run.status} /></span>
         {isActive(run.status) && (
-          <Button size="sm" variant="outline" onClick={() => cancel({ runId }).catch((e) => errorToast('Could not cancel', { description: errorText(e) }))}>
+          <Button variant="outline" onClick={() => cancel({ runId }).catch((e) => errorToast('Could not cancel', { description: errorText(e) }))}>
             <StopIcon className="size-4" /> Cancel
           </Button>
         )}
         {(run.status === 'partial' || run.status === 'failed') && (
-          <Button size="sm" variant="outline" onClick={() => retry({ runId }).catch((e) => errorToast('Could not retry', { description: errorText(e) }))}>
+          <Button variant="outline" onClick={() => retry({ runId }).catch((e) => errorToast('Could not retry', { description: errorText(e) }))}>
             <ArrowClockwiseIcon className="size-4" /> Retry failed
           </Button>
         )}

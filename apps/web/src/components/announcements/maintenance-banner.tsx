@@ -201,8 +201,7 @@ export function MaintenanceBanner({ config }: MaintenanceBannerProps) {
           )}
           {config.statusUrl && (
             <Button
-              variant="transparent"
-              size="sm"
+              variant="ghost"
               onClick={handleStatusClick}
               className="text-muted-foreground hover:text-foreground mt-2 h-auto gap-1 p-0 text-xs"
             >

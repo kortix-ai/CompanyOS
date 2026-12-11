@@ -82,9 +82,8 @@ function BranchPicker() {
     >
       <PopoverTrigger asChild>
         <Button
-          variant="outline-ghost"
+          variant="outline"
           type="button"
-          size="sm"
           className="max-w-48 min-w-30 shrink-0 justify-between"
           title={tHardcodedUi.raw(
             'featuresProjectFilesComponentsVersionSelector.line88JsxAttrTitleSwitchVersion',

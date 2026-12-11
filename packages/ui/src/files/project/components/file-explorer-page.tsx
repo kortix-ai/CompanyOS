@@ -229,7 +229,7 @@ export function FileExplorerPage({ embedded = false, headerStart }: { embedded?:
                   : tHardcodedUi.raw('i18nComplete.text27c2ccd962c2')
               }
               action={
-                <Button variant="outline" size="sm" onClick={() => refetchFiles()}>
+                <Button variant="outline" onClick={() => refetchFiles()}>
                   {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
                 </Button>
               }

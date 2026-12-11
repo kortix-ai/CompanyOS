@@ -66,7 +66,7 @@ function PlaceRow({ place }: { place: MapPlace }) {
         <span className="text-foreground text-sm font-medium text-balance">{place.label}</span>
         {place.description ? <span className="text-muted-foreground text-sm text-pretty">{place.description}</span> : null}
       </div>
-      <Button size="sm" className="shrink-0" asChild>
+      <Button className="shrink-0" asChild>
         <a href={directionsLink(place.lat, place.lng)} target="_blank" rel="noopener noreferrer">
           {t('directions')}
         </a>

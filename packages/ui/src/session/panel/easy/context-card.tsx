@@ -166,7 +166,7 @@ export function ContextCard({
       isEmpty={groups.length === 0 && !usage}
       emptyText={tI18nComplete.raw('textc63adab9bd56')}
       emptyActions={
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={onAddContext}>
+        <Button variant="outline" className="gap-1.5" onClick={onAddContext}>
           <Plus className="size-3.5" />
           {tI18nComplete.raw('text0f01d14cacf0')}
         </Button>

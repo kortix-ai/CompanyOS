@@ -72,7 +72,6 @@ export function PanelHeaderSwitcher({
       <div className="flex items-center gap-1">
         <Button
           variant="ghost"
-          size="sm"
           onClick={onToggleMode}
           className="text-muted-foreground hover:text-foreground hit-area-2 h-7 cursor-pointer text-xs"
         >
@@ -108,7 +107,7 @@ function PanelToggleHint({
     >
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         onClick={onTogglePanel}
         aria-label={
           isSidePanelOpen

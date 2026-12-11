@@ -120,7 +120,7 @@ export function SpaceDetailPage({ projectId, groupId, ...renderers }: { projectI
           size="sm"
           title={t('loadFailed')}
           action={
-            <Button variant="outline" size="sm" onClick={() => void groups.refetch()}>
+            <Button variant="outline" onClick={() => void groups.refetch()}>
               {t('tryAgain')}
             </Button>
           }
@@ -139,7 +139,7 @@ export function SpaceDetailPage({ projectId, groupId, ...renderers }: { projectI
           description={t('notFoundDescription')}
           action={
             all ? (
-              <Button variant="outline" size="sm" asChild>
+              <Button variant="outline" asChild>
                 <Link href={all}>{t('allSpaces')}</Link>
               </Button>
             ) : undefined
@@ -252,7 +252,7 @@ function SpaceView({ projectId, space, renderFolder, renderFile }: { projectId: 
             <Hint label={t('settings.open')}>
               <Button
                 variant="secondary"
-                size="icon-sm"
+                size="icon"
                 className="shrink-0"
                 aria-label={t('settings.open')}
                 onClick={() => setSettingsPane('general')}
@@ -337,7 +337,7 @@ export function SpaceSettingsMenu({
         <Hint label={t('options')}>
           <DropdownMenuTrigger asChild>
             {trigger ?? (
-              <Button variant="secondary" size="icon-sm" className="shrink-0" aria-label={t('options')}>
+              <Button variant="secondary" size="icon" className="shrink-0" aria-label={t('options')}>
                 <GearSixIcon className="size-4" />
               </Button>
             )}
@@ -397,7 +397,7 @@ function AudienceShare({ space, onShare }: { space: ProjectSessionGroup; onShare
     <div className="flex items-center gap-2">
       <SessionParticipantStack participants={participants} label={label} />
       {onShare ? (
-        <Button size="sm" variant="secondary" className="gap-1.5" onClick={onShare}>
+        <Button variant="secondary" className="gap-1.5" onClick={onShare}>
           <ShareNetworkIcon className="size-4 shrink-0" />
           {t('share')}
         </Button>
@@ -500,7 +500,7 @@ function AboutBlock({ title, action, children }: { title: string; action?: React
 
 function AboutAction({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
-    <Button variant="transparent" size="sm" className="text-muted-foreground hover:text-foreground h-6 px-0 text-xs" onClick={onClick}>
+    <Button variant="ghost" className="text-muted-foreground hover:text-foreground h-6 px-0 text-xs" onClick={onClick}>
       {children}
     </Button>
   );
@@ -676,7 +676,7 @@ function SpaceHistory({ projectId, space }: { projectId: string; space: ProjectS
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={tFilter('filters')}
                   className="text-muted-foreground hover:text-foreground relative shrink-0"
                 >
@@ -704,7 +704,7 @@ function SpaceHistory({ projectId, space }: { projectId: string; space: ProjectS
           size="sm"
           title={t('sessionsLoadFailed')}
           action={
-            <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+            <Button variant="outline" onClick={() => void query.refetch()}>
               {t('tryAgain')}
             </Button>
           }
@@ -735,7 +735,6 @@ function SpaceHistory({ projectId, space }: { projectId: string; space: ProjectS
           {query.hasNextPage ? (
             <Button
               variant="outline"
-              size="sm"
               aria-busy={query.isFetchingNextPage || undefined}
               disabled={query.isFetchingNextPage}
               onClick={() => void query.fetchNextPage()}

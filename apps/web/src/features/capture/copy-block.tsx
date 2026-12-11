@@ -20,7 +20,7 @@ export function CopyBlock({ text, copyLabel }: { text: string; copyLabel: string
         size="icon"
         onClick={() => copy(text)}
         aria-label={copyLabel}
-        className="m-1 size-7 shrink-0"
+        className="m-1 shrink-0"
       >
         {copied ? (
           <CheckIcon className="text-kortix-green size-3.5" />

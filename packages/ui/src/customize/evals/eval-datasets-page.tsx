@@ -136,7 +136,6 @@ export function EvalDatasetsPage({ projectId }: { projectId: string }) {
           title={t('loadError')}
           action={
             <Button
-              size="sm"
               variant="outline"
               onClick={() => void Promise.all([suites.refetch(), datasets.refetch()])}
             >
@@ -176,7 +175,7 @@ export function EvalDatasetsPage({ projectId }: { projectId: string }) {
               title={needle ? t('noDatasetMatch') : t('noDatasets')}
               action={
                 needle ? (
-                  <Button size="sm" variant="outline" onClick={() => setSearch('')}>
+                  <Button variant="outline" onClick={() => setSearch('')}>
                     {t('clearSearch')}
                   </Button>
                 ) : undefined

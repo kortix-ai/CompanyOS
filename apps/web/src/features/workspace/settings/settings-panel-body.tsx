@@ -455,7 +455,7 @@ export function SettingsPanelShell({
     <ModalClose asChild>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         className="kx-settings-mobile-close text-muted-foreground hit-area-2 shrink-0"
         aria-label={chrome.close}
       >
@@ -512,7 +512,6 @@ export function SettingsPanelShell({
               >
                 <Button
                   variant="ghost"
-                  size="xs"
                   className={backPillClass()}
                   onClick={() => setMobilePane(false)}
                 >

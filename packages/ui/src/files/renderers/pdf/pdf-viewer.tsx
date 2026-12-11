@@ -561,7 +561,7 @@ function PDFViewerFileActionsMenu({
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             className="transition-transform active:scale-[0.96]"
             aria-label={tI18nComplete.raw('text55a733d57ce1')}
           >
@@ -627,7 +627,7 @@ function PDFViewerPageNumberControl({
           aria-label={tI18nComplete.raw('text05fa2e3b0a10')}
           inputMode="numeric"
           pattern="[0-9]*"
-          size="sm"
+          size="md"
           value={draftPage}
           className="mx-1 w-14 min-w-14 rounded-md [&_[data-slot=input]]:text-center"
           onBlur={() => setIsEditing(false)}
@@ -647,7 +647,6 @@ function PDFViewerPageNumberControl({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           className="font-normal"
           aria-label={tI18nComplete('text8b5b847c92d6', { value0: displayPage })}
           disabled={controlsDisabled || !numPages}
@@ -840,7 +839,7 @@ function PDFViewerSearchControl({
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             className="transition-transform active:scale-[0.96]"
             aria-label={tI18nComplete.raw('text38d268a10995')}
             disabled={controlsDisabled}
@@ -885,7 +884,7 @@ function PDFViewerSearchControl({
               <Button
                 type="button"
                 variant="outline"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 aria-label={tI18nComplete.raw('text965bc32426d7')}
                 disabled={isSearching || state.total === 0}
@@ -896,7 +895,7 @@ function PDFViewerSearchControl({
               <Button
                 type="button"
                 variant="outline"
-                size="icon-sm"
+                size="icon"
                 className="transition-transform active:scale-[0.96]"
                 aria-label={tI18nComplete.raw('textbf56a193cb9f')}
                 disabled={isSearching || state.total === 0}
@@ -907,7 +906,7 @@ function PDFViewerSearchControl({
             </div>
           </div>
           <div className="flex justify-end">
-            <Button type="button" variant="outline" size="sm" onClick={clearSearch}>
+            <Button type="button" variant="outline" onClick={clearSearch}>
               {tI18nComplete.raw('text83b12c2216ef')}
             </Button>
           </div>
@@ -2209,7 +2208,7 @@ function PDFViewerInner({
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-sm"
+                  size="icon"
                   className="transition-transform active:scale-[0.96]"
                   aria-label={tI18nComplete.raw('text3bba69274a7d')}
                   disabled={controlsDisabled}
@@ -2235,7 +2234,7 @@ function PDFViewerInner({
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon-sm"
+                        size="icon"
                         className="transition-transform active:scale-[0.96]"
                         aria-label={tI18nComplete.raw('text10fdf5583470')}
                         disabled={controlsDisabled}
@@ -2248,7 +2247,7 @@ function PDFViewerInner({
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon-sm"
+                        size="icon"
                         className="transition-transform active:scale-[0.96]"
                         aria-label={tI18nComplete.raw('textfb594c58c73d')}
                         disabled={controlsDisabled}
@@ -2266,7 +2265,7 @@ function PDFViewerInner({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     className="transition-transform active:scale-[0.96]"
                     aria-label={tI18nComplete.raw('textbc7b631a689b')}
                     disabled={controlsDisabled || currentZoomLevel <= ZOOM_OPTIONS[0]}
@@ -2287,7 +2286,7 @@ function PDFViewerInner({
                   disabled={controlsDisabled}
                   modal={false}
                 >
-                  <SelectTrigger size="sm" className="w-[84px] min-w-[84px] tabular-nums">
+                  <SelectTrigger size="md" className="w-[84px] min-w-[84px] tabular-nums">
                     <SelectValue placeholder={tI18nComplete.raw('text509c517ede79')}>
                       {Math.round(currentZoomLevel * 100)}%
                     </SelectValue>
@@ -2304,7 +2303,7 @@ function PDFViewerInner({
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     className="transition-transform active:scale-[0.96]"
                     aria-label={tI18nComplete.raw('text0e47f09a748f')}
                     disabled={

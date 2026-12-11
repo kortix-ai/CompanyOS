@@ -92,7 +92,7 @@ export function DocViewControls({
     <div className="bg-background rounded-md">
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button size="xs" variant="secondary" aria-label={t('zoomLabel')} className="tabular-nums">
+          <Button variant="secondary" aria-label={t('zoomLabel')} className="tabular-nums">
             {percent(zoom === 'fit' ? fitScale : zoom)}
             <CaretDownIcon aria-hidden className="text-muted-foreground" />
           </Button>
@@ -168,7 +168,6 @@ export function DocTabMenu({
       <Hint label={t('tabs')} side="bottom">
         <PopoverTrigger asChild>
           <Button
-            size="xs"
             variant="ghost"
             aria-label={t('tabs')}
             data-many={many || undefined}
@@ -231,7 +230,7 @@ export function DocTabMenu({
                   {editable ? (
                     <Hint label={t('renameTab')} side="right">
                       <Button
-                        size="icon-xs"
+                        size="icon"
                         variant="ghost"
                         aria-label={t('renameTabNamed', { name: tab.name })}
                         className="opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
@@ -244,7 +243,7 @@ export function DocTabMenu({
                   {editable && many ? (
                     <Hint label={t('removeTab')} side="right">
                       <Button
-                        size="icon-xs"
+                        size="icon"
                         variant="ghost"
                         aria-label={t('removeTabNamed', { name: tab.name })}
                         className="opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
@@ -439,7 +438,7 @@ export function ToolButton({
   return (
     <Hint label={label} side="top">
       <Button
-        size="icon-sm"
+        size="icon"
         variant="ghost"
         aria-label={label}
         aria-pressed={active}
@@ -524,7 +523,7 @@ export function DocFindBar({
         </span>
         <Hint label={t('matchCase')} side="bottom">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={t('matchCase')}
             aria-pressed={find.matchCase}
@@ -535,17 +534,17 @@ export function DocFindBar({
           </Button>
         </Hint>
         <Hint label={t('previousMatch')} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={t('previousMatch')} disabled={!has} onClick={() => stepFind(editor, -1)}>
+          <Button size="icon" variant="ghost" aria-label={t('previousMatch')} disabled={!has} onClick={() => stepFind(editor, -1)}>
             <ArrowUpIcon aria-hidden />
           </Button>
         </Hint>
         <Hint label={t('nextMatch')} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={t('nextMatch')} disabled={!has} onClick={() => stepFind(editor, 1)}>
+          <Button size="icon" variant="ghost" aria-label={t('nextMatch')} disabled={!has} onClick={() => stepFind(editor, 1)}>
             <ArrowDownIcon aria-hidden />
           </Button>
         </Hint>
         <Hint label={t('closeFind')} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={t('closeFind')} onClick={onClose}>
+          <Button size="icon" variant="ghost" aria-label={t('closeFind')} onClick={onClose}>
             <XIcon aria-hidden />
           </Button>
         </Hint>
@@ -565,10 +564,10 @@ export function DocFindBar({
             }}
             className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
           />
-          <Button size="xs" variant="ghost" disabled={!has} onClick={() => replaceCurrent(editor, replacement)}>
+          <Button variant="ghost" disabled={!has} onClick={() => replaceCurrent(editor, replacement)}>
             {t('replace')}
           </Button>
-          <Button size="xs" variant="ghost" disabled={!has} onClick={() => replaceAll(editor, replacement)}>
+          <Button variant="ghost" disabled={!has} onClick={() => replaceAll(editor, replacement)}>
             {t('replaceAll')}
           </Button>
         </div>

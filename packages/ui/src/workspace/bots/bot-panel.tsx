@@ -94,13 +94,13 @@ export function BotPanel({
         </div>
         {tools.map((tool) => (
           <Hint key={tool.key} label={tool.label} side="bottom">
-            <Button variant="ghost" size="icon-sm" aria-label={tool.label} onClick={tool.open}>
+            <Button variant="ghost" size="icon" aria-label={tool.label} onClick={tool.open}>
               {tool.icon}
             </Button>
           </Hint>
         ))}
         <Hint label={t('close')} side="bottom">
-          <Button variant="ghost" size="icon-sm" aria-label={t('close')} onClick={onClose}>
+          <Button variant="ghost" size="icon" aria-label={t('close')} onClick={onClose}>
             <Close />
           </Button>
         </Hint>
@@ -178,7 +178,7 @@ function BotFiles({ projectId, bot, path }: { projectId: string; bot: Bot; path:
         className="py-16"
         title={t('loadFailed')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void (drive.isError ? drive.refetch() : folder.refetch())}>
+          <Button variant="outline" onClick={() => void (drive.isError ? drive.refetch() : folder.refetch())}>
             {tPage('tryAgain')}
           </Button>
         }
@@ -202,7 +202,7 @@ function BotFiles({ projectId, bot, path }: { projectId: string; bot: Bot; path:
       )}
       {openHref ? (
         <div className="px-2.5">
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="outline">
             <Link href={openHref}>
               {entries.length > FILES_MAX ? t('openAll', { count: entries.length }) : t('open')}
             </Link>

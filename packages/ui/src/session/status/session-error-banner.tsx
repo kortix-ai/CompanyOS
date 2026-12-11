@@ -174,7 +174,7 @@ function UsageLimitCard({ errorText, className }: { errorText: string; className
         <ItemTitle className="w-full text-pretty wrap-anywhere">{errorText}</ItemTitle>
       </ItemContent>
       <ItemActions className={ROW_ACTIONS}>
-        <Button asChild size="sm" className="active:scale-[0.96]">
+        <Button asChild className="active:scale-[0.96]">
           <HubLink to={billingTo}>
             <LightningIcon className="size-3.5 shrink-0" />
             {tI18nComplete.raw('text39b7ec1e8402')}
@@ -227,13 +227,13 @@ function InsufficientCreditsCard({
       </ItemContent>
       {mayManageBilling ? (
         <ItemActions className={ROW_ACTIONS}>
-          <Button asChild size="sm" className="active:scale-[0.96]">
+          <Button asChild className="active:scale-[0.96]">
             <HubLink to={billingTo}>
               <LightningIcon className="size-3.5 shrink-0" />
               {tHardcodedUi.raw('componentsSessionSessionErrorBanner.line74JsxTextEnableAutoTopUp')}
             </HubLink>
           </Button>
-          <Button asChild variant="outline" size="sm" className="active:scale-[0.96]">
+          <Button asChild variant="outline" className="active:scale-[0.96]">
             <HubLink to={billingTo}>
               {tHardcodedUi.raw('componentsSessionSessionErrorBanner.line82JsxTextBuyCredits')}
             </HubLink>

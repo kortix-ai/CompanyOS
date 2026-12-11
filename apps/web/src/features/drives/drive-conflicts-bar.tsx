@@ -36,7 +36,7 @@ function RowAction({
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           className="text-muted-foreground"
           aria-label={label}
           disabled={disabled}
@@ -81,7 +81,7 @@ export function DriveConflictsBar({
   return (
     <div className="absolute right-3 bottom-3 z-20">
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger variant="outline" size="sm" className="text-xs">
+        <PopoverTrigger variant="outline" size="md" className="text-xs">
           <span aria-hidden className="bg-kortix-orange size-1.5 shrink-0 rounded-full" />
           <span className="font-medium tabular-nums">{t('conflictCount', { count: list.length })}</span>
         </PopoverTrigger>

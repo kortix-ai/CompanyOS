@@ -226,7 +226,7 @@ const TABLE_HEAD = 'text-muted-foreground truncate text-xs font-medium';
 /** Why a role cannot be edited here. A sentence, not a label: a hover card. */
 function RoleHint({ children, hint }: { children: ReactNode; hint: string }) {
   return (
-    <HoverCard openDelay={200} closeDelay={100}>
+    <HoverCard>
       <HoverCardTrigger asChild>
         <span className="flex min-w-0">{children}</span>
       </HoverCardTrigger>
@@ -492,7 +492,7 @@ function ProjectPicker({
           title={tI18nComplete.raw('text99528001baf3')}
           description={(projectsQuery.error as Error)?.message}
           action={
-            <Button variant="outline" size="sm" onClick={() => projectsQuery.refetch()}>
+            <Button variant="outline" onClick={() => projectsQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -537,7 +537,6 @@ function ProjectPicker({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={() => setVisibleCount((count) => count + PROJECT_LIST_PAGE_SIZE)}
               >
                 {tI18nComplete.raw('textf5c9bd131486')}
@@ -1007,7 +1006,7 @@ export function ProjectAccessPanel({
   const hasAnyAccess = members.length - withoutAccess.length + groups.length > 0;
 
   const grantButton = canManageMembers ? (
-    <Button type="button" size="sm" onClick={openGrant} className="gap-1.5">
+    <Button type="button" variant="secondary" onClick={openGrant} className="gap-1.5">
       <PlusIcon className="size-3.5" />
       {tI18nComplete.raw('text8693768c7e08')}
     </Button>
@@ -1055,7 +1054,7 @@ export function ProjectAccessPanel({
             )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button asChild type="button" variant="ghost" size="sm">
+            <Button asChild type="button" variant="ghost">
               <Link href={`/workspaces/${projectId}`}>{tI18nComplete.raw('text5e5eba7f41ab')}</Link>
             </Button>
             {grantButton}
@@ -1079,7 +1078,7 @@ export function ProjectAccessPanel({
           title={tI18nComplete.raw('textff42d4eadd12')}
           description={(accessQuery.error as Error)?.message}
           action={
-            <Button variant="outline" size="sm" onClick={() => accessQuery.refetch()}>
+            <Button variant="outline" onClick={() => accessQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -1163,8 +1162,6 @@ export function ProjectAccessPanel({
                           <span className="flex items-center gap-1.5">
                             <Button
                               type="button"
-                              size="xs"
-                              variant="success"
                               disabled={busy}
                               onClick={() => approveRequestMutation.mutate(request.request_id)}
                               className="gap-1"
@@ -1174,8 +1171,7 @@ export function ProjectAccessPanel({
                             </Button>
                             <Button
                               type="button"
-                              size="xs"
-                              variant="error"
+                              variant="destructive"
                               disabled={busy}
                               onClick={() => rejectRequestMutation.mutate(request.request_id)}
                               className="gap-1"

@@ -69,7 +69,7 @@ export function GoogleSheetImportDialog({
             </Field>
           </ModalBody>
           <ModalFooter>
-            <Button type="button" variant="outline-ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {t('cancel')}
             </Button>
             <Button type="submit" disabled={!valid}>

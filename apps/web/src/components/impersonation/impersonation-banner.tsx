@@ -108,7 +108,6 @@ export function ImpersonationBanner() {
         </span>
         <Button
           variant="outline"
-          size="sm"
           onClick={exit}
           disabled={stop.isPending}
           className="shrink-0"

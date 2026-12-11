@@ -208,7 +208,7 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
               size="sm"
               title={t('jobNotFound')}
               action={
-                <Button asChild size="sm" variant="outline">
+                <Button asChild variant="outline">
                   <Link href={evalJobsHref(projectId)}>{t('jobsTitle')}</Link>
                 </Button>
               }
@@ -218,7 +218,7 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
               size="sm"
               title={t('loadError')}
               action={
-                <Button size="sm" variant="outline" onClick={() => query.refetch()}>
+                <Button variant="outline" onClick={() => query.refetch()}>
                   {t('retry')}
                 </Button>
               }
@@ -245,7 +245,6 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
                 <div className="flex flex-wrap items-center gap-2">
                   {isOpenJob(job) ? (
                     <Button
-                      size="sm"
                       variant="outline"
                       className="gap-1.5"
                       disabled={actions.cancel.isPending}
@@ -263,7 +262,7 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
                   ) : (
                     <>
                       {previous ? (
-                        <Button asChild size="sm" variant="outline" className="gap-1.5">
+                        <Button asChild variant="outline" className="gap-1.5">
                           <Link
                             href={evalCompareHref(projectId, [previous.job_id, job.job_id])}
                             data-testid="evals-compare-previous"
@@ -275,7 +274,6 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
                       ) : null}
                       {hasFailed ? (
                         <Button
-                          size="sm"
                           variant="outline"
                           className="gap-1.5"
                           disabled={actions.rerun.isPending}
@@ -287,7 +285,6 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
                         </Button>
                       ) : null}
                       <Button
-                        size="sm"
                         variant={hasFailed || previous ? 'ghost' : 'outline'}
                         disabled={actions.rerun.isPending}
                         onClick={() => rerun('all')}
@@ -297,7 +294,7 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
                       </Button>
                       <Hint label={t('delete')}>
                         <Button
-                          size="icon-sm"
+                          size="icon"
                           variant="ghost"
                           aria-label={t('delete')}
                           onClick={() => setDeleting(true)}
@@ -557,7 +554,7 @@ function Failures({ trials, onShow }: { trials: WorkspaceEvalTrial[]; onShow: ()
         title={t('failures')}
         info={t('failuresInfo')}
         action={
-          <Button size="xs" variant="ghost" onClick={onShow}>
+          <Button variant="ghost" onClick={onShow}>
             {t('reviewErrors', { count: errored.length })}
           </Button>
         }
@@ -1049,7 +1046,6 @@ function TrialPanel({
                 <div className="flex flex-wrap gap-2 pt-1">
                   {ended ? (
                     <Button
-                      size="sm"
                       variant="outline"
                       className="gap-1.5"
                       disabled={actions.retryTrial.isPending}
@@ -1070,7 +1066,6 @@ function TrialPanel({
                     </Button>
                   ) : (
                     <Button
-                      size="sm"
                       variant="outline"
                       className="gap-1.5"
                       disabled={actions.cancelTrial.isPending}
@@ -1090,12 +1085,12 @@ function TrialPanel({
                     </Button>
                   )}
                   {trial.session_id ? (
-                    <Button asChild size="sm" variant="outline">
+                    <Button asChild variant="outline">
                       <Link href={`/workspaces/${projectId}/sessions/${trial.session_id}`}>{t('openSession')}</Link>
                     </Button>
                   ) : null}
                   {trial.task_id ? (
-                    <Button asChild size="sm" variant="ghost">
+                    <Button asChild variant="ghost">
                       <Link href={evalTaskHref(projectId, trial.task_id)}>{t('openTask')}</Link>
                     </Button>
                   ) : null}
@@ -1140,7 +1135,6 @@ function TrialPanel({
                           key={f.path}
                           role="tab"
                           aria-selected={f.path === path}
-                          size="xs"
                           variant={f.path === path ? 'secondary' : 'ghost'}
                           className="font-mono"
                           onClick={() => setPicked(f.path)}

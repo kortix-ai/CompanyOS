@@ -137,7 +137,7 @@ export default function AdminAnalyticsPage() {
             error instanceof Error ? error.message : tI18nComplete.raw('text59845e809cc9')
           }
           action={
-            <Button variant="outline" size="sm" onClick={refresh}>
+            <Button variant="outline" onClick={refresh}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }

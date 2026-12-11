@@ -1438,7 +1438,7 @@ export function DriveExplorer({
                         : tHardcodedUi.raw('i18nComplete.text27c2ccd962c2')
                     }
                     action={
-                      <Button variant="outline" size="sm" onClick={() => refetchFiles()}>
+                      <Button variant="outline" onClick={() => refetchFiles()}>
                         {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
                       </Button>
                     }
@@ -1471,7 +1471,7 @@ export function DriveExplorer({
                   // the toolbar menu.
                   action={
                     canWrite ? (
-                      <Button variant="outline" size="sm" className="gap-1.5" onClick={handleUpload}>
+                      <Button variant="outline" className="gap-1.5" onClick={handleUpload}>
                         <Upload className="size-3.5 shrink-0" />
                         {tHardcodedUi.raw('i18nComplete.text4118deee6e13')}
                       </Button>
@@ -1481,7 +1481,6 @@ export function DriveExplorer({
                     canWrite ? (
                       <Button
                         variant="outline"
-                        size="sm"
                         className="gap-1.5"
                         onClick={() => setCreateKind('folder')}
                       >

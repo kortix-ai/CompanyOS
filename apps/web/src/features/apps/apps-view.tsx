@@ -314,7 +314,7 @@ export function AppsView({
             title={tI18nComplete.raw('text17168ad2af4a')}
             description={apps.error?.message}
             action={
-              <Button size="sm" variant="outline" onClick={() => void apps.refetch()}>
+              <Button variant="outline" onClick={() => void apps.refetch()}>
                 {tI18nComplete.raw('text942087cc2d41')}
               </Button>
             }

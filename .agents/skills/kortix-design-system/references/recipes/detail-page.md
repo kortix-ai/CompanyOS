@@ -17,8 +17,8 @@ Example domain: one scheduled trigger.
       </>
     }
   >
-    <Button size="sm" variant="secondary">Pause</Button>
-    <Button size="sm"><PlayIcon />Run now</Button>
+    <Button variant="secondary">Pause</Button>
+    <Button><PlayIcon />Run now</Button>
   </ProjectPageHeader>
   <Tabs defaultValue="runs" className="flex min-h-0 flex-1">
     <main className="flex min-w-0 flex-1 flex-col">

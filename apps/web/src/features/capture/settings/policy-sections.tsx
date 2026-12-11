@@ -114,7 +114,7 @@ function SelectRow<T extends number | string>({
           onChange(options.find((option) => String(option.value) === next)?.value ?? null)
         }
       >
-        <SelectTrigger size="sm" aria-labelledby={id} className="w-56 shrink-0">
+        <SelectTrigger size="md" aria-labelledby={id} className="w-56 shrink-0">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

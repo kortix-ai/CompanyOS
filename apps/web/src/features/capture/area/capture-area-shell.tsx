@@ -78,7 +78,7 @@ export function CaptureAreaShell({
           size="sm"
           title={t('loadFailed')}
           action={
-            <Button variant="outline" size="sm" onClick={() => area.workspace.refetch()}>
+            <Button variant="outline" onClick={() => area.workspace.refetch()}>
               {t('tryAgain')}
             </Button>
           }
@@ -123,7 +123,6 @@ function CaptureOff({
       />
       {canManage ? (
         <Button
-          size="sm"
           disabled={setEnabled.isPending}
           onClick={() => setEnabled.mutate(true, { onError: () => errorToast(t('off.failed')) })}
         >
@@ -217,7 +216,7 @@ function ProfileMenu({ accountId }: { accountId: string }) {
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             className="rounded-full"
             aria-label={t('signedInAs', { email })}
           >
@@ -265,7 +264,6 @@ function AccountSwitcher({ accountId }: { accountId: string }) {
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
-          size="sm"
           className="max-w-56 gap-1.5"
           aria-label={t('switchOrg')}
         >

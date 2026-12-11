@@ -118,7 +118,7 @@ export function TriggerTestDialog({
               <span className="text-foreground text-xs font-medium">
                 {t.raw('text324b134f57c7')}
               </span>
-              <Button variant="ghost" size="xs" disabled={!parsed.ok || busy} onClick={runPreview}>
+              <Button variant="ghost" disabled={!parsed.ok || busy} onClick={runPreview}>
                 {dryRun.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
                 {t.raw('text4309aba52556')}
               </Button>
@@ -165,10 +165,10 @@ export function TriggerTestDialog({
         <ModalFooter className="items-center sm:justify-between">
           <span className="text-muted-foreground text-xs">{t.raw('text15e8856d4d77')}</span>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>
               {t.raw('text19766ed6ccb2')}
             </Button>
-            <Button size="sm" disabled={!parsed.ok || busy} onClick={runFire}>
+            <Button disabled={!parsed.ok || busy} onClick={runFire}>
               {fire.isPending ? (
                 <Loading className="size-3.5 shrink-0" />
               ) : (

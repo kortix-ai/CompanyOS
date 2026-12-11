@@ -79,7 +79,7 @@ function BalanceRow({ accountId }: { accountId?: string }) {
         )}
       </div>
       {accountId ? (
-        <Button asChild variant="ghost" size="sm">
+        <Button asChild variant="ghost">
           <HubLink to={hubTarget(accountId, { tab: 'billing' })}>
             {tI18nComplete.raw('text7ea27c63aff1')}
           </HubLink>

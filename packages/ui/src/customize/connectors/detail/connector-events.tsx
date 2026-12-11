@@ -82,7 +82,6 @@ export function ConnectorEvents({
             {controls.canCreate ? (
               <Button
                 variant="outline"
-                size="sm"
                 className="shrink-0 gap-1.5"
                 aria-label={t('createTriggerFor', { event: event.title })}
                 onClick={() => setCreating(event.type)}

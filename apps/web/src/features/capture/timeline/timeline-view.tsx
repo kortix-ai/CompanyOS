@@ -154,7 +154,7 @@ export function DeviceTimelineView({
             size="sm"
             title={t('notFound', { name: area.accountName })}
             action={
-              <Button asChild variant="outline" size="sm">
+              <Button asChild variant="outline">
                 <Link href={captureHref(accountId, 'devices')}>{t('backToDevices')}</Link>
               </Button>
             }
@@ -678,7 +678,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
               <Hint label={t('previousDay')}>
                 <Button
                   variant="outline"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={t('previousDay')}
                   onClick={() => dayJump(-1)}
                 >
@@ -689,7 +689,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
               <Hint label={t('nextDay')}>
                 <Button
                   variant="outline"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={t('nextDay')}
                   onClick={() => dayJump(1)}
                 >
@@ -710,7 +710,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
                   setPick(value === 'active' || value === 'all' ? value : Number(value))
                 }
               >
-                <SelectTrigger size="sm" aria-label={t('display.picker')} className="w-44">
+                <SelectTrigger size="md" aria-label={t('display.picker')} className="w-44">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -727,7 +727,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
             {/* What the stage and the track show; each layer turns on and off on its own. */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="gap-1.5" aria-label={t('layers')}>
+                <Button variant="outline" className="gap-1.5" aria-label={t('layers')}>
                   <EyeIcon className="size-3.5 shrink-0" />
                   {CAPTURE_LAYERS.every((layer) => layers[layer])
                     ? t('layersAll')
@@ -754,7 +754,6 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
             <Hint label={t('liveHint')}>
               <Button
                 variant={live ? 'secondary' : 'outline'}
-                size="sm"
                 className="gap-1.5"
                 aria-pressed={live}
                 disabled={!bounds}
@@ -864,7 +863,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
               <Hint label={t('previousRun', { shortcut: `${MOD_KEY()}←` })}>
                 <Button
                   variant="outline"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={t('previousRun', { shortcut: `${MOD_KEY()}←` })}
                   disabled={!bounds}
                   onClick={() => runJump(-1)}
@@ -874,7 +873,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
               </Hint>
               <Hint label={playing ? t('pause') : t('play')}>
                 <Button
-                  size="icon-sm"
+                  size="icon"
                   aria-label={playing ? t('pause') : t('play')}
                   disabled={!bounds}
                   onClick={() => {
@@ -892,7 +891,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
               <Hint label={t('nextRun', { shortcut: `${MOD_KEY()}→` })}>
                 <Button
                   variant="outline"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={t('nextRun', { shortcut: `${MOD_KEY()}→` })}
                   disabled={!bounds}
                   onClick={() => runJump(1)}
@@ -908,7 +907,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
                 value={String(speed)}
                 onValueChange={(value) => setSpeed(Number(value) as (typeof SPEEDS)[number])}
               >
-                <SelectTrigger size="sm" aria-label={t('speed')} className="w-20">
+                <SelectTrigger size="md" aria-label={t('speed')} className="w-20">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -922,7 +921,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
               <Hint label={t('zoomOut')}>
                 <Button
                   variant="outline"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={t('zoomOut')}
                   onClick={() => scrubber.zoomTween(1.6)}
                 >
@@ -932,7 +931,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
               <Hint label={t('zoomIn')}>
                 <Button
                   variant="outline"
-                  size="icon-sm"
+                  size="icon"
                   aria-label={t('zoomIn')}
                   onClick={() => scrubber.zoomTween(1 / 1.6)}
                 >

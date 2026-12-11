@@ -69,7 +69,7 @@ export function ImportProjectsDialog() {
   return (
     <Modal open={open} onOpenChange={setOpen}>
       <ModalTrigger asChild>
-        <Button variant="ghost" size="sm" className="gap-1.5">
+        <Button variant="ghost" className="gap-1.5">
           <DownloadSimpleIcon className="size-4 shrink-0" /> Import
         </Button>
       </ModalTrigger>
@@ -110,7 +110,6 @@ export function ImportProjectsDialog() {
                     <span className="shrink-0 text-xs text-muted-foreground">Already yours</span>
                   ) : (
                     <Button
-                      size="sm"
                       variant="secondary"
                       disabled={importProject.isPending}
                       onClick={() => importProject.mutate(project.project_id)}

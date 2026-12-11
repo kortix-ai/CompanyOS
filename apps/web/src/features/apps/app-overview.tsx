@@ -143,7 +143,7 @@ export function AppOverview({
               </span>
             ) : null}
             {onVersions ? (
-              <Button size="sm" variant="transparent" className="h-auto px-0 text-xs" onClick={onVersions}>
+              <Button variant="ghost" className="h-auto px-0 text-xs" onClick={onVersions}>
                 {t.raw('text6473ccf96fd6')}
               </Button>
             ) : null}

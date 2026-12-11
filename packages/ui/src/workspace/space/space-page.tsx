@@ -86,7 +86,7 @@ export function SpacePage({ projectId, slug }: { projectId: string; slug: string
             title={t('gone.title')}
             description={t('gone.hint')}
             action={
-              <Button asChild size="sm" variant="outline">
+              <Button asChild variant="outline">
                 <Link href={uiRoutes().project(projectId)}>{t('gone.back')}</Link>
               </Button>
             }
@@ -115,7 +115,7 @@ export function SpacePage({ projectId, slug }: { projectId: string; slug: string
           ))}
           {canWrite ? (
             <SpaceTabMenu projectId={projectId} space={space} onAdded={selectTab}>
-              <Button size="icon-xs" variant="ghost" aria-label={t('addTab')} className="ml-1 shrink-0">
+              <Button size="icon" variant="ghost" aria-label={t('addTab')} className="ml-1 shrink-0">
                 <PlusIcon />
               </Button>
             </SpaceTabMenu>
@@ -249,7 +249,6 @@ function NewSessionInSpace({ projectId, slug }: { projectId: string; slug: strin
   const [, setActive] = useActiveSpace(projectId);
   return (
     <Button
-      size="sm"
       aria-label={t('newSession')}
       onClick={() => {
         // The project home with the space active: the composer starts only this space's agents.
@@ -269,7 +268,6 @@ function AskMyKortix({ projectId, space }: { projectId: string; space: ManifestS
   return (
     <>
       <Button
-        size="sm"
         variant="ghost"
         aria-label={t('askMyKortix')}
         disabled={configure.pending}

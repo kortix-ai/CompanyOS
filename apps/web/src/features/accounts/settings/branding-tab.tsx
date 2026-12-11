@@ -323,7 +323,6 @@ function VariantCell({
         />
         <Button
           type="button"
-          size="sm"
           variant="secondary"
           disabled={!canManage || pending}
           onClick={() => inputRef.current?.click()}

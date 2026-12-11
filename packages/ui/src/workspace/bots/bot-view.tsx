@@ -64,12 +64,12 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
         action={
           gone ? (
             botsHref ? (
-              <Button asChild variant="outline" size="sm">
+              <Button asChild variant="outline">
                 <Link href={botsHref}>{t('backToBots')}</Link>
               </Button>
             ) : null
           ) : (
-            <Button variant="outline" size="sm" onClick={() => void bot.refetch()}>
+            <Button variant="outline" onClick={() => void bot.refetch()}>
               {t('tryAgain')}
             </Button>
           )
@@ -149,7 +149,7 @@ function BotChat({
         description={status === 403 ? undefined : t('notFoundDescription')}
         action={
           botsHref ? (
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline">
               <Link href={botsHref}>{t('backToBots')}</Link>
             </Button>
           ) : null
@@ -164,7 +164,7 @@ function BotChat({
         title={t('chat.openFailed')}
         description={t('chat.openFailedDescription')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void chat.refetch()}>
+          <Button variant="outline" onClick={() => void chat.refetch()}>
             {t('tryAgain')}
           </Button>
         }
@@ -465,7 +465,7 @@ function BotHeader({
     >
       <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center gap-2 px-1">
         {botsHref ? (
-          <Button asChild variant="ghost" size="icon-sm" className="md:hidden">
+          <Button asChild variant="ghost" size="icon" className="md:hidden">
             <Link href={botsHref} aria-label={t('backToBots')}>
               <CaretLeftIcon />
             </Link>
@@ -483,14 +483,14 @@ function BotHeader({
       </div>
       <div className="flex shrink-0 items-center gap-px">
         {waiting > 0 && !detailsOpen ? (
-          <Button variant="ghost" size="sm" className="gap-1.5" onClick={onOpenNeeds}>
+          <Button variant="ghost" className="gap-1.5" onClick={onOpenNeeds}>
             {t('header.needsYou')}
             <CountBadge count={waiting} tone="waiting" />
           </Button>
         ) : null}
         {onOpenSettings ? (
           <Hint side="bottom" label={t('header.settings')}>
-            <Button variant="ghost" size="icon-sm" aria-label={t('header.settings')} aria-haspopup="dialog" onClick={onOpenSettings}>
+            <Button variant="ghost" size="icon" aria-label={t('header.settings')} aria-haspopup="dialog" onClick={onOpenSettings}>
               <GearSixIcon />
             </Button>
           </Hint>
@@ -501,15 +501,15 @@ function BotHeader({
             <span className="flex items-center gap-1.5">
               {t('chatHeader.details')}
               <KbdGroup>
-                <Kbd className="font-mono">{MOD_KEY}</Kbd>
-                <Kbd className="font-mono">I</Kbd>
+                <Kbd>{MOD_KEY}</Kbd>
+                <Kbd>I</Kbd>
               </KbdGroup>
             </span>
           }
         >
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             aria-label={t('chatHeader.details')}
             aria-pressed={detailsOpen}
             aria-keyshortcuts="Meta+I Control+I"

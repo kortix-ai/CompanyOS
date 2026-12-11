@@ -42,7 +42,7 @@ export function SortMenu<T extends string>({
     <DropdownMenu>
       <Hint label={label} side="bottom">
         <DropdownMenuTrigger asChild>
-          <Button variant={variant} size="icon-sm" aria-label={label} className="text-muted-foreground hover:text-foreground shrink-0">
+          <Button variant={variant} size="icon" aria-label={label} className="text-muted-foreground hover:text-foreground shrink-0">
             <ArrowsDownUpIcon className="size-4" />
           </Button>
         </DropdownMenuTrigger>

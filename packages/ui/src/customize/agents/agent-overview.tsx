@@ -216,7 +216,6 @@ function NewSpaceInput({ onDone }: { onDone: (slug: string | null) => void }) {
   return (
     <Input
       autoFocus
-      size="sm"
       aria-label={t('newSpace')}
       placeholder={t('newSpacePlaceholder')}
       value={value}
@@ -433,7 +432,7 @@ function OverviewSettings({
                     editor.set('space', v === PROJECT_WIDE ? undefined : v);
                   }}
                 >
-                  <SelectTrigger aria-label={t('space')} size="sm" className="w-full">
+                  <SelectTrigger aria-label={t('space')} className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

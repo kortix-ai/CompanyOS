@@ -291,7 +291,7 @@ export function SubagentPanel({ sessionId, title, handle, projectId: projectIdPr
         {leading}
         {/* The face and the name are one target: hover fills it, and it opens the details
             (state with its time, then the task). No status icon in the bar. */}
-        <HoverCard openDelay={300} closeDelay={100}>
+        <HoverCard>
           <HoverCardTrigger asChild>
             <div
               tabIndex={0}
@@ -341,7 +341,7 @@ function SessionPeekRowError({ onRetry }: { onRetry: () => void }) {
         size="sm"
         title={t('loadFailed')}
         action={
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          <Button variant="outline" onClick={onRetry}>
             {t('retry')}
           </Button>
         }

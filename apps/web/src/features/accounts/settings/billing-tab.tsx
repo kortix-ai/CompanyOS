@@ -264,7 +264,6 @@ export function BillingTab({
             >
               {subscriptionCancelling ? (
                 <Button
-                  size="sm"
                   variant="ghost"
                   className="gap-1.5"
                   onClick={() => reactivateSubscriptionMutation.mutate()}
@@ -277,7 +276,6 @@ export function BillingTab({
                 </Button>
               ) : hasActiveSubscription ? (
                 <Button
-                  size="sm"
                   variant="ghost"
                   className="text-muted-foreground hover:text-foreground"
                   onClick={() => setConfirmingCancel(true)}
@@ -287,7 +285,6 @@ export function BillingTab({
                 </Button>
               ) : null}
               <Button
-                size="sm"
                 variant="outline"
                 className="gap-1.5"
                 onClick={handleManageSubscription}

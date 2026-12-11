@@ -50,12 +50,12 @@ export function BotAccessPane({ projectId, bot }: { projectId: string; bot: Bot 
           {mayManageAccess || mayShareWithWorkspace ? (
             <div className="flex items-center gap-2">
               {mayManageAccess ? (
-                <Button variant="ghost" size="sm" onClick={() => setSharing(true)}>
+                <Button variant="ghost" onClick={() => setSharing(true)}>
                   {t('manage')}
                 </Button>
               ) : null}
               {mayShareWithWorkspace ? (
-                <Button variant="secondary" size="sm" onClick={() => setConfirming(true)}>
+                <Button variant="secondary" onClick={() => setConfirming(true)}>
                   {t('shareWithWorkspace')}
                 </Button>
               ) : null}
@@ -93,7 +93,7 @@ export function BotAccessPane({ projectId, bot }: { projectId: string; bot: Bot 
     <div className={BOT_SETTINGS_CARD}>
       <BotSettingsRow label={t('teamTitle')} description={t(bot.personal ? 'ownedHint' : 'teamHint', { name: bot.name })}>
         {mayManageAccess ? (
-          <Button variant="secondary" size="sm" onClick={() => setSharing(true)}>
+          <Button variant="secondary" onClick={() => setSharing(true)}>
             {t('manage')}
           </Button>
         ) : null}

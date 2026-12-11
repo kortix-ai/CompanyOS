@@ -119,7 +119,7 @@ function RailNav({
           </InputGroupSearchIcon>
           <InputGroupSearchInput
             type="text"
-            size="xs"
+            size="sm"
             className="pr-9 text-sm"
             value={query}
             onChange={(event) => setQuery(event.target.value)}

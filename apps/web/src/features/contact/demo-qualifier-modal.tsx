@@ -126,7 +126,7 @@ function DemoHeader({ step }: { step?: 0 | 1 }) {
           {t('meetingTitle')}
         </span>
         <ModalClose asChild>
-          <Button variant="ghost" size="icon-sm" className="-mr-2 shrink-0">
+          <Button variant="ghost" size="icon" className="-mr-2 shrink-0">
             <Close className="size-4 stroke-1" />
             <span className="sr-only">{t('close')}</span>
           </Button>
@@ -354,7 +354,7 @@ export function DemoQualifierModal({
                 </ModalTitle>
               </div>
               <ModalClose asChild>
-                <Button variant="ghost" size="icon-sm">
+                <Button variant="ghost" size="icon">
                   <Close className="size-4 stroke-1" />
                   <span className="sr-only">{t('close')}</span>
                 </Button>
@@ -407,7 +407,7 @@ export function DemoQualifierModal({
                   </Button>
                 </ModalClose>
                 {booking?.uid && (
-                  <Button asChild variant="text" size="xs" className="text-xs">
+                  <Button asChild variant="link" className="text-xs">
                     <a
                       href={`https://cal.com/booking/${encodeURIComponent(booking.uid)}`}
                       target="_blank"

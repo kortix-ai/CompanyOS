@@ -124,7 +124,6 @@ export function ConnectorSettings({
             />
             <Button
               type="submit"
-              size="sm"
               variant="secondary"
               className="shrink-0 gap-1.5"
               disabled={!nameChanged || rename.isPending}
@@ -172,7 +171,7 @@ export function ConnectorSettings({
                 {t('anotherProfileHelp', { name: displayName })}
               </p>
             </div>
-            <Button asChild size="sm" variant="outline" className="shrink-0 gap-1.5">
+            <Button asChild variant="outline" className="shrink-0 gap-1.5">
               <Link
                 href={
                   app
@@ -202,7 +201,6 @@ export function ConnectorSettings({
               <p className="text-muted-foreground mt-0.5 text-xs text-pretty">{t('removeHelp')}</p>
             </div>
             <Button
-              size="sm"
               variant="outline"
               className="shrink-0 gap-1.5 active:scale-[0.96]"
               onClick={() => setConfirmDelete(true)}

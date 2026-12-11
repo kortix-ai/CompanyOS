@@ -487,7 +487,6 @@ export function SessionsLevelTable({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={offset === 0}
               onClick={onPreviousPage}
             >
@@ -496,7 +495,6 @@ export function SessionsLevelTable({
             <Button
               type="button"
               variant="outline"
-              size="sm"
               disabled={data.next_offset == null}
               onClick={onNextPage}
             >

@@ -98,19 +98,19 @@ function Dashboard({
           </div>
           <div className="flex items-center gap-1">
             {wrapperMode ? (
-              <Button asChild variant="ghost" size="sm">
+              <Button asChild variant="ghost">
                 <Link href="/session-costs">
                   <ReceiptIcon className="size-4" /> Session costs
                 </Link>
               </Button>
             ) : (
-              <Button asChild variant="ghost" size="sm">
+              <Button asChild variant="ghost">
                 <Link href="/account">
                   <UsersIcon className="size-4" /> Account
                 </Link>
               </Button>
             )}
-            <Button variant="ghost" size="sm" onClick={onDisconnect}>
+            <Button variant="ghost" onClick={onDisconnect}>
               <SignOutIcon className="size-4" /> Disconnect
             </Button>
           </div>
@@ -145,7 +145,6 @@ function Dashboard({
                 {wrapperMode ? 'try signing in again' : 'check your API key'}.{' '}
                 <Button
                   variant="link"
-                  size="sm"
                   className="inline h-auto p-0 align-baseline text-destructive"
                   onClick={onDisconnect}
                 >

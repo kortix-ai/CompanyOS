@@ -58,7 +58,6 @@ export function CostModelList({ models }: CostModelListProps) {
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               className="bg-popover-foreground/5 hover:bg-popover-foreground/10 text-muted-foreground hover:text-foreground w-full justify-center gap-1.5 rounded-none text-xs font-medium"
             >
               {modelListToggleLabel(rest.length, showAll)}

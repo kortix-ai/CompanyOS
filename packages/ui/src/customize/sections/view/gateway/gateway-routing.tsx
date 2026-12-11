@@ -303,7 +303,7 @@ export function GatewayRouting({
       <RoutingSection>
         <div className="bg-popover rounded-md border px-4 py-3">
           <p className="text-destructive text-sm">{tI18nComplete.raw('textb728bd912cde')}</p>
-          <Button className="mt-3" variant="outline" size="sm" onClick={() => routing.refetch()}>
+          <Button className="mt-3" variant="outline" onClick={() => routing.refetch()}>
             {tI18nComplete.raw('text942087cc2d41')}
           </Button>
         </div>
@@ -461,7 +461,6 @@ export function GatewayRouting({
           <Button
             type="button"
             variant="outline"
-            size="sm"
             disabled={controlsDisabled}
             onClick={() => setResetOpen(true)}
           >

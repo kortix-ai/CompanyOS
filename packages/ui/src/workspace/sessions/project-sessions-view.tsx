@@ -247,7 +247,6 @@ function SessionChildrenRows({
       {children.hasNextPage && (
         <Button
           variant="ghost"
-          size="xs"
           className="text-muted-foreground"
           disabled={children.isFetchingNextPage}
           onClick={() => children.fetchNextPage()}
@@ -488,7 +487,6 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     <div className="flex justify-center pb-2">
       <Button
         variant="outline"
-        size="sm"
         disabled={sessionsQuery.isFetchingNextPage}
         onClick={() => sessionsQuery.fetchNextPage()}
       >
@@ -882,7 +880,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
                 sessionsQuery.error instanceof Error ? sessionsQuery.error.message : undefined
               }
               action={
-                <Button variant="outline" size="sm" onClick={() => sessionsQuery.refetch()}>
+                <Button variant="outline" onClick={() => sessionsQuery.refetch()}>
                   {tI18nComplete.raw('text942087cc2d41')}
                 </Button>
               }
@@ -937,7 +935,6 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
               action={
                 <Button
                   variant="outline"
-                  size="sm"
                   onClick={() => {
                     resetFilters(projectId, SURFACE);
                     setSearch('');

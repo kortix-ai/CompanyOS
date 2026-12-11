@@ -76,7 +76,7 @@ export default function FirmSettings() {
               aria-label="Logo file"
               onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])}
             />
-            <Button type="button" variant="secondary" size="sm" disabled={!admin || uploading} onClick={() => file.current?.click()}>
+            <Button type="button" variant="secondary" disabled={!admin || uploading} onClick={() => file.current?.click()}>
               {uploading ? <Loading className="size-4" /> : <UploadSimpleIcon className="size-4" />} Upload logo
             </Button>
             <p className="mt-1 text-xs text-muted-foreground">Shown in the sidebar for everyone at the firm.</p>

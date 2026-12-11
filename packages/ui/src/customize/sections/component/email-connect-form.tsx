@@ -366,7 +366,7 @@ export function EmailConnectForm({
       </section>
 
       <section className="space-y-3">
-        <Button type="button" variant="text" size="sm" className="px-0" onClick={() => setAttachOpen((open) => !open)}>
+        <Button type="button" variant="link" className="px-0" onClick={() => setAttachOpen((open) => !open)}>
           {attachOpen ? t('attachClose') : t('attachOpen')}
         </Button>
         {attachOpen ? (
@@ -472,7 +472,6 @@ function DomainRecords({
           <p className="text-muted-foreground mt-0.5 text-xs">{domain.reason || t('recordsHint')}</p>
         </div>
         <Button
-          size="sm"
           variant="secondary"
           disabled={!domain.domain_id || verify.isPending}
           onClick={() =>
@@ -485,7 +484,7 @@ function DomainRecords({
         </Button>
       </div>
       {setup ? (
-        <Button size="sm" asChild>
+        <Button asChild>
           <Link href={setup.url} target="_blank" rel="noopener noreferrer">
             {setup.provider_name ? t('recordsOneClickAt', { provider: setup.provider_name }) : t('recordsOneClick')}
           </Link>
@@ -521,7 +520,7 @@ function RecordRow({ record }: { record: EmailDomain['records'][number] }) {
           {valid ? <CheckIcon aria-hidden className="text-kortix-green size-3.5" /> : null}
           {valid ? t('recordValid') : t('recordMissing')}
         </span>
-        <Button size="icon-sm" variant="ghost" aria-label={t('recordCopy')} onClick={() => void copy(record.value)}>
+        <Button size="icon" variant="ghost" aria-label={t('recordCopy')} onClick={() => void copy(record.value)}>
           {copied ? <CheckIcon className="size-3.5" /> : <Copy className="size-3.5" />}
         </Button>
       </div>

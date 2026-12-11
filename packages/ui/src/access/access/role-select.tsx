@@ -236,7 +236,7 @@ export function useAccountRoles(accountId: string, enabled = true) {
 
 export interface RoleSelectProps {
   /** Trigger height. `md` (h-10) matches an `Input` beside it in a form. */
-  size?: 'sm' | 'md';
+  size?: 'md' | 'lg';
   scope: RoleScope;
   accountId: string;
   value: RoleValue;

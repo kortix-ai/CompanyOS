@@ -121,7 +121,7 @@ function PreviewShell({
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2.5')}>
-        <DetailSidebarToggle className="size-7" />
+        <DetailSidebarToggle />
         <ViewerPathPill
           icon={getFileIcon(fileName, { className: 'size-4', variant: 'monochrome' })}
           path={path}
@@ -134,10 +134,8 @@ function PreviewShell({
             shareInput={fileShareInput(path, fileName)}
           />
         </ViewerPathPill>
-        {/* `*:size-8`: every member matches the `h-8` path pill beside it. The
-            shared buttons default to `size-7` for the shorter app and detail
-            headers. */}
-        <ButtonGroup className="shrink-0 *:size-8">
+        {/* The `icon` members grow to the 29px path pill beside them (styles/components.css). */}
+        <ButtonGroup className="shrink-0">
           {/* Present is not a way of taking the deck with you — it changes what
               you are looking at — so it stays its own control outside the pill. */}
           {onPresent && (

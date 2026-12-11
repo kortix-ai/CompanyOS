@@ -53,7 +53,6 @@ export function SessionDrivesList({ projectId, sessionId }: { projectId: string;
         <Button
           asChild
           variant="ghost"
-          size="xs"
           className="text-muted-foreground hover:text-foreground -ml-1.5 gap-1 self-start"
         >
           <Link href={driveHref}>

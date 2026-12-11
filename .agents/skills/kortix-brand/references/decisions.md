@@ -20,6 +20,14 @@ Ids: `D1` to `D8` and `D4a` to `D4k` come from the 2026-10-01 brand-kit build. `
 - **Supersedes:** the "Free is $0 … on a person's first workspace" wording of the Price claim (2026-11-27) for new signups.
 - **Source:** the `signup-trial-on` branch.
 
+### D48 One size ladder for buttons, fields and toolbars
+- **Date:** 2026-12-10
+- **Decision:** `Button` has six variants plus Kortix's `brand` and `blue`. Sizes: no prop 29px, `xs` 22px, `sm` 26px, `lg` 33px; icon-only `icon` 29px, `icon-xs` 22px, `icon-sm` 26px, `icon-lg` 33px; corners `rounded-lg`. `ButtonGroup` joins its members; `InputOTP` is the one code field; `Kbd` has one look; `HoverCard` opens after 10 ms and closes after 100 ms with a 100 ms motion; `Input` text is `text-base md:text-sm`. Focus rings are Kortix's: a 0.6px `ring-kortix-base` ring on Button, a `ring` border plus a 3px 15% halo on fields.
+- **Why:** team request, 2026-12-10: a UI audit, so every control and field shares one size ladder, with the brand variants and the prod focus rings kept.
+- **Where:** `packages/ui/src/primitives/` (`button.tsx`, `button-group.tsx`, `input-group.tsx`, `input-otp.tsx`, `kbd.tsx`, `hover-card.tsx`, `input.tsx`), `kortix-design-system` `references/controls.md` and `scripts/controls.mjs`.
+- **Supersedes:** the five-size Button ladder of 2026-12-09 (33px default, `md`, `icon` 33px) and the `size="sm"` of the empty-state button in D14. The rest of D14 stands.
+- **Source:** the `ui-audit` branch.
+
 ## 2026-12-07
 
 ### D46 A scroll story's share card is a still from the story

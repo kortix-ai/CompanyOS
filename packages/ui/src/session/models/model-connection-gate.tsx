@@ -73,7 +73,7 @@ function NoModelReason() {
           {showUpgradeOption ? t('noModelUpgradeReason') : t('noModelKeyReason')}
         </span>
         {showUpgradeOption ? (
-          <Button type="button" size="xs" onClick={openUpgrade}>
+          <Button type="button" onClick={openUpgrade}>
             <CreditCardIcon className="size-3.5" />
             {t('noModelUpgradePlan')}
           </Button>
@@ -81,7 +81,6 @@ function NoModelReason() {
         {canConnectProvider ? (
           <Button
             type="button"
-            size="xs"
             variant={showUpgradeOption ? 'outline' : 'default'}
             onClick={() => openConnectProvider('providers')}
           >

@@ -90,7 +90,7 @@ export function RememberThisButton({ session, space }: { session: ProjectSession
     <Popover open={open} onOpenChange={openChange}>
       <Hint label={label} side="top">
         <PopoverTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={label}>
+          <Button variant="ghost" size="icon" aria-label={label}>
             {saved ? <SolidCheckIcon className="size-3.5 shrink-0" /> : <SunDimIcon className="size-3.5 shrink-0" />}
           </Button>
         </PopoverTrigger>
@@ -147,10 +147,10 @@ export function RememberThisButton({ session, space }: { session: ProjectSession
             </Field>
           </FieldGroup>
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline-ghost" size="sm" onClick={() => setOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               {t('editor.cancel')}
             </Button>
-            <Button type="submit" size="sm" disabled={!text.trim() || add.isPending} aria-busy={add.isPending || undefined}>
+            <Button type="submit" disabled={!text.trim() || add.isPending} aria-busy={add.isPending || undefined}>
               {add.isPending ? <Loading className="size-4 shrink-0" /> : null}
               {t('editor.save')}
             </Button>

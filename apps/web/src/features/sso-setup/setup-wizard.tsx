@@ -376,7 +376,7 @@ function ClaimsTable({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-6 shrink-0"
+                className="shrink-0"
                 aria-label={tI18nComplete('textd5ff152d9a54', { value0: row.name })}
                 onClick={() =>
                   copyValue(
@@ -395,7 +395,7 @@ function ClaimsTable({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-6 shrink-0"
+                className="shrink-0"
                 aria-label={tI18nComplete('text9b5549456e23', { value0: row.source })}
                 onClick={() =>
                   copyValue(
@@ -491,7 +491,7 @@ function ProviderSelect({
         <div className="mt-6">
           <BannerAlert variant="default" ><BannerAlertTitle>{tI18nComplete.raw('text65716e73a7c3')}</BannerAlertTitle><BannerAlertDescription>
             {tI18nComplete.raw('text88f8c1416b7d')}
-          </BannerAlertDescription><BannerAlertActions>{<Button asChild variant="outline" size="sm">
+          </BannerAlertDescription><BannerAlertActions>{<Button asChild variant="outline">
                 <HubLink to={hubTarget(accountId, { tab: 'identity', setup: 'sso' })}>
                   {tI18nComplete.raw('text8bf926d1ef32')}
                 </HubLink>
@@ -1205,7 +1205,7 @@ function SsoTestStatusPanel({
         <Button
           variant="ghost"
           size="icon"
-          className="size-6"
+         
           aria-label={tI18nComplete.raw('text148677068467')}
           onClick={() => membersQuery.refetch()}
         >
@@ -1295,7 +1295,7 @@ function ProvisionedStatusPanel({
         <Button
           variant="ghost"
           size="icon"
-          className="size-6"
+         
           aria-label={tI18nComplete.raw('text148677068467')}
           onClick={() => {
             membersQuery.refetch();
@@ -1723,7 +1723,6 @@ function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
       {/* Back sits above the provider, where a person looks to leave. */}
       <Button
         variant="ghost"
-        size="sm"
         className="-ml-2 mb-3 gap-1.5"
         onClick={() => (hasProgress ? setConfirmAction('change') : goChangeProvider())}
       >
@@ -1742,7 +1741,6 @@ function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
         </div>
         <Button
           variant="ghost"
-          size="sm"
           onClick={() => (hasProgress ? setConfirmAction('reset') : startOver())}
           className="gap-1.5"
         >
@@ -1819,7 +1817,6 @@ function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
             {activeStep > 0 ? (
               <Button
                 variant="ghost"
-                size="sm"
                 className="gap-1.5"
                 onClick={() => setActiveStep(activeStep - 1)}
               >
@@ -1832,7 +1829,6 @@ function WizardCore({ accountId, flow }: { accountId: string; flow: Flow }) {
             {activeStep < guide.steps.length - 1 ? (
               <Button
                 variant="outline"
-                size="sm"
                 className="max-w-[70%] min-w-0"
                 onClick={() => setActiveStep(activeStep + 1)}
               >

@@ -127,7 +127,7 @@ export function GatewayKeys({
             description={tI18nComplete.raw('text16da5dfc6a3b')}
             action={
               canWrite ? (
-                <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
+                <Button variant="outline" onClick={() => setCreating(true)}>
                   {tI18nComplete.raw('textb6cde9030cef')}
                 </Button>
               ) : undefined
@@ -145,7 +145,7 @@ export function GatewayKeys({
               {tTokens('keyCount', { count: keys.length })}
             </span>
             {canWrite ? (
-              <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setCreating(true)}>
+              <Button variant="ghost" className="gap-1.5" onClick={() => setCreating(true)}>
                 <Plus className="size-3.5 shrink-0" />
                 {tTokens('newKey')}
               </Button>
@@ -223,7 +223,7 @@ export function GatewayKeys({
             </div>
           </ModalBody>
           <ModalFooter className="sm:justify-between">
-            <Button type="button" variant="outline-ghost" onClick={() => setCreating(false)}>
+            <Button type="button" variant="outline" onClick={() => setCreating(false)}>
               {tI18nComplete.raw('text19766ed6ccb2')}
             </Button>
             <Button disabled={!name.trim() || createKey.isPending} onClick={submit}>
@@ -322,7 +322,6 @@ function RevealKeyDialog({
             </code>
             <Button
               type="button"
-              size="xs"
               className="shrink-0 gap-1.5"
               aria-label={copied ? tI18nComplete.raw('text8d525e5f158b') : tI18nComplete.raw('texte47c8bae740d')}
               onClick={() => void copy(created.secret_key)}
@@ -361,7 +360,7 @@ function RevealKeyDialog({
               {t('storedConfirm')}
             </label>
           </div>
-          <Button size="sm" disabled={!stored} onClick={onClose}>
+          <Button disabled={!stored} onClick={onClose}>
             {tI18nComplete.raw('text11a6767d5674')}
           </Button>
         </div>

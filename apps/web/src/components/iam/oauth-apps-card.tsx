@@ -184,10 +184,10 @@ function OAuthAppSheetFooter({ accountId, client }: { accountId: string; client?
   return (
     // Cancel on the left edge, the commit action on the right.
     <div className="flex w-full items-center justify-between gap-2">
-      <Button type="button" variant="outline-ghost" size="sm" onClick={sheet.close} disabled={pending}>
+      <Button type="button" variant="outline" onClick={sheet.close} disabled={pending}>
         {tI18nComplete.raw('text19766ed6ccb2')}
       </Button>
-      <Button type="submit" form={oauthAppFormId(client)} size="sm" disabled={pending} className="gap-1.5">
+      <Button type="submit" form={oauthAppFormId(client)} disabled={pending} className="gap-1.5">
         {pending ? <Loading className="size-3.5 shrink-0" /> : null}
         {client ? tI18nComplete.raw('textdd0ae7a5cbcf') : tI18nComplete.raw('text02290f388fa8')}
       </Button>
@@ -297,12 +297,7 @@ export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
         }
         action={
           canManage ? (
-            <Button
-              size="sm"
-              variant="secondary"
-              className="gap-1.5"
-              onClick={() => openRegister()}
-            >
+            <Button variant="secondary" className="gap-1.5" onClick={() => openRegister()}>
               <PlusIcon className="size-3.5 shrink-0" />
               {tI18nComplete.raw('text02290f388fa8')}
             </Button>
@@ -320,7 +315,7 @@ export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
           title={tI18nComplete.raw('text084b1840b3f4')}
           description={clientsQuery.error instanceof Error ? clientsQuery.error.message : undefined}
           action={
-            <Button variant="outline" size="sm" onClick={() => clientsQuery.refetch()}>
+            <Button variant="outline" onClick={() => clientsQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -478,7 +473,7 @@ export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
                 <SecretReveal client={rotated} />
               </ModalBody>
               <ModalFooter>
-                <Button type="button" size="sm" onClick={() => setRotated(null)}>
+                <Button type="button" onClick={() => setRotated(null)}>
                   {tI18nComplete.raw('text11a6767d5674')}
                 </Button>
               </ModalFooter>
@@ -601,7 +596,7 @@ function OAuthAppSheetForm({ accountId, scopesSupported, client }: OAuthAppSheet
         ),
         body: <SecretReveal client={created} />,
         footer: (
-          <Button type="button" size="sm" onClick={sheet.close}>
+          <Button type="button" onClick={sheet.close}>
             {tI18nComplete.raw('text11a6767d5674')}
           </Button>
         ),

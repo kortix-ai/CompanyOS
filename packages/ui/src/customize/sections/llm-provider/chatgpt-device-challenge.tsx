@@ -56,7 +56,7 @@ export function ChatGptDeviceChallenge({ url, code, description }: {
       ) : null}
 
       {url ? (
-        <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 px-3" asChild>
+        <Button type="button" variant="outline" className="gap-1.5" asChild>
           <a href={url} target="_blank" rel="noopener noreferrer">
             <ArrowSquareOutIcon className="size-3.5 shrink-0" />
             {tI18nComplete.raw('textd0858bfa4be3')}

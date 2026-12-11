@@ -243,7 +243,7 @@ function AlertDialogAction({
 }) {
   return (
     <AlertDialogClose
-      className={cn(buttonVariants({ size: 'sm', variant }), className)}
+      className={cn(buttonVariants({ variant }), className)}
       {...props}
     />
   );
@@ -252,7 +252,7 @@ function AlertDialogAction({
 function AlertDialogCancel({ className, ...props }: ButtonLikeProps) {
   return (
     <AlertDialogClose
-      className={cn(buttonVariants({ variant: 'outline-ghost', size: 'sm' }), className)}
+      className={cn(buttonVariants({ variant: 'outline' }), className)}
       {...props}
     />
   );

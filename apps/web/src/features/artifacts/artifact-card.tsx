@@ -118,7 +118,7 @@ export const CARD_FOOTER = 'flex items-start gap-2 px-1';
 export const CARD_ACTIONS =
   'absolute end-2 top-2 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 data-[state=open]:opacity-100';
 /** A card's ⋯ sits on its preview: a secondary button with an outline, so it reads on any preview. */
-export const CARD_ACTIONS_VARIANT = 'secondary-outline';
+export const CARD_ACTIONS_VARIANT = 'outline';
 /** The name: a link or button whose ::after covers the whole card or row; the actions sit above it. */
 const COVER =
   'truncate text-start outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring';
@@ -259,7 +259,7 @@ export function ArtifactMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant={variant} aria-label={t('actionsFor', { name: artifact.title })} className={cn(variant === 'ghost' && 'text-muted-foreground', 'relative z-10 shrink-0', className)}>
+          <Button size="icon" variant={variant} aria-label={t('actionsFor', { name: artifact.title })} className={cn(variant === 'ghost' && 'text-muted-foreground', 'relative z-10 shrink-0', className)}>
             <DotsThreeIcon className="size-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -372,7 +372,7 @@ export function AppMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="icon-sm" variant={variant} aria-label={t('actionsFor', { name: app.name })} className={cn(variant === 'ghost' && 'text-muted-foreground', 'relative z-10 shrink-0', className)}>
+        <Button size="icon" variant={variant} aria-label={t('actionsFor', { name: app.name })} className={cn(variant === 'ghost' && 'text-muted-foreground', 'relative z-10 shrink-0', className)}>
           <DotsThreeIcon className="size-4" />
         </Button>
       </DropdownMenuTrigger>

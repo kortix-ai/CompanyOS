@@ -187,7 +187,7 @@ export function ContextMeter({ usage, open }: { usage: ContextUsage; open: boole
             <span className="text-muted-foreground text-sm tabular-nums">
               {tProgress('remainingCount', { remaining: formatContextCount(free ?? 0) })}
             </span>
-            <Button variant="secondary" size="sm" onClick={() => setCompactOpen(true)}>
+            <Button variant="secondary" onClick={() => setCompactOpen(true)}>
               {t.raw('textee1ca259e05b')}
             </Button>
           </div>

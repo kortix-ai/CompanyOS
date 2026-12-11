@@ -49,10 +49,10 @@ export function HeldMessageCard({ message, pending, onApprove, onDeny }: HeldMes
         </p>
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">{t('expires')}</span>
-          <Button type="button" size="xs" variant="secondary" disabled={pending !== null} aria-busy={pending === 'deny'} onClick={onDeny}>
+          <Button type="button" variant="secondary" disabled={pending !== null} aria-busy={pending === 'deny'} onClick={onDeny}>
             {t('deny')}
           </Button>
-          <Button type="button" size="xs" disabled={pending !== null} aria-busy={pending === 'approve'} onClick={onApprove}>
+          <Button type="button" disabled={pending !== null} aria-busy={pending === 'approve'} onClick={onApprove}>
             {t('approve')}
           </Button>
         </div>

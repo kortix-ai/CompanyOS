@@ -114,7 +114,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <BrandMark showWordmark={!c} className="text-[17px]" />
         </Link>
         {onToggle && (
-          <Button variant="ghost" size="icon" className="size-7 shrink-0 text-muted-foreground" aria-label={c ? 'Expand sidebar' : 'Collapse sidebar'} onClick={onToggle}>
+          <Button variant="ghost" size="icon" className="shrink-0 text-muted-foreground" aria-label={c ? 'Expand sidebar' : 'Collapse sidebar'} onClick={onToggle}>
             <SidebarSimpleIcon className="size-4" />
           </Button>
         )}
@@ -181,13 +181,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Below md the sidebar is a sheet behind a top bar. */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-2 md:hidden">
-        <Button variant="ghost" size="icon" className="size-9" aria-label="Open menu" onClick={() => setMenu(true)}>
+        <Button variant="ghost" size="icon" aria-label="Open menu" onClick={() => setMenu(true)}>
           <ListIcon className="size-5" />
         </Button>
         <Link href="/app" aria-label="Lumen home" className="flex min-w-0 flex-1 items-center">
           <BrandMark className="text-[17px]" />
         </Link>
-        <Button variant="ghost" size="icon" className="size-9" aria-label="Search" onClick={() => setPalette(true)}>
+        <Button variant="ghost" size="icon" aria-label="Search" onClick={() => setPalette(true)}>
           <MagnifyingGlassIcon className="size-5" />
         </Button>
       </header>
@@ -392,7 +392,7 @@ function ProvisioningBanner({ firm }: { firm: Firm }) {
         {firm.status === 'failed' ? 'Workspace setup failed.' : 'Setting up your workspace… You can create matters now; the assistant starts when setup finishes.'}
       </span>
       {firm.status === 'failed' && isAdmin(firm.role) && (
-        <Button size="sm" variant="secondary" onClick={() => retry({ firmId: firm._id })}>
+        <Button variant="secondary" onClick={() => retry({ firmId: firm._id })}>
           Try again
         </Button>
       )}

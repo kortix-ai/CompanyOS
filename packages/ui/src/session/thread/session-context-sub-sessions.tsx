@@ -288,7 +288,7 @@ export function SubSessionSection({ source, session, allSessions, pricingLookup,
                     {t('subAgentsLoaded', { loaded, total: descendantIds.length })}
                   </p>
                   {!allRequested && (
-                    <Button variant="outline" size="xs" onClick={loadAll}>
+                    <Button variant="outline" onClick={loadAll}>
                       {t('loadAll')}
                     </Button>
                   )}

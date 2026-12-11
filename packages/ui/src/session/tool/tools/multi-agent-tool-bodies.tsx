@@ -348,7 +348,7 @@ function AgentLine({ agent }: { agent: ReachableAgentRow }) {
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             aria-label={tStrip('openAgent', { name })}
             onClick={() => setViewing(true)}
             className="text-muted-foreground hover:text-foreground"
@@ -411,7 +411,7 @@ function StoppedChildBody({ child }: { child: StoppedChild }) {
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             aria-label={t('openSession')}
             onClick={() => setViewing(true)}
             className="text-muted-foreground hover:text-foreground shrink-0"

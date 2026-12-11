@@ -121,17 +121,17 @@ function IssueCard({ issue }: { issue: Issue }) {
       <div className="space-y-2">
         {cites.map((c, i) => <CitationCard key={i} c={c} n={i + 1} />)}
         {issue.citations.length > 1 && !showAll && (
-          <Button variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-muted-foreground" onClick={() => setShowAll(true)}>
+          <Button variant="ghost" className="h-6 px-1.5 text-xs text-muted-foreground" onClick={() => setShowAll(true)}>
             {issue.citations.length - 1} more citation{issue.citations.length > 2 ? 's' : ''}
           </Button>
         )}
       </div>
       {issue.assessment !== 'aligned' && (
         <div className="flex gap-1.5">
-          <Button size="sm" variant={issue.decision === 'accepted' ? 'default' : 'outline'} className="h-7" onClick={() => set(issue.decision === 'accepted' ? 'open' : 'accepted')}>
+          <Button variant={issue.decision === 'accepted' ? 'default' : 'outline'} className="h-7" onClick={() => set(issue.decision === 'accepted' ? 'open' : 'accepted')}>
             <CheckIcon className="size-4" /> {issue.decision === 'accepted' ? 'Accepted' : 'Accept'}
           </Button>
-          <Button size="sm" variant={issue.decision === 'dismissed' ? 'default' : 'outline'} className="h-7" onClick={() => set(issue.decision === 'dismissed' ? 'open' : 'dismissed')}>
+          <Button variant={issue.decision === 'dismissed' ? 'default' : 'outline'} className="h-7" onClick={() => set(issue.decision === 'dismissed' ? 'open' : 'dismissed')}>
             <XIcon className="size-4" /> {issue.decision === 'dismissed' ? 'Dismissed' : 'Dismiss'}
           </Button>
         </div>
@@ -172,7 +172,7 @@ function SaveAccepted({ documentId, issues }: { documentId: Id<'documents'>; iss
     }
   }
   return (
-    <Button size="sm" variant="outline" disabled={!accepted.length || pending} onClick={save} data-testid="save-accepted">
+    <Button variant="outline" disabled={!accepted.length || pending} onClick={save} data-testid="save-accepted">
       <StackIcon className="size-4" /> {accepted.length ? `Save ${accepted.length} accepted change${accepted.length === 1 ? '' : 's'} as a new version` : 'Accept changes to save a new version'}
     </Button>
   );
@@ -204,7 +204,7 @@ export function IssuesView({ view, runId }: { view: RunView; runId: Id<'runs'> }
         {view.result.summary && <p className="max-w-[72ch] text-[15px] leading-relaxed">{view.result.summary}</p>}
         <div className="flex flex-wrap gap-2">
           {redline && (
-            <Button size="sm" onClick={() => download(redline, `${doc.replace(/\.[^.]+$/, '')}-redline.docx`)} data-testid="download-redline">
+            <Button onClick={() => download(redline, `${doc.replace(/\.[^.]+$/, '')}-redline.docx`)} data-testid="download-redline">
               <DownloadSimpleIcon className="size-4" /> Download redline (.docx)
             </Button>
           )}
@@ -222,7 +222,7 @@ export function IssuesView({ view, runId }: { view: RunView; runId: Id<'runs'> }
           </ul>
           {aligned.length > 0 && (
             <div>
-              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-muted-foreground" onClick={() => setShowAligned((x) => !x)}>
+              <Button variant="ghost" className="h-7 px-2 text-xs text-muted-foreground" onClick={() => setShowAligned((x) => !x)}>
                 {showAligned ? 'Hide' : 'Show'} {aligned.length} aligned rule{aligned.length === 1 ? '' : 's'}
               </Button>
               {showAligned && <ul className="mt-3 space-y-3">{aligned.map((i) => <IssueCard key={i._id} issue={i} />)}</ul>}
@@ -272,13 +272,13 @@ export function ReportView({ view, matterId, runId }: { view: RunView; matterId:
   return (
     <div className="space-y-4" data-testid="report-view">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={() => void downloadDocx()} data-testid="download-report-docx">
+        <Button onClick={() => void downloadDocx()} data-testid="download-report-docx">
           <DownloadSimpleIcon className="size-4" /> Download report (.docx)
         </Button>
-        <Button size="sm" variant="outline" onClick={downloadMarkdown} data-testid="download-report-md">
+        <Button variant="outline" onClick={downloadMarkdown} data-testid="download-report-md">
           <DownloadSimpleIcon className="size-4" /> Markdown
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => void copyMarkdown()}>
+        <Button variant="ghost" onClick={() => void copyMarkdown()}>
           <CopyIcon className="size-4" /> Copy
         </Button>
       </div>
@@ -353,7 +353,7 @@ export function DraftView({ view, runId }: { view: RunView; runId: Id<'runs'> })
           <span className="text-xs text-muted-foreground">Every field filled</span>
         )}
         {docx && (
-          <Button size="sm" className="ml-auto" onClick={() => download(docx, name)} data-testid="download-draft">
+          <Button className="ml-auto" onClick={() => download(docx, name)} data-testid="download-draft">
             <DownloadSimpleIcon className="size-4" /> Download (.docx)
           </Button>
         )}

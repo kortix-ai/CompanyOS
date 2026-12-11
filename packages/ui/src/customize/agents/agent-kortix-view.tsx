@@ -161,7 +161,7 @@ export function AgentKortixView({
         title={tI18nComplete.raw('textff6065190563')}
         description={(access.error as Error | null)?.message || tI18nComplete.raw('texta47c08d35337')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void Promise.all([connectors.refetch(), access.refetch()])}>
+          <Button variant="outline" onClick={() => void Promise.all([connectors.refetch(), access.refetch()])}>
             {tI18nComplete.raw('text942087cc2d41')}
           </Button>
         }

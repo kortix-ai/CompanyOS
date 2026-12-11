@@ -171,7 +171,7 @@ export function ChromeCopyLink({
   return (
     <Button
       variant={variant}
-      size={size}
+      size={size === 'lg' ? 'lg' : 'default'}
       className={cn('gap-1.5', className)}
       onClick={async () => {
         if (!(await copy(chromeSettingsLink(window.location.origin)))) errorToast(t('copyFailed'));
@@ -204,7 +204,7 @@ export function ChromeInstallActions({
   const full = size === 'lg' ? 'w-full' : '';
 
   const connectButton = (
-    <Button size={size} className={full} disabled={connect.isPending} onClick={() => connect.mutate()}>
+    <Button size={size === 'lg' ? 'lg' : 'default'} className={full} disabled={connect.isPending} onClick={() => connect.mutate()}>
       {connect.isPending ? <Loading className="size-4 shrink-0" /> : null}
       {connect.isPending ? t('connecting') : t('connect')}
     </Button>
@@ -214,7 +214,7 @@ export function ChromeInstallActions({
 
   return (
     <div className={cn('space-y-2', className)}>
-      <Button asChild size={size} className={full} aria-disabled={checking}>
+      <Button asChild size={size === 'lg' ? 'lg' : 'default'} className={full} aria-disabled={checking}>
         <a
           href={KORTIX_EXTENSION_STORE_URL}
           target="_blank"

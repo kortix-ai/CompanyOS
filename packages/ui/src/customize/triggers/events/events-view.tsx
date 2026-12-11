@@ -204,7 +204,7 @@ export function EventsList({
         title={t('loadError')}
         description={(query.error as Error | null)?.message}
         action={
-          <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+          <Button variant="outline" onClick={() => query.refetch()}>
             {t('tryAgain')}
           </Button>
         }
@@ -238,7 +238,6 @@ export function EventsList({
         <div className="flex justify-center">
           <Button
             variant="outline"
-            size="sm"
             className="gap-1.5"
             disabled={query.isFetchingNextPage}
             aria-busy={query.isFetchingNextPage || undefined}

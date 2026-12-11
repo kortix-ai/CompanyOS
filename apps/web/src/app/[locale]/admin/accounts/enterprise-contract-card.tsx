@@ -281,7 +281,6 @@ export function EnterpriseContractCard({ account }: { account: AdminAccount }) {
           </p>
           <Button
             variant="outline"
-            size="sm"
             className="gap-1.5"
             onClick={() => handleDemo(enterprise !== 'demo')}
             disabled={setDemo.isPending}
@@ -307,7 +306,6 @@ export function EnterpriseContractCard({ account }: { account: AdminAccount }) {
             </div>
             <Button
               variant="outline"
-              size="sm"
               onClick={() => setConfirmEnd(true)}
               disabled={end.isPending}
             >
@@ -336,7 +334,6 @@ export function EnterpriseContractCard({ account }: { account: AdminAccount }) {
               {offer.collection === 'checkout' && (
                 <Button
                   variant="outline"
-                  size="sm"
                   onClick={handleCopyLink}
                   disabled={offerLink.isPending}
                   className="gap-1.5"
@@ -347,7 +344,6 @@ export function EnterpriseContractCard({ account }: { account: AdminAccount }) {
               )}
               <Button
                 variant="outline"
-                size="sm"
                 onClick={handleWithdraw}
                 disabled={withdraw.isPending}
                 className="gap-1.5"

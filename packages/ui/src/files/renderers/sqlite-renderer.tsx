@@ -927,8 +927,7 @@ export function SqliteRenderer({
           {hasUnsavedChanges && (
             <>
               <Button
-                variant="muted"
-                size="toolbar"
+                variant="secondary"
                 onClick={handleDiscard}
                 title={tHardcodedUi.raw(
                   'componentsFileRenderersSqliteRenderer.line806JsxAttrTitleDiscardChanges',
@@ -939,7 +938,6 @@ export function SqliteRenderer({
               </Button>
               <Button
                 variant="default"
-                size="toolbar"
                 onClick={handleSave}
                 disabled={isSaving}
                 title={tHardcodedUi.raw(
@@ -1210,7 +1208,7 @@ export function SqliteRenderer({
                       'componentsFileRenderersSqliteRenderer.line1054JsxTextCreateStatement',
                     )}
                   </h3>
-                  <Button variant="muted" size="xs" onClick={handleCopySchema}>
+                  <Button variant="secondary" onClick={handleCopySchema}>
                     {copied ? (
                       <Check className="text-kortix-green h-3 w-3" />
                     ) : (
@@ -1486,12 +1484,12 @@ export function SqliteRenderer({
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 {isEditable && expandedEditValue !== expandedCell.value && (
-                  <Button variant="default" size="toolbar" onClick={handleExpandedSave}>
+                  <Button variant="default" onClick={handleExpandedSave}>
                     <Check className="h-3 w-3" />
                     {tHardcodedUi.raw('i18nComplete.text31e392d1c037')}
                   </Button>
                 )}
-                <Button onClick={() => setExpandedCell(null)} variant="ghost" size="icon-sm">
+                <Button onClick={() => setExpandedCell(null)} variant="ghost" size="icon">
                   <X className="h-3.5 w-3.5" />
                 </Button>
               </div>

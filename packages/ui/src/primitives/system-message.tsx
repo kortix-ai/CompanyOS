@@ -90,7 +90,6 @@ export function SystemMessage({
       {cta && (
         <Button
           variant={CTA_BUTTON_VARIANT[cta.variant ?? 'solid']}
-          size="sm"
           onClick={cta.onClick}
         >
           {cta.label}

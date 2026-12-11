@@ -666,7 +666,7 @@ export function ChatInputControl({
               <MagnifyingGlassIcon />
             </InputGroupSearchIcon>
             <InputGroupSearchInput
-              size="sm"
+              size="md"
               data-chat-input-search=""
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -738,9 +738,8 @@ export function ChatInputControl({
           ref={triggerRef}
           type="button"
           variant="ghost"
-          size="sm"
           aria-label={[`${t('chatInput')}: ${agentLabel}`, ...spokenParts].join(' · ')}
-          className="text-muted-foreground data-[state=open]:text-foreground hit-area-y-3 min-w-0 rounded-lg"
+          className="text-muted-foreground data-[state=open]:text-foreground hit-area-y-3 min-w-0 rounded-full"
         >
           <AgentMark slug={displayedName ?? agentLabel} />
           <span className={cn('max-w-[7rem] truncate', triggerLabelClassName)}>{agentLabel}</span>
@@ -937,7 +936,6 @@ export function ChatInputControl({
                       <Button
                         type="button"
                         variant="ghost"
-                        size="xs"
                         disabled={saving}
                         onClick={active.onReset}
                         className="-mt-0.5 -mr-1.5 shrink-0"
@@ -984,7 +982,6 @@ export function ChatInputControl({
               </p>
               <Button
                 type="button"
-                size="xs"
                 disabled={saving || overrides.saveDisabled}
                 onClick={() => void saveAndClose()}
               >

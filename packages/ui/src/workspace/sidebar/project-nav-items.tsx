@@ -140,7 +140,7 @@ function CustomizeNavEntry({ projectId }: { projectId: string }) {
         <Hint side="top" label={tTabs('newAgent')}>
           <Button
             variant="secondary"
-            size="icon-xs"
+            size="icon"
             type="button"
             aria-label={tTabs('newAgent')}
             className="absolute top-1/2 right-1 -translate-y-1/2 opacity-100 transition-opacity group-focus-within/customize:opacity-100 group-hover/customize:opacity-100 md:opacity-0"

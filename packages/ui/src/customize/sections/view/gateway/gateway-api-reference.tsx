@@ -129,7 +129,6 @@ export function GatewayQuickstartCode({ gatewayUrl }: { gatewayUrl: string | nul
           <Button
             type="button"
             variant="ghost"
-            size="xs"
             className="gap-1.5"
             aria-label={copied ? tI18nComplete.raw('text8d525e5f158b') : undefined}
             onClick={() => void copy(sample.code)}
@@ -276,7 +275,6 @@ export function GatewayFirstRequest({
           <Button
             type="button"
             variant="ghost"
-            size="xs"
             className="gap-1.5"
             aria-label={copied ? tI18nComplete.raw('text8d525e5f158b') : undefined}
             onClick={() => void copy(samples[lang].code)}

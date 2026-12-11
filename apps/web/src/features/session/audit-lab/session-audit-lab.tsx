@@ -152,7 +152,7 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
   return (
     <div className="flex flex-wrap gap-1">
       {options.map((o) => (
-        <Button key={o.value} size="xs" variant={o.value === value ? 'secondary' : 'ghost'} onClick={() => onChange(o.value)} aria-pressed={o.value === value}>
+        <Button key={o.value} variant={o.value === value ? 'secondary' : 'ghost'} onClick={() => onChange(o.value)} aria-pressed={o.value === value}>
           {o.label}
         </Button>
       ))}
@@ -330,7 +330,7 @@ export function SessionAuditLab({ projectId, sessionId }: { projectId: string; s
 
   if (!open) {
     return (
-      <Button size="sm" variant="outline" className="bg-popover fixed right-4 bottom-4 shadow-md" style={LAB_LAYER} onClick={() => setOpen(true)}>
+      <Button variant="outline" className="bg-popover fixed right-4 bottom-4 shadow-md" style={LAB_LAYER} onClick={() => setOpen(true)}>
         Audit lab
       </Button>
     );
@@ -347,10 +347,10 @@ export function SessionAuditLab({ projectId, sessionId }: { projectId: string; s
       <div className="flex items-center justify-between">
         <span className="font-medium">Audit lab</span>
         <div className="flex items-center gap-1">
-          <Button size="xs" variant="ghost" onClick={onReset} disabled={!forced}>
+          <Button variant="ghost" onClick={onReset} disabled={!forced}>
             Reset
           </Button>
-          <Button size="icon-xs" variant="ghost" onClick={() => setOpen(false)} aria-label="Close the audit lab">
+          <Button size="icon" variant="ghost" onClick={() => setOpen(false)} aria-label="Close the audit lab">
             ×
           </Button>
         </div>
@@ -392,7 +392,7 @@ export function SessionAuditLab({ projectId, sessionId }: { projectId: string; s
               ['access', 'Colleague access'],
             ] as const
           ).map(([key, label]) => (
-            <Button key={key} size="xs" variant={config[key] ? 'secondary' : 'ghost'} aria-pressed={config[key]} onClick={() => set({ [key]: !config[key] })}>
+            <Button key={key} variant={config[key] ? 'secondary' : 'ghost'} aria-pressed={config[key]} onClick={() => set({ [key]: !config[key] })}>
               {label}
             </Button>
           ))}

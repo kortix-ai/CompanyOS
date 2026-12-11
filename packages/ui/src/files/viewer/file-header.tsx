@@ -136,7 +136,6 @@ export function FileHeader({
         <>
           <Button
             variant="default"
-            size="sm"
             className="h-7 gap-1.5 px-3 text-xs font-medium"
             onClick={() => {
               void handleSave(latestContentRef.current).catch(() => undefined);
@@ -154,7 +153,7 @@ export function FileHeader({
               variant="ghost"
               size="icon"
               aria-label={discardLabel}
-              className="text-muted-foreground hover:text-foreground h-7 w-7 active:scale-[0.96]"
+              className="text-muted-foreground hover:text-foreground active:scale-[0.96]"
               onClick={handleDiscard}
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -176,7 +175,7 @@ export function FileHeader({
               isHtmlPreview ? tI18nHardcoded.raw('i18nComplete.text6ee818aa2de3') : 'Preview'
             }
             aria-pressed={isHtmlPreview}
-            className={cn('h-7 w-7 active:scale-[0.96]', isHtmlPreview && 'text-primary')}
+            className={cn('active:scale-[0.96]', isHtmlPreview && 'text-primary')}
             onClick={() => setIsHtmlPreview((v) => !v)}
           >
             {isHtmlPreview ? <Code className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
@@ -203,7 +202,7 @@ export function FileHeader({
                 : tI18nHardcoded.raw('i18nComplete.text4f50bda41e87')
             }
             aria-pressed={isJsonTreeView}
-            className={cn('h-7 w-7 active:scale-[0.96]', isJsonTreeView && 'text-primary')}
+            className={cn('active:scale-[0.96]', isJsonTreeView && 'text-primary')}
             onClick={() => setIsJsonTreeView((v) => !v)}
           >
             <Braces className="h-4 w-4" />
@@ -252,7 +251,7 @@ export function FileHeader({
                 isMarkdownPreview ? tI18nHardcoded.raw('i18nComplete.text6ee818aa2de3') : 'Preview'
               }
               aria-pressed={isMarkdownPreview}
-              className={cn('h-7 w-7 active:scale-[0.96]', isMarkdownPreview && 'text-primary')}
+              className={cn('active:scale-[0.96]', isMarkdownPreview && 'text-primary')}
               onClick={() => setIsMarkdownPreview((v) => !v)}
             >
               {isMarkdownPreview ? <Code className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -265,7 +264,6 @@ export function FileHeader({
 
         <Button
           variant="outline"
-          size="sm"
           className="h-7 gap-1.5 px-3 text-xs font-medium"
           onClick={handleDownload}
           disabled={!fileContent && !blobUrl && !rawBlob}

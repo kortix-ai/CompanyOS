@@ -32,7 +32,8 @@ import type { AccountPaneWidth } from '@kortix/ui/internal/account-hub/sections'
 const WIDTH_CLASS: Record<AccountPaneWidth, string> = {
   default: 'max-w-2xl',
   wide: 'max-w-3xl',
-  list: 'max-w-4xl',
+  // The library pages' column (`CapabilityPageShell`): the title sits at the same x as on Agents.
+  list: 'max-w-5xl',
   full: 'max-w-6xl',
   fluid: 'max-w-none',
 };
@@ -75,7 +76,6 @@ export function AccountPane({
           <Button
             asChild
             variant="ghost"
-            size="xs"
             className="text-muted-foreground hover:text-foreground -ml-2 gap-1 text-xs"
           >
             <HubLink to={back.to}>
@@ -88,14 +88,14 @@ export function AccountPane({
       <div
         className={cn(
           'px-4 pb-12',
-          // `sm:px-12` on every pane. A fluid table hangs its select gutter
+          // `sm:px-12` on every pane. The Members table hangs its select gutter
           // and hover fill `9` steps outside the content edge (`member-table.tsx`);
           // `px-9` left nothing between that fill and the sidebar border.
           'sm:px-12',
           back ? 'md:pt-12' : 'pt-12',
         )}
       >
-        {/* A fluid pane is a working table: its toolbar sits close under the title. */}
+        {/* A table or list pane is a working page: its toolbar sits close under the title. */}
         <div
           className={cn(
             // A container: the members grid follows the pane's width, not the

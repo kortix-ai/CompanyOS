@@ -183,7 +183,7 @@ export function DesktopTabStrip({ projectId }: { projectId: string }) {
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={t('newTab')}
                 onClick={() => openNew()}
                 className="text-muted-foreground hover:text-foreground shrink-0"
@@ -385,7 +385,7 @@ function Keys({ keys }: { keys: string[] }) {
   return (
     <KbdGroup>
       {keys.map((key) => (
-        <Kbd key={key} className={key.length > 1 ? 'w-auto' : undefined}>
+        <Kbd key={key}>
           {key}
         </Kbd>
       ))}

@@ -76,7 +76,7 @@ export function InlineCreateWorkspace({
       <FieldLabel htmlFor="cli-workspace-name">{tNew('name.label')}</FieldLabel>
       <Input
         id="cli-workspace-name"
-        size="md"
+        size="lg"
         autoComplete="off"
         autoCapitalize="none"
         autoCorrect="off"
@@ -107,7 +107,6 @@ export function InlineCreateWorkspace({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               className="text-muted-foreground hover:text-foreground"
               onClick={retry}
             >
@@ -117,7 +116,7 @@ export function InlineCreateWorkspace({
         </div>
       ) : null}
       {creating ? null : (
-        <Button asChild variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground self-center">
+        <Button asChild variant="ghost" className="text-muted-foreground hover:text-foreground self-center">
           <Link href={moreOptionsHref}>{tChooser('moreOptions')}</Link>
         </Button>
       )}

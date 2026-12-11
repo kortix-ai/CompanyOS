@@ -67,7 +67,7 @@ a { color: inherit; }
 .k-button[data-variant="ghost"] { background: transparent; color: var(--foreground); }
 .k-button[data-variant="secondary"] { background: var(--secondary); color: var(--secondary-foreground); }
 .k-button[data-variant="secondary"]:hover { background: color-mix(in oklab, var(--secondary) 90%, transparent); }
-.k-button[data-size="sm"] { height: calc(var(--spacing) * 7.5); padding: 0 calc(var(--spacing) * 2.5); font-size: var(--text-xs); }
+.k-button[data-size="sm"] { height: calc(var(--spacing) * 8); padding: 0 calc(var(--spacing) * 3); }
 
 /* ── Field (input.tsx: bg-popover, hairline, rounded-md; focus = ring border + 3px /15 halo) ── */
 .k-input {

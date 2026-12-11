@@ -150,7 +150,7 @@ function ProgramView({ program, footer }: { program: AgentProgram; footer?: Reac
               aria-label={t('programCommand')}
               value={program.command}
               spellCheck={false}
-              className="h-8 font-mono text-xs"
+              className="font-mono text-xs"
               onChange={(e) => program.onChange(e.target.value)}
             />
           </SettingBlock>
@@ -160,7 +160,7 @@ function ProgramView({ program, footer }: { program: AgentProgram; footer?: Reac
               value={program.timeout ?? ''}
               placeholder={TIMEOUT_EXAMPLE}
               spellCheck={false}
-              className="h-8 font-mono text-xs"
+              className="font-mono text-xs"
               onChange={(e) => program.onTimeoutChange(e.target.value.trim() || undefined)}
             />
           </SettingRow>
@@ -242,7 +242,7 @@ function ModelView({ oc, setOc, footer }: { oc: RuntimeAgentConfig; setOc: SetRu
                 value={oc.variant && variants.includes(oc.variant) ? oc.variant : AUTO}
                 onValueChange={(v) => setOc('variant', v === AUTO ? undefined : v)}
               >
-                <SelectTrigger aria-label={t('thinkingEffort')} size="sm" className="w-full">
+                <SelectTrigger aria-label={t('thinkingEffort')} className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -259,7 +259,6 @@ function ModelView({ oc, setOc, footer }: { oc: RuntimeAgentConfig; setOc: SetRu
                 aria-label={t('thinkingEffort')}
                 value={oc.variant ?? ''}
                 placeholder={t('auto')}
-                className="h-8"
                 onChange={(e) => setOc('variant', e.target.value || undefined)}
               />
             )}
@@ -295,7 +294,7 @@ function ModelView({ oc, setOc, footer }: { oc: RuntimeAgentConfig; setOc: SetRu
                 min={1}
                 value={oc.steps ?? ''}
                 placeholder={t('noLimit')}
-                className="h-8 pr-12 tabular-nums"
+                className="pr-12 tabular-nums"
                 onChange={(e) => setOc('steps', e.target.value ? Math.max(1, Number(e.target.value)) : undefined)}
               />
               <span className="text-muted-foreground pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-xs">

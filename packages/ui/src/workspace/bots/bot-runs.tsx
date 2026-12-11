@@ -76,7 +76,7 @@ export function BotRuns({ projectId, bot }: { projectId: string; bot: Bot }) {
         className="py-16"
         title={t('loadFailed')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void runs.refetch()}>
+          <Button variant="outline" onClick={() => void runs.refetch()}>
             {tPage('tryAgain')}
           </Button>
         }

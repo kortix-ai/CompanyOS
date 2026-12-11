@@ -185,7 +185,7 @@ export function SpaceThreadsTab({
                 title={tf('noMatch')}
                 description={tf('noMatchHint')}
                 action={
-                  <Button variant="outline" size="sm" className="gap-1.5" onClick={clearAll}>
+                  <Button variant="outline" className="gap-1.5" onClick={clearAll}>
                     <XIcon className="size-3.5 shrink-0" />
                     {tf('clearFilters')}
                   </Button>
@@ -334,7 +334,7 @@ export function FilterSearch({
         <MagnifyingGlassIcon />
       </InputGroupSearchIcon>
       <InputGroupSearchInput
-        size="xs"
+        size="sm"
         type="search"
         placeholder={placeholder}
         aria-label={placeholder}
@@ -357,7 +357,7 @@ export function FilterMenu({ children }: { children: ReactNode }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
+        <Button variant="ghost" className="text-muted-foreground hover:text-foreground">
           <FunnelSimpleIcon className="size-4 shrink-0" />
           {tf('filter')}
         </Button>
@@ -389,7 +389,6 @@ export function FilterTokens<K extends string>({
         <Button
           key={token.key}
           variant="secondary"
-          size="xs"
           aria-label={tf('remove', { facet: token.facet, value: token.label })}
           onClick={() => onRemove(token.key)}
           className="max-w-48 gap-1.5"
@@ -399,7 +398,7 @@ export function FilterTokens<K extends string>({
           <Close className="text-muted-foreground size-3.5 shrink-0" />
         </Button>
       ))}
-      <Button variant="ghost" size="xs" onClick={onClear} className="text-muted-foreground">
+      <Button variant="ghost" onClick={onClear} className="text-muted-foreground">
         {tf('clear')}
       </Button>
     </>

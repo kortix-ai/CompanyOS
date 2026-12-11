@@ -348,7 +348,6 @@ export function ProviderKeysPane({ providerKeys }: { providerKeys: ProviderKeys 
       )}
       {manageHref ? (
         <Button
-          size="xs"
           variant="ghost"
           asChild
           className="text-muted-foreground hover:text-foreground mt-1.5 self-start"

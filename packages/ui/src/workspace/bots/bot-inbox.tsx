@@ -34,7 +34,7 @@ export function BotNeedsYou({ projectId, botId }: { projectId: string; botId: st
         className="py-16"
         title={t('loadFailed')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void feed.refetch()}>
+          <Button variant="outline" onClick={() => void feed.refetch()}>
             {tPage('tryAgain')}
           </Button>
         }

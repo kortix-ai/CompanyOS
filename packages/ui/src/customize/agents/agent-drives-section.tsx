@@ -79,7 +79,7 @@ export function AgentDrivesSection({
         size="sm"
         title={agentName ? t('loadError') : t('projectLoadError')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void plan.refetch()}>
+          <Button variant="outline" onClick={() => void plan.refetch()}>
             {t('retry')}
           </Button>
         }
@@ -113,8 +113,8 @@ export function AgentDrivesSection({
       action={
         <>
           {canMount && driveId ? (
-            <Button variant="secondary" size="sm" className="gap-1.5" onClick={() => setPicking(true)}>
-              <PlusIcon className="size-3.5 shrink-0" />
+            <Button variant="secondary" className="gap-1.5" onClick={() => setPicking(true)}>
+              <PlusIcon className="size-4 shrink-0" />
               {t('mount')}
             </Button>
           ) : null}
@@ -178,7 +178,7 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
       {canChange ? (
         <>
           <Select value={levelValue(mount.level)} onValueChange={(v) => void setLevel(v as FolderLevel)} disabled={pending}>
-            <SelectTrigger size="sm" className="w-36 shrink-0" aria-label={t('levelFor', { path: mount.path })}>
+            <SelectTrigger className="w-36 shrink-0" aria-label={t('levelFor', { path: mount.path })}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
@@ -189,7 +189,7 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
           <Hint label={t('unmountLabel', { path: mount.path })}>
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={t('unmountLabel', { path: mount.path })}
               onClick={() => setConfirming(true)}
               disabled={pending}
@@ -309,7 +309,7 @@ function FolderPicker({
         </ModalBody>
         <ModalFooter className="flex items-center justify-between gap-2">
           <Select value={level} onValueChange={(v) => setLevel(v as 'read' | 'write')}>
-            <SelectTrigger size="sm" className="w-36 shrink-0" aria-label={t('levelFor', { path })}>
+            <SelectTrigger className="w-36 shrink-0" aria-label={t('levelFor', { path })}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

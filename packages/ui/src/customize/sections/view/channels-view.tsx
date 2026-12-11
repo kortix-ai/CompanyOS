@@ -396,7 +396,7 @@ function SlackChannelRow({
 function ChannelsButton({ count, onOpen }: { count: number; onOpen: () => void }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
-    <Button size="sm" variant="secondary" className="gap-1" onClick={onOpen}>
+    <Button variant="secondary" className="gap-1" onClick={onOpen}>
       {tI18nComplete('text5dae52a3f448', { count })}
       <CaretRightIcon className="size-3.5 shrink-0" />
     </Button>
@@ -540,7 +540,6 @@ function ChannelBindingsDialog({
                   placeholder={tI18nComplete.raw('text49c266baaaa7')}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  size="sm"
                 />
                 <InputGroupSearchClear onClick={() => setQuery('')} />
               </InputGroupSearch>
@@ -577,7 +576,7 @@ function ChannelBindingsDialog({
             )}
           </ModalBody>
           <ModalFooter className="pt-2 pb-5">
-            <Button type="button" variant="outline-ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               {tI18nComplete.raw('text11a6767d5674')}
             </Button>
           </ModalFooter>
@@ -840,7 +839,7 @@ function ChannelSettingsModalContent({
                   onValueChange={(v) => setPolicyDraft(v as ChannelBinding['conversationPolicy'])}
                   disabled={!canWrite}
                 >
-                  <SelectTrigger className="h-9 w-full">
+                  <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -861,7 +860,7 @@ function ChannelSettingsModalContent({
         <ModalFooter className="pt-2 pb-5 sm:justify-between">
           {/* The way out is back to the list, for every member; unsaved
               picks are dropped. */}
-          <Button type="button" variant="outline-ghost" className="gap-1" onClick={onBack}>
+          <Button type="button" variant="outline" className="gap-1" onClick={onBack}>
             <CaretLeftIcon className="size-3.5 shrink-0" />
             {tI18nComplete.raw('text76900f1bfd16')}
           </Button>
@@ -1138,14 +1137,14 @@ function TeamsChannelRow({
           {!canWrite ? null : connected ? (
           <>
             {deepLinkUrl ? (
-              <Button size="sm" variant="secondary" asChild>
+              <Button variant="secondary" asChild>
                 <Link href={deepLinkUrl} target="_blank" rel="noopener noreferrer">
                   {tI18nComplete.raw('text1fece1858ee9')}
                 </Link>
               </Button>
             ) : null}
             {retryUrl ? (
-              <Button size="sm" variant="secondary" asChild>
+              <Button variant="secondary" asChild>
                 <Link href={retryUrl} target="_blank" rel="noopener noreferrer">
                   {retryLabel}
                 </Link>

@@ -83,7 +83,7 @@ export function RestoreNotice({ notice, onDismiss }: { notice: SessionLogRestore
     <BannerAlert variant="default" role="status" data-restore-notice="" className="mb-6 rounded-md"><BannerAlertMedia><ClockCounterClockwiseIcon /></BannerAlertMedia><BannerAlertTitle>{t('restoreTitle')}</BannerAlertTitle><BannerAlertDescription>
       {notice.missing.length > 0 && <span>{t('restoreMissing', { items })} </span>}
       {t('restoreAgent')}
-    </BannerAlertDescription><BannerAlertActions>{<Button variant="ghost" size="icon-sm" onClick={onDismiss} aria-label={t('restoreDismiss')} className="text-muted-foreground">
+    </BannerAlertDescription><BannerAlertActions>{<Button variant="ghost" size="icon" onClick={onDismiss} aria-label={t('restoreDismiss')} className="text-muted-foreground">
           <XIcon className="size-4" />
         </Button>}</BannerAlertActions></BannerAlert>
   );
@@ -199,7 +199,7 @@ function FullTextControl({ count, bytes, download, state, onLoad }: { count: num
   return (
     <div data-full-text-control={state} className="text-muted-foreground mt-2.5 flex flex-wrap items-center gap-2 text-xs">
       <span>{state === 'error' ? t('fullTextError') : t('fullTextPreview', { count })}</span>
-      <Button type="button" variant="outline-ghost" size="sm" disabled={loading} aria-busy={loading || undefined} onClick={onLoad}>
+      <Button type="button" variant="outline" disabled={loading} aria-busy={loading || undefined} onClick={onLoad}>
         {state === 'error' ? t('fullTextRetry') : t(download ? 'fullTextDownload' : 'fullTextShow', { size: formatTextSize(bytes, locale) })}
       </Button>
     </div>

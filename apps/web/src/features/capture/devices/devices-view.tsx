@@ -101,7 +101,6 @@ export function DevicesView({ accountId }: { accountId: string }) {
         <>
           <Button
             variant="ghost"
-            size="sm"
             className="text-muted-foreground gap-1.5"
             onClick={() => setApiOpen(true)}
           >
@@ -112,7 +111,6 @@ export function DevicesView({ accountId }: { accountId: string }) {
           {area.canManage ? (
             <Button
               variant="outline"
-              size="sm"
               className="gap-1.5"
               onClick={() => setRolloutOpen(true)}
             >
@@ -123,7 +121,7 @@ export function DevicesView({ accountId }: { accountId: string }) {
           {/* Kortix Capture is its own app: a person installs it and signs in, or IT rolls it out. */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="sm" className="gap-1.5">
+              <Button className="gap-1.5">
                 <DownloadSimpleIcon className="size-3.5 shrink-0" />
                 {t('getCapture')}
               </Button>
@@ -179,7 +177,7 @@ export function DevicesView({ accountId }: { accountId: string }) {
           size="sm"
           title={t('loadFailed')}
           action={
-            <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+            <Button variant="outline" onClick={() => query.refetch()}>
               {t('tryAgain')}
             </Button>
           }

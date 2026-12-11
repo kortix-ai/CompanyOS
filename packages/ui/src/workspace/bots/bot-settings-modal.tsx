@@ -266,7 +266,7 @@ export function BotSettingsModal({
                           <BotDriveRows projectId={projectId} bot={bot} />
                           <BotSettingsRow label={tModal('advanced.title')} description={tModal('advanced.hint', { name: bot.name })}>
                             {agentHref ? (
-                              <Button asChild variant="secondary" size="sm">
+                              <Button asChild variant="secondary">
                                 <Link href={agentHref}>{tModal('advanced.open')}</Link>
                               </Button>
                             ) : null}

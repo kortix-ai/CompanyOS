@@ -82,7 +82,7 @@ function StopButton({ row, stopping, onStop }: { row: AgentRow; stopping: boolea
   const t = useTranslations('multiAgent.strip');
   if (stopping) {
     return (
-      <span className="flex size-6 shrink-0 items-center justify-center">
+      <span className="flex size-8 shrink-0 items-center justify-center">
         <Loading className="text-muted-foreground size-3" />
       </span>
     );
@@ -93,7 +93,7 @@ function StopButton({ row, stopping, onStop }: { row: AgentRow; stopping: boolea
       <Button
         type="button"
         variant="ghost"
-        size="icon-xs"
+        size="icon"
         aria-label={t('stopAgent', { name: row.handle })}
         onClick={(event) => {
           event.stopPropagation();

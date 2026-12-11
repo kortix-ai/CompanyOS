@@ -153,7 +153,7 @@ function PieFigure({
     const block = (slice: PieSlice, i: number) => {
       const small = i > 0 && slice.value / restTotal < 0.12;
       return (
-        <HoverCard key={slice.key} openDelay={80} closeDelay={40}>
+        <HoverCard key={slice.key}>
           <HoverCardTrigger asChild>
             <button
               type="button"

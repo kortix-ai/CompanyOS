@@ -147,7 +147,7 @@ export function ImageUnavailable({ onRetry }: { onRetry: () => void }) {
   return (
     <span className="text-muted-foreground flex flex-col items-center gap-2 text-xs">
       {t('unavailable')}
-      <Button type="button" variant="secondary" size="sm" className="active:scale-[0.96]" onClick={onRetry}>
+      <Button type="button" variant="secondary" className="active:scale-[0.96]" onClick={onRetry}>
         {t('tryAgain')}
       </Button>
     </span>

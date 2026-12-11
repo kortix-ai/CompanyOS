@@ -148,7 +148,7 @@ function ToolMenu({
     <DropdownMenu modal={false}>
       <Hint label={label} side="top">
         <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label={label}>
+          <Button size="icon" variant="ghost" aria-label={label}>
             <Glyph aria-hidden />
           </Button>
         </DropdownMenuTrigger>
@@ -183,7 +183,7 @@ function ColorTool({
     <Popover modal={false}>
       <Hint label={label} side="top">
         <PopoverTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label={label} className="relative">
+          <Button size="icon" variant="ghost" aria-label={label} className="relative">
             <Glyph aria-hidden />
             <span
               aria-hidden
@@ -202,7 +202,7 @@ function ColorTool({
           presetLabel={(hex) => t('colorNamed', { color: hex })}
         />
         <div className="border-t p-1">
-          <Button size="xs" variant="ghost" className="w-full justify-start" onClick={onReset}>
+          <Button variant="ghost" className="w-full justify-start" onClick={onReset}>
             {resetLabel}
           </Button>
         </div>
@@ -406,7 +406,6 @@ export function SheetToolbar({
           <Hint label={t('numberFormat')} side="top">
             <DropdownMenuTrigger asChild>
               <Button
-                size="xs"
                 variant="ghost"
                 aria-label={t('numberFormat')}
                 className="tabular-nums"
@@ -501,7 +500,7 @@ export function SheetToolbar({
 function SheetAskButton({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const t = useTranslations('artifacts.sheet');
   return (
-    <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => onOpenChange(!open)}>
+    <Button variant="ghost" aria-expanded={open} onClick={() => onOpenChange(!open)}>
       <SparkleIcon weight="fill" aria-hidden />
       {t('ask')}
     </Button>

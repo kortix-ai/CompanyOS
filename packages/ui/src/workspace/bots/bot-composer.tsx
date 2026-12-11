@@ -285,7 +285,7 @@ function ReplyChip({ target, onCancel }: { target: BotReplyTarget; onCancel: () 
         </span>
         <span className="text-muted-foreground">{` ${target.quote.replace(/\s+/g, ' ')}`}</span>
       </p>
-      <Button variant="ghost" size="icon-xs" className="text-muted-foreground rounded-full" aria-label={t('chat.cancelReply')} onClick={cancel}>
+      <Button variant="ghost" size="icon" className="text-muted-foreground rounded-full" aria-label={t('chat.cancelReply')} onClick={cancel}>
         <Close />
       </Button>
     </div>

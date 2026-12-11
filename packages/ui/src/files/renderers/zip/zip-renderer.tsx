@@ -150,7 +150,6 @@ function DownloadArchiveButton({ blob, fileName }: { blob: Blob; fileName: strin
   return (
     <Button
       variant="ghost"
-      size="sm"
       className="h-7 shrink-0 gap-1.5 active:scale-[0.96]"
       onClick={() => saveBlob(blob, archiveFileName(fileName))}
     >
@@ -556,7 +555,7 @@ export function ZipRenderer({
               size="icon"
               aria-label={tI18nComplete.raw('text644c438ba508')}
               onClick={() => setSelected(null)}
-              className="size-7 active:scale-[0.96]"
+              className="active:scale-[0.96]"
             >
               <ArrowLeftIcon className="size-3.5" />
             </Button>
@@ -577,7 +576,7 @@ export function ZipRenderer({
               size="icon"
               aria-label={`Extract ${selected.name}`}
               onClick={() => void extract(selected)}
-              className="size-7 active:scale-[0.96]"
+              className="active:scale-[0.96]"
             >
               <Download className="size-3.5" />
             </Button>

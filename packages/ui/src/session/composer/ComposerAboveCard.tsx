@@ -160,7 +160,6 @@ export function ComposerAboveCard({
               <Button
                 type="button"
                 variant="ghost"
-                size="xs"
                 className="text-muted-foreground hover:text-foreground h-auto shrink-0 px-1.5 py-0.5 text-xs"
                 onClick={onNoticeRetry}
               >

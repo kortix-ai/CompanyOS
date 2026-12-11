@@ -90,7 +90,7 @@ export function AgentChannels({ projectId, agentName, agentLabel }: { projectId:
           <p className="text-foreground text-sm font-medium">{t('title')}</p>
           <p className="text-muted-foreground text-xs text-pretty">{t('description', { agent: agentLabel })}</p>
         </div>
-        <Button variant="outline" size="sm" className="shrink-0" asChild>
+        <Button variant="outline" className="shrink-0" asChild>
           <Link href={channelsHref(projectId)}>{t('manage')}</Link>
         </Button>
       </div>

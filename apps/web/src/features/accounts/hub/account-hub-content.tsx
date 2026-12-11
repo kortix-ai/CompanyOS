@@ -394,7 +394,7 @@ export function AccountHubContent({
           title={tI18nComplete.raw('text25eea22ea61b')}
           description={(accountQuery.error as Error).message}
           action={
-            <Button variant="outline" size="sm" onClick={() => accountQuery.refetch()}>
+            <Button variant="outline" onClick={() => accountQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -726,7 +726,7 @@ function GitHubConnectionCard({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={tI18nComplete.raw('text83ce6bad47b6')}
                 className="text-muted-foreground hover:text-foreground"
               >
@@ -803,7 +803,7 @@ function GitHubConnectionCard({
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   {installation.installation_url ? (
-                    <Button asChild variant="ghost" size="sm" className="gap-1.5">
+                    <Button asChild variant="ghost" className="gap-1.5">
                       <a
                         href={installation.installation_url}
                         target="_blank"
@@ -818,7 +818,6 @@ function GitHubConnectionCard({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       className="gap-1.5"
                       onClick={() =>
                         setDisconnectTarget({
@@ -1252,7 +1251,7 @@ function MembersCard({
           title={tI18nComplete.raw('texte0447514873e')}
           description={error?.message}
           action={
-            <Button variant="outline" size="sm" onClick={onRetry}>
+            <Button variant="outline" onClick={onRetry}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -1278,7 +1277,6 @@ function MembersCard({
                 <Search className="size-4" />
               </InputGroupSearchIcon>
               <InputGroupSearchInput
-                size="sm"
                 className="pl-8 text-sm"
                 placeholder={tI18nComplete.raw('text6497fc6f8400')}
                 value={search}
@@ -1300,7 +1298,7 @@ function MembersCard({
             </Select>
             <div className="ml-auto flex shrink-0 items-center gap-3">
             {canInvite ? (
-              <Button className="shrink-0 gap-1.5" onClick={onInvite}>
+              <Button variant="secondary" className="shrink-0 gap-1.5" onClick={onInvite}>
                 <Plus className="size-3.5" />
                 {tI18nComplete.raw('text1fd9ae1607aa')}
               </Button>

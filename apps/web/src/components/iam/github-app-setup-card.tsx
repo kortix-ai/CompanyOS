@@ -335,7 +335,7 @@ export function GitHubAppSetupCard() {
             title={tI18nComplete.raw('text4d37c559e4b7')}
             description={err?.message || undefined}
             action={
-              <Button variant="outline" size="sm" onClick={() => statusQuery.refetch()}>
+              <Button variant="outline" onClick={() => statusQuery.refetch()}>
                 {tI18nComplete.raw('text942087cc2d41')}
               </Button>
             }
@@ -384,7 +384,6 @@ export function GitHubAppSetupCard() {
             <Button
               type="button"
               variant="outline"
-              size="sm"
               className="shrink-0"
               disabled={anyPending}
               onClick={() => setReconfiguring(false)}
@@ -466,7 +465,6 @@ export function GitHubAppSetupCard() {
                       </div>
                       <Button
                         type="button"
-                        size="sm"
                         className="gap-1.5"
                         disabled={startMutation.isPending}
                         onClick={() => startMutation.mutate()}
@@ -578,7 +576,6 @@ export function GitHubAppSetupCard() {
                       </div>
                       <Button
                         type="button"
-                        size="sm"
                         className="gap-1.5"
                         disabled={
                           appMutation.isPending ||
@@ -678,7 +675,6 @@ export function GitHubAppSetupCard() {
                         </div>
                         <Button
                           type="button"
-                          size="sm"
                           className="gap-1.5"
                           disabled={patMutation.isPending || !patToken.trim() || !patOwner.trim()}
                           onClick={() => patMutation.mutate()}
@@ -798,7 +794,6 @@ export function GitHubAppSetupCard() {
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
                   onClick={() => setReconfiguring(true)}
                 >
                   {tI18nComplete.raw('text7458d4f300eb')}
@@ -806,7 +801,6 @@ export function GitHubAppSetupCard() {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   className="text-destructive hover:text-destructive"
                   onClick={() => setConfirmDisconnectOpen(true)}
                 >

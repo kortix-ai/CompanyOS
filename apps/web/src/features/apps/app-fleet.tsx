@@ -205,7 +205,6 @@ function MachineRow({
       <span className="flex w-20 shrink-0 justify-end">
         {canDeploy && running ? (
           <Button
-            size="xs"
             variant="ghost"
             className="text-muted-foreground"
             disabled={busy}
@@ -214,7 +213,7 @@ function MachineRow({
             {tI18nComplete.raw('text6b983a81e5e8')}
           </Button>
         ) : canDeploy && stopped ? (
-          <Button size="xs" variant="secondary" disabled={busy} onClick={() => machines.start.mutate(machine.machine_id)}>
+          <Button variant="secondary" disabled={busy} onClick={() => machines.start.mutate(machine.machine_id)}>
             {tI18nComplete.raw('texte4bb9f1ece9a')}
           </Button>
         ) : null}
@@ -255,7 +254,7 @@ export function AppVolumesPanel({ projectId, app, canDeploy, canAdmin }: { proje
               <Hint label={tI18nComplete.raw('text6f52b07880a0')}>
                 <Button
                   variant="ghost"
-                  size="icon-xs"
+                  size="icon"
                   disabled={volumes.snapshot.isPending}
                   onClick={async () => {
                     try {
@@ -310,7 +309,7 @@ function VolumeSnapshots({
             <span className="text-foreground w-48 shrink-0 truncate font-mono text-xs">{snapshot.snapshot_id}</span>
             <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">{snapshot.kind}</span>
             {canAdmin ? (
-              <Button variant="ghost" size="xs" onClick={() => setRestoreId(snapshot.snapshot_id)}>
+              <Button variant="ghost" onClick={() => setRestoreId(snapshot.snapshot_id)}>
                 {tI18nComplete.raw('texta76e13b98392')}
               </Button>
             ) : null}
@@ -325,11 +324,10 @@ function VolumeSnapshots({
             value={forkName}
             onChange={(event) => setForkName(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 30))}
             aria-label={tI18nComplete.raw('textda50c072e245')}
-            className="h-7 w-48 font-mono text-xs"
+            className="w-48 font-mono text-xs"
           />
           <Button
             variant="outline"
-            size="xs"
             disabled={volumes.fork.isPending || !forkName}
             onClick={async () => {
               try {

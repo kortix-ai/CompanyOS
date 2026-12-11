@@ -155,7 +155,7 @@ export function ProjectHomeWelcomeBody({
                 <span className="truncate">{spaceLabel}</span>
               </Link>
               <Button
-                size="icon-xs"
+                size="icon"
                 variant="ghost"
                 onClick={() => setActiveSpace(null)}
                 aria-label={tSpaces('leave', { name: spaceLabel })}

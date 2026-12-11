@@ -119,7 +119,6 @@ export function CopyAllButton({
     <Button
       onClick={handleCopy}
       variant="outline"
-      size="sm"
       className="gap-1.5 transition-colors active:scale-[0.97]"
     >
       <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
@@ -249,7 +248,7 @@ export function SessionContextMessageExplorer({
       >
         <DisclosureTrigger variant="outline">
           <Button
-            variant="popover"
+            variant="ghost"
             className="flex w-full items-center justify-between rounded-none px-4"
           >
             <span className="flex items-center gap-2">

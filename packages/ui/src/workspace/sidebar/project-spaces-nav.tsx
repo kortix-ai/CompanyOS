@@ -101,7 +101,7 @@ export function ProjectSpacesNav({
         {spaces.isError && !spaces.data ? (
           <li className="space-y-1.5 px-2 py-2">
             <p className="text-muted-foreground text-sm">{t('spaces.loadError')}</p>
-            <Button variant="outline" size="xs" onClick={() => spaces.refetch()}>
+            <Button variant="outline" onClick={() => spaces.refetch()}>
               {t('retry')}
             </Button>
           </li>

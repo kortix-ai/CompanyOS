@@ -99,13 +99,13 @@ export function VaultItemsSection({
         <div className="flex items-center gap-1">
           <Label>{t('vaultItemsTitle')}</Label>
           <Hint label={t('vaultDescription')}>
-            <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" aria-label={t('vaultDescription')}>
+            <Button type="button" variant="ghost" size="icon" className="text-muted-foreground" aria-label={t('vaultDescription')}>
               <InfoIcon className="size-4" />
             </Button>
           </Hint>
         </div>
         {vault ? (
-          <Button size="sm" variant="outline" onClick={() => setDialog({ item: null })} disabled={disabled}>
+          <Button variant="outline" onClick={() => setDialog({ item: null })} disabled={disabled}>
             <Plus className="size-4" />
             {t('vaultAddLogin')}
           </Button>
@@ -141,7 +141,7 @@ export function VaultItemsSection({
               size="sm"
               title={t('vaultLoadFailed')}
               description={itemsQuery.error instanceof Error ? itemsQuery.error.message : String(itemsQuery.error)}
-              action={<Button variant="outline" size="sm" onClick={() => void itemsQuery.refetch()}>{t('vaultRetry')}</Button>}
+              action={<Button variant="outline" onClick={() => void itemsQuery.refetch()}>{t('vaultRetry')}</Button>}
             />
           ) : items.length === 0 ? (
             <EmptyState size="sm" icon={Key} title={t('vaultEmpty', { vault: vault.label })} />
@@ -164,11 +164,11 @@ export function VaultItemsSection({
                       {item.secret_fields.length > 0 ? <span className="truncate">{item.secret_fields.join(', ')}</span> : null}
                     </InlineMeta>
                   </div>
-                  <Button size="icon-sm" variant="ghost" aria-label={t('vaultEdit', { label: item.label })} onClick={() => setDialog({ item })} disabled={disabled}>
+                  <Button size="icon" variant="ghost" aria-label={t('vaultEdit', { label: item.label })} onClick={() => setDialog({ item })} disabled={disabled}>
                     <Pencil className="size-4" />
                   </Button>
                   <Button
-                    size="icon-sm"
+                    size="icon"
                     variant="ghost"
                     aria-label={t('vaultRemoveItem', { label: item.label })}
                     onClick={() => setRemoveTarget(item)}

@@ -261,12 +261,7 @@ function RolesSection({ accountId, canManage, rbacEnabled }: RolesTabProps) {
   // `RolesTab` renders this only with the `rbac` entitlement, so the
   // button never needs a disabled, upsold twin.
   const newRoleButton = canManage && (
-    <Button
-      size="sm"
-      variant="ghost"
-      onClick={() => openCreate(null)}
-      className="text-muted-foreground hover:text-foreground gap-1.5"
-    >
+    <Button variant="secondary" onClick={() => openCreate(null)} className="gap-1.5">
       <Plus />
       {tI18nComplete.raw('text500f2f9d3956')}
     </Button>
@@ -293,7 +288,7 @@ function RolesSection({ accountId, canManage, rbacEnabled }: RolesTabProps) {
               title={tI18nComplete.raw('text9813c7409f4b')}
               description={(rolesQuery.error as Error)?.message}
               action={
-                <Button variant="outline" size="sm" onClick={() => rolesQuery.refetch()}>
+                <Button variant="outline" onClick={() => rolesQuery.refetch()}>
                   {tI18nComplete.raw('text942087cc2d41')}
                 </Button>
               }
@@ -775,7 +770,6 @@ function RoleDialog(props: RoleDialogProps) {
                   action={
                     <Button
                       variant="outline"
-                      size="sm"
                       onClick={() => {
                         actionsQuery.refetch();
                         if (hasExistingRole) permsQuery.refetch();
@@ -809,7 +803,7 @@ function RoleDialog(props: RoleDialogProps) {
           <SheetFooter className="sm:justify-between">
             <Button
               type="button"
-              variant="outline-ghost"
+              variant="outline"
               onClick={() => onOpenChange(false)}
               disabled={isPending}
             >

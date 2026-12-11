@@ -147,7 +147,7 @@ export function ProjectSelectorView(props: ProjectSelectorViewProps) {
                 <p className="text-sm font-medium">{t('loadErrorTitle')}</p>
                 <p className="text-muted-foreground text-xs">{t('loadErrorBody')}</p>
               </div>
-              <Button size="sm" variant="outline" onClick={props.onRetryAll}>
+              <Button variant="outline" onClick={props.onRetryAll}>
                 {t('retry')}
               </Button>
             </div>
@@ -267,7 +267,6 @@ function InviteRow({
         </InlineMeta>
       </div>
       <Button
-        size="sm"
         disabled={disabled}
         aria-busy={joining || undefined}
         onClick={() => onJoin(invite)}
@@ -317,7 +316,6 @@ function WorkspaceRowLink({
           <span className="text-muted-foreground block truncate text-xs">{meta}</span>
         </span>
         <Button
-          size="sm"
           variant="outline"
           disabled={acting || !onStateAction}
           aria-busy={acting || undefined}

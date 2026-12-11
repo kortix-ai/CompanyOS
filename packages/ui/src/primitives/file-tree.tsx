@@ -25,7 +25,6 @@ export function FileTree({ title, children, className }: FileTreeProps) {
       <DisclosureTrigger>
         <Button
           variant="ghost"
-          size="sm"
           className="flex w-full items-center justify-between gap-1.5"
         >
           {title}

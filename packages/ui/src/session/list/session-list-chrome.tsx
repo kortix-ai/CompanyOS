@@ -10,12 +10,12 @@ import { Button } from '../../primitives/button';
 
 /** The one `⋯` box. All three menus in the session list — the `Sessions` header, every
  *  section header, and every session row — render `Button variant="ghost"
- *  size="icon-xs"` with THIS class, so the glyph sits on a single vertical
+ *  size="icon"` with THIS class, so the glyph sits on a single vertical
  *  axis at every level of the tree.
  *
  *  The geometry, given every row is `px-2` inside the same column: the trigger
  *  is flush to the right edge of that padded box, so its 24px square spans
- *  `[W-32, W-8]` and the 16px glyph inside spans `[W-28, W-12]` — identical for
+ *  `[W-32, W-8]` and the 16px glyph inside spans its middle — identical for
  *  all three, at any sidebar width.
  *
  *  Do NOT rebuild this from `SidebarMenuButton`. That primitive's base carries
@@ -43,8 +43,8 @@ export const SESSION_MENU_TRIGGER_CLASS = cn(
   'hover:text-foreground data-[state=open]:text-foreground',
 );
 
-/** Every row that can carry a `⋯` is this tall, so the trigger's 24px square is
- *  centered in an identical 32px line at all three levels. */
+/** Every row that can carry a `⋯` is this tall (29px), so the trigger's 24px `icon`
+ *  square is centered at all three levels. */
 export const SESSION_ROW_HEIGHT_CLASS = 'h-8';
 
 /** Rows per page of an expanded parent, and per page of the Shared,
@@ -66,8 +66,7 @@ export function ShowMoreButton({
   return (
     <Button
       variant="ghost"
-      size="sm"
-      className="text-muted-foreground hover:text-foreground h-8 w-full justify-start px-2 text-xs"
+      className="text-muted-foreground hover:text-foreground w-full justify-start px-2 text-xs"
       disabled={loading}
       onClick={onClick}
     >

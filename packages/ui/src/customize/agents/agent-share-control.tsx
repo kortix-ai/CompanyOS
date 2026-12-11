@@ -89,14 +89,14 @@ export function AgentShareControl({
   return (
     <div className="flex items-center gap-2">
       {assigned.length > 0 ? (
-        <HoverCard open={stackOpen} onOpenChange={setStackOpen} openDelay={300} closeDelay={100}>
+        <HoverCard open={stackOpen} onOpenChange={setStackOpen}>
           <HoverCardTrigger asChild>
             <button
               type="button"
               onClick={() => onOpenChange(true)}
               aria-label={label}
               className={cn(
-                // The header's control height (h-8, Share's `sm` button) and its fill.
+                // The header's control height (h-8, the 29px of Share and every header button) and its fill.
                 'bg-secondary hover:bg-secondary/90 flex h-8 items-center rounded-md px-1 transition-colors duration-fast',
                 'focus-visible:ring-ring/50 focus-visible:ring-2 focus-visible:outline-none',
               )}
@@ -149,7 +149,7 @@ export function AgentShareControl({
           </HoverCardContent>
         </HoverCard>
       ) : null}
-      <Button variant="secondary" size="sm" onClick={() => onOpenChange(true)}>
+      <Button variant="secondary" onClick={() => onOpenChange(true)}>
         <ShareNetworkIcon className="size-3.5 shrink-0" />
         {tI18nComplete.raw('text29887a5ff984')}
       </Button>

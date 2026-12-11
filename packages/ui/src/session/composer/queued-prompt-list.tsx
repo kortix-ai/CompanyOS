@@ -256,7 +256,7 @@ export function QueuedPromptList({
         <Button
           type="button"
           variant="ghost"
-          size="icon-xs"
+          size="icon"
           className="text-muted-foreground shrink-0"
           aria-label={common('cancel')}
           onClick={onCancelEdit}
@@ -271,7 +271,6 @@ export function QueuedPromptList({
     <Button
       type="button"
       variant="ghost"
-      size="xs"
       className="h-6 gap-1 px-2 text-xs"
       disabled={resumePending}
       onClick={onResume}
@@ -314,7 +313,7 @@ export function QueuedPromptList({
             <Button
               type="button"
               variant="ghost"
-              size="icon-xs"
+              size="icon"
               className={cn(!collapsed ? 'rotate-180' : 'rotate-0')}
               aria-label={collapsed ? t('expandQueue') : t('collapseQueue')}
               aria-expanded={!collapsed}
@@ -402,7 +401,7 @@ export function QueuedPromptList({
                           <Button
                             type="button"
                             variant="ghost"
-                            size="icon-xs"
+                            size="icon"
                             data-queued-actions
                             aria-label={t('queuedActions')}
                             className={cn(

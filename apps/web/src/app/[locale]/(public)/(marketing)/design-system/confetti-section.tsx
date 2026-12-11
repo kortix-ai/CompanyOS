@@ -72,7 +72,6 @@ export function ConfettiSection() {
             </div>
             <Button
               variant="outline"
-              size="sm"
               className="duration-normal shrink-0 transition-colors active:scale-[0.96]"
               onClick={() =>
                 setBursts((current) => ({ ...current, [sample.id]: (current[sample.id] ?? 0) + 1 }))

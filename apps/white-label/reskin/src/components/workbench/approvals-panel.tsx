@@ -126,7 +126,6 @@ export function SessionApprovals({
                 </Badge>
               )}
               <Button
-                size="xs"
                 disabled={busy}
                 onClick={() =>
                   resolve.mutate({ executionId: row.executionId, decision: 'approve' })
@@ -136,7 +135,6 @@ export function SessionApprovals({
                 Approve
               </Button>
               <Button
-                size="xs"
                 variant="outline"
                 disabled={busy}
                 onClick={() =>

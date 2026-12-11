@@ -387,7 +387,6 @@ function ExperimentalFeatureRow({
             {overridesDefault(feature) && !feature.operator_only ? (
               <Button
                 variant="link"
-                size="xs"
                 className="h-auto p-0 text-xs"
                 disabled={!canManage || pending}
                 onClick={() => onToggle(feature.key, null)}
@@ -519,7 +518,7 @@ export function ExperimentalTabView({
             title={copy.loadFailed}
             description={errorMessage}
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {copy.retry}
               </Button>
             }

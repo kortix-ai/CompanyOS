@@ -58,7 +58,7 @@ export function PtyAttachStatus({
         {busy ? <Loading className="text-muted-foreground size-4" /> : null}
         <p className="text-muted-foreground text-xs text-pretty">{statusLabel}</p>
         {actionLabel ? (
-          <Button type="button" size="sm" variant="outline" onClick={onAction} className="mt-1">
+          <Button type="button" variant="outline" onClick={onAction} className="mt-1">
             {actionLabel}
           </Button>
         ) : null}
@@ -81,7 +81,6 @@ export function PtyAttachStatus({
         {actionLabel ? (
           <Button
             type="button"
-            size="xs"
             variant="ghost"
             onClick={onAction}
             className="active:scale-[0.96]"

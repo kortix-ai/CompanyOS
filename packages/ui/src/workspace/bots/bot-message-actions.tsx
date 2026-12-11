@@ -61,7 +61,7 @@ export function BotMessageActions({
     <Hint key="copy" label={label} side="top">
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon"
         className={ACTION}
         aria-label={label}
         onClick={() => void copy(reply ? markdownToPlainText(text) : text)}
@@ -74,7 +74,7 @@ export function BotMessageActions({
   );
   const replyButton = onReply ? (
     <Hint key="reply" label={t('chat.reply')} side="top">
-      <Button variant="ghost" size="icon-sm" className={ACTION} aria-label={t('chat.reply')} onClick={onReply}>
+      <Button variant="ghost" size="icon" className={ACTION} aria-label={t('chat.reply')} onClick={onReply}>
         <ArrowBendUpLeftIcon />
       </Button>
     </Hint>
@@ -83,7 +83,7 @@ export function BotMessageActions({
     <DropdownMenu key="more">
       <Hint label={t('chat.moreActions')} side="top">
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" className={ACTION} aria-label={t('chat.moreActions')}>
+          <Button variant="ghost" size="icon" className={ACTION} aria-label={t('chat.moreActions')}>
             <DotsThreeIcon />
           </Button>
         </DropdownMenuTrigger>

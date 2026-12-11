@@ -101,7 +101,7 @@ export function CustomizeToolsDialog({
           )}
         </ModalBody>
         <ModalFooter>
-          <Button variant="outline-ghost" onClick={() => onOpenChange(false)} disabled={saving}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             {t('cancel')}
           </Button>
           <Button

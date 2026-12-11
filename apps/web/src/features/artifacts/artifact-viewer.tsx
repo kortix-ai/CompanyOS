@@ -410,7 +410,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
         {embedded ? (
           <div className={cn(SESSION_BAR_CLASS, 'justify-end px-1')}>
             <Hint label={t('close')} side="bottom">
-              <Button size="icon-sm" variant="ghost" aria-label={t('close')} onClick={onClose}>
+              <Button size="icon" variant="ghost" aria-label={t('close')} onClick={onClose}>
                 <XIcon className="size-3.5" />
               </Button>
             </Hint>
@@ -423,7 +423,6 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
             action={
               !gone ? (
                 <Button
-                  size="sm"
                   variant="outline"
                   disabled={query.isFetching}
                   onClick={() => void query.refetch()}
@@ -432,7 +431,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                   {t('retry')}
                 </Button>
               ) : embedded ? undefined : (
-                <Button size="sm" variant="outline" asChild>
+                <Button variant="outline" asChild>
                   <Link href={libraryHref(projectId)}>{t('back')}</Link>
                 </Button>
               )
@@ -512,7 +511,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const moreMenu = artifact ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="icon-sm" variant={isPage ? 'ghost' : 'secondary'} aria-label={t('actions')}>
+        <Button size="icon" variant={isPage ? 'ghost' : 'secondary'} aria-label={t('actions')}>
           <DotsThreeIcon className="size-4" />
         </Button>
       </DropdownMenuTrigger>
@@ -734,7 +733,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
         {embedded || chatBeside ? null : <SidebarToggle />}
         {/* Full screen paints over the shell's floating sidebar toggle: this one takes its place,
             at the same spot (12.9px in), while the sidebar is collapsed. It renders nothing otherwise. */}
-        {canExpand ? <DetailSidebarToggle className="ml-2.5 size-7" /> : null}
+        {canExpand ? <DetailSidebarToggle className="ml-2.5" /> : null}
         {crumbs}
 
         {/* The doc's save state, or that it is view only. It gives way before the actions: it
@@ -770,7 +769,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 // A doc's two header actions keep their labels at every width; the title truncates.
                 // Its glyph says who can see the doc now: a lock while it is private.
                 <Hint label={t(`visibility.${artifact.visibility}`)} side="bottom">
-                  <Button size="xs" variant="ghost" onClick={() => setSharing(true)}>
+                  <Button variant="ghost" onClick={() => setSharing(true)}>
                     {VisIcon ? <VisIcon aria-hidden /> : <ShareNetworkIcon aria-hidden />}
                     {t('share')}
                   </Button>
@@ -779,7 +778,6 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               {canAsk ? (
                 // One toggle: pressed while the chat is open beside the doc.
                 <Button
-                  size="xs"
                   variant="ghost"
                   aria-pressed={asking}
                   onClick={() => setAsking((open) => !open)}
@@ -807,7 +805,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               <DropdownMenu open={historyOpen} onOpenChange={setHistoryOpen}>
                 <Hint label={`${t('history')} · ${t('editedAgo', { time: relativeTime(artifact.updated_at, locale) })}`} side="bottom">
                   <DropdownMenuTrigger asChild>
-                    <Button size="icon-sm" variant="secondary" aria-label={t('history')}>
+                    <Button size="icon" variant="secondary" aria-label={t('history')}>
                       <ClockCounterClockwiseIcon className="size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -819,7 +817,6 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               {/* A narrow header (a small window, the session panel) moves Ask AI into ⋯. */}
               {canAsk && !compact ? (
                 <Button
-                  size="xs"
                   variant="secondary"
                   onClick={() => setAsking((open) => !open)}
                   aria-expanded={asking}
@@ -833,7 +830,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               {downloads.length === 1 ? (
                 <Hint label={downloadLabel(downloads[0]!)} side="bottom">
                   <Button
-                    size={compact ? 'icon-sm' : 'xs'}
+                    size={compact ? 'icon' : 'default'}
                     variant="secondary"
                     aria-label={compact ? t('download') : undefined}
                     onClick={() => runDownload(downloads[0]!)}
@@ -846,7 +843,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
-                      size={compact ? 'icon-sm' : 'xs'}
+                      size={compact ? 'icon' : 'default'}
                       variant="secondary"
                       aria-label={compact ? t('download') : undefined}
                     >
@@ -874,7 +871,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 compact ? (
                   <Hint label={t('share')} side="bottom">
                     <Button
-                      size="icon-sm"
+                      size="icon"
                       variant="secondary"
                       aria-label={t('share')}
                       onClick={() => setSharing(true)}
@@ -884,7 +881,6 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                   </Hint>
                 ) : (
                   <Button
-                    size="xs"
                     variant="secondary"
                     onClick={() => setSharing(true)}
                   >
@@ -904,7 +900,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               // brings the chat back. The Artifacts page is in ⋯.
               <Hint label={panelExpanded ? t('exitFullScreen') : t('fullScreen')} side="bottom">
                 <Button
-                  size="icon-sm"
+                  size="icon"
                   variant="ghost"
                   aria-label={panelExpanded ? t('exitFullScreen') : t('fullScreen')}
                   aria-pressed={panelExpanded}
@@ -921,7 +917,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               // A panel that cannot grow (the phone's drawer): the bigger view is the Artifacts page.
               // `data-no-panel`: the session's link interceptor would reopen it in this panel.
               <Hint label={t('openFullPage')} side="bottom">
-                <Button size="icon-sm" variant="ghost" aria-label={t('openFullPage')} asChild>
+                <Button size="icon" variant="ghost" aria-label={t('openFullPage')} asChild>
                   <Link href={`/workspaces/${projectId}/artifacts/${artifactId}`} data-no-panel>
                     <ArrowsOutSimpleIcon className="size-3.5" />
                   </Link>
@@ -929,7 +925,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               </Hint>
             )}
             <Hint label={t('close')} side="bottom">
-              <Button size="icon-sm" variant="ghost" aria-label={t('close')} onClick={onClose}>
+              <Button size="icon" variant="ghost" aria-label={t('close')} onClick={onClose}>
                 <XIcon className="size-3.5" />
               </Button>
             </Hint>
@@ -950,12 +946,11 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               : t('viewingOldUndated')}
           </span>
           <span className="flex shrink-0 gap-1">
-            <Button size="xs" variant="ghost" onClick={() => openVersion(undefined)}>
+            <Button variant="ghost" onClick={() => openVersion(undefined)}>
               {t('backToCurrent')}
             </Button>
             {artifact.can_edit ? (
               <Button
-                size="xs"
                 variant="secondary"
                 disabled={mutations.restore.isPending}
                 aria-busy={mutations.restore.isPending}

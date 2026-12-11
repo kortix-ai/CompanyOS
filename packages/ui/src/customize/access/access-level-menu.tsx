@@ -61,13 +61,13 @@ export function GiveAccessButton({
   const t = useTranslations('agentConnections');
   return (
     <ButtonGroup>
-      <Button variant="outline" size="sm" disabled={disabled} onClick={() => onPick('read')} aria-label={t('giveReadAccess', { account: label })}>
+      <Button variant="outline" disabled={disabled} onClick={() => onPick('read')} aria-label={t('giveReadAccess', { account: label })}>
         <PlusIcon className="size-3.5 shrink-0" />
         {t('readAccess')}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon-sm" disabled={disabled} aria-label={t('moreLevels', { account: label })}>
+          <Button variant="outline" size="icon" disabled={disabled} aria-label={t('moreLevels', { account: label })}>
             <CaretDownIcon className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
@@ -112,7 +112,7 @@ export function AccessLevelMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" disabled={disabled} aria-label={t('accessFor', { account: label, level: current })} className="text-muted-foreground hover:text-foreground">
+        <Button variant="ghost" disabled={disabled} aria-label={t('accessFor', { account: label, level: current })} className="text-muted-foreground hover:text-foreground">
           {current}
           <CaretDownIcon className="size-3.5 shrink-0" />
         </Button>

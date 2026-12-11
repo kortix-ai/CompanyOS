@@ -110,7 +110,7 @@ export function ReviewPanel({
           <Hint label={tI18nComplete.raw('text7d9eb7acb13e')} side="bottom">
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               onClick={onClose}
               aria-label={tI18nComplete.raw('text7d9eb7acb13e')}
               className="text-muted-foreground hover:text-foreground active:scale-[0.96]"

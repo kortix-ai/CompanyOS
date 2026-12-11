@@ -195,7 +195,7 @@ export default function AdminProjectsPage() {
             description={filtered ? tI18nComplete.raw('text5ef5b4754d95') : undefined}
             action={
               filtered ? (
-                <Button variant="outline" size="sm" onClick={resetFilters}>
+                <Button variant="outline" onClick={resetFilters}>
                   {tI18nComplete.raw('text7179ea0035fc')}
                 </Button>
               ) : undefined

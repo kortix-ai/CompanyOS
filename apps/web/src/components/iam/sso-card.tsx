@@ -239,9 +239,8 @@ export function SsoCard({ accountId, canManage }: SsoCardProps) {
         {canManage &&
           (provider ? (
             <Button
-              variant="outline"
+              variant="secondary"
               onClick={() => setEditOpen(true)}
-              size="sm"
               className="shrink-0"
             >
               {tI18nComplete.raw('text464c4ffd019e')}
@@ -249,7 +248,7 @@ export function SsoCard({ accountId, canManage }: SsoCardProps) {
           ) : (
             // New providers go through the guided setup wizard (per-IdP
             // steps + inline import) instead of the bare dialog.
-            <Button asChild size="sm" variant="secondary" className="shrink-0">
+            <Button asChild variant="secondary" className="shrink-0">
               <HubLink to={hubTarget(accountId, { tab: 'identity', setup: 'sso' })}>
                 {tI18nComplete.raw('text6defafa2caa6')}
               </HubLink>
@@ -275,7 +274,7 @@ export function SsoCard({ accountId, canManage }: SsoCardProps) {
                 providerQuery.error instanceof Error ? providerQuery.error.message : undefined
               }
               action={
-                <Button variant="outline" size="sm" onClick={() => providerQuery.refetch()}>
+                <Button variant="outline" onClick={() => providerQuery.refetch()}>
                   {tI18nComplete.raw('text942087cc2d41')}
                 </Button>
               }
@@ -374,7 +373,6 @@ export function SsoCard({ accountId, canManage }: SsoCardProps) {
               {canManage && !domainVerified && (
                 <Button
                   variant="outline"
-                  size="sm"
                   className="shrink-0"
                   onClick={() => verifyDomainMutation.mutate()}
                   disabled={verifyDomainMutation.isPending}
@@ -457,7 +455,6 @@ export function SsoCard({ accountId, canManage }: SsoCardProps) {
                 {canManage && (
                   <div className="flex justify-end px-4 pt-3">
                     <Button
-                      size="sm"
                       variant="outline"
                       className="gap-1.5"
                       onClick={() => setMapOpen(true)}
@@ -537,7 +534,6 @@ export function SsoCard({ accountId, canManage }: SsoCardProps) {
         {provider && canManage && (
           <div className="flex justify-end px-4 py-3">
             <Button
-              size="sm"
               variant="ghost"
               className="text-destructive hover:text-destructive gap-1.5"
               onClick={() => setDeleteOpen(true)}
@@ -776,15 +772,13 @@ export function EditProviderDialog({
         <ModalFooter className="sm:justify-between">
           <Button
             type="button"
-            variant="outline-ghost"
-            size="sm"
+            variant="outline"
             onClick={() => onOpenChange(false)}
             disabled={mutation.isPending}
           >
             {tI18nComplete.raw('text19766ed6ccb2')}
           </Button>
           <Button
-            size="sm"
             onClick={() => mutation.mutate()}
             disabled={!ready || mutation.isPending}
             className="gap-1.5"
@@ -876,15 +870,13 @@ function AddMappingDialog({
         <ModalFooter className="sm:justify-between">
           <Button
             type="button"
-            variant="outline-ghost"
-            size="sm"
+            variant="outline"
             onClick={() => onOpenChange(false)}
             disabled={mutation.isPending}
           >
             {tI18nComplete.raw('text19766ed6ccb2')}
           </Button>
           <Button
-            size="sm"
             onClick={() => mutation.mutate()}
             disabled={!ready || mutation.isPending}
             className="gap-1.5"

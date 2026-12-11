@@ -118,7 +118,7 @@ function AgentChatGeneral({ projectId, agent, adminPath }: { projectId: string; 
       <AgentChatDescription projectId={projectId} name={agent.name} />
 
       {adminPath ? (
-        <Button asChild variant="outline" size="sm" className="self-start">
+        <Button asChild variant="outline" className="self-start">
           <Link href={adminPath}>
             {t('allSettings')}
             <ArrowUpRightIcon />
@@ -196,11 +196,10 @@ function AgentChatDescriptionForm({
       />
       {block && draft !== saved ? (
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" disabled={save.isPending} onClick={() => setDraft(saved)}>
+          <Button variant="ghost" disabled={save.isPending} onClick={() => setDraft(saved)}>
             {t('cancel')}
           </Button>
           <Button
-            size="sm"
             disabled={save.isPending}
             onClick={() =>
               save.mutate(

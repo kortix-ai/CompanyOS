@@ -96,7 +96,7 @@ function RailItemsPanel({ projectId, page }: { projectId: string; page: Exclude<
             <InputGroupSearchIcon>
               <MagnifyingGlassIcon />
             </InputGroupSearchIcon>
-            <InputGroupSearchInput size="xs" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
+            <InputGroupSearchInput size="sm" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
           </InputGroupSearch>
         </div>
       ) : null}
@@ -135,10 +135,10 @@ function RailItemActions({ projectId, page, label }: { projectId: string; page: 
   const createHref = page === 'apps' ? (canStart ? `${uiRoutes().project(projectId)}/apps/new` : null) : `${href}?new=1`;
 
   return (
-    // `-mr-1.75` cancels the `icon-sm` button's inset: the last glyph ends on the row's edge.
+    // `-mr-1.75` cancels the `icon` button's inset: the last glyph ends on the row's edge.
     <div className="-mr-1.75 flex shrink-0 items-center gap-1">
       <Hint label={label} side="bottom">
-        <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground">
+        <Button asChild variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground">
           <Link href={href} prefetch aria-label={label}>
             <ArrowUpRightIcon className="cn-rtl-flip size-4" />
           </Link>
@@ -146,7 +146,7 @@ function RailItemActions({ projectId, page, label }: { projectId: string; page: 
       </Hint>
       {createHref ? (
         <Hint label={createLabel} side="bottom">
-          <Button asChild variant="ghost" className="text-muted-foreground hover:text-foreground" size="icon-sm">
+          <Button asChild variant="ghost" className="text-muted-foreground hover:text-foreground" size="icon">
             <Link href={createHref} prefetch={false} aria-label={createLabel}>
               <PlusIcon className="size-4" />
             </Link>
@@ -213,7 +213,7 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <li className="space-y-1.5 px-2 py-1.5">
       <p className="text-muted-foreground text-sm">{t('iconRail.loadError')}</p>
-      <Button variant="outline" size="xs" onClick={onRetry}>
+      <Button variant="outline" onClick={onRetry}>
         {t('retry')}
       </Button>
     </li>

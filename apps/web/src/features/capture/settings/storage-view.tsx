@@ -141,7 +141,7 @@ function StorageForm({ accountId, view }: { accountId: string; view: CaptureStor
       )}
 
       <div className="flex justify-end">
-        <Button size="sm" disabled={save.isPending || !validStorageDraft(draft)} aria-busy={save.isPending} onClick={submit}>
+        <Button disabled={save.isPending || !validStorageDraft(draft)} aria-busy={save.isPending} onClick={submit}>
           {t('save')}
         </Button>
       </div>
@@ -162,7 +162,7 @@ export function CaptureStoragePane({ accountId }: { accountId: string }) {
         size="sm"
         title={t('loadFailed')}
         action={
-          <Button variant="outline" size="sm" onClick={() => storage.refetch()}>
+          <Button variant="outline" onClick={() => storage.refetch()}>
             {tSettings('tryAgain')}
           </Button>
         }

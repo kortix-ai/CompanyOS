@@ -124,7 +124,6 @@ function BotRunGroupBlock({
       {runs.length > GROUP_ROWS ? (
         <Button
           variant="ghost"
-          size="xs"
           aria-expanded={expanded}
           onClick={() => setExpanded((open) => !open)}
           className="text-muted-foreground hover:text-foreground w-fit"

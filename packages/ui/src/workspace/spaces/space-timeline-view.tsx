@@ -143,7 +143,7 @@ function ThreadsLoadError({ threads }: { threads: SpaceThreads }) {
       size="sm"
       title={t('threadsLoadError')}
       action={
-        <Button variant="outline" size="sm" onClick={() => threads.refetch()}>
+        <Button variant="outline" onClick={() => threads.refetch()}>
           {t('retry')}
         </Button>
       }
@@ -158,7 +158,6 @@ function LoadEarlier({ threads }: { threads: SpaceThreads }) {
     <div className="flex justify-center px-5 py-2">
       <Button
         variant="ghost"
-        size="sm"
         onClick={() => threads.fetchNextPage()}
         disabled={threads.isFetchingNextPage}
         aria-busy={threads.isFetchingNextPage || undefined}
@@ -856,7 +855,7 @@ function ThreadSummary({
  * reply in the thread; then copy the message, copy the thread's link, More.
  * With the flag `channels`, reactions lead: three quick emoji and the picker.
  * Only actions the server serves today (no edit or forward yet).
- * Every icon is 16px in a 28px (`icon-sm`) button, the toolbar's one size.
+ * Every icon is 16px in a 28px (`icon`) button, the toolbar's one size.
  */
 function ThreadToolbar({ session, onOpen, name }: { session: ProjectSession; onOpen: () => void; name: string }) {
   const sessionId = session.session_id;

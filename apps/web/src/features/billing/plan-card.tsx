@@ -324,7 +324,6 @@ export function PlanChanger({
             })}
           </p>
           <Button
-            size="sm"
             variant="outline"
             disabled={isPending || currentUsd === null}
             onClick={() => apply(currentUsd, 'keep')}
@@ -344,7 +343,6 @@ export function PlanChanger({
           {hint}
         </p>
         <Button
-          size="sm"
           className="gap-1.5"
           disabled={actionDisabled}
           onClick={() => apply(monthlyUsd)}

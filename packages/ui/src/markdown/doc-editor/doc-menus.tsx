@@ -64,7 +64,7 @@ function MenuButton({
     <Hint label={label} side="top" sideOffset={6}>
       <Button
         type="button"
-        size="icon-sm"
+        size="icon"
         variant="ghost"
         aria-label={label}
         aria-pressed={active}

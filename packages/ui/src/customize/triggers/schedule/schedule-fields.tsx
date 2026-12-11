@@ -428,7 +428,6 @@ export function ConditionsEditor({
       <Button
         type="button"
         variant="outline"
-        size="sm"
         className="gap-1.5"
         disabled={disabled}
         onClick={() => onChange([...rows, { path: '', operator: 'equals', value: '' }])}
@@ -487,7 +486,7 @@ export function TimezoneField({
       <Label className="text-xs">{tI18nComplete.raw('text4ceca1d52ced')}</Label>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger
-          className={cn('w-full cursor-pointer text-sm', inline && 'h-9')}
+          className="w-full cursor-pointer text-sm"
           title={inline ? hint : undefined}
         >
           <SelectValue />

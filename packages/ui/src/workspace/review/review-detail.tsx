@@ -128,7 +128,6 @@ function ChangeBody({
             <ItemActions>
               <Button
                 variant="ghost"
-                size="sm"
                 onClick={() => {
                   actions.openSession?.(item.sessionId as string);
                   onClose();
@@ -172,7 +171,7 @@ function ChangeBody({
           </ItemContent>
           {httpUrl(d.previewUrl) && (
             <ItemActions>
-              <Button variant="outline" size="sm" asChild>
+              <Button variant="outline" asChild>
                 <a href={httpUrl(d.previewUrl)} target="_blank" rel="noopener noreferrer">
                   {tI18nComplete.raw('textf7afe3dde18c')}
                 </a>
@@ -195,7 +194,6 @@ function ChangeBody({
           {actions.allows(item, 'approve') ? (
             <ItemActions>
               <Button
-                size="sm"
                 disabled={recovering}
                 onClick={() => {
                   if (actions.recoverChange) {
@@ -293,11 +291,11 @@ function ApprovalActionRow({
           ) : readOnly ? null : (
             <div className="flex flex-col items-end gap-1.5">
               <div className="flex items-center gap-1.5">
-                <Button variant="ghost" size="sm" disabled={busy} onClick={onDeny}>
+                <Button variant="ghost" disabled={busy} onClick={onDeny}>
                   {pending === 'deny' ? <Loading className="size-3.5 shrink-0" /> : null}
                   {tI18nComplete.raw('text05a2d7332eb9')}
                 </Button>
-                <Button size="sm" disabled={busy} onClick={onApprove}>
+                <Button disabled={busy} onClick={onApprove}>
                   {pending === 'approve' ? (
                     <Loading className="size-3.5 shrink-0" />
                   ) : (
@@ -389,7 +387,6 @@ function ApprovalBody({
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button
                     variant="ghost"
-                    size="sm"
                     disabled={busy}
                     onClick={() => {
                       actions.resolve(item.id, 'rejected', `Denied all ${list.length} actions`);
@@ -402,7 +399,6 @@ function ApprovalBody({
                     {tI18nComplete.raw('text5a41803b2dd1')}
                   </Button>
                   <Button
-                    size="sm"
                     disabled={busy}
                     onClick={() => {
                       actions.resolve(item.id, 'approved', `Approved all ${list.length} actions`);
@@ -534,7 +530,7 @@ export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output
         </section>
       ) : null}
       {httpUrl(d.previewUrl) ? (
-        <Button variant="outline" size="sm" className="gap-1.5" asChild>
+        <Button variant="outline" className="gap-1.5" asChild>
           <a href={httpUrl(d.previewUrl)} target="_blank" rel="noopener noreferrer">
             {tI18nComplete.raw('textf7afe3dde18c')}
             <ArrowUpRight className="size-3.5 shrink-0" />
@@ -681,10 +677,10 @@ function FeedbackComposer({
           <Kbd>⌘</Kbd>
           <Kbd>↵</Kbd> {tI18nComplete.raw('text1044b2d7aa48')}
         </span>
-        <Button variant="outline-ghost" size="sm" onClick={onCancel}>
+        <Button variant="outline" onClick={onCancel}>
           {tI18nComplete.raw('text19766ed6ccb2')}
         </Button>
-        <Button size="sm" onClick={() => onSend(text.trim())}>
+        <Button onClick={() => onSend(text.trim())}>
           {tI18nComplete.raw('text77a860cbc585')}
         </Button>
       </div>
@@ -727,7 +723,6 @@ function ActionBar({
     item.sessionId && actions.openSession ? (
       <Button
         variant="secondary"
-        size="sm"
         onClick={() => actions.openSession?.(item.sessionId as string)}
       >
         {tI18nComplete.raw('textb205bb47f81a')}
@@ -756,13 +751,12 @@ function ActionBar({
     <div className="flex flex-wrap items-center justify-end gap-2">
       {openSession}
       {secondaryLabel && !composing && actions.allows(item, 'changes') && (
-        <Button variant="ghost" size="sm" onClick={() => setComposing(true)}>
+        <Button variant="ghost" onClick={() => setComposing(true)}>
           {secondaryLabel}
         </Button>
       )}
       {!showPrimary ? null : hasConflicts && item.kind === 'change' ? (
         <Button
-          size="sm"
           disabled={actions.recoveringCrId === item.detail.crId}
           onClick={() => {
             if (actions.recoverChange) {
@@ -782,9 +776,8 @@ function ActionBar({
         </Button>
       ) : (
         <Button
-          size="sm"
           // Ready to ship reads as success. Only high risk keeps the brake.
-          variant={item.risk === 'high' ? 'danger' : checkingConflicts ? 'warning' : 'success'}
+          variant={item.risk === 'high' ? 'destructive' : 'default'}
           disabled={checkingConflicts}
           onClick={() => {
             actions.resolve(item.id, 'approved', `${item.primaryAction} · done`);
@@ -914,7 +907,7 @@ export function ClosePaneButton({
       {part !== 'close' ? (
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           onClick={onClick}
           aria-label={tI18nComplete.raw('text76900f1bfd16')}
           className="text-muted-foreground -ml-1.5 @3xl/inbox:hidden"
@@ -925,7 +918,7 @@ export function ClosePaneButton({
       {part !== 'back' ? (
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           onClick={onClick}
           aria-label={tI18nComplete.raw('text7d9eb7acb13e')}
           className="text-muted-foreground -mr-1.5 hidden @3xl/inbox:inline-flex"
@@ -1007,7 +1000,6 @@ export function ReviewDetail({
       <ChangeRequestRevertButton
         cr={record}
         canRevert={canRevertChangeRequest(record, actions.allows(item, 'approve'))}
-        size="sm"
       />
     ) : null;
   const secondaryLabel = item.secondaryAction;

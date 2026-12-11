@@ -160,7 +160,6 @@ function Activity({ projectId, goal, files, actions }: { projectId: string; goal
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             className="text-muted-foreground hover:text-foreground -mr-2 gap-1"
             aria-expanded={logOpen}
             aria-controls={logOpen ? 'goal-log' : undefined}

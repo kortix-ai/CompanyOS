@@ -52,7 +52,7 @@ export function AgentApprovalRules({
           <p className="text-foreground text-sm font-medium">{t('approvalTitle')}</p>
           <p className="text-muted-foreground text-xs text-pretty">{sentence}</p>
         </div>
-        <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Button variant="secondary" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
           {open ? t('hideRules') : t('editRules')}
         </Button>
       </div>

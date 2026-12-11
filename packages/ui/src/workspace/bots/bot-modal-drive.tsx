@@ -42,7 +42,7 @@ export function BotDriveRows({ projectId, bot }: { projectId: string; bot: Bot }
       {path ? (
         <BotSettingsRow label={<span className="font-mono text-xs">{path}</span>} description={t('pathHint')}>
           {href ? (
-            <Button asChild variant="secondary" size="sm">
+            <Button asChild variant="secondary">
               <Link href={href}>{t('open')}</Link>
             </Button>
           ) : null}

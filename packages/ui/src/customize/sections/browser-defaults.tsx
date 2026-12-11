@@ -83,7 +83,7 @@ export function WorkspaceBrowserDefaults({ projectId }: { projectId: string }) {
           ) : null}
           {canEdit ? (
             <div className="flex justify-end">
-              <Button type="submit" size="sm" disabled={update.isPending} data-testid="workspace-browser-defaults-save">
+              <Button type="submit" disabled={update.isPending} data-testid="workspace-browser-defaults-save">
                 {update.isPending ? t('saving') : t('save')}
               </Button>
             </div>

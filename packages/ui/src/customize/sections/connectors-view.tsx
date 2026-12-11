@@ -205,11 +205,11 @@ function SaveBar({
         )}
       </span>
       {onReset && (
-        <Button size="sm" variant="ghost" onClick={onReset} disabled={saving}>
+        <Button variant="ghost" onClick={onReset} disabled={saving}>
           {tI18nHardcoded.raw('i18nComplete.textdaee7606b339')}
         </Button>
       )}
-      <Button size="sm" onClick={onSave} disabled={saving || disabled} className="gap-1.5">
+      <Button onClick={onSave} disabled={saving || disabled} className="gap-1.5">
         {saving && <Loading className="size-4 shrink-0" />}
         {label}
       </Button>
@@ -378,7 +378,7 @@ function ConnectionRow({
       {/* An account that never finished signing in (an abandoned OAuth flow)
           gets its next step on the row, not behind the menu. */}
       {onConnect && mayMutate && needsSignIn ? (
-        <Button size="sm" className="shrink-0" onClick={onConnect} disabled={pending || disabled}>
+        <Button className="shrink-0" onClick={onConnect} disabled={pending || disabled}>
           {signInStarted
             ? tSignIn('finishSignIn')
             : signsIn
@@ -393,7 +393,6 @@ function ConnectionRow({
           isProjectAuthorization || canManage ? (
             <Button
               variant="secondary"
-              size="sm"
               className="shrink-0 gap-1.5"
               onClick={onShare}
               disabled={pending || disabled}
@@ -408,7 +407,6 @@ function ConnectionRow({
               <span className="inline-flex shrink-0">
                 <Button
                   variant="secondary"
-                  size="sm"
                   className="gap-1.5"
                   disabled
                   aria-label={tSharing('shareTitle', { label: connection.label })}
@@ -426,7 +424,7 @@ function ConnectionRow({
             <Button
               variant="secondary"
               size="icon"
-              className="size-8 shrink-0"
+              className="shrink-0"
               aria-label={tI18nComplete('text33da220b1a34', { value0: connection.label })}
               disabled={pending || disabled}
             >
@@ -863,7 +861,6 @@ export function ConnectionsList({
           )}
           {isComputer ? (
             <Button
-              size="sm"
               variant={addVariant}
               onClick={() => setComputerOpen(true)}
               disabled={disabled}
@@ -872,7 +869,7 @@ export function ConnectionsList({
               {tSharing('addAccount')}
             </Button>
           ) : (
-            <Button size="sm" variant={addVariant} onClick={openAdd} disabled={disabled}>
+            <Button variant={addVariant} onClick={openAdd} disabled={disabled}>
               <Plus className="size-4" />
               {tSharing('addAccount')}
             </Button>
@@ -1033,7 +1030,7 @@ export function ConnectionsList({
             <ModalFooter className="sm:justify-between">
               <Button
                 type="button"
-                variant="outline-ghost"
+                variant="outline"
                 onClick={() => setRenameTarget(null)}
                 disabled={rename.isPending}
               >
@@ -1399,12 +1396,11 @@ function ConnectedSlackConnection({
               <span className="text-muted-foreground mr-auto text-xs">
                 {tI18nComplete.raw('text73b407259d54')}
               </span>
-              <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
+              <Button variant="ghost" onClick={() => setConfirming(false)}>
                 {tI18nComplete.raw('text19766ed6ccb2')}
               </Button>
               <Button
                 variant="destructive"
-                size="sm"
                 disabled={disconnect.isPending}
                 onClick={() =>
                   disconnect.mutate(projectId, {
@@ -1420,7 +1416,7 @@ function ConnectedSlackConnection({
               </Button>
             </>
           ) : (
-            <Button variant="outline" size="sm" onClick={() => setConfirming(true)}>
+            <Button variant="outline" onClick={() => setConfirming(true)}>
               {tI18nComplete.raw('textacfc5be785a9')}
             </Button>
           )}
@@ -1482,7 +1478,7 @@ export function SlackConnectForm({
         ) : installUrl ? (
           <BannerAlert variant="default" ><BannerAlertMedia>{<SlackLogo />}</BannerAlertMedia><BannerAlertTitle>{tI18nComplete.raw('text0e671041e03f')}</BannerAlertTitle><BannerAlertDescription>
             {tI18nComplete.raw('text8b3305c40176')}
-          </BannerAlertDescription><BannerAlertActions>{<Button size="sm" className="shrink-0 gap-1.5" asChild>
+          </BannerAlertDescription><BannerAlertActions>{<Button className="shrink-0 gap-1.5" asChild>
                 <a href={installUrl}>
                   {tI18nComplete.raw('text3357cd3d0cee')}
                   <ChevronRight className="h-4 w-4" />
@@ -1498,8 +1494,7 @@ export function SlackConnectForm({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            className="h-8 gap-1.5 px-0"
+            className="gap-1.5 px-0"
             onClick={() => setCustomOpen((open) => !open)}
           >
             <ChevronDown
@@ -1545,7 +1540,6 @@ export function SlackConnectForm({
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
                     className="gap-1.5"
                     onClick={copyManifest}
                     disabled={!manifest.data}
@@ -1557,7 +1551,7 @@ export function SlackConnectForm({
                     )}
                     {copiedManifest ? 'Copied' : 'Copy'}
                   </Button>
-                  <Button type="button" variant="outline" size="sm" className="gap-1.5" asChild>
+                  <Button type="button" variant="outline" className="gap-1.5" asChild>
                     <a href="https://api.slack.com/apps?new_app=1" target="_blank" rel="noreferrer">
                       {tI18nComplete.raw('text4ddf02a36df5')}
                       <ExternalLink className="h-3.5 w-3.5" />
@@ -1634,7 +1628,6 @@ export function SlackConnectForm({
               {error ? <BannerAlert variant="destructive" ><BannerAlertDescription>{error}</BannerAlertDescription></BannerAlert> : null}
               <div className="flex justify-end">
                 <Button
-                  size="sm"
                   onClick={submit}
                   disabled={connect.isPending || !botToken.trim() || !signingSecret.trim()}
                 >
@@ -1761,7 +1754,7 @@ export function ConnectionSection({
             )}</BannerAlertTitle><BannerAlertDescription>
             {(configQuery.error as Error)?.message ??
               tI18nHardcoded.raw('i18nComplete.text27c2ccd962c2')}
-          </BannerAlertDescription><BannerAlertActions>{<Button size="sm" variant="outline" onClick={() => configQuery.refetch()}>
+          </BannerAlertDescription><BannerAlertActions>{<Button variant="outline" onClick={() => configQuery.refetch()}>
                 {tI18nHardcoded.raw('i18nComplete.text942087cc2d41')}
               </Button>}</BannerAlertActions></BannerAlert>
         ) : configQuery.isLoading || !draft ? (
@@ -1954,7 +1947,6 @@ function HeadersEditor({
         {!readOnly && rows.length < 32 && (
           <Button
             type="button"
-            size="sm"
             variant="outline"
             className="gap-1.5"
             onClick={() => setRows([...rows, ['', '']])}
@@ -2529,7 +2521,6 @@ export function CustomConnectorForm({
           <div className="border-border flex justify-end border-t pt-5">
             <Button
               type="submit"
-              size="sm"
               disabled={
                 !draft.slug ||
                 save.isPending ||
@@ -2943,7 +2934,6 @@ export function SetCredentialModal({
             <div className="flex items-center gap-2">
               <Button
                 type="button"
-                size="sm"
                 className="gap-1.5"
                 disabled={autoConnect.isPending}
                 onClick={() => autoConnect.mutate()}
@@ -2953,8 +2943,7 @@ export function SetCredentialModal({
               </Button>
               <Button
                 type="button"
-                size="sm"
-                variant="outline-ghost"
+                variant="outline"
                 onClick={() => setManualSetup(true)}
               >
                 {tI18nHardcoded.raw('i18nComplete.texte67a6ef2363e')}
@@ -2970,7 +2959,6 @@ export function SetCredentialModal({
             {plan.reason}
           </BannerAlertDescription><BannerAlertActions>{<Button
                 type="button"
-                size="sm"
                 variant="outline"
                 onClick={() => setManualSetup(true)}
               >
@@ -3040,7 +3028,6 @@ export function SetCredentialModal({
             {new Date(device.expires_at).toLocaleTimeString()}.
           </BannerAlertDescription><BannerAlertActions>{<Button
                 type="button"
-                size="sm"
                 variant="outline"
                 onClick={() =>
                   window.open(
@@ -3061,8 +3048,7 @@ export function SetCredentialModal({
     <>
       <Button
         type="button"
-        variant="outline-ghost"
-        size="sm"
+        variant="outline"
         onClick={() => handleOpenChange(false)}
         disabled={save.isPending}
       >
@@ -3070,7 +3056,6 @@ export function SetCredentialModal({
       </Button>
       <Button
         type="submit"
-        size="sm"
         disabled={save.isPending || (credentialType === 'static' ? !staticValid : !oauth2Valid)}
         className="gap-1.5"
       >

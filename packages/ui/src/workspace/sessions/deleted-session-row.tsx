@@ -65,7 +65,6 @@ export function DeletedSessionRow({
       <Button
         type="button"
         variant="outline"
-        size="sm"
         disabled={restoring}
         onClick={() => onRestore(session)}
         aria-label={t('restoreNamed', { title })}

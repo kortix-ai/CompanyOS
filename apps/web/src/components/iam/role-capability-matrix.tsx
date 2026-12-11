@@ -271,7 +271,7 @@ export function RoleCapabilityMatrix({
         <DisclosureTrigger variant="outline">
           <Button
             type="button"
-            variant="popover"
+            variant="ghost"
             className="flex w-full items-center justify-between rounded-none"
           >
             <span className="text-sm font-medium">{tI18nComplete.raw('text9f088dbebd6c')}</span>

@@ -229,7 +229,6 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             {cr?.origin_session_id && projectId ? (
               <Button
                 variant="secondary"
-                size="sm"
                 onClick={() => {
                   router.push(uiRoutes().session(projectId, cr.origin_session_id as string));
                   onClose();
@@ -241,7 +240,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             <ModalClose asChild>
               <Button
                 variant="secondary"
-                size="icon-sm"
+                size="icon"
                 aria-label={tI18nComplete.raw('text7d9eb7acb13e')}
               >
                 <XIcon className="size-4" />
@@ -435,7 +434,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
               <>
                 {controls.canClose ? (
                   <Button
-                    variant="outline-ghost"
+                    variant="outline"
                     onClick={handleDismiss}
                     disabled={closeMutation.isPending}
                     className="active:scale-[0.96]"

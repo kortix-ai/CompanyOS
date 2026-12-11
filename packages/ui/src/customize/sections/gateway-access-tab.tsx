@@ -119,11 +119,11 @@ export function GatewayAccessTab({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {canWrite ? (
-              <Button size="sm" onClick={() => setCreating(true)}>
+              <Button onClick={() => setCreating(true)}>
                 {tI18nComplete.raw('textb6cde9030cef')}
               </Button>
             ) : null}
-            <Button asChild size="sm" variant="secondary">
+            <Button asChild variant="secondary">
               {/* New tab: this page is often open over live work. */}
               <Link href={GATEWAY_DOCS_HREF} target="_blank" rel="noreferrer">
                 {t('readDocs')}

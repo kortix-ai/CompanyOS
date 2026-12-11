@@ -165,7 +165,6 @@ function PermissionRuleRow({
           <Button
             type="button"
             variant={isMap || showRules ? 'secondary' : 'outline'}
-            size="sm"
             className="gap-1 px-2 text-xs"
             aria-expanded={showRules}
             onClick={() => setShowRules((s) => !s)}
@@ -214,7 +213,6 @@ function PermissionRuleRow({
                       variant="ghost"
                       size="icon"
                       aria-label={tI18nComplete.raw('text3fab7379af90')}
-                      className="size-8"
                       onClick={() => removeRuleEntry(pattern)}
                     >
                       <Trash2 className="size-3.5 shrink-0" />
@@ -225,7 +223,6 @@ function PermissionRuleRow({
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
                 className="h-7 gap-1 px-2 text-xs"
                 onClick={addRule}
               >

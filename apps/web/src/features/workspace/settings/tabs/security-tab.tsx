@@ -24,7 +24,13 @@ import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { SessionDotMatrix } from '@kortix/ui/dot-matrix/session-dot-matrix';
 import Hint from '@kortix/ui/hint';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertActions as BannerAlertActions, AlertMedia as BannerAlertMedia } from '@kortix/ui/alert';
-import { inputSurfaceClasses, inputTransitionClasses } from '@kortix/ui/input';
+import {
+  InputOTP,
+  InputOTPGroup,
+  InputOTPSeparator,
+  InputOTPSlot,
+  REGEXP_ONLY_DIGITS,
+} from '@kortix/ui/input-otp';
 import Loading from '@kortix/ui/loading';
 import { Modal, ModalContent, ModalDescription, ModalTitle } from '@kortix/ui/modal';
 import { SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
@@ -176,38 +182,28 @@ function EnrollDialog({
                 <ModalDescription className="text-pretty">{copy.codeDescription}</ModalDescription>
               </div>
 
-              <label className="group relative flex items-center justify-between gap-2 sm:gap-0">
-                <span className="sr-only">{copy.codeTitle}</span>
-                {Array.from({ length: CODE_LENGTH }, (_, i) => (
-                  <span
-                    key={i}
-                    aria-hidden
-                    className={cn(
-                      inputSurfaceClasses,
-                      inputTransitionClasses,
-                      'text-foreground flex h-14 w-[15%] items-center justify-center font-mono text-2xl font-medium tracking-tight',
-                      // The real input is invisible; the cell it is typing into
-                      // wears the Input focus treatment while the field has focus.
-                      i === Math.min(code.length, CODE_LENGTH - 1) &&
-                        'group-focus-within:border-ring group-focus-within:ring-ring/15 group-focus-within:ring-3',
-                    )}
-                  >
-                    {code[i] ?? ''}
-                  </span>
-                ))}
-                <input
-                  value={code}
-                  onChange={(e) =>
-                    onCodeChange(e.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH))
-                  }
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={CODE_LENGTH}
-                  disabled={isVerifying}
-                  autoFocus
-                  className="absolute inset-0 cursor-text opacity-0"
-                />
-              </label>
+              <InputOTP
+                aria-label={copy.codeTitle}
+                maxLength={CODE_LENGTH}
+                pattern={REGEXP_ONLY_DIGITS}
+                value={code}
+                onChange={onCodeChange}
+                disabled={isVerifying}
+                autoFocus
+                containerClassName="gap-2"
+              >
+                <InputOTPGroup>
+                  {[0, 1, 2].map((i) => (
+                    <InputOTPSlot key={i} index={i} />
+                  ))}
+                </InputOTPGroup>
+                <InputOTPSeparator />
+                <InputOTPGroup>
+                  {[3, 4, 5].map((i) => (
+                    <InputOTPSlot key={i} index={i} />
+                  ))}
+                </InputOTPGroup>
+              </InputOTP>
 
               {enrolling.secret ? (
                 <div className="border-border flex-1 space-y-2 border-t pt-5">
@@ -442,7 +438,6 @@ export function SecurityTabView({
           >
             {enrolling ? null : (
               <Button
-                size="sm"
                 variant="secondary"
                 onClick={onStartEnroll}
                 disabled={isStartingEnroll}
@@ -478,7 +473,7 @@ export function SecurityTabView({
         {!factorsLoading && factorsError ? (
           <BannerAlert variant="destructive" ><BannerAlertMedia><Warning /></BannerAlertMedia><BannerAlertTitle>{copy.factorsLoadFailed}</BannerAlertTitle><BannerAlertDescription>
             {copy.factorsUnchanged}
-          </BannerAlertDescription><BannerAlertActions>{<Button variant="outline" size="sm" onClick={onRetryFactors}>
+          </BannerAlertDescription><BannerAlertActions>{<Button variant="outline" onClick={onRetryFactors}>
                 {copy.retry}
               </Button>}</BannerAlertActions></BannerAlert>
         ) : !factorsLoading && factors.length === 0 && !enrolling ? (
@@ -624,7 +619,6 @@ export function DevicesSection({
                   </Badge>
                 ) : (
                   <Button
-                    size="sm"
                     variant="ghost"
                     onClick={() => onSignOutDevice(device.id)}
                     disabled={signingOutDeviceId !== null}
@@ -644,7 +638,6 @@ export function DevicesSection({
           description={copy.signOutOtherDevicesDescription}
         >
           <Button
-            size="sm"
             variant="secondary"
             onClick={onSignOutOtherDevices}
             disabled={isSigningOutOtherDevices}
@@ -667,7 +660,7 @@ export function DevicesSection({
           size="sm"
           title={copy.devicesLoadFailed}
           action={
-            <Button variant="outline" size="sm" onClick={onRetryDevices}>
+            <Button variant="outline" onClick={onRetryDevices}>
               {copy.retry}
             </Button>
           }

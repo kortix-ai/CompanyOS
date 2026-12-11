@@ -403,7 +403,7 @@ export function ProjectsLevelContent({
         title={tI18nComplete.raw('text3b915cdff384')}
         description={tI18nComplete.raw('text4e29720c2372')}
         action={
-          <Button type="button" variant="outline" size="sm" onClick={onResetRange}>
+          <Button type="button" variant="outline" onClick={onResetRange}>
             {tI18nComplete.raw('texte25e80a85459')}
           </Button>
         }
@@ -474,7 +474,6 @@ export function ProjectsLevelContent({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
                       onClick={onToggleIdle}
                       aria-expanded={showIdle}
                       aria-label={`${showIdle ? tCredits('hideIdle') : tCredits('showIdle')}: ${tCredits('idleWorkspaces', { count: idleCount })}`}
@@ -544,7 +543,6 @@ export function ProjectsLevelContent({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 disabled={offset === 0}
                 onClick={onPreviousPage}
               >
@@ -553,7 +551,6 @@ export function ProjectsLevelContent({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 disabled={page?.next_offset == null}
                 onClick={onNextPage}
               >

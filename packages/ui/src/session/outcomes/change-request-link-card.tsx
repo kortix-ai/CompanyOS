@@ -169,18 +169,18 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
           // and first/last-child corners then shifted the arrow. A fixed 1px seam and set corners hold it still.
           <div role="group" className="flex shrink-0 items-stretch">
             {hasConflicts ? (
-              <Button size="sm" disabled={busy} onClick={onResolve} className={JOIN_LEFT}>
+              <Button disabled={busy} onClick={onResolve} className={JOIN_LEFT}>
                 {t('resolveConflict')}
               </Button>
             ) : (
-              <Button size="sm" disabled={busy || !preview.data?.can_merge} onClick={onMerge} className={JOIN_LEFT}>
+              <Button disabled={busy || !preview.data?.can_merge} onClick={onMerge} className={JOIN_LEFT}>
                 {merge.isPending ? t('merging') : t('mergeInto', { branch: cr.base_ref })}
               </Button>
             )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 {/* `size="sm"`, the action's own height: one control in two parts. */}
-                <Button size="sm" disabled={busy} aria-label={t('moreActions')} className={cn(JOIN_RIGHT, 'px-2')}>
+                <Button disabled={busy} aria-label={t('moreActions')} className={cn(JOIN_RIGHT, 'px-2')}>
                   <CaretDownIcon weight="bold" className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>

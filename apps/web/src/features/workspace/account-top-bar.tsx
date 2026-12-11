@@ -81,7 +81,6 @@ export function AccountTopBar({
         <Button
           asChild
           variant="ghost"
-          size="xs"
           className={backPillClass('kx-web-only-back')}
         >
           <Link href={back.href}>

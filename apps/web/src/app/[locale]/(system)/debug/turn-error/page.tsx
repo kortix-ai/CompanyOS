@@ -240,7 +240,7 @@ export default function DebugTurnErrorPage() {
                 </span>
               )}
             </div>
-            <Button variant="outline" size="sm" onClick={() => setOpenAll((value) => !value)}>
+            <Button variant="outline" onClick={() => setOpenAll((value) => !value)}>
               {openAll ? 'Close all rows' : 'Open all rows'}
             </Button>
           </div>

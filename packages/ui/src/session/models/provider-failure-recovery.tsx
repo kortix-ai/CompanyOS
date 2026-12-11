@@ -62,7 +62,6 @@ export function ProviderFailureRecovery({
       <div className="flex flex-wrap items-center justify-center gap-2">
         <Button
           type="button"
-          size="sm"
           variant="outline"
           onClick={onRetry}
           disabled={isRetrying}
@@ -77,7 +76,6 @@ export function ProviderFailureRecovery({
         </Button>
         <Button
           type="button"
-          size="sm"
           variant="outline"
           onClick={onCopy}
           disabled={!pendingPrompt?.text}
@@ -85,7 +83,7 @@ export function ProviderFailureRecovery({
           <Copy className="size-3.5 shrink-0" />
           {t('copy')}
         </Button>
-        <Button type="button" size="sm" variant="destructive" onClick={onDelete}>
+        <Button type="button" variant="destructive" onClick={onDelete}>
           <TrashIcon className="size-3.5 shrink-0" />
           {t('delete')}
         </Button>

@@ -30,7 +30,7 @@ export function SpaceRosterButton({ projectId, people, onViewAll }: { projectId:
   const label = t('rosterPeople', { count: people.length });
 
   return (
-    <HoverCard open={open} onOpenChange={setOpen} openDelay={300} closeDelay={100}>
+    <HoverCard open={open} onOpenChange={setOpen}>
       <HoverCardTrigger asChild>
         <button
           type="button"
@@ -91,7 +91,6 @@ export function SpaceRosterButton({ projectId, people, onViewAll }: { projectId:
         <div className="border-t p-1">
           <Button
             variant="ghost"
-            size="sm"
             className="w-full justify-start font-normal"
             onClick={() => {
               setOpen(false);

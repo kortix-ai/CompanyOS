@@ -119,7 +119,6 @@ export function MemoryReader({
       <article className="flex flex-col px-6 py-8 @2xl/reader:px-16 @2xl/reader:py-10">
         <Button
           variant="ghost"
-          size="toolbar"
           className="text-muted-foreground mb-4 -ml-2 self-start @md/memory:hidden"
           onClick={onBack}
         >
@@ -146,17 +145,17 @@ export function MemoryReader({
               inert={editing || undefined}
             >
               {page.can_edit ? (
-                <Button variant="outline" size="toolbar" className={ACTION} onClick={onEdit}>
+                <Button variant="outline" className={ACTION} onClick={onEdit}>
                   <PencilSimpleIcon aria-hidden />
                   {t('edit')}
                 </Button>
               ) : null}
-              <Button ref={historyRef} variant="outline" size="toolbar" className={ACTION} onClick={onHistory}>
+              <Button ref={historyRef} variant="outline" className={ACTION} onClick={onHistory}>
                 <ClockCounterClockwiseIcon aria-hidden />
                 {t('history.title')}
               </Button>
               {page.can_delete ? (
-                <Button variant="outline" size="toolbar" className={ACTION} onClick={() => setDeleting(true)}>
+                <Button variant="outline" className={ACTION} onClick={() => setDeleting(true)}>
                   <TrashIcon aria-hidden />
                   {t('delete')}
                 </Button>
@@ -170,7 +169,7 @@ export function MemoryReader({
               size="sm"
               title={t('pageLoadError')}
               action={
-                <Button variant="outline" size="sm" onClick={onRetry}>
+                <Button variant="outline" onClick={onRetry}>
                   {t('retry')}
                 </Button>
               }
@@ -269,13 +268,12 @@ function PreviewBar({
         ) : null}
       </AlertContent>
       <AlertActions className="ml-auto">
-        <Button ref={backRef} variant="ghost" size="sm" onClick={onEnd}>
+        <Button ref={backRef} variant="ghost" onClick={onEnd}>
           {t('history.backToCurrent')}
         </Button>
         {page.can_edit ? (
           <Button
             variant="outline"
-            size="sm"
             disabled={restoring}
             aria-busy={restoring || undefined}
             onClick={() => restore(version)}
@@ -367,7 +365,6 @@ function PageFooter({
               <Button
                 key={related.page_id}
                 variant="outline"
-                size="sm"
                 className="max-w-full px-3.5 text-xs font-normal"
                 onClick={() => onSelectPage(related.page_id)}
               >

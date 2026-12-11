@@ -273,10 +273,10 @@ export function CreateBotDialog({
                   </FieldGroup>
                 </FadedScrollArea>
                 <PaneFooter>
-                  <Button type="button" variant="outline-ghost" size="sm" onClick={() => setStep('pick')} disabled={pending}>
+                  <Button type="button" variant="outline" onClick={() => setStep('pick')} disabled={pending}>
                     {t('back')}
                   </Button>
-                  <Button type="submit" size="sm" disabled={pending} aria-busy={pending || undefined}>
+                  <Button type="submit" disabled={pending} aria-busy={pending || undefined}>
                     {pending ? <Loading className="size-4 shrink-0" /> : null}
                     {t('submit')}
                   </Button>
@@ -418,7 +418,7 @@ function TemplatePicker({
             <MagnifyingGlassIcon />
           </InputGroupSearchIcon>
           <InputGroupSearchInput
-            size="sm"
+            size="md"
             value={query}
             onChange={(event) => changeQuery(event.target.value)}
             onKeyDown={onKeyDown}
@@ -491,7 +491,6 @@ function TemplatePicker({
       <PaneFooter>
         <Button
           type="button"
-          size="sm"
           disabled={!current}
           onClick={() => {
             if (current) activate(current.id);

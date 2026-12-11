@@ -94,7 +94,7 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
             <Hint label={tBot('newBot')} side="top">
               <Button
                 variant="secondary"
-                size="icon-xs"
+                size="icon"
                 type="button"
                 aria-label={tBot('newBot')}
                 className={NAV_ROW_ACTION_CLASS}
@@ -121,7 +121,7 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
       ) : bots.isError ? (
         <li className="text-muted-foreground flex h-8 items-center gap-2 pl-2 text-xs">
           <span className="truncate">{tBot('sidebar.loadFailed')}</span>
-          <Button variant="ghost" size="xs" className="shrink-0" onClick={() => void bots.refetch()}>
+          <Button variant="ghost" className="shrink-0" onClick={() => void bots.refetch()}>
             {tBot('tryAgain')}
           </Button>
         </li>

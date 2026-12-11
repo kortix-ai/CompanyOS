@@ -209,7 +209,7 @@ export function AskAgentSheet({
             ) : null}
             <Hint label={t('close')} side="bottom">
               <SplitSheetClose asChild>
-                <Button size="icon-sm" variant="ghost" aria-label={t('close')}>
+                <Button size="icon" variant="ghost" aria-label={t('close')}>
                   <XIcon className="size-3.5" />
                 </Button>
               </SplitSheetClose>
@@ -340,7 +340,7 @@ function AskAgentHistory({
     >
       <Hint label={t('askAgentHistory')} side="bottom">
         <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label={t('askAgentHistory')}>
+          <Button size="icon" variant="ghost" aria-label={t('askAgentHistory')}>
             <ClockCounterClockwiseIcon className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
@@ -358,7 +358,7 @@ function AskAgentHistory({
             <p role="alert" className="text-muted-foreground text-xs">
               {t('askAgentHistoryError')}
             </p>
-            <Button size="xs" variant="ghost" onClick={() => void history.refetch()}>
+            <Button variant="ghost" onClick={() => void history.refetch()}>
               {t('retry')}
             </Button>
           </div>

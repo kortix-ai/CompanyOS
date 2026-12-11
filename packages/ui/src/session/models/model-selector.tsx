@@ -394,6 +394,11 @@ export interface ModelSelectorProps {
   /** `secondary` for a page-level control; the composer keeps `ghost`. */
   triggerVariant?: 'ghost' | 'secondary';
   /**
+   * The chip trigger's Button size: `sm` (29px, the default and the height of a
+   * default field) or `md` (33px) beside a `md` field.
+   */
+  triggerSize?: 'sm' | 'md';
+  /**
    * `field`: the full-width `h-9` form-field box, the same as `AgentSelector`'s.
    * `inline`: no trigger and no popover. The search and the list render in
    * place and fill their parent (a flex column), for a host panel that already
@@ -450,6 +455,7 @@ export function ModelSelector({
   onRetryModels,
   triggerLabelClassName,
   triggerVariant = 'ghost',
+  triggerSize = 'sm',
   appearance = 'chip',
   offerProviderAccounts = false,
   open: openProp,
@@ -765,7 +771,7 @@ export function ModelSelector({
     <div className="px-3 py-5 text-center" role="alert">
       <div className="text-foreground text-sm font-medium">{tModel('loadFailed')}</div>
       <div className="mt-4 flex justify-center">
-        <Button type="button" size="xs" variant="outline" onClick={onRetryModels}>
+        <Button type="button" variant="outline" onClick={onRetryModels}>
           <ArrowCounterClockwise className="size-3.5" />
           {tModel('retry')}
         </Button>
@@ -781,7 +787,7 @@ export function ModelSelector({
       </p>
       <div className="mt-4 flex items-center justify-center gap-2">
         {showUpgradeOption && (
-          <Button type="button" size="xs" onClick={handleUpgrade}>
+          <Button type="button" onClick={handleUpgrade}>
             <CreditCard className="size-3.5" />
             {tModel('upgrade')}
           </Button>
@@ -789,7 +795,6 @@ export function ModelSelector({
         {canConnectProvider && (
           <Button
             type="button"
-            size="xs"
             variant={showUpgradeOption ? 'outline' : 'default'}
             onClick={() => handleOpenProviderModal('providers')}
           >
@@ -1025,7 +1030,7 @@ export function ModelSelector({
             type="button"
             aria-label={triggerLoading ? tModel('loading') : undefined}
             variant={triggerVariant}
-            size="xs"
+            size={triggerSize === 'md' ? 'lg' : 'default'}
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
             // model name truncates; the controls beside it keep their width.
             // While models load, the button itself is the skeleton: the same

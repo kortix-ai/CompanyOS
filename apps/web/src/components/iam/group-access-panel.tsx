@@ -232,7 +232,7 @@ export function GroupAccessPanel({
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-muted-foreground hover:text-foreground size-7 shrink-0"
+                className="text-muted-foreground hover:text-foreground shrink-0"
                 aria-label={tI18nComplete('text33da220b1a34', { value0: group.name })}
               >
                 <MoreHorizontal className="size-3.5" />
@@ -269,7 +269,7 @@ export function GroupAccessPanel({
           title={tI18nComplete.raw('textba81a9896972')}
           description={(groupQuery.error as Error).message}
           action={
-            <Button variant="outline" size="sm" onClick={() => groupQuery.refetch()}>
+            <Button variant="outline" onClick={() => groupQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -448,8 +448,7 @@ function RenameGroupModal({
           <ModalFooter className="sm:justify-between">
             <Button
               type="button"
-              variant="outline-ghost"
-              size="sm"
+              variant="outline"
               onClick={() => onOpenChange(false)}
               disabled={updateMutation.isPending}
             >
@@ -457,7 +456,6 @@ function RenameGroupModal({
             </Button>
             <Button
               type="submit"
-              size="sm"
               disabled={!canEdit || !dirty || !name.trim() || updateMutation.isPending}
               className="gap-1.5"
             >
@@ -610,7 +608,7 @@ function GroupMembersCard({
   const settled = !membersQuery.isLoading;
 
   const addMembersButton = canMutate ? (
-    <Button type="button" size="sm" className="gap-1.5" onClick={() => setAddOpen(true)}>
+    <Button type="button" variant="secondary" className="gap-1.5" onClick={() => setAddOpen(true)}>
       <PlusIcon className="size-3.5" />
       {tI18nComplete.raw('textd600b9239ea2')}
     </Button>
@@ -860,7 +858,7 @@ function GroupProjectAccessCard({
   });
 
   const attachButton = canManage ? (
-    <Button type="button" size="sm" className="gap-1.5" onClick={() => setAttachOpen(true)}>
+    <Button type="button" variant="secondary" className="gap-1.5" onClick={() => setAttachOpen(true)}>
       <PlusIcon className="size-3.5" />
       {tI18nComplete.raw('textc3f348ffaf7a')}
     </Button>
@@ -876,7 +874,7 @@ function GroupProjectAccessCard({
           title={tI18nComplete.raw('text99528001baf3')}
           description={(grantsQuery.error as Error)?.message}
           action={
-            <Button variant="outline" size="sm" onClick={() => grantsQuery.refetch()}>
+            <Button variant="outline" onClick={() => grantsQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }

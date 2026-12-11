@@ -103,7 +103,6 @@ export function FeatureGateScreen({
         {projectId && !internalOnly && !permission.isLoading && permission.allowed === true ? (
           <div className="flex shrink-0 items-center gap-2">
             <Button
-              size="sm"
               disabled={enable.isPending}
               onClick={() => {
                 setError('');
@@ -114,7 +113,7 @@ export function FeatureGateScreen({
             >
               {enable.isPending ? t('enabling') : t('enable', { name: featureName })}
             </Button>
-            <Button asChild size="sm" variant="secondary" className="shrink-0">
+            <Button asChild variant="secondary" className="shrink-0">
               <UiLink href={projectSettingsSectionHref(projectId, 'feature-flags')}>
                 {tI18nComplete.raw('text20a2e59ba129')}
               </UiLink>

@@ -104,7 +104,7 @@ export function AgentConnections({
           <p className="text-muted-foreground text-sm text-pretty">{t('description', { agent: agentLabel })}</p>
         </div>
         {editable ? (
-          <Button variant="secondary" size="sm" onClick={() => setAdding(true)} data-testid="add-connection">
+          <Button variant="secondary" onClick={() => setAdding(true)} data-testid="add-connection">
             <PlusIcon className="size-4 shrink-0" />
             {t('addConnection')}
           </Button>
@@ -257,7 +257,7 @@ function GivenRow({
           <span className="text-muted-foreground text-xs">{t('alwaysOn')}</span>
         ) : isKortix ? (
           // Kortix has one editor, its own page: the role, and Allow, Ask or Block by topic.
-          <Button variant="ghost" size="sm" asChild className="text-muted-foreground hover:text-foreground">
+          <Button variant="ghost" asChild className="text-muted-foreground hover:text-foreground">
             <Link href={kortixHref}>
               {row.policySet === agentRuleSetName(row.agent) ? tAccess('ownRules') : tSets('baseRules')}
               <CaretRightIcon className="size-3.5 shrink-0" />
@@ -278,7 +278,7 @@ function GivenRow({
         {toolbox ? null : (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label={t('moreFor', { account: row.label })}>
+              <Button variant="ghost" size="icon" aria-label={t('moreFor', { account: row.label })}>
                 <DotsThreeIcon className="size-4" />
               </Button>
             </DropdownMenuTrigger>
@@ -660,7 +660,7 @@ export function ConnectorAgents({ projectId, slug, canEdit }: { projectId: strin
                     ) : null}
                   </span>
                   {canEdit ? (
-                    <Button variant="secondary" size="sm" onClick={() => setGiving(account)} data-testid="give-agent-access">
+                    <Button variant="secondary" onClick={() => setGiving(account)} data-testid="give-agent-access">
                       <PlusIcon className="size-4 shrink-0" />
                       {t('giveAccess')}
                     </Button>
@@ -734,7 +734,7 @@ function PeopleRow({ account, canChange, onChange }: { account: ConnectorAccount
       </span>
       <span className="flex w-40 shrink-0 justify-end">
         {canChange ? (
-          <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground" onClick={onChange} data-testid="change-who-may-use">
+          <Button variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={onChange} data-testid="change-who-may-use">
             {tI18nComplete.raw('textc0bf75bd78bf')}
           </Button>
         ) : null}

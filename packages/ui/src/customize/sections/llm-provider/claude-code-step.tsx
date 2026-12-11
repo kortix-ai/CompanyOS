@@ -63,7 +63,7 @@ export function ClaudeCodeStep({
       <ol className="bg-muted/60 divide-border divide-y rounded-lg px-4">
         <ClaudeStep number={1} title={t('stepApproveTitle')} description={t('stepApproveDescription')}>
           {url ? (
-            <Button size="sm" variant="secondary" className="gap-1.5" asChild>
+            <Button variant="secondary" className="gap-1.5" asChild>
               <a href={url} target="_blank" rel="noopener noreferrer">
                 {tSheet('openLink', { host: hostOf(url) })}
                 <ArrowSquareOutIcon className="shrink-0" />

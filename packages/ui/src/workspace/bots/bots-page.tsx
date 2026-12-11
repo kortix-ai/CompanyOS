@@ -283,7 +283,7 @@ function BotsHome({
           title={t('home.loadFailed')}
           description={t('home.loadFailedDescription')}
           action={
-            <Button variant="outline" size="sm" onClick={onRetry}>
+            <Button variant="outline" onClick={onRetry}>
               {t('tryAgain')}
             </Button>
           }
@@ -334,14 +334,14 @@ function BotsHome({
           />
         </div>
         {templatesHref ? (
-          <Button asChild variant="outline" size="sm">
+          <Button asChild variant="outline">
             <Link href={templatesHref} prefetch>
               {t('viewTemplates')}
             </Link>
           </Button>
         ) : null}
         <div aria-hidden={!ready || undefined} className={cn('contents', !ready && 'invisible')}>
-          <Button size="sm" className="gap-1.5" disabled={!ready} onClick={() => onCreate()}>
+          <Button className="gap-1.5" disabled={!ready} onClick={() => onCreate()}>
             <PlusIcon />
             {tHome('createBot')}
           </Button>
@@ -371,7 +371,6 @@ function BotsHome({
                 <span>{tHome('activityLoadFailed')}</span>
                 <Button
                   variant="ghost"
-                  size="xs"
                   onClick={() => {
                     if (needsYou.isError) void needsYou.refetch();
                     if (runs.isError) void runs.refetch();

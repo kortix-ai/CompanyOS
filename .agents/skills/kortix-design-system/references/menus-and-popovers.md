@@ -42,7 +42,7 @@ glyph. Tooltips need no delay, arrow or surface class.
 
 ```tsx
 <Hint label="Copy link" side="bottom">
-  <Button variant="ghost" size="icon-sm" aria-label="Copy link"><LinkIcon /></Button>
+  <Button variant="ghost" size="icon" aria-label="Copy link"><LinkIcon /></Button>
 </Hint>
 ```
 
@@ -62,7 +62,7 @@ glyph. Tooltips need no delay, arrow or surface class.
 ```tsx
 <DropdownMenu>
   <DropdownMenuTrigger asChild>
-    <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${key.name}`}><DotsThreeIcon /></Button>
+    <Button variant="ghost" size="icon" aria-label={`Actions for ${key.name}`}><DotsThreeIcon /></Button>
   </DropdownMenuTrigger>
   <DropdownMenuContent align="end">
     <DropdownMenuItem onSelect={rename}><PencilSimpleIcon />Rename</DropdownMenuItem>
@@ -74,9 +74,9 @@ glyph. Tooltips need no delay, arrow or surface class.
 ```
 
 - **Trigger:** always `asChild` around a `Button` with an `aria-label`. The
-  `⋯` is `DotsThreeIcon`, `variant="ghost"`, at the row's step (`icon-sm` in a
-  list row, `icon-sm` in a header). A value trigger is `Button
-  variant="outline" size="sm"` with the current value and a `CaretDownIcon`.
+  `⋯` is `DotsThreeIcon`, `variant="ghost"`, `size="icon"` (`icon-xs`, 22px, in a
+  list row; `icon`, 29px, in a page header). A value trigger is `Button
+  variant="outline"` with no size prop, the current value and a `CaretDownIcon`.
 - **Always pass `align`:** `end` for a `⋯` at the right of a row or a header,
   `start` for a trigger at the left.
 - **Width:** write none. The floor is 14rem, and `w-40` to `w-56` do nothing
@@ -131,7 +131,7 @@ The reference is the branch picker in
 ```tsx
 <CommandPopover open={open} onOpenChange={setOpen}>
   <CommandPopoverTrigger>
-    <Button variant="outline" size="sm">{value}<CaretDownIcon /></Button>
+    <Button variant="outline">{value}<CaretDownIcon /></Button>
   </CommandPopoverTrigger>
   <CommandPopoverContent side="bottom" align="start" className="w-72">
     <CommandInput compact placeholder="Search agents" value={search} onValueChange={setSearch} />
@@ -169,7 +169,7 @@ The reference is the branch picker in
 ```tsx
 <Popover>
   <PopoverTrigger asChild>
-    <Button variant="ghost" size="icon-sm" aria-label="Changes"><GitDiffIcon /></Button>
+    <Button variant="ghost" size="icon" aria-label="Changes"><GitDiffIcon /></Button>
   </PopoverTrigger>
   <PopoverContent align="end">{/* one status block, or one field and its button */}</PopoverContent>
 </Popover>

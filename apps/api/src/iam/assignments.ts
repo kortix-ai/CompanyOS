@@ -20,6 +20,8 @@ import { and, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { accountGroups, accountMembers, accountMemberships, iamRoleActions, iamRoles, roleAssignments, serviceAccounts } from '@kortix/db';
 import { HTTPException } from 'hono/http-exception';
 import { db } from '../shared/db';
+// A namespace import with an optional call: unit tests that mock `../shared/db` without `afterDbCommit` still load this module (as cache-invalidation.ts).
+import * as database from '../shared/db';
 import { recordAuditEvent } from '../shared/audit';
 import { IMPERSONATION_INVALID_CODE, isImpersonatingAccount } from '../shared/impersonation';
 import { assertAuthorized, type Obj } from './authorize';
@@ -601,7 +603,7 @@ export async function followAssignment(row: {
   principalType?: string;
 }): Promise<void> {
   const view = configViewProjectOf(row);
-  if (view) await followConfigView(view);
+  if (view) followConfigView(view);
   if (row.objectType !== null) return;
   // Loaded here: the drive service imports this module.
   const { followAccessChange } = await import('../drives/service');
@@ -626,15 +628,14 @@ export function configViewProjectOf(row: { scopeType: string; scopeId: string | 
  * the config grant lock) it runs after the commit: the fan-out reads the
  * grants. Never throws.
  */
-export async function followConfigView(projectId: string): Promise<void> {
-  // Loaded here: tests stub ../shared/db with `db` alone, and the project surface imports this module.
-  const database = await import('../shared/db');
+export function followConfigView(projectId: string): void {
   const notify = () => {
     // One notice per project for the rows one commit wrote (a seed writes several per agent).
     if (viewNoticesDue.has(projectId)) return;
     viewNoticesDue.add(projectId);
     setTimeout(() => {
       viewNoticesDue.delete(projectId);
+      // Loaded on use: the project surface imports this module.
       void import('../projects/surface')
         .then(({ notifyConfigViewChanged }) => notifyConfigViewChanged(projectId, 'iam:assignment'))
         .catch(() => {});

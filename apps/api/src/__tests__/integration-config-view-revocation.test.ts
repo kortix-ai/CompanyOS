@@ -139,7 +139,7 @@ async function viewMode(): Promise<Workspace> {
   return w;
 }
 
-const convergedSessions = () => converge.mock.calls.map(([sessionId]) => sessionId as string).sort();
+const convergedSessions = () => converge.mock.calls.map((args: unknown[]) => args[0] as string).sort();
 
 describe('a config grant removed in Files reaches the running boxes (A5.2)', () => {
   test("an agent's read on /Skills removed: 204, the desired release drops, every running session converges, and its descriptor has a new view without the skill", async () => {

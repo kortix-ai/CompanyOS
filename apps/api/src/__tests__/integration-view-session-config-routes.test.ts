@@ -199,7 +199,7 @@ describe('view mode: a session keeps the config API at its level; git and worksp
     expect(owner.diff.map((d) => d.path).sort()).toEqual(['agents/b.yaml', 'apps/a/index.html', 'memory/x.md']);
   });
 
-  test('a revert that would touch workspace content is refused with no name (404 config_file_not_found, as a hidden path); a restore leaves content out and writes b.yaml alone', async () => {
+  test('a revert that would touch workspace content is refused with no name (404 config_file_not_found, as a hidden path); a restore or a write never touches content; the owner's revert is refused as before', async () => {
     const w = await workspace(true, { reads: ['/Agents', '/Config'] });
     const parent = fx.headOf(w);
     const mixed = await landed(w, MIXED);
@@ -207,6 +207,15 @@ describe('view mode: a session keeps the config API at its level; git and worksp
     const revert = await call({ ...w, token: s.bearer.token }, 'POST', `/v1/projects/${w.projectId}/config/versions/${mixed}/revert`, {});
     expect([revert.status, revert.body.code]).toEqual([404, 'config_file_not_found']);
     expect(JSON.stringify(revert.body).includes('memory/') || JSON.stringify(revert.body).includes('apps/a')).toBe(false);
+    expect(fx.headOf(w)).toBe(mixed);
+    // A restore that names a content path: 400, naming only the path the session sent. A content write: 404, as a
+    // path at none. The owner's revert of the version: 400 as before (content is never config), naming the paths.
+    const named = await call({ ...w, token: s.bearer.token }, 'POST', `/v1/projects/${w.projectId}/config/restore`, { version: parent, paths: ['memory/x.md'] });
+    expect([named.status, named.body.code, named.body.paths]).toEqual([400, 'config_path_invalid', ['memory/x.md']]);
+    const written = await push(w, s.bearer.token, 'memory/x.md', '# Overwritten\n');
+    expect([written.status, written.body.code]).toEqual([404, 'config_file_not_found']);
+    const owner = await call(w, 'POST', `/v1/projects/${w.projectId}/config/versions/${mixed}/revert`, {});
+    expect([owner.status, owner.body.code, owner.body.paths]).toEqual([400, 'config_path_invalid', ['apps/a/index.html', 'memory/x.md']]);
     expect(fx.headOf(w)).toBe(mixed);
 
     const restore = await call({ ...w, token: s.bearer.token }, 'POST', `/v1/projects/${w.projectId}/config/restore`, { version: parent, message: 'synthetic: restore' });

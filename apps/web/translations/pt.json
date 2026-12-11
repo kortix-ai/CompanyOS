@@ -26435,6 +26435,17 @@
         "green": "Verde",
         "gray": "Cinza"
       },
+      "ink": "Cor",
+      "inks": {
+        "ink": "Preto",
+        "gray": "Cinza",
+        "red": "Vermelho",
+        "orange": "Laranja",
+        "green": "Verde",
+        "blue": "Azul",
+        "purple": "Roxo"
+      },
+      "dashed": "Tracejada",
       "sizes": {
         "s": "Pequeno",
         "m": "Médio",

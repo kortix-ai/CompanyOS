@@ -9709,6 +9709,17 @@ const catalog = {
         "green": "Green",
         "gray": "Gray"
       },
+      "ink": "Color",
+      "inks": {
+        "ink": "Black",
+        "gray": "Gray",
+        "red": "Red",
+        "orange": "Orange",
+        "green": "Green",
+        "blue": "Blue",
+        "purple": "Purple"
+      },
+      "dashed": "Dashed",
       "sizes": {
         "s": "Small",
         "m": "Medium",

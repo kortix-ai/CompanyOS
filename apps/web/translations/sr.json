@@ -26435,6 +26435,17 @@
         "green": "Zelena",
         "gray": "Siva"
       },
+      "ink": "Boja",
+      "inks": {
+        "ink": "Crna",
+        "gray": "Siva",
+        "red": "Crvena",
+        "orange": "Narandžasta",
+        "green": "Zelena",
+        "blue": "Plava",
+        "purple": "Ljubičasta"
+      },
+      "dashed": "Isprekidana",
       "sizes": {
         "s": "Malo",
         "m": "Srednje",

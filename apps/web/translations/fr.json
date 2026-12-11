@@ -26435,6 +26435,17 @@
         "green": "Vert",
         "gray": "Gris"
       },
+      "ink": "Couleur",
+      "inks": {
+        "ink": "Noir",
+        "gray": "Gris",
+        "red": "Rouge",
+        "orange": "Orange",
+        "green": "Vert",
+        "blue": "Bleu",
+        "purple": "Violet"
+      },
+      "dashed": "Pointillés",
       "sizes": {
         "s": "Petit",
         "m": "Moyen",

@@ -110,6 +110,20 @@ export function isContentPath(path: string): boolean {
 }
 
 /**
+ * True for workspace content ({@link isContentPath}), or a folder whose every
+ * path is content (`memory`, `apps/<slug>`), in any form (a leading `/` or
+ * `./`, a trailing `/`). No config level opens it: the one test of a read
+ * the level opened (the raw file routes' read scope,
+ * projects/lib/project-resources.ts), of a view-mode session's config
+ * versions and of every history read in view mode
+ * (projects/lib/workspace-git-access.ts `viewHistoryHides`).
+ */
+export function isWorkspaceContent(path: string): boolean {
+  const p = path.split('/').filter((segment) => segment !== '' && segment !== '.').join('/');
+  return isContentPath(p) || isContentPath(`${p}/child`);
+}
+
+/**
  * The class of `path` under `rules`, or null when no reader needs it. It does
  * not look at {@link isContentPath}: the caller decides what a content path
  * with a class means.

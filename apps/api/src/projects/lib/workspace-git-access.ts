@@ -23,16 +23,17 @@ import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
 import { authorize } from '../../iam/authorize';
 import {
+  configReadWrites,
   GIT_NEEDS_MANAGE_CODE,
   GIT_NEEDS_MANAGE_MESSAGE,
   loadConfigPrincipal,
-  loadConfigTreeWrites,
   loadRootAccessFacts,
   mayUseWorkspaceGit,
   pathAccessSeedOf,
   pathLevel,
   type ConfigAccessFacts,
 } from '../../iam/path-access';
+import { isWorkspaceContent } from '../config-source/config-paths';
 import type { ResourceDenier } from './project-resources';
 import { repositoryAccessDecidedByView, type ViewedProject } from './session-repository-access';
 
@@ -76,32 +77,39 @@ export async function assertWorkspaceGitAllowed(actor: Actor, project: ViewedPro
 /**
  * The files a history read leaves out for `actor` in view mode (M1): the
  * diff of a commit or a config version (`GET /commits/:sha/diff`) and of a
- * change request (`GET /change-requests/:crId/diff`), which `project.gitops.read`
- * opens. A changed file stays only where the caller's level is read or
- * above, as the Files tree and the raw file routes decide it (A4.1): the
- * caller's rule with IAM's real `project.file.read` answer (never an
- * assumed yes), the config write actions IAM grants, and the config grants
- * that reach it (`pathLevel`). A file the caller may write stays, so a
- * person who may accept a suggestion (AD17: write on every path it
- * changes) reads all of it. The route's agent and skill scope still applies
- * on top (`resourceDenierAtRef`).
+ * change request (`GET /change-requests/:crId/diff`), a commit's files, a
+ * path's commit list, a compare's counts and a merge preview's conflicts,
+ * which `project.gitops.read` opens. For the same caller and path, a history
+ * read names a file exactly where the file reads serve it (A4.1, M1), from
+ * the same tests:
+ * - workspace content (`memory/`, `apps/<name>/`) never
+ *   (`isWorkspaceContent`, the raw file routes' read scope for a read the
+ *   level opened): a config grant does not open it;
+ * - the caller's level at read or above (`pathLevel`): its rule with IAM's
+ *   real `project.file.read` answer (never an assumed yes) and the config
+ *   grants that reach it, with the write actions a read counts
+ *   (`configReadWrites`, the Files tree's): none without the read.
+ * A person who may accept a suggestion (AD17: write on every path it
+ * changes) holds that write through a grant, so reads all of it. The
+ * route's agent and skill scope still applies on top (`resourceDenierAtRef`).
  *
  * Null, with no query outside view mode: the read is today's. Null also for
  * a caller with `project.file.read` (an owner, an admin, a manager): its
- * rule reads every config path.
+ * rule reads every path, workspace content included.
  */
 export async function viewHistoryHides(actor: Actor, project: ViewedProject): Promise<((path: string) => boolean) | null> {
   if (!(await repositoryAccessDecidedByView(project))) return null;
   const may = async (action: string) => (await authorize(actor, action, { type: 'project', id: project.projectId })).allowed;
   if (await may(PROJECT_ACTIONS.PROJECT_FILE_READ)) return null;
-  const [principal, writes] = await Promise.all([loadConfigPrincipal(actor, project.projectId), loadConfigTreeWrites(may)]);
+  // Here `project.file.read` is refused: no write action counts, and no query asks one.
+  const [principal, writes] = await Promise.all([loadConfigPrincipal(actor, project.projectId), configReadWrites(false, may)]);
   const access: ConfigAccessFacts = {
     ...principal,
     root: project.manifestPath ?? MANIFEST_FILENAME,
     fileRead: false,
     seeded: pathAccessSeedOf(project.metadata) !== null,
   };
-  return (path) => pathLevel({ config: { writes, hidden: null, access } }, 'config', path) === 'none';
+  return (path) => isWorkspaceContent(path) || pathLevel({ config: { writes, hidden: null, access } }, 'config', path) === 'none';
 }
 
 /** `denier` with the files of {@link viewHistoryHides} denied too; `denier` itself when `hides` is null. */

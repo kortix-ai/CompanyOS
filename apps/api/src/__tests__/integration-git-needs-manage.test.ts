@@ -40,7 +40,7 @@ const helper = await import('./helpers/config-release-volume');
 const { V, workspace, rowOf } = helper;
 helper.useVolumeReleaseFixture('integration-git-needs-manage');
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, projectMembers, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
+const { accountMembers, configVolumes, projectMembers, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -226,6 +226,25 @@ describe('M1: in view mode the Git proxy serves only manage at the root', () => 
     await db.update(projects).set({ metadata: ON }).where(eq(projects.projectId, w.projectId));
     clearAuthorizeCaches();
     expect(await refs(tokens.manager)).toMatchObject({ status: 403, code: CODE });
+  });
+
+  test('a positive verdict cached before the config volume serves the workspace does not outlive it', async () => {
+    const volumeHead = async () => (await db.select({ head: configVolumes.headVersionId }).from(configVolumes).where(eq(configVolumes.projectId, w.projectId)))[0]!.head;
+    const setHead = (head: string | null) => db.update(configVolumes).set({ headVersionId: head }).where(eq(configVolumes.projectId, w.projectId));
+    const head = await volumeHead();
+    await setMetadata(ON);
+    // The flag is on and the workspace seeded, but the volume has no head yet: no view mode, the answers of today.
+    await setHead(null);
+    try {
+      expect([(await refs(tokens.manager)).status, (await refs(tokens.sessionPat)).status]).toEqual([200, 200]);
+      // The volume starts serving: only its row moves. The project row is unchanged, and the proxy's 30 s memo still
+      // holds both verdicts: the next request is refused at once.
+      await setHead(head);
+      expect(await refs(tokens.manager)).toMatchObject({ status: 403, code: CODE });
+      expect(await refs(tokens.sessionPat)).toMatchObject({ status: 403, code: CODE });
+    } finally {
+      await setHead(head);
+    }
   });
 
   test('flag off, and flag on but unseeded: the answers of today', async () => {

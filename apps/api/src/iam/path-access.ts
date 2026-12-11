@@ -1171,6 +1171,19 @@ export async function loadConfigTreeWrites(ask: (action: ConfigWriteAction) => P
 }
 
 /**
+ * The config write actions a read counts at the caller's level: the Files
+ * tree's (projects/config-tree.ts) and every history read's in view mode
+ * (projects/lib/workspace-git-access.ts `viewHistoryHides`). IAM's
+ * ({@link loadConfigTreeWrites}), but none without `project.file.read`
+ * (`fileRead`): every raw config write asks the read first, and `/Skills` and
+ * `/Config` read only with it. A config grant still opens its path. No query
+ * without the read.
+ */
+export async function configReadWrites(fileRead: boolean, ask: (action: ConfigWriteAction) => Promise<boolean>): Promise<ReadonlySet<string>> {
+  return fileRead ? loadConfigTreeWrites(ask) : NO_CONFIG_WRITES;
+}
+
+/**
  * The level at a top folder of the config tree (`/Agents`, `/Skills`,
  * `/Config`): the principal's rule ({@link roleRule}, {@link agentRule}) at
  * the config folder it stands on ({@link configTreeSource}), with the

@@ -22,7 +22,12 @@
  *   a `path` that names one answers 404.
  * - The member with a writer grant on `/Skills`: the skill file alone.
  * - A person whose role writes skills (`project.skill.write`) without
- *   `project.file.read`: the skill file alone.
+ *   `project.file.read`: no file. Without the read no write action counts,
+ *   as the Files tree decides it, and `files/content` refuses the skill.
+ * - The member with a reader grant on `/Config` (the last describe): every
+ *   history read names a file exactly where `files/content` and `files/raw`
+ *   serve it to the member: the manifest, never workspace content
+ *   (`memory/`, `apps/<name>/`) and never the skill.
  * - The owner: every file.
  * - Flag off, and flag on but unseeded: the answers of today.
  *
@@ -36,7 +41,7 @@ const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { heldChangeFixtures, ROSTER } = await import('./helpers/held-change-fixtures');
 const { heldScopeFixtures } = await import('./helpers/held-scope-fixtures');
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, changeRequests, projectMembers, projectSessions, projects } = await import('@kortix/db');
+const { accountMembers, changeRequests, configVolumes, projectMembers, projectSessions, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { insertIntoView } = await import('./helpers/compat-views');
@@ -59,6 +64,14 @@ const V1_FILES = { [SKILL]: skill(1), [DOC]: 'open v1\n' };
 const V2_FILES = { [SKILL]: skill(2), [DOC]: 'open v2\n' };
 /** A branch from `main` that changes both files another way: `change` conflicts with it on both. */
 const RIVAL_FILES = { [SKILL]: skill(9), [DOC]: 'open rival\n' };
+/** Workspace content (`memory/`, `apps/<name>/`), a skill and the manifest, changed in one commit or version. */
+const MEMORY = 'memory/x.md';
+const APP = 'apps/a/index.html';
+const MANIFEST = 'kortix.yaml';
+const CONTENT_FILES = { [MEMORY]: '# Synthetic memory\n', [APP]: '<p>synthetic app</p>\n', [SKILL]: skill(5), [MANIFEST]: `${ROSTER}\n# Synthetic edit\n` };
+/** A branch that changes the same four files another way: a merge preview of `content` into it conflicts on all. */
+const CONTENT_RIVAL = { [MEMORY]: '# Rival memory\n', [APP]: '<p>rival app</p>\n', [SKILL]: skill(6), [MANIFEST]: `${ROSTER}\n# Rival edit\n` };
+const CONTENT_PATHS = [APP, MANIFEST, MEMORY, SKILL];
 
 const SEED = { path_access_seed: { version: `vc_${'1'.padStart(26, '0')}`, at: '2026-12-11T00:00:00.000Z' } };
 const VIEW = { experimental: { config_volume: true, path_access: true }, ...SEED };
@@ -132,7 +145,7 @@ beforeAll(async () => {
 
   w = await fx.workspace('on', {
     main: { 'kortix.yaml': ROSTER, ...V1_FILES },
-    branches: { change: V2_FILES, rival: RIVAL_FILES },
+    branches: { change: V2_FILES, rival: RIVAL_FILES, content: CONTENT_FILES, contentRival: CONTENT_RIVAL },
     volume: { 'kortix.yaml': ROSTER, ...V1_FILES },
   });
 
@@ -287,11 +300,14 @@ describe('view mode: a history read keeps only the files its caller may read', (
     }
   });
 
-  test('a role that writes skills without project.file.read reads the skill file of a commit, never docs/open.md', async () => {
+  test('a role that writes skills without project.file.read: the file reads refuse the skill file, and no commit names it', async () => {
     await setMetadata(VIEW);
+    // Without project.file.read no write action counts (the Files tree, and every raw config write asks the read first).
+    const read = await call(fx.as(w, skillWriter.bearer.token), 'GET', `/v1/projects/${w.projectId}/files/content?path=${encodeURIComponent(SKILL)}`);
+    expect(read.status).toBe(403);
     expect(await everyRead(skillWriter.bearer.token, ['volumeCommit', 'gitCommit'])).toEqual([
-      ['volumeCommit', 200, [SKILL]],
-      ['gitCommit', 200, [SKILL]],
+      ['volumeCommit', 200, []],
+      ['gitCommit', 200, []],
     ]);
   });
 
@@ -342,6 +358,118 @@ describe('flag off, and flag on but unseeded: the answers of today', () => {
       await setMetadata(metadata);
       expect(await everyRead(member.token)).toEqual(both([DOC, SKILL]));
       expect((await readAs(member.token, 'volumeCommit', `?path=${encodeURIComponent(SKILL)}`)).status).toBe(200);
+    }
+  });
+});
+
+
+/** A reader grant on `/Config` to the member, as a share stores it; `false` removes it. */
+async function configGrant(on: boolean) {
+  await db.execute(sql`delete from kortix.role_assignments where account_id = ${w.accountId} and object_type = 'config' and principal_id = ${member.userId}`);
+  if (on) {
+    await db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
+      select ${w.accountId}, 'user', ${member.userId}, r.role_id, 'project', ${w.projectId}, 'config', '/Config', 'manual'
+        from kortix.roles r where r.account_id is null and r.key = 'folder-reader'`);
+  }
+  clearAuthorizeCaches();
+}
+
+/**
+ * For `token`, each path of {@link CONTENT_PATHS}: whether the file reads serve it at the head (`files/content` and
+ * `files/raw` both 200), and whether each history read names it: a volume version and a git commit (their diff and
+ * their `files`), the change request `main` <- `content` (its diff), the compare of the version with its parent (by
+ * its `files_changed`, the count of the paths named), the merge preview of `content` into `contentRival` (its
+ * `conflicts`) and the commit list of the path on the volume and at the tip of `content` (200).
+ */
+async function pairedReads(token: string, ids: { version: string; parent: string; cr: string; rivalCr: string }) {
+  const as = fx.as(w, token);
+  const get = (path: string) => call(as, 'GET', path);
+  const base = `/v1/projects/${w.projectId}`;
+  const tip = fx.tipOf(w.bare, 'content');
+  const patchFiles = (body: Record<string, unknown>) =>
+    typeof body.patch === 'string' ? [...body.patch.matchAll(/^diff --git a\/(\S+) b\//gm)].map((m) => m[1]!) : [];
+  const [vdiff, gdiff, crDiff, vcommit, gcommit, compare, preview] = await Promise.all([
+    get(`${base}/commits/${ids.version}/diff`),
+    get(`${base}/commits/${tip}/diff`),
+    get(fx.changeRequestsPath(w, `/${ids.cr}/diff`)),
+    get(`${base}/commits/${ids.version}`),
+    get(`${base}/commits/${tip}`),
+    get(`${base}/version-diff?from=${ids.version}&into=${ids.parent}`),
+    get(fx.changeRequestsPath(w, `/${ids.rivalCr}/merge-preview`)),
+  ]);
+  const named = {
+    'volume diff': patchFiles(vdiff.body),
+    'git diff': patchFiles(gdiff.body),
+    'change request diff': ((crDiff.body.files ?? []) as Array<{ path: string }>).map((f) => f.path),
+    'volume commit': commitFiles(vcommit.body) ?? [],
+    'git commit': commitFiles(gcommit.body) ?? [],
+    'merge preview': (preview.body.conflicts ?? []) as string[],
+  };
+  const out: Record<string, { files: boolean; history: Record<string, boolean> }> = {};
+  for (const path of CONTENT_PATHS) {
+    const q = encodeURIComponent(path);
+    const [content, raw, volumeList, gitList] = await Promise.all([
+      get(`${base}/files/content?path=${q}`),
+      get(`${base}/files/raw?path=${q}`),
+      get(`${base}/commits?path=${q}`),
+      get(`${base}/commits?ref=${tip}&path=${q}`),
+    ]);
+    out[path] = {
+      files: content.status === 200 && raw.status === 200,
+      history: {
+        ...Object.fromEntries(Object.entries(named).map(([read, files]) => [read, files.includes(path)])),
+        'volume commit list': volumeList.status === 200,
+        'git commit list': gitList.status === 200,
+      },
+    };
+  }
+  const statuses = [vdiff, gdiff, crDiff, vcommit, gcommit, compare, preview].map((r) => r.status);
+  return { out, statuses, filesChanged: compare.body.files_changed, text: JSON.stringify([vdiff.body, gdiff.body, crDiff.body, vcommit.body, gcommit.body, preview.body]) };
+}
+
+/** What {@link pairedReads} answers when exactly `served` (of {@link CONTENT_PATHS}) is served: every history read names exactly it. */
+const pairedFor = (served: string[]) =>
+  Object.fromEntries(
+    CONTENT_PATHS.map((path) => {
+      const on = served.includes(path);
+      const reads = ['volume diff', 'git diff', 'change request diff', 'volume commit', 'git commit', 'merge preview', 'volume commit list', 'git commit list'];
+      return [path, { files: on, history: Object.fromEntries(reads.map((read) => [read, on])) }];
+    }),
+  );
+
+describe('view mode: every history read names a file exactly where the file reads serve it to the same caller', () => {
+  test('a member with read on /Config: workspace content and a skill are refused by files/content and files/raw and named by no history read; kortix.yaml is served and named by all', async () => {
+    await setMetadata(VIEW);
+    await configGrant(true);
+    try {
+      // A version another writer lands (a sandbox, the import) changes content, a skill and the manifest.
+      const parent = fx.headOf(w);
+      const version = fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, CONTENT_FILES);
+      await db.update(configVolumes).set({ headVersionId: version }).where(eq(configVolumes.projectId, w.projectId));
+      // A git change request main <- content, and content into contentRival (every file conflicts).
+      const next = async () => Number(((await db.execute(sql`select coalesce(max(number), 0) + 1 as next from kortix.change_requests where project_id = ${w.projectId}`)) as unknown as Array<{ next: number }>)[0]!.next);
+      const [cr] = await db.insert(changeRequests).values({ accountId: w.accountId, projectId: w.projectId, number: await next(), title: 'Synthetic content', baseRef: 'main', headRef: 'content', createdBy: member.userId }).returning({ crId: changeRequests.crId });
+      const [rivalCr] = await db.insert(changeRequests).values({ accountId: w.accountId, projectId: w.projectId, number: await next(), title: 'Synthetic content rival', baseRef: 'contentRival', headRef: 'content', createdBy: member.userId }).returning({ crId: changeRequests.crId });
+      const ids = { version, parent, cr: cr!.crId, rivalCr: rivalCr!.crId };
+
+      const memberReads = await pairedReads(member.token, ids);
+      expect(memberReads.statuses).toEqual([200, 200, 200, 200, 200, 200, 200]);
+      expect(memberReads.out).toEqual(pairedFor([MANIFEST]));
+      expect(memberReads.filesChanged).toBe(1);
+      for (const leak of ['memory/', 'apps/a', 'Synthetic memory', 'synthetic app', 'Rival memory', 'rival app']) expect([leak, memberReads.text.includes(leak)]).toEqual([leak, false]);
+      // The listings of the content folders name nothing either.
+      for (const folder of ['memory', 'apps/a']) {
+        const listed = await call(fx.as(w, member.token), 'GET', `/v1/projects/${w.projectId}/files?path=${encodeURIComponent(folder)}`);
+        expect([folder, listed.status, JSON.stringify(listed.body).includes('index.html') || JSON.stringify(listed.body).includes('x.md')]).toEqual([folder, 200, false]);
+      }
+
+      // The owner reads every file, and every history read names every file.
+      const ownerReads = await pairedReads(w.token, ids);
+      expect(ownerReads.out).toEqual(pairedFor(CONTENT_PATHS));
+      expect(ownerReads.filesChanged).toBe(4);
+    } finally {
+      await configGrant(false);
     }
   });
 });

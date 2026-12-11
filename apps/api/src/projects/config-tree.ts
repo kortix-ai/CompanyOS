@@ -59,9 +59,8 @@ import {
   configPathOf,
   configTreeSource,
   configTreeTopLevel,
+  configReadWrites,
   loadConfigPrincipal,
-  loadConfigTreeWrites,
-  NO_CONFIG_WRITES,
   pathAccessSeedOf,
   treePath,
   type ConfigAccessFacts,
@@ -95,7 +94,7 @@ export interface ConfigTree {
   head: string;
   /** The caller's principal, its config grants, the root manifest and IAM's `project.file.read` answer (`fileRead`). */
   access: ConfigAccessFacts;
-  /** The config write actions IAM grants the caller (`loadConfigTreeWrites`); none without `project.file.read`. */
+  /** The config write actions IAM grants the caller (`configReadWrites`); none without `project.file.read`. */
   writes: ReadonlySet<string>;
   /** False for an agent session whose workspace has no repository access: it sees no config folder. */
   repository: boolean;
@@ -160,9 +159,8 @@ export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller):
   if (!cv?.head) return null;
   const projectId = row.projectId;
   const [fileRead, repository, principal] = await Promise.all([caller.fileRead(), caller.repository(), loadConfigPrincipal(caller.actor, projectId)]);
-  // Every raw config write asks `project.file.read` first (`POST /config/changes`), and `/Skills` and `/Config` read
-  // only with it: without it, no write action counts (a config grant still opens its path).
-  const writes = fileRead ? await loadConfigTreeWrites(caller.may) : NO_CONFIG_WRITES;
+  // Without `project.file.read` no write action counts (`configReadWrites`); a config grant still opens its path.
+  const writes = await configReadWrites(fileRead, caller.may);
   // The root manifest as the read scope names it (`readAccessOf`), so both trees map the same paths. A seeded
   // workspace (A2.3): an agent's level is its config grants only (Q5).
   const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead, seeded: pathAccessSeedOf(row.metadata) !== null };

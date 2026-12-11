@@ -91,7 +91,8 @@ import { configHoldRule } from '../lib/config-save';
 import { servedConfigVolume } from '../lib/config-volume-files';
 import { assertConfigRead, CONFIG_VOLUME_ROUTE, loadProjectForUser, sessionReadsConfigOnly } from '../lib/http-project-access';
 import { servedConfigVolumeHead } from '../lib/config-volume-head';
-import { isWorkspaceContent, resourceDeniersAtVersions, resourceScopeApplies, type ResourceDenier } from '../lib/project-resources';
+import { isWorkspaceContent } from '../config-source/config-paths';
+import { resourceDeniersAtVersions, resourceScopeApplies, type ResourceDenier } from '../lib/project-resources';
 
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 

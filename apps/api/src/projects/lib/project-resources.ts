@@ -36,7 +36,7 @@ import { agentFilePath } from '../agent-files';
 import { servedConfigVolumeHead } from './config-volume-head';
 import { loadProjectConfig } from '../git';
 import { configReaderAt } from '../config-source';
-import { isContentPath } from '../config-source/config-paths';
+import { isWorkspaceContent } from '../config-source/config-paths';
 import type { ProjectFileEntry } from '../git/types';
 import { canonicalTreePath, refreshMirror } from '../git/mirror';
 import { withProjectGitAuth } from './git';
@@ -508,7 +508,7 @@ export function buildResourceDenier(
   const scoped = scopeTest(hides, { access, need, levelPath });
   // Workspace content (`memory/`, `apps/<name>/`) is `/Project`'s: a config grant never opens it, or a folder that
   // holds only content, to a read the level opened.
-  const isDenied = levelOpened ? (path: string) => holdsOnlyContent(trimPath(path)) || scoped(path) : scoped;
+  const isDenied = levelOpened ? (path: string) => isWorkspaceContent(path) || scoped(path) : scoped;
   // A denied file, or skill folder, that a config grant opens is denied no more.
   const exact = access ? [...deniedExact].filter((file) => isDenied(file)) : [...deniedExact];
   const prefixes = access ? deniedPrefixes.filter((pre) => isDenied(pre.slice(0, -1))) : deniedPrefixes;
@@ -533,19 +533,6 @@ export function buildResourceDenier(
     return false;
   };
   return { isDenied, containsDenied, denied: [...exact, ...prefixes] };
-}
-
-/** Whether `path` is workspace content (`isContentPath`), or a folder whose every path is (`memory`, `apps/<name>`). */
-function holdsOnlyContent(path: string): boolean {
-  return isContentPath(path) || isContentPath(`${path}/child`);
-}
-
-/**
- * Whether `path` (any form: a leading `/` or `./`, a trailing `/`) is workspace content, or a folder that holds only
- * content ({@link holdsOnlyContent}): the repository's, never a config path, at any level.
- */
-export function isWorkspaceContent(path: string): boolean {
-  return holdsOnlyContent(trimPath(path));
 }
 
 /** What a scope hides of a config ({@link scopeFactsOf}), before any grant. */

@@ -1155,6 +1155,13 @@ const gitNeedsManage = (): GitProxyAuth => ({ ok: false, status: 403, message: G
  * Memoize a POSITIVE verdict per (token, project, scope) for a short window;
  * denials are never cached, so a revoked token is refused on its next request
  * and an accepted one is at most GIT_PROXY_AUTHZ_TTL_MS stale.
+ *
+ * Never while view mode may apply (`viewModeOn`: `path_access` on and the
+ * workspace seeded, read from the project row with no query). View mode also
+ * asks whether the config volume serves the workspace, which moves without the
+ * project row: a verdict given before it served would outlive the start of M1.
+ * There every request takes the walk, which decides view mode again; only
+ * owners and admins pass it (M1).
  */
 const GIT_PROXY_AUTHZ_TTL_MS = 30_000;
 const gitProxyAuthzMemo = new Map<string, { value: GitProxyAuth; expiresAt: number }>();
@@ -1193,6 +1200,8 @@ export async function authorizeGitProxy(
       return { ok: false, status: 409, message: 'Repository changed during authorization; retry the request' };
     }
     const checked = { ...verdict, project: current };
+    // View mode may apply: no memo (see above).
+    if (viewModeOn(current)) return checked;
     gitProxyAuthzMemo.set(key, { value: checked, expiresAt: now + GIT_PROXY_AUTHZ_TTL_MS });
     if (gitProxyAuthzMemo.size > 10_000) {
       for (const [k, v] of gitProxyAuthzMemo) if (v.expiresAt <= now) gitProxyAuthzMemo.delete(k);

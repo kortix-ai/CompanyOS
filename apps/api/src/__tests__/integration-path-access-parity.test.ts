@@ -1,6 +1,6 @@
 /**
  * Integration test (real Postgres, the real app, Platinum faked at `fetch`,
- * git from local bare repositories): the Drive-style config resolver at
+ * git from local bare repositories, archives in memory): the config resolver at
  * parity (Drive-style Access Plan A2.2, PR3).
  *
  * Two workspaces hold the same config, already split (each agent in
@@ -43,6 +43,8 @@ const { and, eq, sql } = await import('drizzle-orm');
 const { accountGroupMembers, accountGroups, accountMembers, changeRequests, iamPolicies, iamRoleActions, iamRoles, projectMembers, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
+const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
+const archiveStore = await import('../config-releases/store');
 const { resolveFeatureFlag } = await import('../feature-flags/registry');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createAccountToken } = await import('../repositories/account-tokens');
@@ -55,6 +57,8 @@ const fx = heldChangeFixtures(fake, { prefix: 'kortix-path-parity-' });
 const saved = { localDev: process.env.KORTIX_LOCAL_DEV, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
 // The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
 const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
+// Keep background release publication off AWS while the real route saves config.
+const store = spyOn(archiveStore, 'getConfigArchiveStore').mockReturnValue(new MemoryConfigArchiveStore());
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-path-access-parity');
@@ -70,6 +74,7 @@ afterAll(() => {
   config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
   config.KORTIX_PATH_ACCESS = saved.pathAccess;
   sleep.mockRestore();
+  store.mockRestore();
   fake.uninstall();
   cache.remove();
   fx.remove();

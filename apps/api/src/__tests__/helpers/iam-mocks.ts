@@ -123,11 +123,11 @@ export function mockIamEngineAllowAll(
   // the suites whose db mock does not model that table, so bypassing the engine
   // has to mean bypassing the whole IAM read path — otherwise the actor build
   // throws and the route 500s before the allow-all engine is ever consulted.
-  // Every export of `iam/actor` is redeclared, not spread: `mock.module`
-  // replaces the module WHOLESALE, so a missing name is a SyntaxError in every
-  // other importer — and a top-level `await import` of the real module races the
-  // suites that call this at module scope (TDZ on the awaited binding).
+  // Load synchronously when called: suites set config before installing mocks,
+  // and a top-level await would leave a binding in the TDZ during their imports.
+  const realActor: typeof import('../../iam/actor') = require('../../iam/actor');
   mock.module('../../iam/actor', () => ({
+    ...realActor,
     KORTIX_PENDING_PRINCIPAL_NAMESPACE: 'b8d1f9c6-0a7e-4a2f-9d3b-5e6c7a8b9c01',
     pendingPrincipalId: (email: string) => email,
     actingPrincipal: (a: { userId: string }) => ({ type: 'user', id: a.userId }),

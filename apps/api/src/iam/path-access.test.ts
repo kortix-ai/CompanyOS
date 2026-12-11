@@ -25,7 +25,7 @@ const AGENT = 'project.agent.write';
 const SKILL = 'project.skill.write';
 const FILE = 'project.file.write';
 
-const config = (writes: string[], hidden: ConfigPathFacts['hidden'] = null) => ({ config: { writes: new Set(writes), hidden } });
+const config = (writes: string[], hidden: ConfigPathFacts['hidden'] = null, root?: string) => ({ config: { writes: new Set(writes), hidden, ...(root ? { root } : {}) } });
 
 describe('config write: each path needs its folder’s action', () => {
   test('agents/ needs project.agent.write, and nothing else gives it', () => {
@@ -61,6 +61,77 @@ describe('config write: each path needs its folder’s action', () => {
 
   test('config has no manage', () => {
     expect(pathLevel(config([AGENT, SKILL, FILE]), 'config', 'agents/ana.md')).toBe('write');
+  });
+});
+
+describe('config write with the root in a folder: the config folders are beside the root', () => {
+  const ROOT = 'config/kortix.yaml';
+
+  test('a path in the agents, skills or another config folder beside the root takes that folder\'s action', () => {
+    expect(configWriteAction('config/agents/ana.md', ROOT)).toBe(AGENT);
+    expect(configWriteAction('config/agents/ana.yaml', ROOT)).toBe(AGENT);
+    expect(configWriteAction('config/agents', ROOT)).toBe(AGENT);
+    expect(configWriteAction('config/skills/research/SKILL.md', ROOT)).toBe(SKILL);
+    expect(configWriteAction('config/workflows/daily.md', ROOT)).toBe(FILE);
+    expect(configWriteAction('config/notes/agents/a.md', ROOT)).toBe(FILE);
+    expect(configWriteAction('/config/agents/ana.md', ROOT)).toBe(AGENT);
+  });
+
+  test('a path outside the root\'s folder keeps the answer of the fixed folder at the repository root', () => {
+    expect(configWriteAction('agents/ana.md', ROOT)).toBe(AGENT);
+    expect(configWriteAction('skills/research/SKILL.md', ROOT)).toBe(SKILL);
+    expect(configWriteAction('configs/agents/ana.md', ROOT)).toBe(FILE);
+  });
+
+  test('a root at the top, or no root, answers as before', () => {
+    for (const root of [undefined, null, 'kortix.yaml', 'kortix.toml', './kortix.yaml']) {
+      expect(configWriteAction('agents/ana.md', root)).toBe(AGENT);
+      expect(configWriteAction('config/agents/ana.md', root)).toBe(FILE);
+      expect(configWriteTargets('skills/research/SKILL.md', 'remove', root)).toEqual(['skills/research/SKILL.md', 'agents']);
+    }
+  });
+
+  test('a remove in the skills folder beside the root also needs write on the agents folder beside it', () => {
+    expect(configWriteTargets('config/skills/research/SKILL.md', 'remove', ROOT)).toEqual(['config/skills/research/SKILL.md', 'config/agents']);
+    expect(configWriteTargets('config/skills/research/SKILL.md', 'write', ROOT)).toEqual(['config/skills/research/SKILL.md']);
+    expect(configWriteTargets('config/agents/ana.md', 'remove', ROOT)).toEqual(['config/agents/ana.md']);
+    expect(configWriteAction('config/agents', ROOT)).toBe(AGENT);
+  });
+
+  test('a root inside a fixed config folder never loosens the answer from the repository root', () => {
+    expect(configWriteAction('agents/bob.md', 'agents/kortix.yaml')).toBe(AGENT);
+    expect(configWriteAction('agents/sub/bob.md', 'agents/sub/kortix.yaml')).toBe(AGENT);
+    expect(configWriteAction('skills/x/SKILL.md', 'skills/kortix.yaml')).toBe(SKILL);
+    expect(configWriteTargets('skills/x/SKILL.md', 'remove', 'skills/kortix.yaml')).toEqual(['skills/x/SKILL.md', 'agents']);
+    // Both folders: the repository's top `skills/` and the `skills/` beside the root.
+    expect(configWriteTargets('skills/skills/x/SKILL.md', 'remove', 'skills/kortix.yaml')).toEqual(['skills/skills/x/SKILL.md', 'agents', 'skills/agents']);
+    // The repository's answer wins when it is not the file right.
+    expect(configWriteAction('skills/agents/a.md', 'skills/kortix.yaml')).toBe(SKILL);
+  });
+
+  test('a root two folders down: only the folders beside it are config folders', () => {
+    expect(configWriteAction('config/agents/a.md', 'config/sub/kortix.yaml')).toBe(FILE);
+    expect(configWriteAction('config/sub/agents/a.md', 'config/sub/kortix.yaml')).toBe(AGENT);
+    expect(configWriteTargets('config/sub/skills/x/SKILL.md', 'remove', 'config/sub/kortix.yaml')).toEqual(['config/sub/skills/x/SKILL.md', 'config/sub/agents']);
+  });
+
+  test('a root spelled with a leading ./ is the same root', () => {
+    expect(configWriteAction('config/agents/a.md', './config/kortix.yaml')).toBe(AGENT);
+    expect(configWriteTargets('config/skills/x/SKILL.md', 'remove', './config/kortix.yaml')).toEqual(['config/skills/x/SKILL.md', 'config/agents']);
+  });
+
+  test('pathLevel and loadConfigWriteFacts take the root: the agent right writes an agent prompt beside it, the file right does not', async () => {
+    expect(pathLevel(config([AGENT], null, ROOT), 'config', 'config/agents/ana.md')).toBe('write');
+    expect(pathLevel(config([SKILL, FILE], null, ROOT), 'config', 'config/agents/ana.md')).toBe('read');
+    const asked: string[] = [];
+    const ask = async (action: string): Promise<Verdict> => {
+      asked.push(action);
+      return action === AGENT ? { allowed: false, reason: 'project_role_insufficient' } : { allowed: true, reason: 'role' };
+    };
+    const targets = ['config/workflows/daily.md', ...configWriteTargets('config/skills/research/notes.md', 'remove', ROOT)];
+    const { facts } = await loadConfigWriteFacts(targets, ask, ROOT);
+    expect(asked).toEqual([FILE, SKILL, AGENT]);
+    expect(targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'))).toBe('config/agents');
   });
 });
 
@@ -212,10 +283,15 @@ describe('roleRule: today\'s write action decides, per top folder', () => {
     expect(roleRule(holds(FILE), 'agents/alpha.md', '/Config/agents/alpha.md')).toBe('read');
   });
 
-  test('root in a folder: an agent file there takes project.file.write, the action today\'s check 2 asks; write, not manage', () => {
-    expect(configWriteAction('config/agents/alpha.yaml')).toBe(FILE);
-    expect(roleRule(holds(FILE), 'config/agents/alpha.yaml', '/Agents/alpha.yaml')).toBe('write');
-    expect(roleRule(holds(AGENT), 'config/agents/alpha.yaml', '/Agents/alpha.yaml')).toBe('read');
+  test('root in a folder: an agent file there takes project.agent.write, as beside a root at the top; manage with it, read without it', () => {
+    const root = 'config/kortix.yaml';
+    expect(configWriteAction('config/agents/alpha.yaml', root)).toBe(AGENT);
+    expect(roleRule(holds(AGENT), 'config/agents/alpha.yaml', '/Agents/alpha.yaml', true, root)).toBe('manage');
+    expect(roleRule(holds(FILE), 'config/agents/alpha.yaml', '/Agents/alpha.yaml', true, root)).toBe('read');
+    expect(agentRule(holds(AGENT), 'config/agents/alpha.yaml', '/Agents/alpha.yaml', true, root)).toBe('manage');
+    expect(roleRule(holds(AGENT), 'config/agents/alpha.md', '/Config/config/agents/alpha.md', true, root)).toBe('write');
+    expect(roleRule(holds(FILE), 'config/agents/alpha.md', '/Config/config/agents/alpha.md', true, root)).toBe('read');
+    expect(roleRule(holds(SKILL), 'config/skills/triage/SKILL.md', '/Config/config/skills/triage/SKILL.md', true, root)).toBe('write');
   });
 });
 
@@ -383,12 +459,17 @@ describe('flag off: today\'s function, untouched; flag on with no grant: the sam
     'tools/fetch.ts',
     'kortix.yaml',
     'config/agents/alpha.yaml',
+    'config/agents/alpha.md',
+    'config/skills/triage/SKILL.md',
+    'config/workflows/daily.md',
     'harnesses/opencode/opencode.json',
   ];
 
   test('facts without `access` answer by today\'s rule: config has no manage, every path below write reads', () => {
     expect(pathLevel(config([AGENT, SKILL, FILE]), 'config', 'agents/alpha.yaml')).toBe('write');
     expect(pathLevel(config([FILE]), 'config', 'config/agents/alpha.yaml')).toBe('write');
+    expect(pathLevel(config([AGENT], null, 'config/kortix.yaml'), 'config', 'config/agents/alpha.yaml')).toBe('write');
+    expect(pathLevel(config([FILE], null, 'config/kortix.yaml'), 'config', 'config/agents/alpha.yaml')).toBe('read');
     expect(pathLevel(config([]), 'config', 'agents/alpha.yaml')).toBe('read');
   });
 
@@ -397,7 +478,7 @@ describe('flag off: today\'s function, untouched; flag on with no grant: the sam
       for (const kind of ['person', 'service_account', 'agent', 'borrowed'] as const) {
         for (const writes of subsets([AGENT, SKILL, FILE])) {
           for (const path of paths) {
-            const today = pathLevelAtLeast(pathLevel(config(writes), 'config', path), 'write');
+            const today = pathLevelAtLeast(pathLevel(config(writes, null, root), 'config', path), 'write');
             const on = pathLevelAtLeast(pathLevel({ config: { writes: new Set(writes), hidden: null, access: { kind, root, grants: [] } } }, 'config', path), 'write');
             expect([root, kind, writes, path, on]).toEqual([root, kind, writes, path, today]);
           }

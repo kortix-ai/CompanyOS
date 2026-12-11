@@ -56,7 +56,8 @@
  *    the commit's file list.
  * 2. Write rights per path, as the direct routes assert them: each path's
  *    level is write (`pathLevel` of iam/path-access.ts, its rule keyed by the
- *    fixed config folders of shared/config-folders.ts): `agents` needs
+ *    fixed config folders of shared/config-folders.ts, beside the root
+ *    manifest: `config/agents` for `config/kortix.yaml`): `agents` needs
  *    `project.agent.write` (the agent config route);
  *    `skills` needs `project.skill.write`, and a remove there also
  *    `project.agent.write` (the skills route); every other folder and path
@@ -1064,13 +1065,14 @@ async function folderRefusal(planned: PlannedChange, on: VersionView): Promise<C
 /**
  * The config paths the change must hold at write (check 2), in its order: a
  * written path, then a removed one, each with the paths its write or remove
- * also needs (`configWriteTargets`, iam/path-access.ts); none for `manifest`
- * paths, which take only their section actions (check 3).
+ * also needs (`configWriteTargets`, iam/path-access.ts, for root manifest
+ * `root`); none for `manifest` paths, which take only their section actions
+ * (check 3).
  */
-function writeTargets(planned: PlannedChange, manifest: Set<string>): string[] {
+function writeTargets(planned: PlannedChange, manifest: Set<string>, root: string): string[] {
   const targets: string[] = [];
-  for (const f of planned.files) if (!manifest.has(f.path)) targets.push(...configWriteTargets(f.path, 'write'));
-  for (const path of planned.removes) if (!manifest.has(path)) targets.push(...configWriteTargets(path, 'remove'));
+  for (const f of planned.files) if (!manifest.has(f.path)) targets.push(...configWriteTargets(f.path, 'write', root));
+  for (const path of planned.removes) if (!manifest.has(path)) targets.push(...configWriteTargets(path, 'remove', root));
   return targets;
 }
 
@@ -1097,14 +1099,15 @@ async function checkChange(
   const ask = (action: string) => authorize(actor, action, { type: 'project', id: projectId });
   const deny = (action: string, verdict: Verdict) => refused(403, verdict.reason ?? 'forbidden', buildDenialError(action, verdict.reason).message, { action });
   // Check 2: every path at write (`pathLevel`). IAM is asked each path's action once, in order, up to the first path below write.
-  const targets = writeTargets(planned, manifestFiles(before, after));
+  // A path's action is its config folder's beside the root manifest (`config/agents/` for `config/kortix.yaml`).
   const root = after.manifest?.path ?? before.manifest?.path ?? manifestPath ?? 'kortix.yaml';
+  const targets = writeTargets(planned, manifestFiles(before, after), root);
   const { facts, verdicts } =
-    principal && targets.length > 0 ? await loadConfigAccessFacts(targets, ask, { ...(await principal()), root }) : await loadConfigWriteFacts(targets, ask);
+    principal && targets.length > 0 ? await loadConfigAccessFacts(targets, ask, { ...(await principal()), root }) : await loadConfigWriteFacts(targets, ask, root);
   const below = targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'));
   // The first path below write is the first whose action IAM refused (and, flag on, no config grant raised): the load
   // stopped there, so its verdict is held.
-  if (below !== undefined) return deny(configWriteAction(below), verdicts.get(configWriteAction(below))!);
+  if (below !== undefined) return deny(configWriteAction(below, root), verdicts.get(configWriteAction(below, root))!);
   // Check 3: each action the paths did not ask already. Past check 2 a verdict it holds is allowed, unless a config
   // grant raised a path its action refused (`path_access` on): that refusal stands here.
   const required = [...requiredManifestActions(beforeText, afterText, after.manifest?.path ?? before.manifest?.path ?? null)];

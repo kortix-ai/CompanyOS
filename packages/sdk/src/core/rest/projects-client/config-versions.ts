@@ -144,6 +144,13 @@ export interface ConfigChangeHeld {
   status: 'held';
   held: true;
   change_request: { cr_id: string; number: number; url: string };
+  /**
+   * Why it waits: `code` is `automerge` (an agent may not save it alone) or
+   * the code of the check a person decides (`config_level_insufficient`: a
+   * path below the writer's level, `path_access` on); `text` says it in one
+   * sentence. Absent from an API before 2026-12-07.
+   */
+  reason?: { code: string; text: string };
   message: string;
 }
 

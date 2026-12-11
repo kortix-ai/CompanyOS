@@ -26,6 +26,7 @@ import {
   isFontStylesheet,
   isolationCss,
   retargetRules,
+  takeSlideStyles,
   THUMB_DOC,
 } from './deck-thumb-css';
 import { absoluteCssUrls, absoluteUrl, absolutizeTree } from './deck-urls';
@@ -60,30 +61,52 @@ function inheritedVars(el: Element): string[] {
   return varsCache.names;
 }
 
-// One sheet for every thumbnail of the open deck, rebuilt when its CSS changes.
-let cached: { key: string; sheets: CSSStyleSheet[] } | null = null;
-
-function deckSheets(headCss: string, base: string): CSSStyleSheet[] {
-  const key = `${base}\n${headCss}`;
-  if (cached?.key === key) return cached.sheets;
-  const frame = new CSSStyleSheet();
-  frame.replaceSync(FRAME_CSS);
-  const deck = new CSSStyleSheet();
+/** Deck CSS as a constructed sheet aimed inside the thumbnail (`retargetRules`). */
+function scopedSheet(css: string, base: string): CSSStyleSheet {
+  const sheet = new CSSStyleSheet();
   // `replaceSync` drops `@import`; the editor loads a deck's web fonts into the page instead.
-  deck.replaceSync(absoluteCssUrls(headCss, base));
-  retargetRules(deck);
-  cached = { key, sheets: [deck, frame] };
-  return cached.sheets;
+  sheet.replaceSync(absoluteCssUrls(css, base));
+  retargetRules(sheet);
+  return sheet;
 }
 
-/** A sanitized copy of one slide with its asset URLs made absolute. */
-function slideFragment(html: string, base: string): DocumentFragment {
+// One sheet for every thumbnail of the open deck, rebuilt when its CSS changes.
+let cached: { key: string; deck: CSSStyleSheet; frame: CSSStyleSheet } | null = null;
+// The sheets of slides that carry their own `<style>`, by CSS text, for the open deck.
+const slideSheets = new Map<string, CSSStyleSheet>();
+
+/** The deck's sheet, then the slide's own (when it has one), then the frame's. */
+function thumbSheets(headCss: string, slideCss: string, base: string): CSSStyleSheet[] {
+  const key = `${base}\n${headCss}`;
+  if (cached?.key !== key) {
+    const frame = new CSSStyleSheet();
+    frame.replaceSync(FRAME_CSS);
+    cached = { key, deck: scopedSheet(headCss, base), frame };
+    slideSheets.clear();
+  }
+  if (!slideCss.trim()) return [cached.deck, cached.frame];
+  let own = slideSheets.get(slideCss);
+  if (!own) {
+    if (slideSheets.size > 200) slideSheets.clear();
+    own = scopedSheet(slideCss, base);
+    slideSheets.set(slideCss, own);
+  }
+  return [cached.deck, own, cached.frame];
+}
+
+/**
+ * A sanitized copy of one slide with its asset URLs made absolute, and the CSS of its own
+ * `<style>` elements, taken out of the markup: it goes into the shadow root only as a
+ * retargeted sheet, never as an element.
+ */
+function slideFragment(html: string, base: string): { content: DocumentFragment; css: string } {
   const template = document.createElement('template');
   template.innerHTML = html;
   const content = template.content;
   sanitize(content);
+  const css = takeSlideStyles(content);
   absolutizeTree(content, base);
-  return content;
+  return { content, css };
 }
 
 /** True once the element has come within 300px of the view. */
@@ -143,7 +166,8 @@ export const SlideThumb = memo(function SlideThumb({
     const el = host.current;
     if (!seen || !el || html === undefined) return;
     const root = el.shadowRoot ?? el.attachShadow({ mode: 'open' });
-    root.adoptedStyleSheets = deckSheets(headCss, base);
+    const slide = slideFragment(html, base);
+    root.adoptedStyleSheets = thumbSheets(headCss, slide.css, base);
     let frame = root.querySelector<HTMLDivElement>('.kx-frame');
     if (!frame) {
       const doc = document.createElement('div');
@@ -154,7 +178,7 @@ export const SlideThumb = memo(function SlideThumb({
       doc.appendChild(frame);
       root.appendChild(doc);
     }
-    frame.replaceChildren(slideFragment(html, base));
+    frame.replaceChildren(slide.content);
   }, [seen, html, headCss, base]);
 
   // The scale follows the thumbnail's width, without a React render.

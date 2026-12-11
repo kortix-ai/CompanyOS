@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
 
 import {
   THUMB_DOC,
@@ -7,6 +8,7 @@ import {
   isolationCss,
   retargetRules,
   scopeSelectors,
+  takeSlideStyles,
   type CssRuleLike,
 } from './deck-thumb-css';
 
@@ -215,9 +217,9 @@ describe('retargetRules', () => {
 describe('isolationCss', () => {
   test('resets every inherited property and each page custom property', () => {
     const css = isolationCss(['--radius', '--border', 'color', '--radius']);
-    expect(css.startsWith('all:initial;')).toBe(true);
-    expect(css).toContain('--radius:initial;');
-    expect(css).toContain('--border:initial;');
+    expect(css.startsWith('all:initial!important;')).toBe(true);
+    expect(css).toContain('--radius:initial!important;');
+    expect(css).toContain('--border:initial!important;');
     expect(css.match(/--radius/g)).toHaveLength(1);
     expect(css).not.toContain('color:initial');
   });
@@ -227,11 +229,52 @@ describe('isolationCss', () => {
     const box = css.indexOf('display:block');
     expect(box).toBeGreaterThan(css.indexOf('all:initial'));
     for (const decl of ['position:relative', 'contain:strict', 'overflow:hidden', 'pointer-events:none', 'width:100%', 'height:100%'])
-      expect(css).toContain(decl);
+      expect(css).toContain(`${decl}!important;`);
+  });
+
+  test('marks every declaration important, so no shadow-root rule outranks the host', () => {
+    const decls = isolationCss(['--a']).split(';').filter(Boolean);
+    expect(decls.length).toBeGreaterThan(5);
+    for (const d of decls) expect(d.endsWith('!important')).toBe(true);
   });
 
   test('drops names that could break out of the declaration', () => {
     expect(isolationCss(['--ok', '--bad;color:red', '--x}'])).not.toContain('bad');
     expect(isolationCss(['--x}'])).not.toContain('}');
+  });
+});
+
+describe('takeSlideStyles', () => {
+  const fragment = (html: string) => {
+    const win = new Window({ url: 'http://localhost' });
+    const t = win.document.createElement('template');
+    t.innerHTML = html;
+    return t.content as unknown as DocumentFragment;
+  };
+
+  test('removes every style and link element from slide markup and returns the style text', () => {
+    const root = fragment(
+      '<section class="slide"><style>:host{position:fixed!important}</style><p>a</p>' +
+        '<link rel="stylesheet" href="https://example.test/x.css"><style>body{background:red}</style><svg><style>i{}</style></svg></section>',
+    );
+    const css = takeSlideStyles(root);
+    expect(root.querySelectorAll('style, link').length).toBe(0);
+    expect(css).toContain(':host{position:fixed!important}');
+    expect(css).toContain('body{background:red}');
+    expect(css).not.toContain('example.test');
+    expect(root.querySelector('p')?.textContent).toBe('a');
+  });
+
+  test('returns an empty string for a slide without its own sheet', () => {
+    expect(takeSlideStyles(fragment('<section class="slide"><p>a</p></section>'))).toBe('');
+  });
+
+  test('the taken CSS, once retargeted, keeps no rule aimed at the host or the page', () => {
+    const css = takeSlideStyles(fragment('<section><style>:host{position:fixed} body{background:red} :root{--background:red} *{display:none}</style></section>'));
+    for (const sel of css.match(/[^{}]+(?=\{)/g) ?? []) {
+      const scoped = scopeSelectors(sel.trim());
+      expect(scoped).not.toContain(':host');
+      expect(/(^|[\s,])(body|html|:root)\b/.test(scoped)).toBe(false);
+    }
   });
 });

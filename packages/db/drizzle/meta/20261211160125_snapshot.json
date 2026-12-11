@@ -1,5 +1,5 @@
 {
-  "id": "ba293abb-4be7-47c9-9075-3c15b1068eae",
+  "id": "5f281724-0f94-4dcd-bc45-3930a8bf67cf",
   "prevId": "8404cbd0-329c-41e5-be74-16e64501f82e",
   "version": "7",
   "dialect": "postgresql",
@@ -7141,6 +7141,20 @@
           "notNull": true,
           "default": "'{}'::uuid[]"
         },
+        "edit_user_ids": {
+          "name": "edit_user_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
+        },
+        "edit_granted_by": {
+          "name": "edit_granted_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
         "pinned_by_user_ids": {
           "name": "pinned_by_user_ids",
           "type": "uuid[]",
@@ -7303,11 +7317,11 @@
       "checkConstraints": {
         "artifacts_type_check": {
           "name": "artifacts_type_check",
-          "value": "\"kortix\".\"artifacts\".\"type\" in ('doc', 'html', 'file', 'canvas')"
+          "value": "\"kortix\".\"artifacts\".\"type\" in ('doc', 'html', 'file')"
         },
         "artifacts_kind_check": {
           "name": "artifacts_kind_check",
-          "value": "\"kortix\".\"artifacts\".\"kind\" is null or \"kortix\".\"artifacts\".\"kind\" in ('slides', 'sheet', 'doc', 'pdf', 'page', 'canvas')"
+          "value": "\"kortix\".\"artifacts\".\"kind\" is null or \"kortix\".\"artifacts\".\"kind\" in ('slides', 'sheet', 'doc', 'pdf', 'page')"
         },
         "artifacts_visibility_check": {
           "name": "artifacts_visibility_check",

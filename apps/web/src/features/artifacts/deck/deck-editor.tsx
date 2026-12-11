@@ -37,7 +37,7 @@ import { askMarker, plainReply } from '../ask-turn';
 import { useUpdatedElsewhere } from '../use-updated-elsewhere';
 import { announceDeck, DeckAnnouncer, useScopeLabel, DeckAskComposer, DeckAskContext, type DeckAskApi } from './deck-ask';
 import { askContext, askScope } from './deck-ask-model';
-import { KORTIX_AUTHOR } from './deck-comments';
+import { DeckProjectContext, KORTIX_AUTHOR } from './deck-comments';
 import { replyTo } from './deck-comments-model';
 import { mergeAgentEdit, restoreElements } from './deck-merge';
 import { setTitle } from './deck-model';
@@ -618,6 +618,7 @@ export function DeckEditor({
         <DeckStageContext.Provider value={stageBridge}>
         <DeckAssetsContext.Provider value={assets}>
         <DeckBaseContext.Provider value={artifact.version.view_url}>
+        <DeckProjectContext.Provider value={projectId}>
           <DeckFonts />
           <div
             ref={root}
@@ -681,6 +682,7 @@ export function DeckEditor({
               onReload();
             }}
           />
+        </DeckProjectContext.Provider>
         </DeckBaseContext.Provider>
         </DeckAssetsContext.Provider>
         </DeckStageContext.Provider>

@@ -283,3 +283,37 @@ export function clearOfPins(
   }
   return null;
 }
+
+/** A project member as the roster lists them. */
+export interface RosterPerson {
+  name: string | null;
+  email: string | null;
+}
+
+/** The author a comment shows. `verified` is false when the deck file alone names them. */
+export interface ShownAuthor {
+  name: string;
+  email: string;
+  verified: boolean;
+}
+
+/**
+ * The author to show for a stored comment or reply. The deck file is writable by every editor,
+ * so its `author` and `authorId` are claims. A stored user id that is the signed-in person or a
+ * project member shows that person's own name; the stored name is never used for them. Any other
+ * entry (no id, an unknown id, and replies that name Kortix) shows its stored name, unverified.
+ */
+export function resolveAuthor(
+  stored: { author: string; authorId: string | null },
+  me: { author: string; authorId: string | null; email: string },
+  roster: ReadonlyMap<string, RosterPerson>,
+): ShownAuthor {
+  const id = stored.authorId;
+  if (id && me.authorId === id) return { name: me.author, email: me.email, verified: true };
+  const person = id ? roster.get(id) : undefined;
+  if (person) {
+    const email = person.email ?? '';
+    return { name: person.name?.trim() || email, email, verified: true };
+  }
+  return { name: stored.author, email: '', verified: false };
+}

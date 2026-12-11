@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
 import {
+  resolveAuthor,
   COMMENT_MAX,
   addComment,
   deleteComment,
@@ -200,5 +201,41 @@ describe('clearOfPins', () => {
   });
   test('no room above the pins: null', () => {
     expect(clearOfPins(bar, [{ left: 200, top: 70, w: 40, h: 24 }], 40, 8)).toBeNull();
+  });
+});
+
+describe('resolveAuthor', () => {
+  const me = { author: 'Me Self', authorId: 'u-me', email: 'me@example.test' };
+  const roster = new Map([['u-ana', { name: 'Ana Member', email: 'ana@example.test' }]]);
+
+  test('a stored id of a project member shows the roster name, not the stored one', () => {
+    expect(resolveAuthor({ author: 'Somebody Else', authorId: 'u-ana' }, me, roster)).toEqual({
+      name: 'Ana Member',
+      email: 'ana@example.test',
+      verified: true,
+    });
+  });
+
+  test('the signed-in person shows their own session name', () => {
+    expect(resolveAuthor({ author: 'Forged', authorId: 'u-me' }, me, roster)).toEqual({
+      name: 'Me Self',
+      email: 'me@example.test',
+      verified: true,
+    });
+  });
+
+  test('an unknown id, no id, or a Kortix name stays the stored name, unverified', () => {
+    for (const stored of [
+      { author: 'Ana Member', authorId: 'u-unknown' },
+      { author: 'Ana Member', authorId: null },
+      { author: 'Kortix', authorId: null },
+    ]) {
+      expect(resolveAuthor(stored, me, roster)).toEqual({ name: stored.author, email: '', verified: false });
+    }
+  });
+
+  test('a member with no name falls back to their email', () => {
+    const r = new Map([['u-x', { name: null, email: 'x@example.test' }]]);
+    expect(resolveAuthor({ author: 'Y', authorId: 'u-x' }, { ...me, authorId: null }, r).name).toBe('x@example.test');
   });
 });

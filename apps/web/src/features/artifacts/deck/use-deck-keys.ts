@@ -34,6 +34,15 @@ export function deckOwnsFocus({
 }
 
 /**
+ * True when the focus sits in a menu or dialog the editor opened: it keeps its own keys. A dialog
+ * that holds the deck (the session panel's detail card is `role="dialog"`) does not.
+ */
+export function layerKeepsKeys(focused: Element, root: HTMLElement): boolean {
+  const layer = focused.closest('[role="menu"], [role="dialog"]');
+  return !!layer && !layer.contains(root);
+}
+
+/**
  * Whether the deck had the user's attention last: the last focus that was not the body, or a
  * press outside the deck since then (on text that takes no focus, such as a chat message).
  */
@@ -105,7 +114,7 @@ export function useDeckKeys(
       )
         return;
       // A menu or dialog opened from the editor keeps its own keys.
-      if (focused.closest('[role="menu"], [role="dialog"]')) return;
+      if (layerKeepsKeys(focused, el)) return;
       const s = store.getState();
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key;

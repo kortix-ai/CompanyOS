@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createFocusTracker, deckOwnsFocus } from './use-deck-keys';
+import { createFocusTracker, deckOwnsFocus, layerKeepsKeys } from './use-deck-keys';
 
 /** A node that contains itself and the nodes listed. */
 const box = (...inside: object[]) => {
@@ -88,5 +88,25 @@ describe('createFocusTracker', () => {
     expect(t.lastInside()).toBe(true);
     t.onPointerDown(inRoot as Node);
     expect(t.lastInside()).toBe(true);
+  });
+});
+
+describe('layerKeepsKeys', () => {
+  const root = {};
+  /** A focused node whose nearest menu or dialog is `layer`. */
+  const focusedIn = (layer: object | null) => ({ closest: () => layer }) as unknown as Element;
+
+  test('a menu or dialog opened from the editor keeps its own keys', () => {
+    const menu = { contains: () => false };
+    expect(layerKeepsKeys(focusedIn(menu), root as HTMLElement)).toBe(true);
+  });
+
+  test('a dialog that holds the deck (the session panel card) leaves the keys to the deck', () => {
+    const card = { contains: (n: unknown) => n === root };
+    expect(layerKeepsKeys(focusedIn(card), root as HTMLElement)).toBe(false);
+  });
+
+  test('no menu or dialog around the focus: the deck keys apply', () => {
+    expect(layerKeepsKeys(focusedIn(null), root as HTMLElement)).toBe(false);
   });
 });

@@ -141,7 +141,7 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
               // All Bots (grid) and New Bot (+) at the right edge, shown with the row's hover or focus.
               <div className={actions}>
                 <Hint label={tBot('sidebar.allBots')} side="top">
-                  <Button asChild variant="secondary" size="icon">
+                  <Button asChild variant="secondary" size="icon-xs">
                     <Link href={base} prefetch aria-label={tBot('sidebar.allBots')}>
                       <SquaresFourIcon />
                     </Link>
@@ -150,7 +150,7 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
                 <Hint label={tBot('newBot')} side="top">
                   <Button
                     variant="secondary"
-                    size="icon"
+                    size="icon-xs"
                     type="button"
                     aria-label={tBot('newBot')}
                     onClick={() => setCreating(true)}

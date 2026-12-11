@@ -235,11 +235,12 @@ function FileRow({ path, name, depth, active, open, onDrawn, onClick }: { path: 
     onDrawn(path);
     return () => onDrawn((p) => (p === path ? null : p));
   }, [open, path, onDrawn]);
+  const icon = getFileIcon(name, { className: cn('size-4 shrink-0', active ? 'text-foreground' : 'text-muted-foreground') });
   return (
     <li className={cn(ROW, rowFill(active))} style={indent(depth)}>
       <span aria-hidden className={SLOT} />
       <button type="button" title={name} aria-current={active ? 'true' : undefined} {...PICK} onClick={onClick} className={ROW_TARGET}>
-        {getFileIcon(name, { className: cn('size-4 shrink-0', active ? 'text-foreground' : 'text-muted-foreground') })}
+        {icon}
         <span className="truncate">{name}</span>
       </button>
     </li>

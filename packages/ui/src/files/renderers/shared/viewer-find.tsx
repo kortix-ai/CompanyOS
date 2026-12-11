@@ -93,9 +93,9 @@ export function ViewerFind({
                 <span className="text-foreground">{activeIndex + 1}</span>/{total}
               </>
             ) : busy ? (
-              'Searching'
+              t.raw('textc31723ab3302')
             ) : query ? (
-              'No results'
+              t.raw('text2df01a03ff43')
             ) : null}
           </span>
           <Button

@@ -87,6 +87,13 @@ function AppsOnlyNavRow({ projectId }: { projectId: string }) {
 }
 
 /** `library` off: the Artifacts row, to `/artifacts`, where the project has Artifacts. */
+/** The Artifacts row shows when the `artifacts` flag is on and the Library (which lists them) is off. */
+export function useArtifactsRowVisible(projectId: string | undefined): boolean {
+  const library = useLibraryEnabled(projectId);
+  const artifactsOn = useFeatureFlag(projectId ?? '', 'artifacts').enabled === true;
+  return !!projectId && !library && artifactsOn;
+}
+
 export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
   const t = useTranslations('artifacts');
   const pathname = useUiPathname();

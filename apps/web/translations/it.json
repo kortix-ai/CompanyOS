@@ -30548,7 +30548,7 @@
   },
   "agentConnections": {
     "title": "Connettori",
-    "description": "Gli account con cui lavora {agent}. Ognuno segue le sue regole: le regole predefinite del connettore, accesso in lettura, accesso completo o le proprie. Una regola del workspace vince sempre.",
+    "description": "Account con cui lavora {agent}.",
     "addConnection": "Aggiungi account",
     "addTitle": "Dai un account a {agent}",
     "addDescription": "Condividi un account dello spazio di lavoro o collegane uno nuovo.",

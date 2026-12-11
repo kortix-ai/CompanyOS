@@ -30548,7 +30548,7 @@
   },
   "agentConnections": {
     "title": "Connectoren",
-    "description": "Die Konten, über die {agent} arbeitet. Jedes folgt seinen Regeln: den Standardregeln des Connectors, Lesezugriff, Vollzugriff oder eigenen. Eine Workspace-Regel gewinnt immer.",
+    "description": "Konten, über die {agent} arbeitet.",
     "addConnection": "Konto hinzufügen",
     "addTitle": "{agent} ein Konto geben",
     "addDescription": "Ein Konto des Workspace freigeben oder ein neues verbinden.",

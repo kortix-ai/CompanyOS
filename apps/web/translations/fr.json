@@ -30548,7 +30548,7 @@
   },
   "agentConnections": {
     "title": "Connecteurs",
-    "description": "Les comptes via lesquels {agent} travaille. Chacun suit ses règles : les règles par défaut du connecteur, l'accès en lecture, l'accès complet, ou les siennes. Une règle de l'espace de travail l'emporte toujours.",
+    "description": "Comptes avec lesquels {agent} travaille.",
     "addConnection": "Ajouter un compte",
     "addTitle": "Donner un compte à {agent}",
     "addDescription": "Partagez un compte de l'espace de travail ou connectez-en un nouveau.",

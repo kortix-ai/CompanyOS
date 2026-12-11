@@ -642,7 +642,8 @@ export function AgentEditor({
           </div>
         );
       case 'triggers':
-        return linkOut('triggers', undefined, t('linkOut.triggers', { name }), t('linkOut.open'));
+        // Drawn whole-height by `body` below; unreachable here.
+        return null;
       case 'connections':
         return (
           <div className="mx-auto w-full max-w-3xl space-y-5">
@@ -781,8 +782,8 @@ export function AgentEditor({
     }
   };
 
-  // Triggers on the page is the full Triggers screen: its list and detail need the whole height.
-  const fullHeight = host === 'page' && location.row === 'triggers';
+  // Triggers is the agent's own Triggers screen, on the page and in the dialog: its list and detail need the whole height.
+  const fullHeight = location.row === 'triggers';
   const readBanner =
     mode === 'read' && !builtin ? (
       <Alert variant="default" className="mx-auto mb-8 max-w-3xl">

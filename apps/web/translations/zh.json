@@ -30548,7 +30548,7 @@
   },
   "agentConnections": {
     "title": "连接器",
-    "description": "{agent} 使用的账户。每个账户遵循其规则：连接器的默认规则、读取权限、完全权限或自有规则。工作区规则始终优先。",
+    "description": "{agent} 使用的账号。",
     "addConnection": "添加账户",
     "addTitle": "给 {agent} 一个账户",
     "addDescription": "授予工作区已有的账户，或连接新账户。",

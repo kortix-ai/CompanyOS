@@ -13530,7 +13530,7 @@ const catalog = {
   },
   "agentConnections": {
     "title": "Connectors",
-    "description": "The accounts {agent} works through. Each follows its rules: the connector's default rules, Read access, Full access, or its own. A workspace rule always wins.",
+    "description": "Accounts {agent} works through.",
     "addConnection": "Add account",
     "addTitle": "Give {agent} an account",
     "addDescription": "Give an account the workspace has, or connect a new one.",

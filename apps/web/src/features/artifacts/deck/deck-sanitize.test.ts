@@ -148,6 +148,22 @@ describe('hasActiveContent', () => {
     expect(hasActiveContent('<section class="slide"><a href=" javascript:x()">a</a></section>')).toBe(true);
   });
 
+  test('finds everything else sanitize drops: an embed frame, an object, a template, noscript, an href animation', () => {
+    expect(hasActiveContent('<section class="slide"><iframe src="https://www.youtube.com/embed/x"></iframe></section>')).toBe(true);
+    expect(hasActiveContent('<section class="slide"><object data="a.swf"></object><embed src="a.swf"></section>')).toBe(true);
+    expect(hasActiveContent('<section class="slide"><template><p>x</p></template></section>')).toBe(true);
+    expect(hasActiveContent('<section class="slide"><noscript>x</noscript></section>')).toBe(true);
+    expect(hasActiveContent('<svg><a><set attributeName="href" to="javascript:x()"/></a></svg>')).toBe(true);
+  });
+
+  test('the comments template is kept, so a deck with comments has none', () => {
+    expect(
+      hasActiveContent(
+        '<!doctype html><html data-kortix-deck="1"><body><section class="slide" data-slide="a1"><p data-el="e1">x</p></section><template data-comments>[{"id":"c1","text":"hi"}]</template></body></html>',
+      ),
+    ).toBe(false);
+  });
+
   test('a plain deck has none', () => {
     expect(
       hasActiveContent(

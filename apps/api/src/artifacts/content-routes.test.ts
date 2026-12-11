@@ -126,3 +126,13 @@ test('a public doc lists its files too: the share page offers its Markdown', asy
   const meta = await (await artifactContentApp.request(`http://api.example.test/meta/${artifactId}`)).json();
   expect(meta.files).toEqual(['report.md']);
 });
+
+test("a public link serves a deck without its review comments; the signed view keeps them", async () => {
+  const deck = '<!doctype html><body><section class="slide"><p>Plan</p></section><template data-comments="">[{"id":"c1","author_id":"synthetic-user","text":"internal"}]</template></body>';
+  files.set('index.html', deck);
+  const pub = await (await artifactContentApp.request(`http://api.example.test/p/${artifactId}/index.html`)).text();
+  expect(pub).toContain('<p>Plan</p>');
+  expect(pub).not.toContain('data-comments');
+  expect(pub).not.toContain('internal');
+  expect(await (await signed('index.html')).text()).toBe(deck);
+});

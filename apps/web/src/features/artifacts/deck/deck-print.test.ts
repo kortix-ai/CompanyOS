@@ -124,3 +124,23 @@ describe('deckAssetPaths: paths', () => {
     );
   });
 });
+
+describe('review comments and string @import leave nothing behind', () => {
+  const WITH_COMMENTS = `<!doctype html><html data-kortix-deck="1"><head><title>T</title><style>@import "https://files.example.test/artifacts/s/tok/theme.css"; @import "fonts.css"; .slide{color:red}</style></head><body>
+<section class="slide" data-slide="s1aaaaa"><h1 data-el="e1aaaaa">One</h1></section>
+<template data-comments>[{"id":"c1","author_id":"synthetic-user","text":"internal note"}]</template></body></html>`;
+
+  test('the HTML download has no comments template and drops a signed @import, keeping a relative one', () => {
+    const out = portableDeckHtml(WITH_COMMENTS, BASE);
+    expect(out).not.toContain('data-comments');
+    expect(out).not.toContain('internal note');
+    expect(out).not.toContain('/artifacts/s/');
+    expect(out).toContain('@import "fonts.css"');
+  });
+
+  test('the print document has no comments template', () => {
+    const out = deckPrintHtml(WITH_COMMENTS, BASE, { notes: false, notesTitle: String });
+    expect(out).not.toContain('data-comments');
+    expect(out).not.toContain('internal note');
+  });
+});

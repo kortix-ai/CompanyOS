@@ -66,7 +66,15 @@ function sandboxCsp(c: Context): string {
   return own ? `${PUBLIC_SHARE_SANDBOX_CSP} allow-same-origin` : PUBLIC_SHARE_SANDBOX_CSP;
 }
 
-async function serve(c: Context, row: ArtifactRow | null, at: string | null, rest: string, cache: string): Promise<Response> {
+/**
+ * A deck keeps its review comments (names, user ids, text) in one `<template data-comments>`. A
+ * public link serves the deck without it: the comments are for the people who edit it.
+ */
+export function stripDeckComments(html: string): string {
+  return html.replace(/<template\b[^>]*\bdata-comments\b[^>]*>[\s\S]*?<\/template>/gi, '');
+}
+
+async function serve(c: Context, row: ArtifactRow | null, at: string | null, rest: string, cache: string, publicView = false): Promise<Response> {
   if (!row || !driveStorageAvailable() || !(await contentServed(row))) return notFound(c);
   const wanted = rest === '' ? row.entry : normalizeArtifactPath(rest.endsWith('/') ? `${rest}index.html` : rest);
   if (!wanted) return notFound(c);
@@ -89,6 +97,9 @@ async function serve(c: Context, row: ArtifactRow | null, at: string | null, res
   if (found.path === row.entry && row.type === 'doc' && !download) {
     const html = renderDoc(await found.response.text(), { print: c.req.query('print') === '1' });
     return c.body(html, 200, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
+  }
+  if (publicView && found.path === row.entry && row.type === 'html' && /\.html?$/i.test(found.path)) {
+    return c.body(stripDeckComments(await found.response.text()), 200, headers);
   }
   for (const name of ['content-length', 'content-range', 'etag', 'last-modified']) {
     const value = found.response.headers.get(name);
@@ -183,6 +194,6 @@ export function registerArtifactContentRoutes(): void {
     const row = await getArtifactById(id);
     // Revoking public access must take effect at once: no shared cache.
     // A private channel's artifact is never public, whatever its row says.
-    return serve(c, row?.visibility === 'public' && !(await artifactPrivateFolder(row)) ? row : null, null, rest, 'public, max-age=0, must-revalidate');
+    return serve(c, row?.visibility === 'public' && !(await artifactPrivateFolder(row)) ? row : null, null, rest, 'public, max-age=0, must-revalidate', true);
   });
 }

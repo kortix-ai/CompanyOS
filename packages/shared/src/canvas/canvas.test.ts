@@ -183,6 +183,22 @@ describe('arrow routes', () => {
     expect(r1[0]).not.toEqual(r2[0]);
   });
 
+  test('pinned to the same side of two boxes, an arrow wraps round them in right angles', () => {
+    // The order API above, Email far right and lower; both ends pinned to the bottom.
+    const { doc } = applyOps(emptyCanvas(), [
+      { op: 'add', item: { type: 'rect', id: 'api', x: 0, y: 0, w: 200, h: 100 } },
+      { op: 'add', item: { type: 'rect', id: 'mail', x: 800, y: 600, w: 200, h: 100 } },
+      { op: 'add', item: { type: 'arrow', id: 'a', x: 0, y: 0, from: 'api', to: 'mail', fromSide: 'bottom', toSide: 'bottom' } },
+    ]);
+    const route = routeArrow(doc, doc.notes.a!)!;
+    const straight = route.slice(1).every((q, i) => Math.abs(q.x - route[i]!.x) < 0.5 || Math.abs(q.y - route[i]!.y) < 0.5);
+    expect(straight).toBe(true);
+    expect(route[0]).toEqual({ x: 100, y: 100 });
+    expect(route[route.length - 1]).toEqual({ x: 900, y: 700 });
+    // It enters Email's bottom from below, so it runs under both boxes.
+    expect(Math.max(...route.map((p) => p.y))).toBeGreaterThan(700);
+  });
+
   test('two items side by side join with one straight leg', () => {
     const { doc } = applyOps(seeded(), [
       { op: 'add', item: { type: 'board', file: 'Pay.html', near: { of: 'Main.html' } } },

@@ -34,11 +34,10 @@ function candidates(a: Point, sa: Side, b: Point, sb: Side): Point[][] {
   const b1 = { x: b.x + db.x * STUB, y: b.y + db.y * STUB };
   const routes: Point[][] = [];
   if (horizontal(sa) && horizontal(sb)) {
-    const mx = (a1.x + b1.x) / 2;
-    routes.push([a, { x: mx, y: a.y }, { x: mx, y: b.y }, b]);
+    // Between the two, or round the outside of both (the same side twice: right to right).
+    for (const mx of [(a1.x + b1.x) / 2, Math.max(a1.x, b1.x), Math.min(a1.x, b1.x)]) routes.push([a, { x: mx, y: a.y }, { x: mx, y: b.y }, b]);
   } else if (!horizontal(sa) && !horizontal(sb)) {
-    const my = (a1.y + b1.y) / 2;
-    routes.push([a, { x: a.x, y: my }, { x: b.x, y: my }, b]);
+    for (const my of [(a1.y + b1.y) / 2, Math.max(a1.y, b1.y), Math.min(a1.y, b1.y)]) routes.push([a, { x: a.x, y: my }, { x: b.x, y: my }, b]);
   } else if (horizontal(sa)) {
     routes.push([a, { x: b.x, y: a.y }, b]);
     routes.push([a, { x: a1.x, y: a.y }, { x: a1.x, y: b1.y }, { x: b.x, y: b1.y }, b]);
@@ -147,7 +146,9 @@ function routeOne(doc: CanvasDoc, note: CanvasNote, placed: Point[][]): Point[] 
     for (const sb of toSides) {
       const a = anchor(fromBox, sa), b = anchor(toBox, sb);
       for (const route of candidates(a, sa, b, sb)) {
-        if (!valid(route, sa, sb)) continue;
+        if (route.length < 2) continue;
+        // A route that doubles back into an end still beats a diagonal: it counts as a crossing.
+        const backward = valid(route, sa, sb) ? 0 : 1;
         let hits = 0;
         for (let i = 1; i < route.length; i++) for (const box of blocks) if (segmentHits(route[i - 1]!, route[i]!, box)) hits++;
         // Never through either end's own item (beyond the point it leaves or enters).
@@ -159,7 +160,7 @@ function routeOne(doc: CanvasDoc, note: CanvasNote, placed: Point[][]): Point[] 
           if (near(other[0]!, route[0]!) || near(other[other.length - 1]!, route[route.length - 1]!) || near(other[0]!, route[route.length - 1]!) || near(other[other.length - 1]!, route[0]!)) shared++;
           for (let i = 1; i < route.length; i++) for (let j = 1; j < other.length; j++) if (overlapsLeg(route[i - 1]!, route[i]!, other[j - 1]!, other[j]!)) shared++;
         }
-        const score = hits * 100_000 + shared * 20_000 + (route.length - 2) * 300 + length(route);
+        const score = backward * 1_000_000 + hits * 100_000 + shared * 20_000 + (route.length - 2) * 300 + length(route);
         if (!best || score < best.score) best = { route, score };
       }
     }

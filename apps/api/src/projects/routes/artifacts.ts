@@ -119,7 +119,7 @@ const PatchBody = z.object({
   visibility: VisibilityEnum.optional(),
   kind: KindInput,
   shared_with_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'People who may view a private artifact. Replaces the list.' }),
-  edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped. Adding one needs artifact_feature_flag (403 feature_disabled), your write access to its path in Files (403 edit_grant_needs_files_write), and never names you or its creator (400 self_edit_grant).' }),
+  edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped. Adding one needs artifact_feature_flag (403 feature_disabled), your write access to its path in Files (403 edit_grant_needs_files_write), and never names you or its creator (400 self_edit_grant). Each new editor records you as their granter: their edit holds only while you write its path in Files.' }),
   ...BindingFields,
 });
 
@@ -167,7 +167,7 @@ const ParticipantsSchema = z.object({
 });
 
 const ArtifactDetailSchema = ArtifactSchema.extend({
-  can_edit: z.boolean().openapi({ description: 'May write its files: project.artifact.write, and write access to its path in Files or a share to edit (edit_user_ids).' }),
+  can_edit: z.boolean().openapi({ description: 'May write its files: project.artifact.write, and write access to its path in Files or a share to edit (edit_user_ids). A share to edit holds only while the person who granted it is in the project and writes its path in Files.' }),
   can_edit_files: z.boolean().openapi({ description: 'can_edit through write access to its path in Files, not only through the share. A session the person starts writes only what Files lets it.' }),
   entry_version: z.string().nullable().openapi({ description: 'The entry file version now. Pass it as base_version when you save.' }),
   version: z.object({

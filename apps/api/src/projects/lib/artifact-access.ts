@@ -11,7 +11,7 @@
  * `path_access` on, for any other its publisher's read access to it: without
  * it only its publisher finds it, and only its metadata); `write`
  * needs write access to its path in Files, or a share to edit (`edit_user_ids`,
- * with `artifact_feature_flag` on); `manage` needs its creator or
+ * with `artifact_feature_flag` on, while its granter writes its path in Files); `manage` needs its creator or
  * project.artifact.manage. An Artifact the caller may not view answers 404,
  * never 403.
  */

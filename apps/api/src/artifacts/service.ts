@@ -11,7 +11,9 @@
 //          when visibility is `project` or `public`, anyone with the link
 //          when `public` (the content server)
 //   edit   who may write the path in Files (the folder rules of the drive),
-//          and a person in edit_user_ids who may view it (never a session)
+//          and a person in edit_user_ids who may view it (never a session),
+//          while the person who granted it (`edit_granted_by`) is still in the
+//          project and writes the path in Files (`granterStanding`)
 //   share  the creator, or project.artifact.manage (public: project.artifact.public)
 //
 // A private channel's folder (`/Channels/<space_id>`, `<space_id>` a private
@@ -55,7 +57,7 @@ import { PROJECT_ACTIONS } from '../iam/actions';
 import { actorForUser } from '../iam/actor';
 import { authorize } from '../iam/authorize';
 import { pathLevel } from '../iam/path-access';
-import { editGrantRefusal, editorsWithin, namedEditor } from './share-edit';
+import { editGrantRefusal, editorsWithin, grantedEditors, grantersAfter, shareEditHolds, type GranterStanding } from './share-edit';
 import { PROJECT_FOLDER_DIR } from '@kortix/shared';
 import { projectDriveState, projectFolderOwned, projectFolderOwnsPath, type ProjectFolderRight } from '../drives/project-folder';
 import {
@@ -587,7 +589,7 @@ async function driveOf(row: ArtifactRow): Promise<DriveRow> {
  */
 export async function writeAccess(row: ArtifactRow, viewer: Viewer): Promise<'files' | 'share' | null> {
   if (await accessAt(await driveOf(row), sharedPath(row), viewer, 'write')) return 'files';
-  return sharedToEdit(row, viewer) ? 'share' : null;
+  return (await sharedToEdit(row, viewer)) ? 'share' : null;
 }
 
 /** May the viewer change the artifact's files? See `writeAccess`. */
@@ -600,9 +602,43 @@ export async function filesWrite(row: ArtifactRow, viewer: Viewer): Promise<bool
   return accessAt(await driveOf(row), sharedPath(row), viewer, 'write');
 }
 
-/** A person named in `edit_user_ids` of a private artifact they may view, with the feature on; never a session, never its creator. */
-function sharedToEdit(row: ArtifactRow, viewer: Viewer): boolean {
-  return !!viewer.editShares && !viewer.boundSessionId && namedEditor(row, viewer.userId) && canView(row, viewer);
+/**
+ * A person named in `edit_user_ids` of a private artifact they may view, with the feature on; never
+ * a session, never its creator. Their granter must still be in the project and write its path in
+ * Files (`granterStanding`): asked last, only for a named editor, once per request.
+ */
+async function sharedToEdit(row: ArtifactRow, viewer: Viewer): Promise<boolean> {
+  if (!viewer.editShares || viewer.boundSessionId || !canView(row, viewer)) return false;
+  return shareEditHolds(row, viewer.userId, (granterId) => granterStanding(row, granterId, viewer));
+}
+
+/**
+ * The granter of an edit share as Files sees them now, by the check `editGrantRefusal` used when
+ * they granted it (`filesWrite`): the person (never a session), their role as it stands (not at a
+ * request's MFA level: they are not the caller), their teams' and their own shares under the
+ * project's `path_access`. Out of the project (no project.read): no standing at all.
+ */
+async function granterStanding(row: ArtifactRow, granterId: string, viewer: Pick<Viewer, 'peopleGrants'>): Promise<GranterStanding> {
+  const actor = actorForUser(granterId, row.accountId, { mfaAal: 'aal2' });
+  const project = { type: 'project' as const, id: row.projectId };
+  const [member, admin, folders] = await Promise.all([
+    authorize(actor, PROJECT_ACTIONS.PROJECT_READ, project),
+    authorize(actor, PROJECT_ACTIONS.PROJECT_WRITE, project),
+    privateChannelFoldersFor(row.projectId, granterId, null),
+  ]);
+  if (!member.allowed) return { member: false, filesWrite: false };
+  const granter: Viewer = {
+    userId: granterId,
+    peopleGrants: viewer.peopleGrants,
+    projectWrite: admin.allowed,
+    manageAny: false,
+    privateFolders: folders.visible,
+    allPrivateFolders: folders.all,
+    channelFolder: null,
+    boundSessionId: null,
+    projectRights: async (action) => (await authorize(actor, action, project)).allowed,
+  };
+  return { member: true, filesWrite: await filesWrite(row, granter) };
 }
 
 /** One async answer, asked at most once. */
@@ -919,7 +955,8 @@ export async function updateArtifactMeta(
   const known = new Set(row.sharedWithUserIds.map((id) => id.toLowerCase()));
   const shared = patch.shared_with_user_ids ?? row.sharedWithUserIds;
   const editors = patch.edit_user_ids || patch.shared_with_user_ids ? editorsWithin(patch.edit_user_ids ?? row.editUserIds, shared) : null;
-  const knownEditors = new Set(row.editUserIds.map((id) => id.toLowerCase()));
+  // An editor with no recorded granter edits nothing: naming them again grants anew.
+  const knownEditors = grantedEditors(row);
   const added = (patch.edit_user_ids ?? []).filter((id) => !knownEditors.has(id.toLowerCase()));
   const callerWrites = memo(() => filesWrite(row, viewer));
   const refused = editGrantRefusal({
@@ -943,7 +980,10 @@ export async function updateArtifactMeta(
     ...(patch.kind && row.type !== 'file' ? { kind: patch.kind } : {}),
     ...(patch.shared_with_user_ids ? { sharedWithUserIds: [...new Set(patch.shared_with_user_ids)] } : {}),
     // Editors count only on a private artifact: a wider visibility drops them, so a later return to private does not restore them.
-    ...(patch.visibility && patch.visibility !== 'private' ? { editUserIds: [] } : editors ? { editUserIds: editors } : {}),
+    // Each editor records who granted them: the share holds only while that granter writes its path in Files.
+    ...(patch.visibility && patch.visibility !== 'private'
+      ? { editUserIds: [], editGrantedBy: {} }
+      : editors ? { editUserIds: editors, editGrantedBy: grantersAfter(row.editGrantedBy, editors, added, viewer.userId) } : {}),
   };
   const binding = {
     ...(patch.folder_id !== undefined ? { galleryFolderId: patch.folder_id } : {}),

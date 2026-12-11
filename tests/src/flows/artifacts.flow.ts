@@ -65,6 +65,7 @@ flow(
       'GET /v1/drives/:driveId/files',
       'PUT /v1/drives/:driveId/files/content',
       'PUT /v1/drives/:driveId/access',
+      'PUT /v1/workspaces/:projectId/access/:userId',
       'GET /v1/workspaces/:projectId/resource-grants',
       'POST /v1/workspaces/:projectId/resource-grants',
       'GET /v1/workspaces/:projectId/link-preview',
@@ -257,6 +258,40 @@ flow(
       (await owner.patch(ONE, { edit_user_ids: [] }, one())).status(200);
       if ((await asMember.get(ONE, one())).status(200).json<Detail>().can_edit) throw new Error('can_edit after the edit right was removed');
       (await asMember.put(ONE, { files: { 'index.md': { content: 'x' } } }, one())).status(403).body().has('$.code', 'artifact_read_only');
+    });
+
+    await ctx.step("a share to edit follows its granter's Files write: a project manager grants the member edit on OWNER's /Notes/plan; dropped to member (no Files write) → the member's can_edit false and save 403 artifact_read_only, still views; manager again → can_edit and save pass", async () => {
+      const granter = await team.addMember('member');
+      await team.grantProjectRole(project.id, granter.userId!, 'manager');
+      const asGranter = ctx.client.as(granter);
+      const driveId = (await owner.get('/v1/drives', { query: p })).status(200).json<{ drives: { driveId: string }[] }>().drives[0]!.driveId;
+      (await owner.put('/v1/drives/:driveId/files/content', '# Plan\n\nv1\n', { params: { driveId }, query: { path: '/Notes/plan/index.md' }, raw: true })).status([200, 201]);
+      const plan = (await owner.post(SHARE, { path: '/Notes/plan' }, { params: p })).status(201).json<Detail>().artifact_id;
+      (await owner.patch(ONE, { shared_with_user_ids: [member.userId, granter.userId] }, one(plan))).status(200);
+      const granted = (await asGranter.patch(ONE, { edit_user_ids: [member.userId] }, one(plan))).status(200).json<{ edit_user_ids: string[] }>();
+      if (JSON.stringify(granted.edit_user_ids) !== JSON.stringify([member.userId])) throw new Error(JSON.stringify(granted.edit_user_ids));
+      const save = (text: string) => asMember.put(ONE, { files: { 'index.md': { content: text } } }, one(plan));
+      // Access caches per API process for up to 15 s: read until can_edit answers `want` six times in a row.
+      const settle = async (want: boolean) => {
+        const deadline = Date.now() + 45_000;
+        for (let streak = 0; streak < 6; ) {
+          if (Date.now() > deadline) throw new Error(`member can_edit never became ${want}`);
+          const a = (await asMember.get(ONE, one(plan))).status(200).json<Detail>();
+          streak = a.can_edit === want && a.can_edit_files === false ? streak + 1 : 0;
+          if (streak === 0) await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      };
+      await settle(true);
+      (await save('# Plan\n\nby the member\n')).status(200);
+      const role = (r: string) => owner.put('/v1/workspaces/:projectId/access/:userId', { role: r }, { params: { projectId: project.id, userId: granter.userId! } });
+      (await role('member')).status([200, 201]);
+      await settle(false);
+      (await save('# Plan\n\nafter the downgrade\n')).status(403).body().has('$.code', 'artifact_read_only');
+      (await asMember.get(CONTENT, one(plan))).status(200);
+      (await role('manager')).status([200, 201]);
+      await settle(true);
+      (await save('# Plan\n\nafter the restore\n')).status(200);
+      (await owner.del(ONE, one(plan))).status([200, 204]);
     });
 
     await ctx.step("a member who reads a folder in Files only through an agent cannot share it (404 not_found): an artifact follows the person's own Files access, so no edit grant starts from read-only access (the grant rule is unit-tested in share-edit.test.ts)", async () => {

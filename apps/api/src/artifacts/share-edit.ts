@@ -1,5 +1,12 @@
 // Who may edit an artifact through its share (`edit_user_ids`), apart from Files.
-// Pure: service.ts adds the view check and refuses session-bound credentials.
+// Pure: service.ts adds the view check, refuses session-bound credentials and
+// answers the granter's standing (`GranterStanding`).
+//
+// Each editor depends on the person who granted them (`edit_granted_by`): the
+// share holds only while that granter is still in the project and writes the
+// artifact's path in Files. A granter who drops to read, or leaves, takes the
+// edit away; the editor keeps view. Restoring the granter's write restores it.
+// An editor with no recorded granter edits nothing.
 
 /** The editors a share keeps: only people it is still shared with, once each. */
 export function editorsWithin(editors: readonly string[], shared: readonly string[]): string[] {
@@ -50,4 +57,63 @@ export function editGrantRefusal(input: {
     return { status: 403, code: 'edit_grant_needs_files_write', message: 'To let someone edit, you need write access to its folder in Files' };
   }
   return null;
+}
+
+type EditShareRow = {
+  visibility: string;
+  sharedWithUserIds: readonly string[];
+  editUserIds: readonly string[];
+  editGrantedBy: Readonly<Record<string, string>>;
+  createdByUserId?: string | null;
+};
+
+/** Who granted `userId` their edit share, or null: none recorded. */
+export function editGranter(row: Pick<EditShareRow, 'editGrantedBy'>, userId: string): string | null {
+  return row.editGrantedBy[userId.toLowerCase()] ?? null;
+}
+
+/** The granter as Files sees them now: still in the project, and writes the artifact's path. */
+export interface GranterStanding {
+  member: boolean;
+  filesWrite: boolean;
+}
+
+/**
+ * Does the share let `userId` edit? A named editor (`namedEditor`) whose granter is recorded,
+ * still in the project and still writes the path in Files. `standing` is asked at most once.
+ */
+export async function shareEditHolds(
+  row: EditShareRow,
+  userId: string,
+  standing: (granterId: string) => Promise<GranterStanding>,
+): Promise<boolean> {
+  if (!namedEditor(row, userId)) return false;
+  const granter = editGranter(row, userId);
+  if (!granter) return false;
+  const now = await standing(granter);
+  return now.member && now.filesWrite;
+}
+
+/** The editors already granted, in lower case: named in `edit_user_ids` with a recorded granter. */
+export function grantedEditors(row: Pick<EditShareRow, 'editUserIds' | 'editGrantedBy'>): Set<string> {
+  return new Set(row.editUserIds.map((id) => id.toLowerCase()).filter((id) => !!row.editGrantedBy[id]));
+}
+
+/**
+ * The granter map after a change: an editor kept keeps their granter, an editor `added` by this
+ * change gets `granterId`, and nobody outside `editors` stays. Keys and values in lower case.
+ */
+export function grantersAfter(
+  prev: Readonly<Record<string, string>>,
+  editors: readonly string[],
+  added: readonly string[],
+  granterId: string,
+): Record<string, string> {
+  const fresh = new Set(added.map((id) => id.toLowerCase()));
+  const out: Record<string, string> = {};
+  for (const editor of editors.map((id) => id.toLowerCase())) {
+    const granter = fresh.has(editor) ? granterId.toLowerCase() : prev[editor];
+    if (granter) out[editor] = granter;
+  }
+  return out;
 }

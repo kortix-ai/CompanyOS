@@ -127,7 +127,10 @@ export interface ArtifactVersion {
 }
 
 export interface ArtifactDetail extends Artifact {
-  /** The caller may write its files: write access to its path in Files, or a share to edit (`edit_user_ids`). */
+  /**
+   * The caller may write its files: write access to its path in Files, or a share to edit
+   * (`edit_user_ids`) whose granter still writes its path in Files.
+   */
   can_edit: boolean;
   /**
    * `can_edit` through write access to its path in Files, not only through the share. A session the

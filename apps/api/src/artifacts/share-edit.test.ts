@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { editGrantRefusal, editorsWithin, namedEditor } from './share-edit';
+import { editGrantRefusal, editorsWithin, grantedEditors, grantersAfter, namedEditor, shareEditHolds, type GranterStanding } from './share-edit';
 
 const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
@@ -56,5 +56,63 @@ describe('editGrantRefusal', () => {
     expect(editGrantRefusal({ ...ok, callerId: B, added: [B] })).toMatchObject({ status: 400, code: 'self_edit_grant' });
     // A manager names the creator.
     expect(editGrantRefusal({ ...ok, callerId: B, added: [A] })).toMatchObject({ status: 400, code: 'self_edit_grant' });
+  });
+});
+
+describe('shareEditHolds: the edit follows its granter in Files', () => {
+  const D = '00000000-0000-4000-8000-00000000000d';
+  const E = '00000000-0000-4000-8000-00000000000e';
+  // C created it; A granted B, D granted E.
+  const row = {
+    visibility: 'private', createdByUserId: C, sharedWithUserIds: [B, E], editUserIds: [B, E],
+    editGrantedBy: { [B]: A, [E]: D } as Record<string, string>,
+  };
+  const writes: GranterStanding = { member: true, filesWrite: true };
+  const reads: GranterStanding = { member: true, filesWrite: false };
+  const gone: GranterStanding = { member: false, filesWrite: false };
+  const standings = (map: Record<string, GranterStanding>) => {
+    const asked: string[] = [];
+    return { asked, standing: async (id: string) => { asked.push(id); return map[id] ?? gone; } };
+  };
+
+  test('granter still writes the path: the editor edits', async () => {
+    const s = standings({ [A]: writes, [D]: writes });
+    expect(await shareEditHolds(row, B, s.standing)).toBe(true);
+    expect(await shareEditHolds(row, B.toUpperCase(), s.standing)).toBe(true);
+    expect(s.asked).toEqual([A, A]);
+  });
+  test('granter dropped to read in Files: the editor edits nothing', async () => {
+    expect(await shareEditHolds(row, B, standings({ [A]: reads }).standing)).toBe(false);
+  });
+  test('granter removed from the project: the editor edits nothing', async () => {
+    expect(await shareEditHolds(row, B, standings({ [A]: gone }).standing)).toBe(false);
+    // A stale write answer without membership never counts.
+    expect(await shareEditHolds(row, B, standings({ [A]: { member: false, filesWrite: true } }).standing)).toBe(false);
+  });
+  test('each editor depends on their own granter', async () => {
+    const s = standings({ [A]: reads, [D]: writes });
+    expect(await shareEditHolds(row, B, s.standing)).toBe(false);
+    expect(await shareEditHolds(row, E, s.standing)).toBe(true);
+    expect(s.asked).toEqual([A, D]);
+  });
+  test('no recorded granter, or not a named editor: no edit, and no granter is asked', async () => {
+    const s = standings({ [A]: writes });
+    expect(await shareEditHolds({ ...row, editGrantedBy: {} }, B, s.standing)).toBe(false);
+    expect(await shareEditHolds({ ...row, editUserIds: [E] }, B, s.standing)).toBe(false);
+    expect(await shareEditHolds({ ...row, visibility: 'project' }, B, s.standing)).toBe(false);
+    expect(s.asked).toEqual([]);
+  });
+});
+
+describe('grantersAfter and grantedEditors', () => {
+  test('a new editor records the caller; a kept one keeps their granter; a dropped one leaves', () => {
+    expect(grantersAfter({ [B]: C }, [B, A.toUpperCase()], [A.toUpperCase()], C.toUpperCase())).toEqual({ [B]: C, [A]: C });
+    expect(grantersAfter({ [B]: C, [A]: C }, [A], [], B)).toEqual({ [A]: C });
+    expect(grantersAfter({ [B]: C }, [], [], A)).toEqual({});
+  });
+  test('an editor with no granter is not granted yet: naming them again grants anew', () => {
+    const row = { editUserIds: [A, B], editGrantedBy: { [A]: C } };
+    expect([...grantedEditors(row)]).toEqual([A]);
+    expect(grantersAfter(row.editGrantedBy, [A, B], [B], C)).toEqual({ [A]: C, [B]: C });
   });
 });

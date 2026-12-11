@@ -7148,6 +7148,13 @@
           "notNull": true,
           "default": "'{}'::uuid[]"
         },
+        "edit_granted_by": {
+          "name": "edit_granted_by",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
         "pinned_by_user_ids": {
           "name": "pinned_by_user_ids",
           "type": "uuid[]",

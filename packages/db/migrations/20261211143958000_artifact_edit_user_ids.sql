@@ -22,3 +22,5 @@ set statement_timeout = '30s';
 -- enum-value-checked: <how you verified every env, including any faked baseline, has this value>
 
 ALTER TABLE "kortix"."artifacts" ADD COLUMN "edit_user_ids" uuid[] DEFAULT '{}'::uuid[] NOT NULL;
+-- Who granted each editor (editor id -> granter id). The share holds only while the granter writes the path in Files; an editor with no entry edits nothing.
+ALTER TABLE "kortix"."artifacts" ADD COLUMN "edit_granted_by" jsonb DEFAULT '{}'::jsonb NOT NULL;

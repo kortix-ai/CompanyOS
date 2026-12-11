@@ -103,6 +103,17 @@ export function bindProjectOperationsReview(projectId: string) {
       read: (botId: string) => P.markBotRead(projectId, botId),
       /** The working sessions of all the caller's Bot chats, newest first. */
       allRuns: () => P.listAllBotRuns(projectId),
+      /**
+       * The caller's Bot tasks. `list({ bot, view, limit })` → `{ tasks, counts }`;
+       * `get(taskId)` adds the report, outputs, reminders and open asks;
+       * `create(botId, { task_id, title, brief })` starts one; `update(taskId, { title, state })`.
+       */
+      tasks: {
+        list: (options?: P.BotTaskListOptions) => P.listBotTasks(projectId, options),
+        get: (taskId: string) => P.getBotTask(projectId, taskId),
+        create: (botId: string, input: P.BotTaskCreateInput) => P.createBotTask(projectId, botId, input),
+        update: (taskId: string, input: P.BotTaskUpdateInput) => P.updateBotTask(projectId, taskId, input),
+      },
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. Read `needsYou()`. */
       inbox: {
         list: (...a: DropFirst<Parameters<typeof P.listBotInbox>>) => P.listBotInbox(projectId, ...a),

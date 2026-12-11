@@ -475,3 +475,158 @@ export async function removeBotImessageHandle(projectId: string, botId: string, 
     'iMessage handle remove failed',
   );
 }
+
+/*
+ * Bot tasks (flag `kortix_bot`): one unit of Bot work a person sees, opens,
+ * replies to and closes. Every task belongs to the caller's chat with one Bot
+ * and is private to the caller, also on a Team Bot. Its child session
+ * (`session_id`) is also its reply thread: reply with `createSessionPrompt`.
+ * Opening a task never needs `/start`: `getBotTask` reads the server.
+ *
+ * Refusals reject with an `ApiError`: 404 `bot_task_not_found` (no such task,
+ * or another person's), 409 `bot_task_limit` (the chat started too many
+ * sessions; the body has `retry_at`), 409 `bot_task_exists` (`task_id` names
+ * another chat's task), 400 `bot_invalid`, 404 `bot_not_found`, 403
+ * `bot_forbidden`, 403 `feature_disabled` (flag off).
+ */
+
+/**
+ * The status a person sees, derived by the server on every read; first match wins:
+ * `archived`, `done`, `suggested`, `needs_you` (an open ask on the task session),
+ * `working` (its run runs), `scheduled` (an active reminder; `next_at`), `failed`,
+ * `ready_for_review` (its run finished).
+ */
+export type BotTaskStatus = 'suggested' | 'needs_you' | 'working' | 'scheduled' | 'failed' | 'ready_for_review' | 'done' | 'archived';
+/** The stored state: only the person's decisions. */
+export type BotTaskState = 'suggested' | 'started' | 'done' | 'archived';
+/** `person`: the quick-add field. `bot`: a background session the Bot started from its chat. `suggestion`: an accepted suggestion. */
+export type BotTaskOrigin = 'person' | 'bot' | 'suggestion';
+/** `open`: not done or archived. `scheduled`: also the chat sessions' own reminders (`kind: 'reminder'`). `done`: closed in the last 30 days. */
+export type BotTaskView = 'open' | 'scheduled' | 'done';
+
+/** A file the task's report names. */
+export interface BotTaskOutput {
+  path: string;
+  kind: string;
+}
+
+/** An active reminder on a task session (or, as a `kind: 'reminder'` row, on a chat session). */
+export interface BotTaskReminder {
+  reminder_id: string;
+  session_id: string;
+  /** The next fire; null for a reminder that waits on no clock. */
+  next_at: string | null;
+  recurring: boolean;
+}
+
+export interface BotTask {
+  /** `task`: a task. `reminder` (`view: 'scheduled'` only): a reminder the Bot chat holds; `task_id` is the reminder id and it takes no update. */
+  kind: 'task' | 'reminder';
+  task_id: string;
+  /** The Bot (agent slug). */
+  bot_id: string;
+  title: string;
+  /** The person's full text when it is longer than the title; `''` when none. */
+  brief: string;
+  state: BotTaskState;
+  origin: BotTaskOrigin;
+  status: BotTaskStatus;
+  /** The task's child session, also its reply thread; null until its session exists. */
+  session_id: string | null;
+  run_id: string | null;
+  /** The title of the step in progress (else the first pending one); null without a plan. */
+  current_step: string | null;
+  /** The plan, in order; empty until the task writes one ("Planning the steps…"). */
+  steps: BotRunStep[];
+  /** The first sentence of the report, at most 160 characters; null without one. */
+  summary: string | null;
+  /** The next fire of the earliest active reminder on the task session; null without one. */
+  next_at: string | null;
+  created_at: string;
+  /** Drives the sort and "Updated 9m ago". */
+  updated_at: string;
+  started_at: string | null;
+  done_at: string | null;
+  archived_at: string | null;
+}
+
+/** One task with its full report, outputs, active reminders and open asks (`getBotTask`). */
+export interface BotTaskDetail extends BotTask {
+  report: string | null;
+  outputs: BotTaskOutput[];
+  reminders: BotTaskReminder[];
+  /** Ids of the open asks on the task session. */
+  open_ask_ids: string[];
+}
+
+/** The caller's open tasks by status, whatever the view. The sidebar Tasks count is `needs_you + ready`. */
+export interface BotTaskCounts {
+  needs_you: number;
+  ready: number;
+  working: number;
+  scheduled: number;
+}
+
+export interface BotTaskListResponse {
+  /** Newest `updated_at` first. */
+  tasks: BotTask[];
+  counts: BotTaskCounts;
+}
+
+/** `bot`: one Bot's tasks (its slug). `view`: default `open`. `limit`: 1–200. */
+export interface BotTaskListOptions {
+  bot?: string;
+  view?: BotTaskView;
+  limit?: number;
+}
+
+export interface BotTaskCreateInput {
+  /** A v4 UUID the client makes (`generateSessionId()`): a retried create with the same id returns the same task. */
+  task_id: string;
+  /** 1–200 characters. */
+  title: string;
+  /** Up to 8,000 characters: the person's full text when it is longer than the title. */
+  brief?: string;
+  /** Not taken yet: a non-empty list is 400 `bot_invalid`. */
+  attachment_ids?: string[];
+}
+
+/** At least one field. `done` and `archived` close the task and cancel its session's active reminders; `started` re-opens it without a new turn. */
+export interface BotTaskUpdateInput {
+  title?: string;
+  state?: 'started' | 'done' | 'archived';
+}
+
+const workspacePath = (projectId: string) => `/workspaces/${segment(projectId, 'workspace id')}`;
+const botTaskPath = (projectId: string, taskId: string) => `${workspacePath(projectId)}/bot-tasks/${segment(taskId, 'task id')}`;
+
+/** The caller's tasks (`GET /workspaces/:id/bot-tasks`), with the counts the sidebar shows. */
+export async function listBotTasks(projectId: string, options?: BotTaskListOptions): Promise<BotTaskListResponse> {
+  const params = new URLSearchParams();
+  if (options?.bot) params.set('bot', options.bot);
+  if (options?.view) params.set('view', options.view);
+  if (options?.limit !== undefined) params.set('limit', String(options.limit));
+  const query = params.toString();
+  return unwrap(
+    await backendApi.get<BotTaskListResponse>(`${workspacePath(projectId)}/bot-tasks${query ? `?${query}` : ''}`),
+    'Bot tasks request failed',
+  );
+}
+
+/** One of the caller's tasks, with its report, outputs, reminders and open asks. Never boots the task's box. */
+export async function getBotTask(projectId: string, taskId: string): Promise<BotTaskDetail> {
+  return unwrap(await backendApi.get<BotTaskDetail>(botTaskPath(projectId, taskId)), 'Bot task request failed');
+}
+
+/**
+ * Start a task with a Bot (a person only). The Bot starts at once: the task
+ * comes back with status `working`. Idempotent on `task_id`.
+ */
+export async function createBotTask(projectId: string, botId: string, input: BotTaskCreateInput): Promise<BotTask> {
+  return unwrap(await backendApi.post<BotTask>(`${botPath(projectId, botId)}/tasks`, input, { showErrors: false }), 'Bot task create failed');
+}
+
+/** Rename, mark as done, archive or re-open one of the caller's tasks. */
+export async function updateBotTask(projectId: string, taskId: string, input: BotTaskUpdateInput): Promise<BotTask> {
+  return unwrap(await backendApi.patch<BotTask>(botTaskPath(projectId, taskId), input, { showErrors: false }), 'Bot task update failed');
+}

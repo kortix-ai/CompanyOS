@@ -296,7 +296,7 @@ describe('runs', () => {
   test('a run on the wire: bot_id is the slug, no channel', () => {
     const now = new Date('2026-01-01T00:00:00Z');
     const run = serializeAgentChatRun(
-      { runId: 'r', chatId: 'c', sessionId: 's', parentSessionId: 'p', trigger: 'child', requestedByUserId: 'u', title: 't', status: 'running', steps: [], createdAt: now, finishedAt: null },
+      { runId: 'r', chatId: 'c', sessionId: 's', parentSessionId: 'p', trigger: 'child', requestedByUserId: 'u', title: 't', status: 'running', steps: [], createdAt: now, finishedAt: null, report: null, outputs: [], updatedAt: now },
       'ledger',
     );
     expect(run).toEqual({

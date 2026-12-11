@@ -35,6 +35,7 @@ import { sessionLogRestoreKeepsModelView } from '../../session-log-restore';
 import { BOT_SESSION_SOURCE } from '../bots/keys';
 import { decideBotChatRotation, type BotChatRotation } from '../bots/rotation';
 import type { ProjectRow } from '../serializers';
+import { moveActiveSessionReminders } from '../session-reminders';
 import { loadSessionRuntimeContext } from '../session-runtime-context';
 import { sessionIsTombstoned } from '../session-visibility';
 import { agentChatCreateKey } from './chat-key';
@@ -265,6 +266,11 @@ async function rotateAgentChat(
         .update(agentChatRuns)
         .set({ status: decision.rotate && decision.reason === 'failed' ? 'failed' : 'done', finishedAt: now })
         .where(and(eq(agentChatRuns.sessionId, current), eq(agentChatRuns.status, 'running')));
+      // The chat's reminders follow it to the new session, with their schedule (`moveActiveSessionReminders`).
+      // In a savepoint: a failed move never rolls back the switch; the reminders then stay on the old session.
+      await tx
+        .transaction((savepoint) => moveActiveSessionReminders(project.projectId, current, sessionId, now, savepoint))
+        .catch(warn('reminders not moved at rotation', chat.chatId, sessionId));
     }
     // Session create recorded the run; written again in case that best-effort insert failed.
     await tx

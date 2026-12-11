@@ -2079,8 +2079,12 @@
         "apps": "应用",
         "subagents": "子智能体",
         "people": "成员"
-      }
-    }
+      },
+      "newSessionWith": "与 {agent} 新建会话"
+    },
+    "tasks": "任务",
+    "tasksCount": "任务，{count} 项待处理",
+    "botTemplates": "Bot 模板"
   },
   "dashboard": {
     "title": "仪表板",
@@ -29213,7 +29217,6 @@
     "backToBots": "返回机器人",
     "tryAgain": "重试",
     "archivedGroup": "已归档",
-    "needsYouCount": "{count, plural, other {# 项需要你处理}}",
     "status": {
       "working": "工作中",
       "waiting": "需要你",
@@ -29264,7 +29267,6 @@
       "openFailed": "无法打开聊天",
       "openFailedDescription": "机器人会保留它的工作和记忆。",
       "startFailed": "无法启动机器人",
-      "viewWork": "查看任务",
       "newMessages": "新消息",
       "earlier": "显示更早的消息",
       "today": "今天 {time}",
@@ -29303,7 +29305,16 @@
       "dismissFailed": "无法关闭此问题。请重试。",
       "waitsElsewhere": "{count, plural, other {# 个请求在此聊天之外等待}}",
       "openAsk": "打开",
-      "votedWaiting": "{count, plural, other {已对 # 个问题投票 · 等待其他人}}"
+      "votedWaiting": "{count, plural, other {已对 # 个问题投票 · 等待其他人}}",
+      "reminder": "提醒 · {time}",
+      "reminderRecurring": "重复提醒 · {time}",
+      "remindMe": "提醒我",
+      "remindIn1Hour": "1 小时后",
+      "remindLaterToday": "今天稍晚",
+      "remindTomorrow": "明天",
+      "remindPrompt": "提醒我：{text}",
+      "reminderSet": "已设置 {time} 的提醒",
+      "reminderFailed": "无法设置提醒"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -29318,7 +29329,6 @@
       "terminal": "终端"
     },
     "tabs": {
-      "needsYou": "需要你处理",
       "work": "任务",
       "settings": "设置",
       "media": "媒体",
@@ -29447,9 +29457,6 @@
       "imessageDisconnectDescription": "{name} 将不再回复来自此号码的消息。"
     },
     "startFromTemplate": "或从模板开始",
-    "rail": {
-      "needsYou": "{count, plural, other {机器人，# 个需要你处理}}"
-    },
     "sidebar": {
       "search": "搜索机器人",
       "noMatch": "没有匹配的机器人",
@@ -29475,31 +29482,8 @@
     },
     "header": {
       "settings": "设置",
-      "needsYou": "需要你",
       "archived": "已归档",
       "textFromPhone": "用手机发消息"
-    },
-    "work": {
-      "emptyTitle": "还没有任务",
-      "emptyDescription": "{name} 开始任务后会显示在这里。",
-      "loadFailed": "无法加载任务",
-      "untitled": "未命名任务",
-      "group": {
-        "running": "运行中",
-        "needs": "需要你",
-        "done": "已完成"
-      },
-      "status": {
-        "running": "运行中",
-        "done": "已完成",
-        "failed": "失败"
-      },
-      "trigger": {
-        "chat": "聊天",
-        "channel": "频道",
-        "child": "子任务",
-        "schedule": "计划"
-      }
     },
     "apps": {
       "search": "搜索应用",
@@ -29590,7 +29574,117 @@
         "now": "进行中",
         "todo": "待办",
         "stopped": "在此停止"
-      }
+      },
+      "open": "打开任务 {title}，{status}",
+      "planning": "正在规划步骤…",
+      "earlierSteps": "{count, plural, one {# 个之前的步骤} other {# 个之前的步骤}}"
+    }
+  },
+  "botTasks": {
+    "title": "任务",
+    "planning": "正在规划步骤…",
+    "tabsLabel": "任务视图",
+    "tabs": {
+      "all": "全部",
+      "scheduled": "已安排"
+    },
+    "groups": {
+      "needs_you": "需要你处理",
+      "failed": "失败",
+      "ready": "待审阅",
+      "working": "进行中",
+      "scheduled": "已安排",
+      "done": "已完成"
+    },
+    "status": {
+      "suggested": "建议",
+      "needs_you": "需要你处理",
+      "working": "进行中",
+      "scheduled": "已安排",
+      "failed": "失败",
+      "ready_for_review": "待审阅",
+      "done": "已完成",
+      "archived": "已归档"
+    },
+    "when": {
+      "today": "{time}",
+      "tomorrow": "明天 {time}",
+      "weekday": "{day} {time}"
+    },
+    "row": {
+      "markDone": "将“{title}”标记为完成",
+      "more": "“{title}”的更多操作",
+      "open": "打开",
+      "waiting": "等待你的回答"
+    },
+    "add": {
+      "label": "添加任务",
+      "placeholder": "添加任务，{bot} 立即开始处理",
+      "yourBot": "你的 Bot",
+      "botPicker": "选择 Bot",
+      "botPicked": "Bot：{bot}。选择其他",
+      "botSearch": "搜索 Bot"
+    },
+    "filter": {
+      "label": "显示某个 Bot 的任务",
+      "all": "所有 Bot"
+    },
+    "empty": {
+      "title": "还没有任务",
+      "description": "你的 Bot 承接的任务会显示在这里。",
+      "action": "添加任务"
+    },
+    "emptyScheduled": {
+      "title": "没有安排",
+      "description": "带时间的任务和提醒会显示在这里。"
+    },
+    "loadFailed": "任务未能加载",
+    "loadFailedDescription": "请检查连接后重试。",
+    "tryAgain": "重试",
+    "detail": {
+      "back": "返回任务",
+      "pager": "第 {index} 个，共 {total} 个",
+      "prev": "上一个任务",
+      "next": "下一个任务",
+      "more": "任务操作",
+      "markDone": "标记为完成",
+      "rename": "重命名",
+      "renameLabel": "任务标题",
+      "openSession": "打开会话",
+      "reopen": "重新打开",
+      "archive": "归档",
+      "remindMe": "提醒我",
+      "remind": {
+        "hour": "1 小时后",
+        "later": "今天稍晚",
+        "tomorrow": "明天"
+      },
+      "remindPrompt": "提醒我：{title}",
+      "updated": "更新于 {time}",
+      "openInChat": "在聊天中打开",
+      "outputs": "此任务的文件",
+      "reply": "回复任务",
+      "starting": "任务正在开始…",
+      "send": "发送",
+      "select": "选择一个任务以查看其工作。",
+      "notFound": "此任务不在这里",
+      "notFoundDescription": "它已归档，或属于其他人。",
+      "loadFailed": "此任务未能加载"
+    },
+    "toast": {
+      "done": "已标记为完成",
+      "undo": "撤销",
+      "retry": "重试",
+      "doneFailed": "任务未能标记为完成",
+      "archived": "任务已归档",
+      "archiveFailed": "任务未能归档",
+      "addFailed": "任务未能添加",
+      "limit": "启动的任务过多。请在 {time} 重试。",
+      "renameFailed": "任务未能重命名",
+      "reopenFailed": "任务未能重新打开",
+      "replyFailed": "回复未能发送",
+      "reminderSet": "已设置 {time} 的提醒",
+      "reminderFailed": "提醒未能设置"
     }
   },
   "gitHosting": {
@@ -29973,20 +30067,13 @@
       "you": "你：{text}",
       "unread": "未读",
       "working": "工作中",
-      "needsYou": "需要你",
-      "resolvedToday": "今天已解决",
-      "sessions": "任务",
       "workingFor": "工作中 · {duration}",
       "minutes": "{minutes} 分钟",
       "hours": "{hours} 小时 {minutes} 分钟",
       "done": "已完成",
       "failed": "失败",
       "progress": "{done}/{total}",
-      "showAll": "显示全部（{count}）",
-      "showLess": "收起",
-      "untitledTask": "未命名任务",
-      "loadFailed": "无法加载",
-      "partial": "部分项目未能加载"
+      "untitledTask": "未命名任务"
     },
     "home": {
       "title": "所有机器人",
@@ -30000,7 +30087,9 @@
       "emptyPersonalDescription": "创建一个只有你能使用的机器人。",
       "emptyTeamTitle": "还没有团队机器人",
       "emptyTeamDescription": "与工作区共享的机器人会显示在这里。",
-      "activityLoadFailed": "无法加载“需要你”和任务"
+      "activityLoadFailed": "未能加载 Bot 活动",
+      "tasksNeedYou": "{count, plural, other {# 项任务需要你处理}}",
+      "openTasks": "打开任务"
     },
     "create": {
       "nameTaken": "已有其他机器人或代理使用此名称。请换一个。",
@@ -30008,20 +30097,6 @@
       "team": "工作区中的所有人"
     },
     "page": {
-      "needsYou": {
-        "label": "需要你处理",
-        "loadFailed": "“需要你处理”未加载",
-        "empty": "没有需要你处理的事项",
-        "kind": {
-          "question": "问题",
-          "permission": "权限",
-          "approval": "批准",
-          "access": "访问",
-          "review": "审阅",
-          "change_request": "变更请求",
-          "goal": "目标"
-        }
-      },
       "files": {
         "tab": "文件夹",
         "label": "机器人文件",

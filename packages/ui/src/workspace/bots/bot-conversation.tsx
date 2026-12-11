@@ -520,7 +520,9 @@ function ElsewhereAsks({ projectId, sessionId, botId }: { projectId: string; ses
   const elsewhere = useMemo(
     () =>
       (items ?? []).filter(
-        (item) => item.bot_id === botId && !item.href.startsWith('/bot/') && !drawnHere.has(item.id) && needsYouHref(projectId, item) !== null,
+        // A ready task is no ask: its task card header in this chat says it.
+        (item) =>
+          item.bot_id === botId && item.kind !== 'task_ready' && !item.href.startsWith('/bot/') && !drawnHere.has(item.id) && needsYouHref(projectId, item) !== null,
       ),
     [items, botId, projectId, drawnHere],
   );

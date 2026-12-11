@@ -23,6 +23,7 @@
  */
 
 import { connectorCalls, projectSessions, sessionColleagueAccess, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
+import { agentChatRuns, agentChatTasks } from '@kortix/db/schema';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { isUnattendedSessionMetadata } from '../../channels/question-release';
 import { db } from '../../shared/db';
@@ -284,6 +285,12 @@ export async function listOpenAsks(input: {
       access: { colleague: a.title, connectors: a.connectors, secrets: a.secrets },
     })),
   ].filter((ask) => !input.surfaceSessionId || ask.surface_session_id === input.surfaceSessionId);
+  // A Bot task the person marked done or archived waits on no one: its asks leave every list but its own session's.
+  // Re-opening the task brings them back. Nothing changes for a project without Bot tasks.
+  if (!input.surfaceSessionId && asks.length > 0) {
+    const closed = await closedBotTaskSessions(asks.flatMap((ask) => [ask.session_id, ask.surface_session_id]));
+    if (closed.size > 0) asks.splice(0, asks.length, ...asks.filter((ask) => !closed.has(ask.session_id) && !closed.has(ask.surface_session_id)));
+  }
   asks.sort((a, b) => (a.asked_at < b.asked_at ? 1 : a.asked_at > b.asked_at ? -1 : 0));
   const shown = asks.slice(0, limit);
   // The agent that asks: the agent of the session a person opens. One read for the page.
@@ -297,6 +304,28 @@ export async function listOpenAsks(input: {
     for (const ask of shown) ask.agent_name = agents.get(ask.surface_session_id) ?? null;
   }
   return shown;
+}
+
+/**
+ * Of `sessionIds`, the sessions of a closed Bot task (`agent_chat_tasks.state` done or archived) and the
+ * child sessions such a task started (`agent_chat_runs.parent_session_id`). One read.
+ */
+async function closedBotTaskSessions(sessionIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(sessionIds.filter(Boolean))];
+  if (ids.length === 0) return new Set();
+  const closed = inArray(agentChatTasks.state, ['done', 'archived']);
+  const [tasks, children] = await Promise.all([
+    db
+      .select({ sessionId: agentChatTasks.sessionId })
+      .from(agentChatTasks)
+      .where(and(inArray(agentChatTasks.sessionId, ids), closed)),
+    db
+      .select({ sessionId: agentChatRuns.sessionId })
+      .from(agentChatRuns)
+      .innerJoin(agentChatTasks, eq(agentChatTasks.sessionId, agentChatRuns.parentSessionId))
+      .where(and(inArray(agentChatRuns.sessionId, ids), closed)),
+  ]);
+  return new Set([...tasks, ...children].map((row) => row.sessionId).filter((id): id is string => !!id));
 }
 
 function toIso(value: unknown): string {

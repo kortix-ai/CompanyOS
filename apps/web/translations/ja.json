@@ -2079,8 +2079,12 @@
         "apps": "アプリ",
         "subagents": "サブエージェント",
         "people": "メンバー"
-      }
-    }
+      },
+      "newSessionWith": "{agent} で新しいセッション"
+    },
+    "tasks": "タスク",
+    "tasksCount": "タスク、{count} 件待ち",
+    "botTemplates": "ボットテンプレート"
   },
   "dashboard": {
     "title": "ダッシュボード",
@@ -29213,7 +29217,6 @@
     "backToBots": "ボット一覧に戻る",
     "tryAgain": "再試行",
     "archivedGroup": "アーカイブ済み",
-    "needsYouCount": "{count, plural, other {#件の対応待ち}}",
     "status": {
       "working": "作業中",
       "waiting": "対応待ち",
@@ -29264,7 +29267,6 @@
       "openFailed": "チャットを開けませんでした",
       "openFailedDescription": "ボットの作業とメモリは保持されます。",
       "startFailed": "ボットを起動できませんでした",
-      "viewWork": "タスクを見る",
       "newMessages": "新しいメッセージ",
       "earlier": "以前のメッセージを表示",
       "today": "今日 {time}",
@@ -29303,7 +29305,16 @@
       "dismissFailed": "質問を閉じられませんでした。もう一度お試しください。",
       "waitsElsewhere": "{count, plural, other {#件のリクエストがこのチャットの外で待っています}}",
       "openAsk": "開く",
-      "votedWaiting": "{count, plural, other {#件の質問に投票済み · 他のメンバーを待っています}}"
+      "votedWaiting": "{count, plural, other {#件の質問に投票済み · 他のメンバーを待っています}}",
+      "reminder": "リマインダー · {time}",
+      "reminderRecurring": "繰り返しリマインダー · {time}",
+      "remindMe": "リマインド",
+      "remindIn1Hour": "1時間後",
+      "remindLaterToday": "今日のあとで",
+      "remindTomorrow": "明日",
+      "remindPrompt": "リマインド: {text}",
+      "reminderSet": "{time} にリマインダーを設定しました",
+      "reminderFailed": "リマインダーを設定できませんでした"
     },
     "panel": {
       "label": "{name} の詳細",
@@ -29318,7 +29329,6 @@
       "terminal": "ターミナル"
     },
     "tabs": {
-      "needsYou": "対応待ち",
       "work": "タスク",
       "settings": "設定",
       "media": "メディア",
@@ -29447,9 +29457,6 @@
       "imessageDisconnectDescription": "{name} はこの番号からのメッセージに応答しなくなります。"
     },
     "startFromTemplate": "またはテンプレートから始める",
-    "rail": {
-      "needsYou": "{count, plural, other {ボット、#件が対応待ち}}"
-    },
     "sidebar": {
       "search": "ボットを検索",
       "noMatch": "一致するボットはありません",
@@ -29475,31 +29482,8 @@
     },
     "header": {
       "settings": "設定",
-      "needsYou": "対応待ち",
       "archived": "アーカイブ済み",
       "textFromPhone": "スマホからメッセージ"
-    },
-    "work": {
-      "emptyTitle": "タスクはまだありません",
-      "emptyDescription": "{name} がタスクを始めると、ここに表示されます。",
-      "loadFailed": "タスクを読み込めませんでした",
-      "untitled": "無題のタスク",
-      "group": {
-        "running": "実行中",
-        "needs": "対応が必要",
-        "done": "完了"
-      },
-      "status": {
-        "running": "実行中",
-        "done": "完了",
-        "failed": "失敗"
-      },
-      "trigger": {
-        "chat": "チャット",
-        "channel": "チャンネル",
-        "child": "サブタスク",
-        "schedule": "スケジュール"
-      }
     },
     "apps": {
       "search": "アプリを検索",
@@ -29590,7 +29574,117 @@
         "now": "進行中",
         "todo": "未着手",
         "stopped": "ここで停止"
-      }
+      },
+      "open": "タスク「{title}」を開く、{status}",
+      "planning": "手順を計画しています…",
+      "earlierSteps": "{count, plural, one {以前のステップ#件} other {以前のステップ#件}}"
+    }
+  },
+  "botTasks": {
+    "title": "タスク",
+    "planning": "ステップを計画中…",
+    "tabsLabel": "タスクの表示",
+    "tabs": {
+      "all": "すべて",
+      "scheduled": "予定"
+    },
+    "groups": {
+      "needs_you": "対応が必要",
+      "failed": "失敗",
+      "ready": "レビュー待ち",
+      "working": "作業中",
+      "scheduled": "予定",
+      "done": "完了"
+    },
+    "status": {
+      "suggested": "提案",
+      "needs_you": "対応が必要",
+      "working": "作業中",
+      "scheduled": "予定",
+      "failed": "失敗",
+      "ready_for_review": "レビュー待ち",
+      "done": "完了",
+      "archived": "アーカイブ済み"
+    },
+    "when": {
+      "today": "{time}",
+      "tomorrow": "明日 {time}",
+      "weekday": "{day} {time}"
+    },
+    "row": {
+      "markDone": "「{title}」を完了にする",
+      "more": "「{title}」のその他の操作",
+      "open": "開く",
+      "waiting": "あなたの回答を待っています"
+    },
+    "add": {
+      "label": "タスクを追加",
+      "placeholder": "タスクを追加すると{bot}がすぐに始めます",
+      "yourBot": "あなたのBot",
+      "botPicker": "Botを選ぶ",
+      "botPicked": "Bot: {bot}。別のBotを選ぶ",
+      "botSearch": "Botを検索"
+    },
+    "filter": {
+      "label": "1つのBotのタスクを表示",
+      "all": "すべてのBot"
+    },
+    "empty": {
+      "title": "タスクはまだありません",
+      "description": "Botが引き受けたタスクがここに表示されます。",
+      "action": "タスクを追加"
+    },
+    "emptyScheduled": {
+      "title": "予定はありません",
+      "description": "時刻付きのタスクとリマインダーがここに表示されます。"
+    },
+    "loadFailed": "タスクを読み込めませんでした",
+    "loadFailedDescription": "接続を確認して、もう一度お試しください。",
+    "tryAgain": "再試行",
+    "detail": {
+      "back": "タスクに戻る",
+      "pager": "{index} / {total}",
+      "prev": "前のタスク",
+      "next": "次のタスク",
+      "more": "タスクの操作",
+      "markDone": "完了にする",
+      "rename": "名前を変更",
+      "renameLabel": "タスクのタイトル",
+      "openSession": "セッションを開く",
+      "reopen": "再開",
+      "archive": "アーカイブ",
+      "remindMe": "リマインド",
+      "remind": {
+        "hour": "1時間後",
+        "later": "今日の後ほど",
+        "tomorrow": "明日"
+      },
+      "remindPrompt": "リマインド: {title}",
+      "updated": "{time}に更新",
+      "openInChat": "チャットで開く",
+      "outputs": "このタスクのファイル",
+      "reply": "タスクに返信",
+      "starting": "タスクを開始しています…",
+      "send": "送信",
+      "select": "タスクを選ぶと作業内容が表示されます。",
+      "notFound": "このタスクはありません",
+      "notFoundDescription": "アーカイブされたか、別の人のタスクです。",
+      "loadFailed": "このタスクを読み込めませんでした"
+    },
+    "toast": {
+      "done": "完了にしました",
+      "undo": "元に戻す",
+      "retry": "再試行",
+      "doneFailed": "タスクを完了にできませんでした",
+      "archived": "タスクをアーカイブしました",
+      "archiveFailed": "タスクをアーカイブできませんでした",
+      "addFailed": "タスクを追加できませんでした",
+      "limit": "開始したタスクが多すぎます。{time}にもう一度お試しください。",
+      "renameFailed": "タスクの名前を変更できませんでした",
+      "reopenFailed": "タスクを再開できませんでした",
+      "replyFailed": "返信を送信できませんでした",
+      "reminderSet": "{time}にリマインドします",
+      "reminderFailed": "リマインダーを設定できませんでした"
     }
   },
   "gitHosting": {
@@ -29973,20 +30067,13 @@
       "you": "あなた: {text}",
       "unread": "未読",
       "working": "作業中",
-      "needsYou": "対応待ち",
-      "resolvedToday": "今日解決済み",
-      "sessions": "タスク",
       "workingFor": "作業中 · {duration}",
       "minutes": "{minutes}分",
       "hours": "{hours}時間{minutes}分",
       "done": "完了",
       "failed": "失敗",
       "progress": "{total}件中{done}件",
-      "showAll": "すべて表示 ({count})",
-      "showLess": "表示を減らす",
-      "untitledTask": "無題のタスク",
-      "loadFailed": "読み込めませんでした",
-      "partial": "一部の項目を読み込めませんでした"
+      "untitledTask": "無題のタスク"
     },
     "home": {
       "title": "すべてのボット",
@@ -30000,7 +30087,9 @@
       "emptyPersonalDescription": "自分だけが使えるボットを作成します。",
       "emptyTeamTitle": "チームのボットはまだありません",
       "emptyTeamDescription": "ワークスペースで共有されたボットがここに表示されます。",
-      "activityLoadFailed": "対応待ちとタスクを読み込めませんでした"
+      "activityLoadFailed": "Bot のアクティビティを読み込めませんでした",
+      "tasksNeedYou": "{count, plural, other {# 件のタスクが対応待ち}}",
+      "openTasks": "タスクを開く"
     },
     "create": {
       "nameTaken": "別のボットかエージェントがこの名前を使っています。別の名前にしてください。",
@@ -30008,20 +30097,6 @@
       "team": "ワークスペースの全員"
     },
     "page": {
-      "needsYou": {
-        "label": "対応待ち",
-        "loadFailed": "「対応待ち」を読み込めませんでした",
-        "empty": "対応待ちはありません",
-        "kind": {
-          "question": "質問",
-          "permission": "権限",
-          "approval": "承認",
-          "access": "アクセス",
-          "review": "レビュー",
-          "change_request": "変更リクエスト",
-          "goal": "目標"
-        }
-      },
       "files": {
         "tab": "フォルダー",
         "label": "ボットのファイル",

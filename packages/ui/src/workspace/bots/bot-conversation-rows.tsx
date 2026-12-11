@@ -1,9 +1,8 @@
 'use client';
 
-import type { ToolCallBlock } from '@kortix/sdk';
-import type { BotRun } from '@kortix/sdk';
-import { useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
-import { GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
+import type { BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
+import { useBotTasks, usePrefetchBotTask, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
+import { BellSimpleIcon, GlobeSimpleIcon, ListChecksIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
@@ -15,7 +14,10 @@ import { Bubble, BubbleContent } from '../../primitives/bubble';
 import { Button } from '../../primitives/button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '../../primitives/item';
 import { Dotm3x3_19 } from '../../primitives/dot-matrix/dotm-3x3-19';
+import Loading from '../../primitives/loading';
 import { STATUS_TEXT } from '../../primitives/status';
+import { TextShimmer } from '../../primitives/text-shimmer';
+import { useUiPathname, useUiShallowNavigate } from '../../providers/ui-provider';
 import { TurnErrorDisplay } from '../../session/status/session-error-banner';
 import { SessionBusyIndicator } from '../../session/status/session-busy-indicator';
 import { ShowGroupRenderer } from '../../session/tool/show-group-renderer';
@@ -25,10 +27,12 @@ import { parseFileReferences } from '../../session/thread/message-parsing';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
-import { bubbleCorners, messageTime, parseReply, sendFailureIsTransient, taskTitle, type ConversationItem, type ConversationRow } from './bot-conversation-items';
+import { bubbleCorners, foldedSteps, messageTime, parseReply, sendFailureIsTransient, taskTitle, type ConversationItem, type ConversationRow } from './bot-conversation-items';
 import { BotTaskSteps, shownSteps, type ShownStep } from './bot-task-steps';
 import { shownResultDetail, shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { BotMessageActions } from './bot-message-actions';
+import { rowTime, shortAge, statusTone } from './tasks/task-model';
+import { useTaskStatusWord } from './tasks/task-status';
 
 /**
  * The rows of a Bot chat, drawn: time lines, the Bot's runs and other
@@ -59,6 +63,7 @@ export const NO_UNREAD: UnreadMarker = { key: null, lineRef: () => {} };
 
 export interface GroupProps {
   enter: ReadonlySet<string>;
+  /** The chat's session page. Unused since the reply menu lost "View tasks": a task card's header opens the task. */
   workHref: string;
   runtimeSessionId?: string;
   /** The chat's session: its dot matrix is the working indicator, as on the session page. */
@@ -154,7 +159,6 @@ export function BotGroup({
   sessionId,
   items,
   enter,
-  workHref,
   runtimeSessionId,
   typing,
   retry,
@@ -175,7 +179,6 @@ export function BotGroup({
             item={item}
             shape={bubbleCorners(index, items.length)}
             entering={enter.has(item.key)}
-            workHref={workHref}
             runtimeSessionId={runtimeSessionId}
             retry={item === last && item.kind === 'failed' ? retry?.(item) : undefined}
             onReply={onReply}
@@ -195,7 +198,6 @@ function BotItem({
   item,
   shape,
   entering,
-  workHref,
   runtimeSessionId,
   retry,
   onReply,
@@ -204,7 +206,6 @@ function BotItem({
   /** This bubble's corners in its run (`bubbleCorners`). */
   shape: string;
   entering: boolean;
-  workHref: string;
   runtimeSessionId?: string;
   retry?: (() => void) | 'reattach';
   onReply?: (item: ConversationItem) => void;
@@ -234,6 +235,7 @@ function BotItem({
     );
   }
   if (item.kind === 'task') return <TaskCard item={item} shape={shape} entering={entering} />;
+  if (item.kind === 'reminder') return <ReminderRow item={item} entering={entering} />;
   if (item.kind === 'failed') {
     // A Retry that only a file blocks says so, where the Retry would stand.
     const reattach = retry === 'reattach' ? <p className="text-muted-foreground text-xs">{t('chat.reattachToRetry')}</p> : null;
@@ -264,13 +266,7 @@ function BotItem({
         </div>
       </Bubble>
       {item.streaming ? null : (
-        <BotMessageActions
-          text={item.text}
-          reply
-          workHref={workHref}
-          onReply={onReply ? () => onReply(item) : undefined}
-          time={<FullTime at={item.at} />}
-        />
+        <BotMessageActions text={item.text} reply remind onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} />
       )}
     </div>
   );
@@ -486,7 +482,7 @@ function ResultItems({ items, shape, entering }: { items: BotMediaItem[]; shape:
  * Now, re-read every second while `live`: a running task's time ("12s", then "1m") moves
  * without a re-render from above, and is never older than the seconds it shows.
  */
-export function useTaskClock(live: boolean): number {
+function useTaskClock(live: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!live) return;
@@ -502,26 +498,131 @@ export function taskLabel(run: Pick<BotRun, 'title'>): string {
 }
 
 /**
- * Work the Bot handed to a background session, as its plan: a checklist that
- * stays live while the task runs (done steps checked, the step in progress in
- * full ink, steps to do dashed). A task without a plan shows its goal as the
- * one step. Nothing else: the Bot's own reply carries the result and its files.
- * A live app the task left running follows as one row, the only way to open it.
+ * Work the Bot handed to a background session. When the run is one of the
+ * viewer's tasks, the card opens with the task's header (its title, status
+ * and age), a button that opens the task in the Tasks panel, and the plan
+ * below folds to the step the task is on. Without a task (an older run) the
+ * card is the whole plan: done steps checked, the step in progress in full
+ * ink, steps to do dashed; a run without a plan shows its goal as the one
+ * step. The Bot's own reply carries the result and its files. A live app the
+ * task left running follows as one row, the only way to open it.
  */
 function TaskCard({ item, shape, entering }: { item: Extract<ConversationItem, { kind: 'task' }>; shape: string; entering: boolean }) {
   const { run, report } = item;
+  const task = useChatTask(run);
   const planned = shownSteps(run);
-  const steps: ShownStep[] =
-    planned.length > 0
+  const steps: ShownStep[] = task
+    ? foldedSteps(planned)
+    : planned.length > 0
       ? planned
       : [{ title: report?.title || taskLabel(run), state: run.status === 'running' ? 'now' : run.status === 'failed' ? 'stopped' : 'done' }];
+  // A task that works and has written no plan yet.
+  const planning = !!task && planned.length === 0 && task.status === 'working';
   const ports = report?.ports ?? [];
   return (
     <div className={cn('bg-background overflow-hidden border', shape, BUBBLE_WIDTH, 'w-full', entering && ENTER)}>
-      <BotTaskSteps steps={steps} subagents={item.subagents ?? 0} className="px-3 py-3" />
+      {task ? <TaskHeader task={task} /> : null}
+      {planning ? <PlanningRow /> : null}
+      <BotTaskSteps steps={steps} subagents={item.subagents ?? 0} className={task ? 'px-3 pb-2.5' : 'px-3 py-3'} />
       {ports.map((port) => (
         <TaskAppRow key={port} sessionId={run.session_id} port={port} title={report?.title || taskLabel(run)} />
       ))}
+    </div>
+  );
+}
+
+/**
+ * The viewer's task behind a run of the chat, by its session: from the Bot's
+ * open tasks, else its done ones (the Tasks panel reads the same two cache
+ * entries). Undefined while they load and for a run that is no task.
+ */
+function useChatTask(run: BotRun): BotTask | undefined {
+  const { projectId } = useSessionIds();
+  const open = useBotTasks(projectId, { botId: run.bot_id, view: 'open' });
+  const done = useBotTasks(projectId, { botId: run.bot_id, view: 'done' });
+  const mine = (task: BotTask) => task.kind === 'task' && task.session_id === run.session_id;
+  return open.data?.tasks.find(mine) ?? done.data?.tasks.find(mine);
+}
+
+/**
+ * A task card's header: the task glyph, its title, its status word in its
+ * tone, and how long ago it changed in a fixed slot. One button: it opens
+ * the task in the Tasks panel (`?pane=tasks&task=<id>`, so Back returns to
+ * the chat). Hover or focus starts the task's read, so the panel paints from
+ * cache.
+ */
+function TaskHeader({ task }: { task: BotTask }) {
+  const t = useTranslations('botPage.tasks');
+  const statusWord = useTaskStatusWord();
+  const { projectId } = useSessionIds();
+  const prefetch = usePrefetchBotTask(projectId);
+  const pathname = useUiPathname();
+  const navigate = useUiShallowNavigate();
+  const status = statusWord(task.status);
+  const at = rowTime(task);
+  // A working task's age ticks; a resting one re-reads the clock when the task changes.
+  const now = useTaskClock(task.status === 'working');
+  const locale = useLocale();
+  const age = shortAge(at, now, locale);
+  return (
+    <button
+      type="button"
+      aria-label={t('open', { title: task.title, status })}
+      onClick={() => navigate(`${pathname}?pane=tasks&task=${encodeURIComponent(task.task_id)}`)}
+      onPointerEnter={() => prefetch(task.task_id)}
+      onFocus={() => prefetch(task.task_id)}
+      className="hover:bg-hover focus-visible:ring-ring flex h-9 w-full cursor-pointer items-center gap-2.5 px-3 text-left text-sm transition-colors duration-(--duration-fast) outline-none focus-visible:ring-2 focus-visible:ring-inset"
+    >
+      <span aria-hidden className="flex w-4 shrink-0 items-center justify-center">
+        <ListChecksIcon className="text-muted-foreground size-4" />
+      </span>
+      <span className="flex min-w-0 flex-1 items-center gap-1">
+        <span className="text-foreground min-w-0 truncate" title={task.title}>
+          {task.title}
+        </span>
+        <span aria-hidden className="text-muted-foreground shrink-0">
+          ·
+        </span>
+        <span className={cn('shrink-0 transition-colors duration-(--duration-fast)', STATUS_TEXT[statusTone(task.status)])}>{status}</span>
+      </span>
+      <time dateTime={at} className="text-muted-foreground w-14 shrink-0 truncate text-right text-xs whitespace-nowrap tabular-nums">
+        {age}
+      </time>
+    </button>
+  );
+}
+
+/** A task that works before it has a plan: the step slot says so, in the spinner and the working shimmer. */
+function PlanningRow() {
+  const t = useTranslations('botPage.tasks');
+  return (
+    <div className="px-3 pb-2.5">
+      <div className="flex h-6 items-center gap-2.5">
+        <span aria-hidden className="flex w-4 shrink-0 items-center justify-center">
+          <Loading className="size-3.5" />
+        </span>
+        <TextShimmer className="text-sm leading-5">{t('planning')}</TextShimmer>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A reminder that fired into the chat: "Reminder · 4:06 PM" and its text, on
+ * the Bot's side, never a bubble of the person's. The Bot's answer follows it.
+ */
+function ReminderRow({ item, entering }: { item: Extract<ConversationItem, { kind: 'reminder' }>; entering: boolean }) {
+  const t = useTranslations('botPage.chat');
+  const locale = useLocale();
+  const iso = messageTime(item.at);
+  const time = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+  return (
+    <div className={cn('flex flex-col gap-0.5 py-1', BUBBLE_WIDTH, entering && ENTER)}>
+      <p className="text-muted-foreground flex items-center gap-2 text-xs tabular-nums">
+        <BellSimpleIcon aria-hidden className="size-3.5 shrink-0" />
+        <time dateTime={iso}>{t(item.recurring ? 'reminderRecurring' : 'reminder', { time })}</time>
+      </p>
+      {item.text ? <p className="text-foreground line-clamp-4 pl-5.5 text-sm whitespace-pre-wrap">{item.text}</p> : null}
     </div>
   );
 }

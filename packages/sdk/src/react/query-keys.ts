@@ -773,6 +773,14 @@ export const qk = {
     botImessageHandles: (id: string, botId: string) => [...qk.project.bots(id), 'imessage-handles', botId] as const,
     /** `listAllBotRuns` — the working sessions of all the caller's Bot chats. Not under any one Bot's key. */
     botAllRuns: (id: string) => [...qk.project.bots(id), 'all-runs'] as const,
+    /** Every list of the caller's Bot tasks (`listBotTasks`): invalidate this after a task write. */
+    botTaskLists: (id: string) => [...qk.project.bots(id), 'tasks'] as const,
+    /** One list of the caller's Bot tasks: `view` and the Bot filter (`'all'` without one). The sidebar count reads the `open` list of all Bots. */
+    botTasks: (id: string, view: string, botId?: string) => [...qk.project.botTaskLists(id), view, botId || 'all'] as const,
+    /** One Bot task with its report (`getBotTask`). Not under `botTaskLists`. */
+    botTask: (id: string, taskId: string) => [...qk.project.bots(id), 'task', taskId] as const,
+    /** The caller's replies to one task this page sent and the transcript may not hold yet. Written by `useBotTaskReply` only; never fetched. */
+    botTaskReplies: (id: string, taskId: string) => [...qk.project.bots(id), 'task-replies', taskId] as const,
     /** `getNeedsYou` — the workspace feed; with a Bot slug, that Bot's items (under the unfiltered key). */
     needsYou: (id: string, bot?: string) =>
       bot ? ([...qk.project.bots(id), 'needs-you', bot] as const) : ([...qk.project.bots(id), 'needs-you'] as const),

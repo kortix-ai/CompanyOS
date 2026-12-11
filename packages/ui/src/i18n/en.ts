@@ -1547,8 +1547,12 @@ const catalog = {
         "apps": "Apps",
         "subagents": "Subagents",
         "people": "People"
-      }
-    }
+      },
+      "newSessionWith": "New session with {agent}"
+    },
+    "tasks": "Tasks",
+    "tasksCount": "Tasks, {count} waiting",
+    "botTemplates": "Bot templates"
   },
   "thread": {
     "connectors": "Connectors",
@@ -12211,7 +12215,6 @@ const catalog = {
     "backToBots": "Back to bots",
     "tryAgain": "Try again",
     "archivedGroup": "Archived",
-    "needsYouCount": "{count, plural, one {# item needs you} other {# items need you}}",
     "status": {
       "working": "Working",
       "waiting": "Needs you",
@@ -12262,7 +12265,6 @@ const catalog = {
       "openFailed": "Could not open the chat",
       "openFailedDescription": "The bot keeps its work and memory.",
       "startFailed": "Could not start the bot",
-      "viewWork": "View tasks",
       "newMessages": "New messages",
       "earlier": "Show earlier messages",
       "today": "Today {time}",
@@ -12301,7 +12303,16 @@ const catalog = {
       "dismissFailed": "Could not dismiss the question. Try again.",
       "waitsElsewhere": "{count, plural, one {# ask waits outside this chat} other {# asks wait outside this chat}}",
       "openAsk": "Open",
-      "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}"
+      "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}",
+      "reminder": "Reminder · {time}",
+      "reminderRecurring": "Recurring reminder · {time}",
+      "remindMe": "Remind me",
+      "remindIn1Hour": "In 1 hour",
+      "remindLaterToday": "Later today",
+      "remindTomorrow": "Tomorrow",
+      "remindPrompt": "Remind me about: {text}",
+      "reminderSet": "Reminder set for {time}",
+      "reminderFailed": "Could not set the reminder"
     },
     "panel": {
       "label": "{name} details",
@@ -12316,7 +12327,6 @@ const catalog = {
       "terminal": "Terminal"
     },
     "tabs": {
-      "needsYou": "Needs you",
       "work": "Tasks",
       "settings": "Settings",
       "media": "Media",
@@ -12445,16 +12455,13 @@ const catalog = {
       "imessageDisconnectDescription": "{name} stops answering texts from this number."
     },
     "startFromTemplate": "Or start from a template",
-    "rail": {
-      "needsYou": "{count, plural, one {Bots, # needs you} other {Bots, # need you}}"
-    },
     "sidebar": {
       "search": "Search bots",
       "noMatch": "No bots match",
       "empty": "No bots yet",
       "loadFailed": "Could not load bots",
       "archived": "Archived",
-      "allBots": "All bots",
+      "allBots": "All Bots",
       "showArchived": "Show archived"
     },
     "home": {
@@ -12473,31 +12480,8 @@ const catalog = {
     },
     "header": {
       "settings": "Settings",
-      "needsYou": "Needs you",
       "archived": "Archived",
       "textFromPhone": "Text from your phone"
-    },
-    "work": {
-      "emptyTitle": "No tasks yet",
-      "emptyDescription": "Tasks show here when {name} starts one.",
-      "loadFailed": "Tasks did not load",
-      "untitled": "Untitled task",
-      "group": {
-        "running": "Running",
-        "needs": "Needs you",
-        "done": "Done"
-      },
-      "status": {
-        "running": "Running",
-        "done": "Done",
-        "failed": "Failed"
-      },
-      "trigger": {
-        "chat": "Chat",
-        "channel": "Channel",
-        "child": "Sub-task",
-        "schedule": "Schedule"
-      }
     },
     "apps": {
       "search": "Search apps",
@@ -12588,7 +12572,117 @@ const catalog = {
         "now": "In progress",
         "todo": "To do",
         "stopped": "Stopped here"
-      }
+      },
+      "open": "Open task {title}, {status}",
+      "planning": "Planning the steps…",
+      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
+    }
+  },
+  "botTasks": {
+    "title": "Tasks",
+    "planning": "Planning the steps…",
+    "tabsLabel": "Task views",
+    "tabs": {
+      "all": "All",
+      "scheduled": "Scheduled"
+    },
+    "groups": {
+      "needs_you": "Needs you",
+      "failed": "Failed",
+      "ready": "Ready for review",
+      "working": "Working",
+      "scheduled": "Scheduled",
+      "done": "Done"
+    },
+    "status": {
+      "suggested": "Suggested",
+      "needs_you": "Needs you",
+      "working": "Working",
+      "scheduled": "Scheduled",
+      "failed": "Failed",
+      "ready_for_review": "Ready for review",
+      "done": "Done",
+      "archived": "Archived"
+    },
+    "when": {
+      "today": "{time}",
+      "tomorrow": "Tomorrow {time}",
+      "weekday": "{day} {time}"
+    },
+    "row": {
+      "markDone": "Mark “{title}” as done",
+      "more": "More actions for “{title}”",
+      "open": "Open",
+      "waiting": "Waiting for your answer"
+    },
+    "add": {
+      "label": "Add a task",
+      "placeholder": "Add a task and {bot} starts on it",
+      "yourBot": "your Bot",
+      "botPicker": "Choose the Bot",
+      "botPicked": "Bot: {bot}. Choose another",
+      "botSearch": "Search Bots"
+    },
+    "filter": {
+      "label": "Show the tasks of one Bot",
+      "all": "All Bots"
+    },
+    "empty": {
+      "title": "No tasks yet",
+      "description": "Tasks your Bots take on show up here.",
+      "action": "Add a task"
+    },
+    "emptyScheduled": {
+      "title": "Nothing scheduled",
+      "description": "Timed tasks and reminders show up here."
+    },
+    "loadFailed": "Tasks did not load",
+    "loadFailedDescription": "Check the connection, then try again.",
+    "tryAgain": "Try again",
+    "detail": {
+      "back": "Back to tasks",
+      "pager": "{index} of {total}",
+      "prev": "Previous task",
+      "next": "Next task",
+      "more": "Task actions",
+      "markDone": "Mark as done",
+      "rename": "Rename",
+      "renameLabel": "Task title",
+      "openSession": "Open session",
+      "reopen": "Re-open",
+      "archive": "Archive",
+      "remindMe": "Remind me",
+      "remind": {
+        "hour": "In 1 hour",
+        "later": "Later today",
+        "tomorrow": "Tomorrow"
+      },
+      "remindPrompt": "Remind me about: {title}",
+      "updated": "Updated {time}",
+      "openInChat": "Open in chat",
+      "outputs": "Files from this task",
+      "reply": "Reply to task",
+      "starting": "The task is starting…",
+      "send": "Send",
+      "select": "Select a task to see its work.",
+      "notFound": "This task is not here",
+      "notFoundDescription": "It was archived, or it belongs to someone else.",
+      "loadFailed": "This task did not load"
+    },
+    "toast": {
+      "done": "Marked as done",
+      "undo": "Undo",
+      "retry": "Retry",
+      "doneFailed": "The task was not marked as done",
+      "archived": "Task archived",
+      "archiveFailed": "The task was not archived",
+      "addFailed": "The task was not added",
+      "limit": "Too many tasks started. Try again at {time}.",
+      "renameFailed": "The task was not renamed",
+      "reopenFailed": "The task was not re-opened",
+      "replyFailed": "The reply was not sent",
+      "reminderSet": "Reminder set for {time}",
+      "reminderFailed": "The reminder was not set"
     }
   },
   "gitHosting": {
@@ -12954,23 +13048,16 @@ const catalog = {
       "you": "You: {text}",
       "unread": "Unread",
       "working": "Working",
-      "needsYou": "Needs you",
-      "resolvedToday": "Resolved today",
-      "sessions": "Tasks",
       "workingFor": "Working · {duration}",
       "minutes": "{minutes}m",
       "hours": "{hours}h {minutes}m",
       "done": "Done",
       "failed": "Failed",
       "progress": "{done} of {total}",
-      "showAll": "Show all {count}",
-      "showLess": "Show less",
-      "untitledTask": "Untitled task",
-      "loadFailed": "Could not load",
-      "partial": "Some items did not load"
+      "untitledTask": "Untitled task"
     },
     "home": {
-      "title": "All bots",
+      "title": "All Bots",
       "tabs": "Bot groups",
       "personal": "Personal",
       "team": "Team",
@@ -12981,7 +13068,9 @@ const catalog = {
       "emptyPersonalDescription": "Create a bot that only you can use.",
       "emptyTeamTitle": "No team bots yet",
       "emptyTeamDescription": "Bots shared with the workspace show here.",
-      "activityLoadFailed": "Could not load Needs you and Tasks"
+      "activityLoadFailed": "Bot activity did not load",
+      "tasksNeedYou": "{count, plural, one {# task needs you} other {# tasks need you}}",
+      "openTasks": "Open Tasks"
     },
     "create": {
       "nameTaken": "Another bot or agent already has this name. Pick another.",
@@ -12989,20 +13078,6 @@ const catalog = {
       "team": "Everyone in the workspace"
     },
     "page": {
-      "needsYou": {
-        "label": "Needs you",
-        "loadFailed": "Needs you did not load",
-        "empty": "Nothing needs you",
-        "kind": {
-          "question": "Question",
-          "permission": "Permission",
-          "approval": "Approval",
-          "access": "Access",
-          "review": "Review",
-          "change_request": "Change request",
-          "goal": "Goal"
-        }
-      },
       "files": {
         "tab": "Folder",
         "label": "Bot files",

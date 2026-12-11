@@ -286,6 +286,12 @@ export const TIERS: readonly CommandTier[] = [
             featureFlag: 'goals',
           },
           {
+            name: 'bots',
+            args: 'tasks <subcommand>',
+            blurb: 'Your tasks with your Bots: tasks ls, add, done, archive',
+            featureFlag: 'kortix_bot',
+          },
+          {
             name: 'evals',
             args: '<subcommand>',
             blurb: 'Run agents on Harbor-format tasks and score them: init, suites, tasks, run, jobs, show, compare, rerun, cancel',

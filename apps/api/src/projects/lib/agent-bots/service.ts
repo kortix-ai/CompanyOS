@@ -26,7 +26,7 @@ import type { ProjectRow } from '../serializers';
 import { listOpenAsks } from '../session-asks';
 import { agentBotAccess, botVisible, builtinBotRefusedKey } from './access';
 import { writeBotBlock } from './agent-write';
-import { ensureAgentChat } from './chat';
+import { ensureAgentChat, type AgentChatDeps } from './chat';
 import { botVisibilityOf, grantBotToPerson, grantBotToWorkspace, loadAgentGrants, setBotVisibility, type ObjectGrantPrincipal } from './grants';
 import { chatUnread, loadChatTails, type ChatTail } from './last-message';
 import {
@@ -464,14 +464,24 @@ async function instructionsToWrite(project: ProjectRow, actor: BotActor, roster:
   return instructions;
 }
 
+/**
+ * The slugs of the Bots the caller may use now (the rule of `listAllAgentBotRuns`): a Bot whose
+ * grant was taken away, or that left the roster, lists no task.
+ */
+export async function usableAgentBotSlugs(project: ProjectRow, actor: BotActor): Promise<Set<string>> {
+  const roster = await loadBotRoster(project);
+  const facts = await loadBotAccessFacts(project, actor, roster);
+  return new Set(roster.bots.filter((bot) => accessOf(bot, actor, facts).use).map((bot) => bot.slug));
+}
+
 /** The caller's chat with a Bot, its session created or replaced as needed (chat.ts). */
-export async function openAgentBotChat(project: ProjectRow, actor: BotActor, botId: string): Promise<BotChat> {
+export async function openAgentBotChat(project: ProjectRow, actor: BotActor, botId: string, deps: AgentChatDeps = {}): Promise<BotChat> {
   // The chat is a person's root session: a session credential never opens it (it would drop the caller's agent scope).
   if (actor.sessionBound) throw botForbidden("A session credential cannot open a person's chat with a Bot.");
   const { bot, facts } = await visibleAgentBot(project, actor, botId);
   if (!accessOf(bot, actor, facts).use) throw botForbidden(bot.enabled ? 'You may not use this Bot.' : 'This Bot is archived.');
   const stamp = await agentChatStamp(project, facts.roster.manifest, bot, profileOf(facts.profiles, bot.slug));
-  return ensureAgentChat(project, actor.userId, { slug: bot.slug, name: bot.name, version: stamp.version });
+  return ensureAgentChat(project, actor.userId, { slug: bot.slug, name: bot.name, version: stamp.version }, deps);
 }
 
 /** The runs of `rows` whose session the caller may open. */

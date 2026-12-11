@@ -67,6 +67,8 @@ import { SessionPromptDeliverySchema } from '@kortix/api-contract';
 import { WIRE_MESSAGE_ID, isWireIdAheadOf, mintWireMessageId } from '../wire-message-id';
 import { analyticsSource } from '../../middleware/analytics-source';
 import { capturePersonEvent } from './product-events';
+import { captureProductEvent } from '../../shared/product-analytics';
+import { agentChatPromptTarget, reopenAgentChatRun } from '../lib/agent-bots/runs';
 import { produce, sessionAudience, sessionMessageEvent } from '../events/producers';
 import { workspaceIdParam } from '../../shared/route-params';
 
@@ -469,6 +471,9 @@ export function registerSessionPromptsRoutes(): void {
         });
       }
 
+      // A reply into a Bot task's session re-opens its run, and a done task (`kortix_bot`). Never throws.
+      if (!enqueued.deduped) await reopenAgentChatRun(loaded.row.metadata, sessionId);
+
       const stored = (enqueued.row.payload ?? {}) as Record<string, unknown>;
       const response = {
         prompt_id: enqueued.row.commandId,
@@ -501,22 +506,27 @@ export function registerSessionPromptsRoutes(): void {
       });
 
       // A person's prompt; an agent's session token or an API key is not a person.
-      capturePersonEvent(
-        c,
-        loaded,
-        projectId,
-        'prompt_sent',
-        {
-          session_id: sessionId,
-          model:
-            promptModelRef(overrides.model) ??
-            (typeof (visible.row.metadata as Record<string, unknown> | null)?.model === 'string'
-              ? ((visible.row.metadata as Record<string, unknown>).model as string)
-              : 'default'),
-          attachment_count: parts.filter((part) => (part as { type?: unknown }).type === 'file').length,
-        },
-        idempotencyKey,
-      );
+      // `target`: a Bot chat, a Bot task or any other session (one read, only while `kortix_bot` is on). Not awaited.
+      const promptModel =
+        promptModelRef(overrides.model) ??
+        (typeof (visible.row.metadata as Record<string, unknown> | null)?.model === 'string'
+          ? ((visible.row.metadata as Record<string, unknown>).model as string)
+          : 'default');
+      const attachmentCount = parts.filter((part) => (part as { type?: unknown }).type === 'file').length;
+      // The person and the client are read now: the request context is not ours once the handler returns.
+      const promptPerson = personUserId(c, loaded);
+      const promptSource = analyticsSource(c);
+      if (promptPerson) {
+        void agentChatPromptTarget(loaded.row.metadata, sessionId).then((target) =>
+          captureProductEvent({
+            userId: promptPerson,
+            accountId: loaded.row.accountId,
+            event: 'prompt_sent',
+            dedupeKey: idempotencyKey,
+            properties: { project_id: projectId, session_id: sessionId, model: promptModel, attachment_count: attachmentCount, target, source: promptSource },
+          }),
+        );
+      }
 
       // Fire the targeted drain WITHOUT waiting on it: the response is "your
       // prompt is durable", not "your prompt has been delivered". The drain

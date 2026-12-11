@@ -215,6 +215,7 @@ const COMMAND_HANDLERS: Record<string, RootCommandHandler> = {
   computer: (rest) => import('./commands/computer.ts').then((m) => m.runComputer(rest)),
   browser: (rest) => import('./commands/browser-provider.ts').then((m) => m.runBrowser(rest)),
   goals: (rest) => import('./commands/goals.ts').then((m) => m.runGoals(rest)),
+  bots: (rest) => import('./commands/bots.ts').then((m) => m.runBots(rest)),
   evals: (rest) => import('./commands/evals.ts').then((m) => m.runEvals(rest)),
   artifacts: (rest) => import('./commands/artifacts.ts').then((m) => m.runArtifacts(rest)),
   capture: (rest) => import('./commands/capture.ts').then((m) => m.runCapture(rest)),

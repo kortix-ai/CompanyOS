@@ -25,7 +25,15 @@ import {
   resolveBotInboxItem,
   unarchiveBot,
   updateBot,
+  createBotTask,
+  getBotTask,
+  listBotTasks,
+  updateBotTask,
   type Bot,
+  type BotTask,
+  type BotTaskCounts,
+  type BotTaskDetail,
+  type BotTaskListResponse,
   type BotChannel,
   type BotChat,
   type BotImessageHandle,
@@ -422,6 +430,111 @@ describe('project(id).bots', () => {
       'POST /workspaces/P1/bots/b1/read',
       'GET /workspaces/P1/bot-runs',
       'GET /workspaces/P1/needs-you?bot=b1',
+    ]);
+  });
+});
+
+describe('bot tasks', () => {
+  const TASK: BotTask = {
+    kind: 'task',
+    task_id: '6f1c1b1e-1111-4111-8111-111111111111',
+    bot_id: 'b1',
+    title: 'Draft the weekly update',
+    brief: '',
+    state: 'started',
+    origin: 'person',
+    status: 'working',
+    session_id: 's9',
+    run_id: 'r9',
+    current_step: null,
+    steps: [],
+    summary: null,
+    next_at: null,
+    created_at: '2026-12-11T10:00:00Z',
+    updated_at: '2026-12-11T10:00:00Z',
+    started_at: '2026-12-11T10:00:00Z',
+    done_at: null,
+    archived_at: null,
+  };
+  const DETAIL: BotTaskDetail = { ...TASK, report: null, outputs: [], reminders: [], open_ask_ids: [] };
+  const COUNTS: BotTaskCounts = { needs_you: 0, ready: 1, working: 1, scheduled: 0 };
+
+  test('list reads /bot-tasks with the bot, view and limit it is given, and nothing else', async () => {
+    const calls: Call[] = [];
+    const list: BotTaskListResponse = { tasks: [TASK], counts: COUNTS };
+    serve(
+      {
+        'GET /workspaces/P1/bot-tasks': { status: 200, body: list },
+        'GET /workspaces/P1/bot-tasks?bot=b1&view=done&limit=50': { status: 200, body: list },
+      },
+      calls,
+    );
+    expect(await listBotTasks('P1')).toEqual(list);
+    expect(await listBotTasks('P1', { bot: 'b1', view: 'done', limit: 50 })).toEqual(list);
+    expect(calls.map((c) => c.key)).toEqual(['GET /workspaces/P1/bot-tasks', 'GET /workspaces/P1/bot-tasks?bot=b1&view=done&limit=50']);
+  });
+
+  test('get, create and update hit their routes and send the body as given', async () => {
+    const calls: Call[] = [];
+    serve(
+      {
+        [`GET /workspaces/P1/bot-tasks/${TASK.task_id}`]: { status: 200, body: DETAIL },
+        'POST /workspaces/P1/bots/b1/tasks': { status: 201, body: TASK },
+        [`PATCH /workspaces/P1/bot-tasks/${TASK.task_id}`]: { status: 200, body: { ...TASK, state: 'done', status: 'done' } },
+      },
+      calls,
+    );
+    expect(await getBotTask('P1', TASK.task_id)).toEqual(DETAIL);
+    expect(await createBotTask('P1', 'b1', { task_id: TASK.task_id, title: TASK.title })).toEqual(TASK);
+    expect((await updateBotTask('P1', TASK.task_id, { state: 'done' })).status).toBe('done');
+    expect(calls).toEqual([
+      { key: `GET /workspaces/P1/bot-tasks/${TASK.task_id}`, body: null },
+      { key: 'POST /workspaces/P1/bots/b1/tasks', body: { task_id: TASK.task_id, title: TASK.title } },
+      { key: `PATCH /workspaces/P1/bot-tasks/${TASK.task_id}`, body: { state: 'done' } },
+    ]);
+  });
+
+  test('a refusal rejects with an ApiError that keeps the status and the code', async () => {
+    serve({ 'POST /workspaces/P1/bots/b1/tasks': { status: 409, body: { error: 'bot_task_limit', message: 'Too many tasks.', retry_at: '2026-12-11T10:10:00Z' } } }, []);
+    const error = await createBotTask('P1', 'b1', { task_id: TASK.task_id, title: 'x' }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(409);
+    serve({}, []);
+    const missing = await getBotTask('P1', 'nope').catch((e: unknown) => e);
+    expect((missing as ApiError).status).toBe(404);
+  });
+
+  test('a "." or ".." id is refused before any request', async () => {
+    const calls: Call[] = [];
+    serve({}, calls);
+    await expect(getBotTask('P1', '..')).rejects.toThrow('task id');
+    await expect(updateBotTask('P1', '.', { state: 'done' })).rejects.toThrow('task id');
+    await expect(createBotTask('P1', '..', { task_id: TASK.task_id, title: 'x' })).rejects.toThrow('bot id');
+    expect(calls).toEqual([]);
+  });
+
+  test('the facade reaches the four routes as project(id).bots.tasks', async () => {
+    const calls: Call[] = [];
+    serve(
+      {
+        'GET /workspaces/P1/bot-tasks?view=scheduled': { status: 200, body: { tasks: [], counts: COUNTS } },
+        [`GET /workspaces/P1/bot-tasks/${TASK.task_id}`]: { status: 200, body: DETAIL },
+        'POST /workspaces/P1/bots/b1/tasks': { status: 201, body: TASK },
+        [`PATCH /workspaces/P1/bot-tasks/${TASK.task_id}`]: { status: 200, body: TASK },
+      },
+      calls,
+    );
+    const kortix = createKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    const tasks = kortix.project('P1').bots.tasks;
+    await tasks.list({ view: 'scheduled' });
+    await tasks.get(TASK.task_id);
+    await tasks.create('b1', { task_id: TASK.task_id, title: 'x' });
+    await tasks.update(TASK.task_id, { title: 'y' });
+    expect(calls.map((c) => c.key)).toEqual([
+      'GET /workspaces/P1/bot-tasks?view=scheduled',
+      `GET /workspaces/P1/bot-tasks/${TASK.task_id}`,
+      'POST /workspaces/P1/bots/b1/tasks',
+      `PATCH /workspaces/P1/bot-tasks/${TASK.task_id}`,
     ]);
   });
 });

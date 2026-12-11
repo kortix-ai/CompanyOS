@@ -458,6 +458,9 @@ describe('decideImpersonation', () => {
       ['/v1/projects/p1/bots/b1', 'GET'],
       ['/v1/projects/p1/bots/b1/chat', 'POST'],
       ['/v1/projects/p1/bots/b1/read', 'POST'],
+      // Bot tasks: reading the person's tasks creates nothing.
+      ['/v1/projects/p1/bot-tasks', 'GET'],
+      ['/v1/projects/p1/bot-tasks/t1', 'GET'],
       ['/v1/projects/p1/skills', 'GET'],
       ['/v1/projects/p1/config/export', 'GET'],
       ['/v1/accounts/a1', 'GET'],
@@ -777,6 +780,9 @@ describe('applyImpersonation', () => {
       // A Bot's create and update write its agent block into the config.
       await expectDenied({ header: GRANT, path: `${prefix}/bots`, method: 'POST' });
       await expectDenied({ header: GRANT, path: `${prefix}/bots/b1`, method: 'PATCH' });
+      // A Bot task add starts a session as the person; a task change closes or renames their work.
+      await expectDenied({ header: GRANT, path: `${prefix}/bots/b1/tasks`, method: 'POST' });
+      await expectDenied({ header: GRANT, path: `${prefix}/bot-tasks/t1`, method: 'PATCH' });
       // Every git write, the same on both spellings.
       for (const leaf of ['git/collaborators', 'git/providers/github/connect', 'git/providers/github/repositories', 'git/migrate']) {
         await expectDenied({ header: GRANT, path: `${prefix}/${leaf}`, method: 'POST' });

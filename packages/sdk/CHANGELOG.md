@@ -5,6 +5,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (Bot tasks; flag `kortix_bot`)
+- `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`, on the client
+  `kortix.workspace(id).bots.tasks.{list, get, create, update}`, with the types `BotTask`,
+  `BotTaskDetail`, `BotTaskStatus`, `BotTaskState`, `BotTaskOrigin`, `BotTaskView`,
+  `BotTaskOutput`, `BotTaskReminder`, `BotTaskCounts`, `BotTaskListResponse`,
+  `BotTaskListOptions`, `BotTaskCreateInput` and `BotTaskUpdateInput`.
+- `NeedsYouKind` gains `task_ready`; `NeedsYouResponse.failed_sources` can name `tasks`.
+- React: `useBotTasks`, `useBotTaskCounts`, `useBotTask`, `prefetchBotTask`, `usePrefetchBotTask`,
+  `useCreateBotTask`, `useUpdateBotTask`, `useBotTaskReply`, `useBotTaskReplies` and
+  `useCreateSessionReminder`, with the types `BotTaskDraft` and `BotTaskReplyBubble`.
+
 ### Added (Bots v1: Bots = Agents; flag `kortix_bot`)
 - `markBotRead`, `listAllBotRuns` and `getNeedsYou`, on the client
   `kortix.workspace(id).bots.{read, allRuns}` and `kortix.workspace(id).needsYou({ bot })`, with the

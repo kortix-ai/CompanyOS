@@ -1,11 +1,12 @@
 'use client';
 
 import { useBots, useFeatureFlag } from '@kortix/sdk/react';
-import { PlusIcon, RobotIcon } from '@phosphor-icons/react';
+import { PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { useTranslations } from '../../../i18n';
-import { NAV_ROW_ACTION_CLASS, ProjectNavRow } from '../../../internal/layout/project-nav-row';
+import { cn } from '../../../lib/utils';
+import { SESSION_MENU_TRIGGER_CLASS, SESSION_ROW_HEIGHT_CLASS } from '../../../session/list/session-list-chrome';
 import { uiRoutes } from '../../../lib/routes';
 import { Button } from '../../../primitives/button';
 import { CountBadge } from '../../../primitives/count-badge';
@@ -41,15 +42,16 @@ function writeRows(projectId: string, rows: number) {
 }
 
 /**
- * The Bots section of the plain sidebar (`sidebar_rail` off), with `kortix_bot`
- * on: a "Bots" row to the Bots page with New Bot (+) at its edge, then one row
- * per Bot (`BotSidebarRow compact`: the mark, the name, the needs-you count or
- * the unread or working state), My Kortix first. Past `SIDEBAR_BOTS` a quiet
- * "All bots N" row links to the Bots page. A Bot page then shows the chat
- * alone (`sidebarListsBots`). The icon rail draws its own Bots panel, so this
- * section is only for the plain sidebar.
+ * The Bots block of the sidebar (`kortix_bot`), after the nav rows and before
+ * Pinned and Sessions: a "Bots" heading in the Sessions heading's style (the
+ * name links All Bots; All Bots and New Bot (+) at its right edge on hover),
+ * then one row per Bot (`BotSidebarRow compact`: the mark, the name, and only
+ * an unread dot or a working ring, never a count), My Kortix first. Past
+ * `SIDEBAR_BOTS` a quiet "All Bots N" row links to the Bots page. A Bot page
+ * then shows the chat alone (`sidebarListsBots`). The icon rail draws its own
+ * Bots panel, so this block is only for the sidebar without a rail.
  *
- * While the flag or the list loads, the section keeps the room it took last
+ * While the flag or the list loads, the block keeps the room it took last
  * time (blank rows, one spinner), so the rows under it do not move.
  */
 export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
@@ -82,35 +84,52 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
 
   const active = !!pathname && (pathname === base || pathname === templatesHref);
   const pending = flag.isLoading || bots.isLoading;
+  const control = cn(SESSION_MENU_TRIGGER_CLASS, 'opacity-0 group-focus-within/bots-header:opacity-100 group-hover/bots-header:opacity-100 focus-visible:opacity-100 max-md:opacity-100');
   return (
     <>
-      <ProjectNavRow
-        active={active}
-        label={t('bot')}
-        href={base}
-        prefetch
-        action={
-          flag.enabled ? (
+      {/* The section heading, in the Sessions heading's ink and height: the name links All Bots;
+          All Bots (grid) and New Bot (+) wait at the right edge until the row is hovered or focused. */}
+      <li
+        className={cn(
+          'group/bots-header hover:bg-sidebar-row flex w-full shrink-0 items-center gap-1 rounded-md px-2 transition-colors',
+          SESSION_ROW_HEIGHT_CLASS,
+        )}
+      >
+        <Link
+          href={base}
+          prefetch
+          aria-current={active ? 'page' : undefined}
+          className={cn(
+            'group-hover/bots-header:text-sidebar-foreground flex min-w-0 flex-1 items-center self-stretch text-sm font-medium focus-visible:outline-none',
+            active ? 'text-sidebar-foreground' : 'text-muted-foreground',
+          )}
+        >
+          <span className="truncate">{t('bot')}</span>
+        </Link>
+        {flag.enabled ? (
+          <>
+            <Hint label={tBot('sidebar.allBots')} side="top">
+              <Button asChild variant="ghost" size="icon" className={control}>
+                <Link href={base} prefetch aria-label={tBot('sidebar.allBots')}>
+                  <SquaresFourIcon className="size-3.5" />
+                </Link>
+              </Button>
+            </Hint>
             <Hint label={tBot('newBot')} side="top">
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="icon"
                 type="button"
                 aria-label={tBot('newBot')}
-                className={NAV_ROW_ACTION_CLASS}
+                className={control}
                 onClick={() => setCreating(true)}
               >
-                <PlusIcon />
+                <PlusIcon className="size-3.5" />
               </Button>
             </Hint>
-          ) : null
-        }
-      >
-        <span className="shrink-0">
-          <RobotIcon />
-        </span>
-        <span className="truncate">{t('bot')}</span>
-      </ProjectNavRow>
+          </>
+        ) : null}
+      </li>
       {pending ? (
         // The held room: the spinner in the first row, blank rows under it.
         Array.from({ length: Math.max(1, held) }, (_, index) => (

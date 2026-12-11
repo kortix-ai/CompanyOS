@@ -2079,8 +2079,12 @@
         "apps": "Апликације",
         "subagents": "Подагенти",
         "people": "Људи"
-      }
-    }
+      },
+      "newSessionWith": "Нова сесија са {agent}"
+    },
+    "tasks": "Задаци",
+    "tasksCount": "Задаци, {count} чека",
+    "botTemplates": "Шаблони ботова"
   },
   "dashboard": {
     "title": "Контролна табла",
@@ -29213,7 +29217,6 @@
     "backToBots": "Назад на ботове",
     "tryAgain": "Покушајте поново",
     "archivedGroup": "Архивирани",
-    "needsYouCount": "{count, plural, one {# ставка вас чека} few {# ставке вас чекају} other {# ставки вас чека}}",
     "status": {
       "working": "Ради",
       "waiting": "Чека те",
@@ -29264,7 +29267,6 @@
       "openFailed": "Није могуће отворити чет",
       "openFailedDescription": "Бот задржава свој рад и меморију.",
       "startFailed": "Bot nije mogao da se pokrene",
-      "viewWork": "Прикажи задатке",
       "newMessages": "Nove poruke",
       "earlier": "Prikaži ranije poruke",
       "today": "Danas {time}",
@@ -29303,7 +29305,16 @@
       "dismissFailed": "Pitanje nije moglo da se odbaci. Pokušaj ponovo.",
       "waitsElsewhere": "{count, plural, one {# zahtev čeka van ovog četa} few {# zahteva čekaju van ovog četa} other {# zahteva čeka van ovog četa}}",
       "openAsk": "Otvori",
-      "votedWaiting": "{count, plural, one {Glasali ste o # pitanju · čeka se na ostale} few {Glasali ste o # pitanja · čeka se na ostale} other {Glasali ste o # pitanja · čeka se na ostale}}"
+      "votedWaiting": "{count, plural, one {Glasali ste o # pitanju · čeka se na ostale} few {Glasali ste o # pitanja · čeka se na ostale} other {Glasali ste o # pitanja · čeka se na ostale}}",
+      "reminder": "Подсетник · {time}",
+      "reminderRecurring": "Понављајући подсетник · {time}",
+      "remindMe": "Подсети ме",
+      "remindIn1Hour": "За 1 сат",
+      "remindLaterToday": "Касније данас",
+      "remindTomorrow": "Сутра",
+      "remindPrompt": "Подсети ме на: {text}",
+      "reminderSet": "Подсетник постављен за {time}",
+      "reminderFailed": "Подсетник није постављен"
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -29318,7 +29329,6 @@
       "terminal": "Terminal"
     },
     "tabs": {
-      "needsYou": "Чека вас",
       "work": "Задаци",
       "settings": "Подешавања",
       "media": "Медији",
@@ -29447,9 +29457,6 @@
       "imessageDisconnectDescription": "{name} prestaje da odgovara na poruke sa ovog broja."
     },
     "startFromTemplate": "Или почните од шаблона",
-    "rail": {
-      "needsYou": "{count, plural, one {Botovi, # te čeka} few {Botovi, # te čekaju} other {Botovi, # te čeka}}"
-    },
     "sidebar": {
       "search": "Pretraži botove",
       "noMatch": "Nijedan bot se ne poklapa",
@@ -29475,31 +29482,8 @@
     },
     "header": {
       "settings": "Podešavanja",
-      "needsYou": "Treba te",
       "archived": "Arhivirano",
       "textFromPhone": "Piši sa telefona"
-    },
-    "work": {
-      "emptyTitle": "Још нема задатака",
-      "emptyDescription": "Задаци се приказују овде када {name} покрене један.",
-      "loadFailed": "Задаци се нису учитали",
-      "untitled": "Задатак без наслова",
-      "group": {
-        "running": "U toku",
-        "needs": "Čeka tebe",
-        "done": "Gotovo"
-      },
-      "status": {
-        "running": "U toku",
-        "done": "Gotovo",
-        "failed": "Neuspešno"
-      },
-      "trigger": {
-        "chat": "Čat",
-        "channel": "Kanal",
-        "child": "Podzadatak",
-        "schedule": "Raspored"
-      }
     },
     "apps": {
       "search": "Pretraži aplikacije",
@@ -29590,7 +29574,117 @@
         "now": "У току",
         "todo": "Треба урадити",
         "stopped": "Заустављено овде"
-      }
+      },
+      "open": "Отвори задатак {title}, {status}",
+      "planning": "Планирање корака…",
+      "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}"
+    }
+  },
+  "botTasks": {
+    "title": "Задаци",
+    "planning": "Планирање корака…",
+    "tabsLabel": "Приказ задатака",
+    "tabs": {
+      "all": "Сви",
+      "scheduled": "Заказани"
+    },
+    "groups": {
+      "needs_you": "Чека вас",
+      "failed": "Неуспели",
+      "ready": "Спремно за преглед",
+      "working": "У раду",
+      "scheduled": "Заказани",
+      "done": "Урађени"
+    },
+    "status": {
+      "suggested": "Предложено",
+      "needs_you": "Чека вас",
+      "working": "У раду",
+      "scheduled": "Заказано",
+      "failed": "Неуспело",
+      "ready_for_review": "Спремно за преглед",
+      "done": "Урађено",
+      "archived": "Архивирано"
+    },
+    "when": {
+      "today": "{time}",
+      "tomorrow": "Сутра {time}",
+      "weekday": "{day} {time}"
+    },
+    "row": {
+      "markDone": "Означи „{title}” као урађено",
+      "more": "Још радњи за „{title}”",
+      "open": "Отвори",
+      "waiting": "Чека ваш одговор"
+    },
+    "add": {
+      "label": "Додај задатак",
+      "placeholder": "Додајте задатак и {bot} почиње одмах",
+      "yourBot": "ваш Бот",
+      "botPicker": "Изабери Бота",
+      "botPicked": "Бот: {bot}. Изабери другог",
+      "botSearch": "Претражи Ботове"
+    },
+    "filter": {
+      "label": "Прикажи задатке једног Бота",
+      "all": "Сви Ботови"
+    },
+    "empty": {
+      "title": "Још нема задатака",
+      "description": "Задаци које ваши Ботови преузму приказују се овде.",
+      "action": "Додај задатак"
+    },
+    "emptyScheduled": {
+      "title": "Ништа није заказано",
+      "description": "Задаци са временом и подсетници приказују се овде."
+    },
+    "loadFailed": "Задаци се нису учитали",
+    "loadFailedDescription": "Проверите везу, па покушајте поново.",
+    "tryAgain": "Покушајте поново",
+    "detail": {
+      "back": "Назад на задатке",
+      "pager": "{index} од {total}",
+      "prev": "Претходни задатак",
+      "next": "Следећи задатак",
+      "more": "Радње задатка",
+      "markDone": "Означи као урађено",
+      "rename": "Преименуј",
+      "renameLabel": "Наслов задатка",
+      "openSession": "Отвори сесију",
+      "reopen": "Поново отвори",
+      "archive": "Архивирај",
+      "remindMe": "Подсети ме",
+      "remind": {
+        "hour": "За 1 сат",
+        "later": "Касније данас",
+        "tomorrow": "Сутра"
+      },
+      "remindPrompt": "Подсети ме на: {title}",
+      "updated": "Ажурирано {time}",
+      "openInChat": "Отвори у ћаскању",
+      "outputs": "Датотеке овог задатка",
+      "reply": "Одговори на задатак",
+      "starting": "Задатак почиње…",
+      "send": "Пошаљи",
+      "select": "Изаберите задатак да видите његов рад.",
+      "notFound": "Овог задатка нема овде",
+      "notFoundDescription": "Архивиран је или припада неком другом.",
+      "loadFailed": "Овај задатак се није учитао"
+    },
+    "toast": {
+      "done": "Означено као урађено",
+      "undo": "Опозови",
+      "retry": "Покушај поново",
+      "doneFailed": "Задатак није означен као урађен",
+      "archived": "Задатак је архивиран",
+      "archiveFailed": "Задатак није архивиран",
+      "addFailed": "Задатак није додат",
+      "limit": "Покренуто је превише задатака. Покушајте поново у {time}.",
+      "renameFailed": "Задатак није преименован",
+      "reopenFailed": "Задатак није поново отворен",
+      "replyFailed": "Одговор није послат",
+      "reminderSet": "Подсетник за {time}",
+      "reminderFailed": "Подсетник није постављен"
     }
   },
   "gitHosting": {
@@ -29973,20 +30067,13 @@
       "you": "Ти: {text}",
       "unread": "Непрочитано",
       "working": "Ради",
-      "needsYou": "Чека те",
-      "resolvedToday": "Решено данас",
-      "sessions": "Задаци",
       "workingFor": "Ради · {duration}",
       "minutes": "{minutes} мин",
       "hours": "{hours} ч {minutes} мин",
       "done": "Готово",
       "failed": "Није успело",
       "progress": "{done} од {total}",
-      "showAll": "Прикажи све ({count})",
-      "showLess": "Прикажи мање",
-      "untitledTask": "Задатак без наслова",
-      "loadFailed": "Учитавање није успело",
-      "partial": "Неке ставке нису учитане"
+      "untitledTask": "Задатак без наслова"
     },
     "home": {
       "title": "Сви ботови",
@@ -30000,7 +30087,9 @@
       "emptyPersonalDescription": "Направи бот који само ти можеш да користиш.",
       "emptyTeamTitle": "Још нема тимских ботова",
       "emptyTeamDescription": "Ботови подељени са радним простором појављују се овде.",
-      "activityLoadFailed": "Није могуће учитати „Чека те“ и задатке"
+      "activityLoadFailed": "Активност ботова није учитана",
+      "tasksNeedYou": "{count, plural, one {# задатак те чека} few {# задатка те чекају} other {# задатака те чека}}",
+      "openTasks": "Отвори задатке"
     },
     "create": {
       "nameTaken": "Drugi bot ili agent već ima ovo ime. Izaberi drugo.",
@@ -30008,20 +30097,6 @@
       "team": "Svi u radnom prostoru"
     },
     "page": {
-      "needsYou": {
-        "label": "Čeka na tebe",
-        "loadFailed": "„Čeka na tebe“ nije učitano",
-        "empty": "Ništa ne čeka na tebe",
-        "kind": {
-          "question": "Pitanje",
-          "permission": "Dozvola",
-          "approval": "Odobrenje",
-          "access": "Pristup",
-          "review": "Pregled",
-          "change_request": "Zahtev za izmenu",
-          "goal": "Cilj"
-        }
-      },
       "files": {
         "tab": "Фасцикла",
         "label": "Fajlovi bota",

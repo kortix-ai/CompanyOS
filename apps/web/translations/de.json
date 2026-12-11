@@ -2079,8 +2079,12 @@
         "apps": "Apps",
         "subagents": "Subagenten",
         "people": "Personen"
-      }
-    }
+      },
+      "newSessionWith": "Neue Sitzung mit {agent}"
+    },
+    "tasks": "Aufgaben",
+    "tasksCount": "Aufgaben, {count} warten",
+    "botTemplates": "Bot-Vorlagen"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -29213,7 +29217,6 @@
     "backToBots": "Zurück zu den Bots",
     "tryAgain": "Erneut versuchen",
     "archivedGroup": "Archiviert",
-    "needsYouCount": "{count, plural, one {# Eintrag braucht dich} other {# Einträge brauchen dich}}",
     "status": {
       "working": "Arbeitet",
       "waiting": "Braucht dich",
@@ -29264,7 +29267,6 @@
       "openFailed": "Der Chat konnte nicht geöffnet werden",
       "openFailedDescription": "Der Bot behält seine Arbeit und sein Gedächtnis.",
       "startFailed": "Der Bot konnte nicht starten",
-      "viewWork": "Aufgaben ansehen",
       "newMessages": "Neue Nachrichten",
       "earlier": "Frühere Nachrichten anzeigen",
       "today": "Heute {time}",
@@ -29303,7 +29305,16 @@
       "dismissFailed": "Die Frage konnte nicht verworfen werden. Versuche es erneut.",
       "waitsElsewhere": "{count, plural, one {# Anfrage wartet außerhalb dieses Chats} other {# Anfragen warten außerhalb dieses Chats}}",
       "openAsk": "Öffnen",
-      "votedWaiting": "{count, plural, one {Über # Frage abgestimmt · wartet auf andere} other {Über # Fragen abgestimmt · wartet auf andere}}"
+      "votedWaiting": "{count, plural, one {Über # Frage abgestimmt · wartet auf andere} other {Über # Fragen abgestimmt · wartet auf andere}}",
+      "reminder": "Erinnerung · {time}",
+      "reminderRecurring": "Wiederkehrende Erinnerung · {time}",
+      "remindMe": "Erinnere mich",
+      "remindIn1Hour": "In 1 Stunde",
+      "remindLaterToday": "Später heute",
+      "remindTomorrow": "Morgen",
+      "remindPrompt": "Erinnere mich an: {text}",
+      "reminderSet": "Erinnerung für {time} gesetzt",
+      "reminderFailed": "Erinnerung konnte nicht gesetzt werden"
     },
     "panel": {
       "label": "Details zu {name}",
@@ -29318,7 +29329,6 @@
       "terminal": "Terminal"
     },
     "tabs": {
-      "needsYou": "Braucht dich",
       "work": "Aufgaben",
       "settings": "Einstellungen",
       "media": "Medien",
@@ -29447,9 +29457,6 @@
       "imessageDisconnectDescription": "{name} antwortet nicht mehr auf Nachrichten von dieser Nummer."
     },
     "startFromTemplate": "Oder starte mit einer Vorlage",
-    "rail": {
-      "needsYou": "{count, plural, one {Bots, # braucht dich} other {Bots, # brauchen dich}}"
-    },
     "sidebar": {
       "search": "Bots suchen",
       "noMatch": "Keine passenden Bots",
@@ -29475,31 +29482,8 @@
     },
     "header": {
       "settings": "Einstellungen",
-      "needsYou": "Braucht dich",
       "archived": "Archiviert",
       "textFromPhone": "Vom Handy schreiben"
-    },
-    "work": {
-      "emptyTitle": "Noch keine Aufgaben",
-      "emptyDescription": "Aufgaben erscheinen hier, sobald {name} eine startet.",
-      "loadFailed": "Aufgaben wurden nicht geladen",
-      "untitled": "Aufgabe ohne Titel",
-      "group": {
-        "running": "Läuft",
-        "needs": "Braucht dich",
-        "done": "Erledigt"
-      },
-      "status": {
-        "running": "Läuft",
-        "done": "Erledigt",
-        "failed": "Fehlgeschlagen"
-      },
-      "trigger": {
-        "chat": "Chat",
-        "channel": "Kanal",
-        "child": "Teilaufgabe",
-        "schedule": "Zeitplan"
-      }
     },
     "apps": {
       "search": "Apps suchen",
@@ -29590,7 +29574,117 @@
         "now": "Läuft",
         "todo": "Offen",
         "stopped": "Hier angehalten"
-      }
+      },
+      "open": "Aufgabe {title} öffnen, {status}",
+      "planning": "Schritte werden geplant…",
+      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
+    }
+  },
+  "botTasks": {
+    "title": "Aufgaben",
+    "planning": "Plant die Schritte…",
+    "tabsLabel": "Aufgabenansichten",
+    "tabs": {
+      "all": "Alle",
+      "scheduled": "Geplant"
+    },
+    "groups": {
+      "needs_you": "Braucht dich",
+      "failed": "Fehlgeschlagen",
+      "ready": "Bereit zur Prüfung",
+      "working": "In Arbeit",
+      "scheduled": "Geplant",
+      "done": "Erledigt"
+    },
+    "status": {
+      "suggested": "Vorgeschlagen",
+      "needs_you": "Braucht dich",
+      "working": "In Arbeit",
+      "scheduled": "Geplant",
+      "failed": "Fehlgeschlagen",
+      "ready_for_review": "Bereit zur Prüfung",
+      "done": "Erledigt",
+      "archived": "Archiviert"
+    },
+    "when": {
+      "today": "{time}",
+      "tomorrow": "Morgen {time}",
+      "weekday": "{day} {time}"
+    },
+    "row": {
+      "markDone": "„{title}“ als erledigt markieren",
+      "more": "Weitere Aktionen für „{title}“",
+      "open": "Öffnen",
+      "waiting": "Wartet auf deine Antwort"
+    },
+    "add": {
+      "label": "Aufgabe hinzufügen",
+      "placeholder": "Aufgabe hinzufügen, {bot} legt sofort los",
+      "yourBot": "dein Bot",
+      "botPicker": "Bot wählen",
+      "botPicked": "Bot: {bot}. Anderen wählen",
+      "botSearch": "Bots suchen"
+    },
+    "filter": {
+      "label": "Aufgaben eines Bots zeigen",
+      "all": "Alle Bots"
+    },
+    "empty": {
+      "title": "Noch keine Aufgaben",
+      "description": "Aufgaben, die deine Bots übernehmen, erscheinen hier.",
+      "action": "Aufgabe hinzufügen"
+    },
+    "emptyScheduled": {
+      "title": "Nichts geplant",
+      "description": "Aufgaben mit Uhrzeit und Erinnerungen erscheinen hier."
+    },
+    "loadFailed": "Aufgaben wurden nicht geladen",
+    "loadFailedDescription": "Prüfe die Verbindung und versuche es erneut.",
+    "tryAgain": "Erneut versuchen",
+    "detail": {
+      "back": "Zurück zu den Aufgaben",
+      "pager": "{index} von {total}",
+      "prev": "Vorherige Aufgabe",
+      "next": "Nächste Aufgabe",
+      "more": "Aufgabenaktionen",
+      "markDone": "Als erledigt markieren",
+      "rename": "Umbenennen",
+      "renameLabel": "Aufgabentitel",
+      "openSession": "Sitzung öffnen",
+      "reopen": "Wieder öffnen",
+      "archive": "Archivieren",
+      "remindMe": "Erinnere mich",
+      "remind": {
+        "hour": "In 1 Stunde",
+        "later": "Später heute",
+        "tomorrow": "Morgen"
+      },
+      "remindPrompt": "Erinnere mich an: {title}",
+      "updated": "Aktualisiert {time}",
+      "openInChat": "Im Chat öffnen",
+      "outputs": "Dateien dieser Aufgabe",
+      "reply": "Auf Aufgabe antworten",
+      "starting": "Die Aufgabe startet…",
+      "send": "Senden",
+      "select": "Wähle eine Aufgabe, um ihre Arbeit zu sehen.",
+      "notFound": "Diese Aufgabe ist nicht hier",
+      "notFoundDescription": "Sie wurde archiviert oder gehört jemand anderem.",
+      "loadFailed": "Diese Aufgabe wurde nicht geladen"
+    },
+    "toast": {
+      "done": "Als erledigt markiert",
+      "undo": "Rückgängig",
+      "retry": "Erneut versuchen",
+      "doneFailed": "Die Aufgabe wurde nicht als erledigt markiert",
+      "archived": "Aufgabe archiviert",
+      "archiveFailed": "Die Aufgabe wurde nicht archiviert",
+      "addFailed": "Die Aufgabe wurde nicht hinzugefügt",
+      "limit": "Zu viele Aufgaben gestartet. Versuche es um {time} erneut.",
+      "renameFailed": "Die Aufgabe wurde nicht umbenannt",
+      "reopenFailed": "Die Aufgabe wurde nicht wieder geöffnet",
+      "replyFailed": "Die Antwort wurde nicht gesendet",
+      "reminderSet": "Erinnerung für {time} gesetzt",
+      "reminderFailed": "Die Erinnerung wurde nicht gesetzt"
     }
   },
   "gitHosting": {
@@ -29973,20 +30067,13 @@
       "you": "Du: {text}",
       "unread": "Ungelesen",
       "working": "Arbeitet",
-      "needsYou": "Braucht dich",
-      "resolvedToday": "Heute erledigt",
-      "sessions": "Aufgaben",
       "workingFor": "Arbeitet · {duration}",
       "minutes": "{minutes} Min.",
       "hours": "{hours} Std. {minutes} Min.",
       "done": "Fertig",
       "failed": "Fehlgeschlagen",
       "progress": "{done} von {total}",
-      "showAll": "Alle {count} anzeigen",
-      "showLess": "Weniger anzeigen",
-      "untitledTask": "Unbenannte Aufgabe",
-      "loadFailed": "Laden fehlgeschlagen",
-      "partial": "Einige Einträge wurden nicht geladen"
+      "untitledTask": "Unbenannte Aufgabe"
     },
     "home": {
       "title": "Alle Bots",
@@ -30000,7 +30087,9 @@
       "emptyPersonalDescription": "Erstelle einen Bot, den nur du nutzen kannst.",
       "emptyTeamTitle": "Noch keine Team-Bots",
       "emptyTeamDescription": "Bots, die mit dem Workspace geteilt sind, erscheinen hier.",
-      "activityLoadFailed": "„Braucht dich“ und Aufgaben konnten nicht geladen werden"
+      "activityLoadFailed": "Die Bot-Aktivität wurde nicht geladen",
+      "tasksNeedYou": "{count, plural, one {# Aufgabe braucht dich} other {# Aufgaben brauchen dich}}",
+      "openTasks": "Aufgaben öffnen"
     },
     "create": {
       "nameTaken": "Ein anderer Bot oder Agent hat diesen Namen schon. Wähle einen anderen.",
@@ -30008,20 +30097,6 @@
       "team": "Alle im Workspace"
     },
     "page": {
-      "needsYou": {
-        "label": "Braucht dich",
-        "loadFailed": "„Braucht dich“ wurde nicht geladen",
-        "empty": "Nichts braucht dich",
-        "kind": {
-          "question": "Frage",
-          "permission": "Berechtigung",
-          "approval": "Freigabe",
-          "access": "Zugriff",
-          "review": "Prüfung",
-          "change_request": "Änderungsanfrage",
-          "goal": "Ziel"
-        }
-      },
       "files": {
         "tab": "Ordner",
         "label": "Bot-Dateien",

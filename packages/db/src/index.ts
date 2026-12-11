@@ -125,6 +125,7 @@ export {
   agentProfiles,
   agentChats,
   agentChatRuns,
+  agentChatTasks,
   projectSpaceWatchers,
   projectSpaceEvents,
   projectGoals,

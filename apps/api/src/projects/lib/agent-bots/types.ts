@@ -34,7 +34,15 @@ export interface BotActor {
   visibleSessions?: (ids: readonly string[]) => Promise<ReadonlySet<string>>;
 }
 
-export type AgentBotErrorCode = 'bot_not_found' | 'bot_forbidden' | 'bot_invalid' | 'bot_exists' | 'bot_route_retired' | 'bot_prompt_unreadable';
+export type AgentBotErrorCode =
+  | 'bot_not_found'
+  | 'bot_forbidden'
+  | 'bot_invalid'
+  | 'bot_exists'
+  | 'bot_route_retired'
+  | 'bot_prompt_unreadable'
+  | 'bot_task_not_found'
+  | 'bot_task_exists';
 
 /** A refusal the routes answer as `{ error, code }` with `status`. */
 export class AgentBotError extends Error {
@@ -65,3 +73,4 @@ export class AgentBotPassthroughError extends Error {
 export const botNotFound = () => new AgentBotError(404, 'bot_not_found', 'Bot not found.');
 export const botForbidden = (message: string) => new AgentBotError(403, 'bot_forbidden', message);
 export const botInvalid = (message: string) => new AgentBotError(400, 'bot_invalid', message);
+export const botTaskNotFound = () => new AgentBotError(404, 'bot_task_not_found', 'Task not found.');

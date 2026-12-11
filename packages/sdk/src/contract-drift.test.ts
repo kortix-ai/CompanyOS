@@ -122,6 +122,14 @@ import type {
   BotUpdateInput,
   BotCapability,
   BotLastMessage,
+  BotTask,
+  BotTaskCounts,
+  BotTaskCreateInput,
+  BotTaskDetail,
+  BotTaskListResponse,
+  BotTaskStatus,
+  BotTaskUpdateInput,
+  BotTaskView,
 } from './core/rest/projects-client/bots';
 import type { NeedsYouItem, NeedsYouKind, NeedsYouResponse } from './core/rest/projects-client/needs-you';
 
@@ -263,6 +271,26 @@ export function contractDrift(): void {
   fits<NeedsYouResponse>(wire<C.NeedsYouResponse>());
   noPhantom<NoPhantom<NeedsYouResponse, C.NeedsYouResponse>>();
   noPhantom<NoPhantom<C.NeedsYouResponse, NeedsYouResponse>>();
+  // Bot tasks (flag `kortix_bot`): every record both ways, the inputs the way the SDK sends them.
+  fits<BotTaskStatus>(wire<C.BotTaskStatus>());
+  fits<C.BotTaskStatus>(wire<BotTaskStatus>());
+  fits<C.BotTaskView>(wire<BotTaskView>());
+  fits<BotTaskView>(wire<C.BotTaskView>());
+  fits<BotTask>(wire<C.BotTask>());
+  fits<C.BotTask>(wire<BotTask>());
+  noPhantom<NoPhantom<BotTask, C.BotTask>>();
+  noPhantom<NoPhantom<C.BotTask, BotTask>>();
+  fits<BotTaskDetail>(wire<C.BotTaskDetail>());
+  noPhantom<NoPhantom<BotTaskDetail, C.BotTaskDetail>>();
+  noPhantom<NoPhantom<C.BotTaskDetail, BotTaskDetail>>();
+  fits<BotTaskCounts>(wire<C.BotTaskCounts>());
+  noPhantom<NoPhantom<C.BotTaskCounts, BotTaskCounts>>();
+  fits<BotTaskListResponse>(wire<C.BotTaskListResponse>());
+  noPhantom<NoPhantom<BotTaskListResponse, C.BotTaskListResponse>>();
+  fits<C.BotTaskCreateInput>(wire<BotTaskCreateInput>());
+  noPhantom<NoPhantom<BotTaskCreateInput, C.BotTaskCreateInput>>();
+  fits<C.BotTaskUpdateInput>(wire<BotTaskUpdateInput>());
+  noPhantom<NoPhantom<BotTaskUpdateInput, C.BotTaskUpdateInput>>();
   // iMessage (flag `kortix_bot`, with a configured provider).
   fits<BotImessagePairing>(wire<C.BotImessagePairing>());
   noPhantom<NoPhantom<BotImessagePairing, C.BotImessagePairing>>();

@@ -444,3 +444,154 @@ export const BOT_ROUTES = {
   /** v1: the working sessions of all the caller's Bot chats (`BotRunListResponse`), newest first. */
   allRuns: '/bot-runs',
 } as const;
+
+/**
+ * Bot tasks (v1, flag `kortix_bot`): one unit of Bot work a person sees,
+ * opens, replies to and closes. Every task belongs to one person's chat with
+ * one Bot and is private to that person, also on a Team Bot.
+ *
+ * - Three paths create one: the quick-add field (`origin: person`), a
+ *   background child the Bot starts from its chat (`origin: bot`), and an
+ *   accepted suggestion (`origin: suggestion`, later).
+ * - `state` is what is stored (`started`, `done`, `archived`; `suggested`
+ *   later). `status` is derived on every read, first match wins:
+ *   `archived`, `done`, `suggested`, `needs_you` (an open ask on the task
+ *   session), `working` (its run is running), `scheduled` (an active reminder
+ *   on the task session; `next_at`), `failed`, `ready_for_review`.
+ * - Only the person closes a task (`done`, `archived`). A reply to a done task
+ *   re-opens it.
+ * - A task's child session (`session_id`) is also its reply thread.
+ *
+ * Errors: `404 bot_task_not_found` (no such task, or another person's),
+ * `409 bot_task_limit` (the chat started too many sessions; `retry_at`),
+ * `409 bot_task_exists` (`task_id` names a task of another chat),
+ * `400 bot_invalid`, `404 bot_not_found`, `403 bot_forbidden`.
+ */
+export const BOT_TASK_LIMITS = {
+  title_chars: 200,
+  brief_chars: 8_000,
+  /** Longest `BotTask.summary`: the first sentence of the report. */
+  summary_chars: 160,
+  list_max: 200,
+  /** The `done` view lists tasks closed in the last this-many days. */
+  done_days: 30,
+} as const;
+
+/** The status a person sees, derived on read. */
+export const BotTaskStatusSchema = z.enum(['suggested', 'needs_you', 'working', 'scheduled', 'failed', 'ready_for_review', 'done', 'archived']);
+export type BotTaskStatus = z.infer<typeof BotTaskStatusSchema>;
+
+/** The stored state: only the person's decisions. */
+export const BotTaskStateSchema = z.enum(['suggested', 'started', 'done', 'archived']);
+export type BotTaskState = z.infer<typeof BotTaskStateSchema>;
+
+export const BotTaskOriginSchema = z.enum(['person', 'bot', 'suggestion']);
+export type BotTaskOrigin = z.infer<typeof BotTaskOriginSchema>;
+
+/** `GET /bot-tasks?view=`: `open` (not done or archived), `scheduled` (with the chat reminders), `done` (last 30 days). */
+export const BotTaskViewSchema = z.enum(['open', 'scheduled', 'done']);
+export type BotTaskView = z.infer<typeof BotTaskViewSchema>;
+
+/** A file the task's report names. */
+export const BotTaskOutputSchema = z.object({ path: z.string(), kind: z.string() });
+export type BotTaskOutput = z.infer<typeof BotTaskOutputSchema>;
+
+/** An active reminder on a task session (or, as a `kind: reminder` row, on a chat session). */
+export const BotTaskReminderSchema = z.object({
+  reminder_id: z.string(),
+  session_id: z.string(),
+  /** The next fire; null for a reminder that waits on no clock. */
+  next_at: z.string().nullable(),
+  recurring: z.boolean(),
+});
+export type BotTaskReminder = z.infer<typeof BotTaskReminderSchema>;
+
+export const BotTaskSchema = z.object({
+  /**
+   * `task`: a row of the task table. `reminder` (`view=scheduled` only): an active reminder the
+   * Bot chat session holds itself; `task_id` is the reminder id and it takes no PATCH.
+   */
+  kind: z.enum(['task', 'reminder']),
+  task_id: z.string(),
+  /** The Bot (agent slug). */
+  bot_id: z.string(),
+  title: z.string(),
+  brief: z.string(),
+  state: BotTaskStateSchema,
+  origin: BotTaskOriginSchema,
+  status: BotTaskStatusSchema,
+  /** The task's child session, also its reply thread; null until its session exists. */
+  session_id: z.string().nullable(),
+  run_id: z.string().nullable(),
+  /** The title of the step in progress (else the first pending one); null without a plan. */
+  current_step: z.string().nullable(),
+  steps: z.array(BotRunStepSchema),
+  /** The first sentence of the report, at most `BOT_TASK_LIMITS.summary_chars`; null without one. */
+  summary: z.string().nullable(),
+  /** The next fire of the earliest active reminder on the task session; null without one. */
+  next_at: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  started_at: z.string().nullable(),
+  done_at: z.string().nullable(),
+  archived_at: z.string().nullable(),
+});
+export type BotTask = z.infer<typeof BotTaskSchema>;
+
+/** `GET /bot-tasks/:taskId`: the task with its full report, outputs, active reminders and open asks. */
+export const BotTaskDetailSchema = BotTaskSchema.extend({
+  report: z.string().nullable(),
+  outputs: z.array(BotTaskOutputSchema),
+  reminders: z.array(BotTaskReminderSchema),
+  /** Ids of the open asks on the task session (`GET /sessions/:id/asks` reads them). */
+  open_ask_ids: z.array(z.string()),
+});
+export type BotTaskDetail = z.infer<typeof BotTaskDetailSchema>;
+
+/**
+ * The caller's open tasks by status, across every view and Bot filter of the request's `bot`.
+ * The sidebar Tasks count is `needs_you + ready`.
+ */
+export const BotTaskCountsSchema = z.object({
+  needs_you: z.number().int().nonnegative(),
+  ready: z.number().int().nonnegative(),
+  working: z.number().int().nonnegative(),
+  scheduled: z.number().int().nonnegative(),
+});
+export type BotTaskCounts = z.infer<typeof BotTaskCountsSchema>;
+
+export const BotTaskListResponseSchema = z.object({ tasks: z.array(BotTaskSchema), counts: BotTaskCountsSchema });
+export type BotTaskListResponse = z.infer<typeof BotTaskListResponseSchema>;
+
+export const BotTaskCreateInputSchema = z.object({
+  /** Generated by the client: a retried create with the same id returns the same task. */
+  task_id: z.string().uuid(),
+  title: z.string().trim().min(1).max(BOT_TASK_LIMITS.title_chars),
+  /** The person's full text when it is longer than the title. */
+  brief: z.string().max(BOT_TASK_LIMITS.brief_chars).optional(),
+  /** Not taken yet: a non-empty list is `400 bot_invalid`. */
+  attachment_ids: z.array(z.string()).max(0).optional(),
+});
+export type BotTaskCreateInput = z.infer<typeof BotTaskCreateInputSchema>;
+
+/** At least one of `title` and `state`; an empty body is `400 bot_invalid`. */
+export const BotTaskUpdateInputSchema = z.object({
+  title: z.string().trim().min(1).max(BOT_TASK_LIMITS.title_chars).optional(),
+  /** `done` / `archived` close it (and cancel its session's active reminders); `started` re-opens it without a new turn. */
+  state: z.enum(['started', 'done', 'archived']).optional(),
+});
+export type BotTaskUpdateInput = z.infer<typeof BotTaskUpdateInputSchema>;
+
+/**
+ * Routes (under `/v1/workspaces/:workspaceId`, flag `kortix_bot`):
+ * - `GET   /bot-tasks`               → BotTaskListResponse (`?bot=<slug>&view=open|scheduled|done&limit≤200`)
+ * - `GET   /bot-tasks/:taskId`       → BotTaskDetail (the owner)
+ * - `POST  /bots/:botId/tasks`       → BotTask (201; a person; idempotent on `task_id`)
+ * - `PATCH /bot-tasks/:taskId`       → BotTask (the owner)
+ */
+export const BOT_TASK_ROUTES = {
+  list: '/bot-tasks',
+  get: '/bot-tasks/:taskId',
+  create: '/bots/:botId/tasks',
+  update: '/bot-tasks/:taskId',
+} as const;

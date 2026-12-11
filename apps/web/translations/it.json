@@ -2079,8 +2079,12 @@
         "apps": "App",
         "subagents": "Subagenti",
         "people": "Persone"
-      }
-    }
+      },
+      "newSessionWith": "Nuova sessione con {agent}"
+    },
+    "tasks": "Attività",
+    "tasksCount": "Attività, {count} in attesa",
+    "botTemplates": "Modelli di bot"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -29213,7 +29217,6 @@
     "backToBots": "Torna ai bot",
     "tryAgain": "Riprova",
     "archivedGroup": "Archiviati",
-    "needsYouCount": "{count, plural, one {# elemento ha bisogno di te} other {# elementi hanno bisogno di te}}",
     "status": {
       "working": "Al lavoro",
       "waiting": "Ha bisogno di te",
@@ -29264,7 +29267,6 @@
       "openFailed": "Impossibile aprire la chat",
       "openFailedDescription": "Il bot conserva il suo lavoro e la sua memoria.",
       "startFailed": "Impossibile avviare il bot",
-      "viewWork": "Vedi attività",
       "newMessages": "Nuovi messaggi",
       "earlier": "Mostra messaggi precedenti",
       "today": "Oggi {time}",
@@ -29303,7 +29305,16 @@
       "dismissFailed": "Impossibile ignorare la domanda. Riprova.",
       "waitsElsewhere": "{count, plural, one {# richiesta attende fuori da questa chat} other {# richieste attendono fuori da questa chat}}",
       "openAsk": "Apri",
-      "votedWaiting": "{count, plural, one {Hai votato # domanda · in attesa degli altri} other {Hai votato # domande · in attesa degli altri}}"
+      "votedWaiting": "{count, plural, one {Hai votato # domanda · in attesa degli altri} other {Hai votato # domande · in attesa degli altri}}",
+      "reminder": "Promemoria · {time}",
+      "reminderRecurring": "Promemoria ricorrente · {time}",
+      "remindMe": "Ricordamelo",
+      "remindIn1Hour": "Tra 1 ora",
+      "remindLaterToday": "Più tardi oggi",
+      "remindTomorrow": "Domani",
+      "remindPrompt": "Ricordami: {text}",
+      "reminderSet": "Promemoria impostato per le {time}",
+      "reminderFailed": "Impossibile impostare il promemoria"
     },
     "panel": {
       "label": "Dettagli di {name}",
@@ -29318,7 +29329,6 @@
       "terminal": "Terminale"
     },
     "tabs": {
-      "needsYou": "Per te",
       "work": "Attività",
       "settings": "Impostazioni",
       "media": "Media",
@@ -29447,9 +29457,6 @@
       "imessageDisconnectDescription": "{name} smette di rispondere ai messaggi da questo numero."
     },
     "startFromTemplate": "Oppure parti da un modello",
-    "rail": {
-      "needsYou": "{count, plural, one {Bot, # ha bisogno di te} other {Bot, # hanno bisogno di te}}"
-    },
     "sidebar": {
       "search": "Cerca bot",
       "noMatch": "Nessun bot corrisponde",
@@ -29475,31 +29482,8 @@
     },
     "header": {
       "settings": "Impostazioni",
-      "needsYou": "Ti aspetta",
       "archived": "Archiviato",
       "textFromPhone": "Scrivi dal telefono"
-    },
-    "work": {
-      "emptyTitle": "Ancora nessuna attività",
-      "emptyDescription": "Le attività compaiono qui quando {name} ne avvia una.",
-      "loadFailed": "Impossibile caricare le attività",
-      "untitled": "Attività senza titolo",
-      "group": {
-        "running": "In corso",
-        "needs": "Richiede te",
-        "done": "Fatto"
-      },
-      "status": {
-        "running": "In corso",
-        "done": "Fatto",
-        "failed": "Non riuscita"
-      },
-      "trigger": {
-        "chat": "Chat",
-        "channel": "Canale",
-        "child": "Sottoattività",
-        "schedule": "Pianificazione"
-      }
     },
     "apps": {
       "search": "Cerca app",
@@ -29590,7 +29574,117 @@
         "now": "In corso",
         "todo": "Da fare",
         "stopped": "Fermato qui"
-      }
+      },
+      "open": "Apri l’attività {title}, {status}",
+      "planning": "Pianifico i passaggi…",
+      "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}"
+    }
+  },
+  "botTasks": {
+    "title": "Attività",
+    "planning": "Pianificazione dei passaggi…",
+    "tabsLabel": "Viste delle attività",
+    "tabs": {
+      "all": "Tutte",
+      "scheduled": "Programmate"
+    },
+    "groups": {
+      "needs_you": "Ha bisogno di te",
+      "failed": "Non riuscite",
+      "ready": "Pronta per la revisione",
+      "working": "In corso",
+      "scheduled": "Programmate",
+      "done": "Fatte"
+    },
+    "status": {
+      "suggested": "Suggerita",
+      "needs_you": "Ha bisogno di te",
+      "working": "In corso",
+      "scheduled": "Programmata",
+      "failed": "Non riuscita",
+      "ready_for_review": "Pronta per la revisione",
+      "done": "Fatta",
+      "archived": "Archiviata"
+    },
+    "when": {
+      "today": "{time}",
+      "tomorrow": "Domani {time}",
+      "weekday": "{day} {time}"
+    },
+    "row": {
+      "markDone": "Segna «{title}» come fatta",
+      "more": "Altre azioni per «{title}»",
+      "open": "Apri",
+      "waiting": "In attesa della tua risposta"
+    },
+    "add": {
+      "label": "Aggiungi un’attività",
+      "placeholder": "Aggiungi un’attività e {bot} inizia subito",
+      "yourBot": "il tuo Bot",
+      "botPicker": "Scegli il Bot",
+      "botPicked": "Bot: {bot}. Scegline un altro",
+      "botSearch": "Cerca Bot"
+    },
+    "filter": {
+      "label": "Mostra le attività di un Bot",
+      "all": "Tutti i Bot"
+    },
+    "empty": {
+      "title": "Ancora nessuna attività",
+      "description": "Qui compaiono le attività che i tuoi Bot prendono in carico.",
+      "action": "Aggiungi un’attività"
+    },
+    "emptyScheduled": {
+      "title": "Niente in programma",
+      "description": "Qui compaiono le attività con un orario e i promemoria."
+    },
+    "loadFailed": "Le attività non sono state caricate",
+    "loadFailedDescription": "Controlla la connessione e riprova.",
+    "tryAgain": "Riprova",
+    "detail": {
+      "back": "Torna alle attività",
+      "pager": "{index} di {total}",
+      "prev": "Attività precedente",
+      "next": "Attività successiva",
+      "more": "Azioni dell’attività",
+      "markDone": "Segna come fatta",
+      "rename": "Rinomina",
+      "renameLabel": "Titolo dell’attività",
+      "openSession": "Apri la sessione",
+      "reopen": "Riapri",
+      "archive": "Archivia",
+      "remindMe": "Ricordamelo",
+      "remind": {
+        "hour": "Tra 1 ora",
+        "later": "Più tardi oggi",
+        "tomorrow": "Domani"
+      },
+      "remindPrompt": "Ricordami: {title}",
+      "updated": "Aggiornata {time}",
+      "openInChat": "Apri nella chat",
+      "outputs": "File di questa attività",
+      "reply": "Rispondi all’attività",
+      "starting": "L’attività sta iniziando…",
+      "send": "Invia",
+      "select": "Seleziona un’attività per vederne il lavoro.",
+      "notFound": "Questa attività non è qui",
+      "notFoundDescription": "È stata archiviata o appartiene a un’altra persona.",
+      "loadFailed": "Questa attività non è stata caricata"
+    },
+    "toast": {
+      "done": "Segnata come fatta",
+      "undo": "Annulla",
+      "retry": "Riprova",
+      "doneFailed": "L’attività non è stata segnata come fatta",
+      "archived": "Attività archiviata",
+      "archiveFailed": "L’attività non è stata archiviata",
+      "addFailed": "L’attività non è stata aggiunta",
+      "limit": "Troppe attività avviate. Riprova alle {time}.",
+      "renameFailed": "L’attività non è stata rinominata",
+      "reopenFailed": "L’attività non è stata riaperta",
+      "replyFailed": "La risposta non è stata inviata",
+      "reminderSet": "Promemoria per {time}",
+      "reminderFailed": "Il promemoria non è stato creato"
     }
   },
   "gitHosting": {
@@ -29973,20 +30067,13 @@
       "you": "Tu: {text}",
       "unread": "Non letto",
       "working": "Al lavoro",
-      "needsYou": "Ha bisogno di te",
-      "resolvedToday": "Risolti oggi",
-      "sessions": "Attività",
       "workingFor": "Al lavoro · {duration}",
       "minutes": "{minutes} min",
       "hours": "{hours} h {minutes} min",
       "done": "Fatto",
       "failed": "Non riuscito",
       "progress": "{done} di {total}",
-      "showAll": "Mostra tutti ({count})",
-      "showLess": "Mostra meno",
-      "untitledTask": "Attività senza titolo",
-      "loadFailed": "Impossibile caricare",
-      "partial": "Alcuni elementi non sono stati caricati"
+      "untitledTask": "Attività senza titolo"
     },
     "home": {
       "title": "Tutti i bot",
@@ -30000,7 +30087,9 @@
       "emptyPersonalDescription": "Crea un bot che puoi usare solo tu.",
       "emptyTeamTitle": "Ancora nessun bot del team",
       "emptyTeamDescription": "Qui compaiono i bot condivisi con il workspace.",
-      "activityLoadFailed": "Impossibile caricare Ha bisogno di te e Attività"
+      "activityLoadFailed": "Impossibile caricare l'attività dei Bot",
+      "tasksNeedYou": "{count, plural, one {# attività ha bisogno di te} other {# attività hanno bisogno di te}}",
+      "openTasks": "Apri Attività"
     },
     "create": {
       "nameTaken": "Un altro bot o agente ha già questo nome. Scegline un altro.",
@@ -30008,20 +30097,6 @@
       "team": "Tutti nel workspace"
     },
     "page": {
-      "needsYou": {
-        "label": "Ti aspetta",
-        "loadFailed": "«Ti aspetta» non è stato caricato",
-        "empty": "Niente ti aspetta",
-        "kind": {
-          "question": "Domanda",
-          "permission": "Permesso",
-          "approval": "Approvazione",
-          "access": "Accesso",
-          "review": "Revisione",
-          "change_request": "Richiesta di modifica",
-          "goal": "Obiettivo"
-        }
-      },
       "files": {
         "tab": "Cartella",
         "label": "File del bot",

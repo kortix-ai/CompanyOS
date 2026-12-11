@@ -8,6 +8,8 @@
  * credential carries its session (`sessionId`): only that kind writes a task
  * plan, and never configures a Bot.
  *
+ * Bot tasks (`/bot-tasks`, `/bots/:botId/tasks`): projects/lib/agent-bots/tasks.ts.
+ *
  * Wire contract: @kortix/api-contract bots.ts. Errors: `404 bot_not_found`,
  * `403 bot_forbidden`, `400 bot_invalid`, `409 bot_exists`, body
  * `{ error, code }`. A store refusal (a read-only config, a conflict, a failed
@@ -17,6 +19,7 @@
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import {
+  BOT_TASK_LIMITS,
   BotChatSchema,
   BotCreateInputSchema,
   BotListResponseSchema,
@@ -24,20 +27,28 @@ import {
   BotRunPlanBodySchema,
   BotRunSchema,
   BotSchema,
+  BotTaskCreateInputSchema,
+  BotTaskDetailSchema,
+  BotTaskListResponseSchema,
+  BotTaskSchema,
+  BotTaskUpdateInputSchema,
+  BotTaskViewSchema,
   BotUpdateInputSchema,
 } from '@kortix/api-contract';
+import { canonicalAgentName } from '@kortix/shared';
 import type { Context } from 'hono';
 import { requireFeatureFlag } from '../../feature-flags/gate';
 import { mayWriteConfigPath } from '../../iam/path-access';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
-import { auth, errors, json, lenientBody } from '../../openapi';
+import { auth, errors, json, lenientBody, queryText } from '../../openapi';
 import { workspaceIdParam } from '../../shared/route-params';
 import type { AppEnv } from '../../types';
 import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import type { ProjectRow } from '../lib/serializers';
 import * as bots from '../lib/agent-bots/service';
+import * as botTasks from '../lib/agent-bots/tasks';
 import { visibleAskSessionIds } from '../lib/ask-visibility';
 import { needsYouCallerOf } from '../lib/http-needs-you-caller';
 import { needsYouByBot } from '../lib/needs-you/service';
@@ -347,8 +358,126 @@ function registerBotWriteRoutes(): void {
   );
 }
 
+const taskParams = projectParams.extend({ taskId: z.string() });
+/** The Bot slug a `?bot=` filter names; a longer value is no slug. */
+const BOT_SLUG_MAX = 64;
+
+/**
+ * Bot tasks (`BOT_TASK_ROUTES`): the caller's tasks, derived status on every read. Errors:
+ * `404 bot_task_not_found` (no such task, or another person's), `409 bot_task_limit` (`retry_at`),
+ * `409 bot_task_exists`, `400 bot_invalid`, `404 bot_not_found`, `403 bot_forbidden`.
+ */
+function registerBotTaskRoutes(): void {
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/bot-tasks',
+      operationId: 'bots.tasks.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "List the caller's Bot tasks",
+      description:
+        "The caller's tasks with every Bot they may use, newest update first, at most 200, each with its derived `status`. `view=open` (default): " +
+        'every task not done or archived. `view=scheduled`: the open tasks with an active reminder, and the active reminders the Bot chat sessions ' +
+        'hold themselves (`kind: reminder`). `view=done`: tasks marked done in the last 30 days. `counts` covers the open tasks. A Bot chat ' +
+        'session reads its own chat only. Flag `kortix_bot`.',
+      ...auth,
+      request: {
+        params: projectParams,
+        query: z.object({
+          bot: queryText('Only the tasks of this Bot (an agent slug).'),
+          view: queryText('open (default), scheduled or done.'),
+          limit: queryText(`At most this many tasks, 1-${BOT_TASK_LIMITS.list_max}. Default ${BOT_TASK_LIMITS.list_max}.`),
+        }),
+      },
+      responses: { 200: json(BotTaskListResponseSchema, 'The tasks'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const view = BotTaskViewSchema.safeParse(c.req.query('view') || 'open');
+      const rawLimit = c.req.query('limit');
+      const limit = rawLimit === undefined || rawLimit === '' ? BOT_TASK_LIMITS.list_max : Number(rawLimit);
+      const rawBot = c.req.query('bot')?.trim() || null;
+      if (!view.success) return c.json({ error: 'view is open, scheduled or done.', code: 'bot_invalid' }, 400);
+      if (!Number.isInteger(limit) || limit < 1 || limit > BOT_TASK_LIMITS.list_max) {
+        return c.json({ error: `limit is a whole number from 1 to ${BOT_TASK_LIMITS.list_max}.`, code: 'bot_invalid' }, 400);
+      }
+      if (rawBot && rawBot.length > BOT_SLUG_MAX) return c.json({ error: 'bot is not an agent slug.', code: 'bot_invalid' }, 400);
+      const bot = rawBot ? canonicalAgentName(rawBot) : null;
+      return c.json(await botTasks.listBotTasks(scope.project, scope.actor, { bot, view: view.data, limit }), 200);
+    }),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/bot-tasks/{taskId}',
+      operationId: 'bots.tasks.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: 'Read one of the caller\'s Bot tasks',
+      description:
+        "The task with its full report, outputs, its session's active reminders and the ids of its open asks. Opening a task never starts its " +
+        "session's box. `404 bot_task_not_found` for another person's task. Flag `kortix_bot`.",
+      ...auth,
+      request: { params: taskParams },
+      responses: { 200: json(BotTaskDetailSchema, 'The task'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => c.json(await botTasks.getBotTask(scope.project, scope.actor, param(c, 'taskId')), 200)),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/bots/{botId}/tasks',
+      operationId: 'bots.tasks.create',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
+      tags: ['bots'],
+      summary: 'Add a task for a Bot',
+      description:
+        "Needs `use`; a person only. The task starts at once in its own session, a background child of the caller's chat with the Bot " +
+        '(created when needed). `task_id` is generated by the client: repeating it returns the same task. `409 bot_task_limit` with `retry_at` ' +
+        'when the chat started too many sessions; `409 bot_task_exists` when the id names a task of another chat. Flag `kortix_bot`.',
+      ...auth,
+      request: { params: botParams, body: { content: { 'application/json': { schema: lenientBody(BotTaskCreateInputSchema.shape) } } } },
+      responses: { 201: json(BotTaskSchema, 'The task'), ...BOT_ERRORS, ...errors(409, 503) },
+    }),
+    handler(async (c, scope) => {
+      const body = await parseBody(c, BotTaskCreateInputSchema);
+      if (body instanceof Response) return body;
+      return c.json(await botTasks.createAgentChatTask(scope.project, scope.actor, param(c, 'botId'), body), 201);
+    }),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'patch',
+      path: '/{workspaceId}/bot-tasks/{taskId}',
+      operationId: 'bots.tasks.update',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
+      tags: ['bots'],
+      summary: 'Rename, close or re-open a Bot task',
+      description:
+        'The task owner only (a person). `title` renames it. `state: done` (Mark as done) and `archived` close it and switch off the active ' +
+        "reminders of its session; `started` re-opens it without a new turn. `404 bot_task_not_found` for another person's task. Flag `kortix_bot`.",
+      ...auth,
+      request: { params: taskParams, body: { content: { 'application/json': { schema: lenientBody(BotTaskUpdateInputSchema.shape) } } } },
+      responses: { 200: json(BotTaskSchema, 'The task'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const body = await parseBody(c, BotTaskUpdateInputSchema);
+      if (body instanceof Response) return body;
+      return c.json(await botTasks.updateBotTask(scope.project, scope.actor, param(c, 'taskId'), body), 200);
+    }),
+  );
+}
+
 export function registerBotRoutes(): void {
   registerBotReadRoutes();
   registerBotWriteRoutes();
+  registerBotTaskRoutes();
   registerRetiredBotRoutes();
 }

@@ -1,9 +1,10 @@
 import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import type { KortixSendError } from '@kortix/sdk/react';
-import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, parseSessionAttachmentRef, removeSpans } from '@kortix/shared';
+import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles } from '@kortix/shared';
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
+import type { ShownStep } from './bot-task-steps';
 
 /**
  * The Bot chat as a conversation: what the person typed and what the Bot
@@ -19,6 +20,8 @@ import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '.
  *   failed  a reply that ended in an error before it said anything
  *   task    work the Bot handed to a background session (a `child` run):
  *           its goal, its status and how long it has run (`withTasks`)
+ *   reminder a reminder that fired into the chat: its text, never drawn as
+ *           something the person typed (`reminderMessage`)
  */
 export type ConversationItem =
   | {
@@ -42,7 +45,8 @@ export type ConversationItem =
       /** The person message the failed reply answers (its `reply_to`), when the log names it. */
       prompt?: string;
     }
-  | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport; subagents?: number };
+  | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport; subagents?: number }
+  | { kind: 'reminder'; key: string; at: string; text: string; recurring: boolean };
 
 /**
  * What a finished task reported back (the platform's subagent notice in the
@@ -127,6 +131,20 @@ export function personMessage(message: SessionLogMessage): { sender: BotSender |
 }
 
 /**
+ * A reminder that fired into the chat (the `[REMINDER …]` header the API
+ * writes, `parseReminderPrompt`): its text without the header, and whether it
+ * repeats. Null for any other message. A person's reminder fires as that
+ * person, so its sender line is read off first. Pure.
+ */
+export function reminderMessage(message: SessionLogMessage): { text: string; recurring: boolean } | null {
+  const raw = personRaw(message);
+  if (raw === null) return null;
+  const { body } = parseBotSender(stripKortixSystemTags(raw).trim());
+  const info = parseReminderPrompt(body.trim());
+  return info ? { text: info.prompt, recurring: info.recurring } : null;
+}
+
+/**
  * Whether a bubble carries its sender's name: a person message from someone
  * else, in a chat with more than one person. The viewer's own messages and
  * unstamped ones never do. Pure.
@@ -191,6 +209,14 @@ export function conversationItems(messages: readonly SessionLogMessage[]): Conve
   for (const message of messages) {
     if (message.role === 'assistant' && message.hidden_reason === 'failed_attempt' && unanswered) failedSince = message;
     if (message.role === 'user') {
+      const reminder = reminderMessage(message);
+      if (reminder) {
+        // The Bot answers it like a person's message: a failed reply to it still says so.
+        unanswered = true;
+        failedSince = null;
+        items.push({ kind: 'reminder', key: message.message_id, at: messageTime(message.created_at), text: reminder.text, recurring: reminder.recurring });
+        continue;
+      }
       const person = personMessage(message);
       if (person) {
         unanswered = true;
@@ -322,8 +348,8 @@ const dayOf = (iso: string) => new Date(messageTime(iso)).toDateString();
  * The items as runs of one side (`sideOf` for `viewerId`), with a centred
  * time line at the start, after a quiet run of `GROUP_GAP_MS` or more, and
  * where the day changes. A run of one side is one group until another side
- * speaks, another person speaks (a shared Bot chat), or a time line splits
- * it. Pure.
+ * speaks, another person speaks (a shared Bot chat), a reminder fires (a
+ * group of its own), or a time line splits it. Pure.
  */
 export function conversationRows(items: readonly ConversationItem[], viewerId?: string | null, shared = false): ConversationRow[] {
   const rows: ConversationRow[] = [];
@@ -335,7 +361,10 @@ export function conversationRows(items: readonly ConversationItem[], viewerId?: 
     }
     const side = sideOf(item, viewerId, shared);
     const last = rows[rows.length - 1];
-    if (last?.type === 'group' && last.side === side && senderId(last.items[last.items.length - 1]) === senderId(item)) last.items.push(item);
+    const lastItem = last?.type === 'group' ? last.items[last.items.length - 1] : undefined;
+    // A reminder is a row of its own: it never joins the Bot's bubbles above or below it.
+    const joins = last?.type === 'group' && last.side === side && item.kind !== 'reminder' && lastItem?.kind !== 'reminder';
+    if (joins && senderId(lastItem) === senderId(item)) last.items.push(item);
     else rows.push({ type: 'group', key: item.key, side, items: [item] });
     prev = item;
   }
@@ -397,8 +426,8 @@ export interface RetryPrompt {
  * What Retry on the failed reply `failedKey` sends, `'reattach'` when only a
  * file of the prompt cannot be sent again (the person attaches it again), or
  * null when Retry does not show. The prompt is the person message the reply names (`reply_to`);
- * a reply that names none answers the nearest person message above it, as
- * the session log groups a turn. Null when: a later failed reply or a later
+ * a reply that names none answers the nearest prompt above it (a person
+ * message or a reminder that fired), as the session log groups a turn. Null when: a later failed reply or a later
  * person message follows (only the last failure retries), the named prompt is
  * not in the chat, it is someone else's, or it never sent (`unsent`). Pure.
  */
@@ -409,7 +438,8 @@ export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: 
   if (items.slice(at + 1).some((item) => item.kind === 'person' || item.kind === 'failed')) return null;
   let prompt: ConversationItem | undefined;
   if (failed.prompt) prompt = items.slice(0, at).find((item) => item.kind === 'person' && item.key === failed.prompt);
-  else prompt = items.slice(0, at).findLast((item) => item.kind === 'person');
+  // The nearest prompt above: a failed answer to a reminder retries nothing the person sent.
+  else prompt = items.slice(0, at).findLast((item) => item.kind === 'person' || item.kind === 'reminder');
   if (!prompt || prompt.kind !== 'person' || sideOf(prompt, viewerId, shared) !== 'person' || prompt.unsent !== undefined) return null;
   return retryParts(prompt, target);
 }
@@ -608,15 +638,18 @@ export function taskTitle(brief: string): string {
   return sentence.replace(/\s+(?:as\s+)?requested by [^.!?]+([.!?]?)$/i, '$1').replace(/[.]$/, '') || line;
 }
 
-/** File kinds a person opens first: a page or a document before its screenshots. */
-const FILE_RANK: Readonly<Record<string, number>> = { html: 0, htm: 0, pdf: 1, md: 2, docx: 2, csv: 3, xlsx: 3, pptx: 3 };
+/** `/drives/…` file paths in a report, each once, a page or document first (`@kortix/shared`, shared with the API). */
+export { reportFiles };
 
-/** `/drives/…` file paths in a report, each once, a page or document first. Pure. */
-export function reportFiles(text: string): string[] {
-  const found = new Set<string>();
-  for (const match of text.matchAll(/\/drives\/[^\s`'"()<>\]\[,;]+\.[A-Za-z0-9]{1,5}\b/g)) found.add(match[0]);
-  const rank = (path: string) => FILE_RANK[path.split('.').pop()!.toLowerCase()] ?? 9;
-  return [...found].sort((a, b) => rank(a) - rank(b));
+/**
+ * A task's plan folded to the step it is on, as the chat's task card shows
+ * it under the task's header: the step in progress (or where it stopped),
+ * else the next step to do, else nothing (every step done; the header's
+ * status says so). The Tasks panel shows the whole plan. Pure.
+ */
+export function foldedSteps(steps: readonly ShownStep[]): ShownStep[] {
+  const current = steps.find((step) => step.state === 'now' || step.state === 'stopped') ?? steps.find((step) => step.state === 'todo');
+  return current ? [current] : [];
 }
 
 /** The box daemon's port: never an app the task built. */
@@ -715,3 +748,4 @@ export function sendFailureIsTransient(error: Pick<KortixSendError, 'kind' | 'me
   if (error.kind === 'billing' || error.kind === 'connector') return false;
   return failureIsTransient({ details: error.gateway, text: error.message });
 }
+

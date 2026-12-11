@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2062,
-  "aliases": 818,
+  "count": 2070,
+  "aliases": 822,
   "routes": [
     {
       "method": "GET",
@@ -3092,6 +3092,21 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/bot-tasks",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/bot-tasks/:taskId",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-tasks/:taskId"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/projects/:workspaceId/bot-tasks/:taskId",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-tasks/:taskId"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/bots",
       "aliasOf": "/v1/workspaces/:workspaceId/bots"
     },
@@ -3189,6 +3204,11 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/bots/:botId/runs",
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/runs"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/bots/:botId/tasks",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/tasks"
     },
     {
       "method": "POST",
@@ -6519,6 +6539,18 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bot-tasks"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bot-tasks/:taskId"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/workspaces/:workspaceId/bot-tasks/:taskId"
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/bots"
     },
     {
@@ -6596,6 +6628,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/bots/:botId/runs"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/tasks"
     },
     {
       "method": "POST",

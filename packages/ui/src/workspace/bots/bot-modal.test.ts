@@ -1,9 +1,8 @@
-import type { Bot, BotRun } from '@kortix/sdk';
+import type { Bot } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import { grantAllows, nextConnectorGrant } from './bot-apps';
 import { toggleCapability } from './bot-modal-capabilities';
-import { workRuns } from './bot-runs';
 import { botSettingsPanes, detailsChanges } from './bot-settings-modal';
 import { BOT_TEMPLATES, botTemplateOf } from './bot-templates';
 
@@ -55,14 +54,6 @@ describe('connector grant', () => {
   test('a list stays a list', () => {
     expect(nextConnectorGrant(['slack'], ['slack', 'gmail'], 'gmail', true)).toEqual(['gmail', 'slack']);
     expect(nextConnectorGrant(['gmail', 'slack'], ['slack', 'gmail'], 'slack', false)).toEqual(['gmail']);
-  });
-});
-
-describe('workRuns', () => {
-  const run = (id: string, trigger: string, created_at: string) => ({ session_id: id, trigger, created_at }) as unknown as BotRun;
-  test('drops chat turns and sorts newest first', () => {
-    const out = workRuns([run('a', 'manual', '2026-01-01T00:00:00Z'), run('b', 'chat', '2026-01-03T00:00:00Z'), run('c', 'cron', '2026-01-02T00:00:00Z')]);
-    expect(out.map((entry) => entry.session_id)).toEqual(['c', 'a']);
   });
 });
 

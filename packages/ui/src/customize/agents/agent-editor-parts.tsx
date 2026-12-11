@@ -7,7 +7,13 @@
  * them.
  */
 
-import { type AgentConfigBlock, type AgentGrantSetV2, listProjectResourceGrants, type ProjectConfigSummary } from '@kortix/sdk';
+import {
+  type AgentConfigBlock,
+  type AgentGrantSetV2,
+  isPrimaryAgent,
+  listProjectResourceGrants,
+  type ProjectConfigSummary,
+} from '@kortix/sdk';
 import { contract, qk, useProjectAccountId, useUnifiedTriggers } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -150,4 +156,23 @@ export function stripFrontmatter(content: string): string {
 /** Whether a Kortix permissions grant lets the agent open project Apps. */
 export function grantsAppRead(grant: AgentGrantSetV2 | null | undefined): boolean {
   return grant === 'all' || (Array.isArray(grant) && grant.includes('project.app.read'));
+}
+
+/** The block a reader sees when the agent-config read returned nothing. */
+export function agentBlockFromScope(agent: ProjectConfigSummary['agents'][number]): AgentConfigBlock {
+  const scope = agent.scope;
+  return {
+    enabled: agent.enabled,
+    space: agent.space ?? undefined,
+    sandbox: agent.sandbox ?? undefined,
+    connectors: scope?.connectors,
+    secrets: scope?.env,
+    apps: scope?.apps,
+    kortix_permissions: scope?.kortix_permissions ?? scope?.kortix_cli,
+    behavior: {
+      description: agent.description ?? undefined,
+      model: agent.model ?? undefined,
+      ...(isPrimaryAgent(agent) ? { primary: true } : {}),
+    },
+  };
 }

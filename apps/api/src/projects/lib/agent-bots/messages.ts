@@ -370,8 +370,7 @@ export interface TurnReplyInput {
 
 /**
  * Where "this turn" starts for the already-posted check: the turn's ledger
- * row, else the newest person message of the session, else null (every agent
- * message of the session counts).
+ * row, else the newest person message of the session, else null (no check).
  */
 async function turnStartOf(chatId: string, sessionId: string, turnMessageId: string): Promise<Date | null> {
   const [turn] = await db
@@ -393,13 +392,15 @@ async function turnStartOf(chatId: string, sessionId: string, turnMessageId: str
 /**
  * The Slack rule, at the end of a chat session's turn: post the turn's last
  * visible text to the DM, unless it is empty or equals a message this session
- * already posted since the turn started. Only a chat's own session, only an
- * idle end with a turn id, only while `kortix_bot` is on. The text comes from
- * the end frame, else from the stored session log. One row per turn. Never
- * throws. Returns the stored message, or null when nothing was posted.
+ * already posted since the turn started. An aborted or failed turn that wrote
+ * text posts it too: the person saw it stream. Only a chat's own session, only
+ * an end with a turn id, only while `kortix_bot` is on. The text comes from
+ * the end frame, else (absent or blank) from the stored session log. When no
+ * turn start is known, the already-posted check is skipped. One row per turn.
+ * Never throws. Returns the stored message, or null when nothing was posted.
  */
 export async function autoPostTurnReply(input: TurnReplyInput): Promise<BotMessage | null> {
-  if (input.status !== 'idle' || !input.turnMessageId) return null;
+  if (!input.turnMessageId) return null;
   try {
     const chat = await agentChatOfSession(input.sessionId);
     if (!chat || !chat.flagOn || chat.trigger !== 'chat') return null;
@@ -408,22 +409,25 @@ export async function autoPostTurnReply(input: TurnReplyInput): Promise<BotMessa
     // The frame's text is relayed to markdown already; the stored log's is turned into markdown here, the same way.
     const fromLog = async () =>
       genuiToMarkdown(((await readLastTurnAnswer(input.sessionId, { limit: ANSWER_READ_LIMIT, maxChars: BOT_LIMITS.message_text_max, full: true }))?.text ?? '').trim());
-    const text = (input.finalText ?? (await fromLog())).trim().slice(0, BOT_LIMITS.message_text_max);
+    const text = (input.finalText?.trim() || (await fromLog()).trim()).slice(0, BOT_LIMITS.message_text_max);
     if (!text) return null;
+    // No known turn start: the check is skipped, so an answer the agent posted in an earlier turn never hides this one.
     const since = await turnStartOf(chat.chatId, input.sessionId, input.turnMessageId);
-    const posted = await db
-      .select({ text: agentChatMessages.text })
-      .from(agentChatMessages)
-      .where(
-        and(
-          eq(agentChatMessages.chatId, chat.chatId),
-          eq(agentChatMessages.sessionId, input.sessionId),
-          eq(agentChatMessages.author, 'agent'),
-          since ? gte(agentChatMessages.createdAt, since) : undefined,
-        ),
-      );
-    const wanted = comparableText(text);
-    if (posted.some((row) => comparableText(row.text) === wanted)) return null;
+    if (since) {
+      const posted = await db
+        .select({ text: agentChatMessages.text })
+        .from(agentChatMessages)
+        .where(
+          and(
+            eq(agentChatMessages.chatId, chat.chatId),
+            eq(agentChatMessages.sessionId, input.sessionId),
+            eq(agentChatMessages.author, 'agent'),
+            gte(agentChatMessages.createdAt, since),
+          ),
+        );
+      const wanted = comparableText(text);
+      if (posted.some((row) => comparableText(row.text) === wanted)) return null;
+    }
     const stored = await insertChatMessage({
       messageId,
       chatId: chat.chatId,

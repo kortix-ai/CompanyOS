@@ -71,7 +71,7 @@ describe('agentChatNote', () => {
 
   test('a DM: the last message of a turn is posted; earlier posts and the history go through kortix chat', () => {
     const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true });
-    expect(note).toContain('direct message (DM)');
+    expect(note).toContain('in a direct chat');
     expect(note).toContain('The last message of each of your turns is posted for you');
     expect(note).toContain('`kortix board post "<text>"`, with `--file <path>` for each file');
     expect(note).toContain('A task session you start can post here the same way.');

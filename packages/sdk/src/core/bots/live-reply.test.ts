@@ -159,6 +159,28 @@ describe('botLiveReply', () => {
     expect(botLiveReply([], thread, idle)?.messageId).toBe('m_ok');
   });
 
+  test('a turn that ended with no stored post keeps its reply as `earlier` once the next prompt starts, until an agent post of the chat session written after it lands', () => {
+    const thread = [
+      ...turn('Here is the draft.'),
+      message('m_user2', 'user', [text('u2', 'Now send it')], { created_at: at(100), completed_at: at(100) }),
+      message('m_work', 'assistant', [bash('c3', 'running')], { created_at: at(102), completed_at: null, status: 'streaming' }),
+    ];
+    const ask = post('Now send it', { author: 'person', source: 'person', user_id: '00000000-0000-4000-8000-0000000000aa', created_at: at(100) });
+    expect(botLiveReply([ask], thread, busy)?.earlier).toEqual({ messageId: 'm_answer', text: 'Here is the draft.', streaming: false, at: at(25), activity: '', postedAs: null });
+    // The idle chat after an aborted next turn with no text still draws it.
+    expect(botLiveReply([ask], thread.slice(0, 4), idle)?.earlier?.messageId).toBe('m_answer');
+    // A post of another session, or from before the reply, does not carry it.
+    const other = post('Sent.', { session_id: TASK, created_at: at(110) });
+    const before = post('Earlier note', { source: 'cli', created_at: at(10) });
+    expect(botLiveReply([before, ask, other], thread, busy)?.earlier?.messageId).toBe('m_answer');
+    // An agent post of the chat session written after it does.
+    const next = post('On it', { source: 'cli', created_at: at(105) });
+    expect(botLiveReply([ask, next], thread, busy)?.earlier ?? null).toBeNull();
+    // The turn-end post of that turn does too.
+    const auto = post('Here is the draft.', { created_at: at(26) });
+    expect(botLiveReply([auto, ask], thread, busy)?.earlier ?? null).toBeNull();
+  });
+
   test('nothing to show: an idle turn with no text, or an empty thread, is null; an empty busy thread has no text and no activity', () => {
     const noText = [message('m_user', 'user', [text('u1', 'Hi')], { created_at: at(0) }), message('m_tool', 'assistant', [bash('c1')], { created_at: at(1) })];
     expect(botLiveReply([], noText, idle)).toBeNull();

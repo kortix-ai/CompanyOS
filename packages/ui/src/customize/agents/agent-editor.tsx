@@ -78,10 +78,11 @@ import { useLocale, useTranslations } from '../../i18n';
 import { agentDisplayName } from '../../internal/components/agent-mark';
 import { SETTINGS_SIDEBAR_WIDTH_PX } from '../../internal/components/nav-rail';
 import { useSaveShortcut } from '../../internal/hooks/use-save-shortcut';
+import { useSpacesEnabled } from '../../internal/lib/space-scope';
 import { agentConfigQueryKey, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
 import { agentHref, capabilityTabHref } from '../../internal/lib/capability-tab-routes';
 import { cn } from '../../internal/lib/utils';
-import { Alert, AlertDescription, AlertMedia, AlertTitle } from '../../primitives/alert';
+import { Alert, AlertActions, AlertDescription, AlertMedia, AlertTitle } from '../../primitives/alert';
 import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
@@ -247,6 +248,53 @@ export function botUpdateFromDraft(
   return input;
 }
 
+/**
+ * The block the editor starts from when the agent-config read failed: the
+ * summary's block, with the fields the Bot read carries. The prompt only when
+ * the Bot read it: else the block has none, and a Bot whose prompt file is
+ * unreadable keeps Instructions locked (`instructions_unavailable`). Pure.
+ */
+export function blockWithBotFallback(
+  block: AgentConfigBlock,
+  bot: Pick<Bot, 'name' | 'description' | 'instructions' | 'instructions_unavailable' | 'model' | 'color'>,
+): AgentConfigBlock {
+  const behavior = { ...(block.behavior ?? {}) };
+  if (bot.description) behavior.description = bot.description;
+  if (bot.model !== undefined) {
+    if (bot.model) behavior.model = bot.model;
+    else delete behavior.model;
+  }
+  if (bot.color) behavior.color = bot.color;
+  if (!bot.instructions_unavailable && bot.instructions) behavior.prompt = bot.instructions;
+  return { ...block, title: bot.name, behavior } as AgentConfigBlock;
+}
+
+/**
+ * The rows whose values come only from the agent-config read, not from the
+ * Bot read: they show the read's error while it failed. Pure.
+ */
+export function configBackedRow(row: AgentEditorRow, bot: Pick<Bot, 'model'> | null): boolean {
+  return row === 'kortix' || (row === 'model' && bot?.model === undefined);
+}
+
+/**
+ * Instructions are locked in `bot` mode when the Bot cannot read its prompt
+ * file, or when the agent-config read failed and the Bot read carries no
+ * prompt: an empty field would read as "no instructions". Pure.
+ */
+export function botInstructionsLocked(
+  bot: Pick<Bot, 'instructions' | 'instructions_unavailable'> | null,
+  configFailed: boolean,
+): boolean {
+  if (!bot) return false;
+  return bot.instructions_unavailable === true || (configFailed && !bot.instructions);
+}
+
+/** The agent-config read failed; `retry` reads it again. */
+export interface AgentConfigError {
+  retry: () => void;
+}
+
 /** A grant's value in a word: All, None, or how many it names. */
 function grantWord(value: Parameters<typeof grantCount>[0], t: (key: 'all' | 'none') => string): string {
   const count = grantCount(value);
@@ -267,6 +315,8 @@ export interface AgentEditorProps {
   mode: AgentEditorMode;
   /** The agent's Bot read: set for an agent shown in the sidebar. */
   bot: Bot | null;
+  /** The agent-config read failed: the editor starts from the Bot read (`blockWithBotFallback`). */
+  configError?: AgentConfigError | null;
   /** The host's Kortix Apps screen (page only; the dialog links out). */
   renderApps?: RenderAgentApps;
   /** Page: the header over the nav and the pane, given the draft. */
@@ -288,6 +338,7 @@ export function AgentEditor({
   initial,
   mode,
   bot,
+  configError = null,
   renderApps,
   header,
   location: dialogLocation,
@@ -306,12 +357,14 @@ export function AgentEditor({
   const params = useUiSearchParams();
   const shallow = useUiShallowNavigate();
   const router = useUiRouter();
-  const editor = useAgentDraft(initial);
+  // Read once: the caller keys the editor on the agent.
+  const editor = useAgentDraft(configError && bot ? blockWithBotFallback(initial, bot) : initial);
   const options = useAgentEditorOptions(projectId);
   const updateConfig = useUpdateAgentConfig(projectId, agent.name);
   const updateBot = useUpdateBot(projectId);
   const configure = useConfigureThread(projectId);
   const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
+  const spacesOn = useSpacesEnabled(projectId);
   const programAgentsOn = useFeatureFlag(projectId, 'program_agents').enabled;
   const capabilities = useAvailableCapabilities(projectId);
   const canManageMembers = useCanManageMembers(projectId);
@@ -361,7 +414,7 @@ export function AgentEditor({
   const prompt = writes
     ? (editor.oc.prompt ?? '')
     : (draft.behavior?.prompt ?? (fileQuery.data ? stripFrontmatter(fileQuery.data.content) : fileQuery.isError ? '' : null));
-  const instructionsLocked = mode === 'bot' && bot?.instructions_unavailable === true;
+  const instructionsLocked = mode === 'bot' && botInstructionsLocked(bot, configError !== null);
 
   // ── Grants and the Kortix rules draft (config only) ────────────────────
   const secretsGrant = useAgentGrant(draft.secrets, (v) => set('secrets', v));
@@ -400,12 +453,12 @@ export function AgentEditor({
     setSaving(true);
     try {
       if (editor.isDirty && mode === 'config') {
-        const response = await updateConfig.mutateAsync(editor.draft);
-        editor.commit(response.block ?? editor.draft);
+        // The field keeps what is typed, a trailing space too; kortix.yaml gets the trimmed name.
+        const block = title === undefined ? editor.draft : ({ ...editor.draft, title: title.trim() } as typeof editor.draft);
+        const response = await updateConfig.mutateAsync(block);
+        editor.commit(response.block ?? block);
       } else if (editor.isDirty && mode === 'bot' && bot) {
-        const input = botUpdateFromDraft(editor.baseline, editor.draft, {
-          instructionsUnavailable: bot.instructions_unavailable === true,
-        });
+        const input = botUpdateFromDraft(editor.baseline, editor.draft, { instructionsUnavailable: instructionsLocked });
         if (Object.keys(input).length > 0) await updateBot.mutateAsync({ botId: bot.bot_id, input });
         editor.commit(editor.draft);
         // The Bot write changed kortix.yaml: a later page Save must not write the old block back.
@@ -420,7 +473,7 @@ export function AgentEditor({
     } finally {
       setSaving(false);
     }
-  }, [dirty, pending, editor, mode, updateConfig, bot, updateBot, queryClient, projectId, agent.name, rulesDraft, t, name]);
+  }, [dirty, pending, editor, mode, updateConfig, bot, instructionsLocked, updateBot, queryClient, projectId, agent.name, rulesDraft, t, name]);
   const saveNow = useCallback(() => void onSave(), [onSave]);
   const discard = useCallback(() => {
     editor.discard();
@@ -542,7 +595,7 @@ export function AgentEditor({
                 <AgentIdentity projectId={projectId} bot={bot} readOnly={!bot.access.configure} compact />
               ) : null
             }
-            showSpace={false}
+            showSpace={spacesOn}
             sourcePath={sourcePath}
             go={go}
           />
@@ -753,6 +806,17 @@ export function AgentEditor({
         <AlertDescription>{tTabs.rich('readOnlyBody', { code: (chunks) => <span className="font-mono">{chunks}</span> })}</AlertDescription>
       </Alert>
     ) : null;
+  const configBanner =
+    configError && configBackedRow(location.row, bot) ? (
+      <Alert variant="destructive" className="mx-auto mb-8 max-w-3xl">
+        <AlertTitle>{t('dialog.loadError', { name })}</AlertTitle>
+        <AlertActions>
+          <Button variant="outline" onClick={configError.retry}>
+            {t('dialog.retry')}
+          </Button>
+        </AlertActions>
+      </Alert>
+    ) : null;
   const body = fullHeight ? (
     <Embedded agentName={agent.name}>
       <TriggersPage projectId={projectId} surface={{ kind: 'agent', agentName: agent.name }} defaultAgent={config.default_agent} />
@@ -762,6 +826,7 @@ export function AgentEditor({
       {/* Bottom room for the floating Save bar, so it never covers the last row. */}
       <div className={cn('w-full px-4 pb-28 md:px-8', host === 'page' ? 'pt-8 lg:pt-12' : 'pt-2')}>
         {readBanner}
+        {configBanner}
         {pane()}
       </div>
     </div>

@@ -4452,7 +4452,7 @@
     "operation_id": "bots.messages.list",
     "action": "project.read",
     "exposure": "agent",
-    "summary": "Read the caller's DM with a Bot",
+    "summary": "Read your chat with an agent",
     "tags": [
       "workspaces"
     ]
@@ -6654,7 +6654,7 @@
     "operation_id": "sessions.chatMessages.list",
     "action": "project.read",
     "exposure": "agent",
-    "summary": "Read a Bot chat's DM from one of its sessions",
+    "summary": "Read an agent's chat from one of its sessions",
     "tags": [
       "workspaces"
     ]
@@ -12772,7 +12772,7 @@
     "operation_id": "sessions.chatMessages.create",
     "action": "project.read",
     "exposure": "agent",
-    "summary": "Post to a Bot chat's DM",
+    "summary": "Post to an agent's chat",
     "tags": [
       "workspaces"
     ]

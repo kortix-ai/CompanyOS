@@ -18,7 +18,10 @@
  * - The turn-end post (`autoPostTurnReply`, the Slack rule): one auto row
  *   with the final text when the agent posted nothing; none when it posted the
  *   same text this turn; one when it posted other text; none for a task
- *   session; one per turn when the end is sent again.
+ *   session; one per turn when the end is sent again; one for an aborted or
+ *   failed turn that wrote text.
+ * - A person prompting through an OAuth token joins the DM; the chat
+ *   session's own token does not.
  * - `seq` is strictly increasing with no gap, also under concurrent posts.
  * - The sidebar row reads the DM: the last message and the unread mark.
  * - Flag off: `403 feature_disabled`, and nothing stored.
@@ -31,7 +34,7 @@ import * as realDrain from '../projects/session-lifecycle/drain';
 
 mock.module('../projects/session-lifecycle/drain', () => ({ ...realDrain, drainSessionLifecycleQueue: async () => undefined }));
 
-const { accountMembers, accounts, projectMembers, projectSessionRuntimeContexts, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
+const { accountMembers, accounts, oauthAccessTokens, oauthClients, projectMembers, projectSessionRuntimeContexts, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
 const { agentChatMessages, agentChatTasks, agentChats } = await import('@kortix/db/schema');
 const { and, asc, eq, sql } = await import('drizzle-orm');
 const { app } = await import('../index');
@@ -41,6 +44,7 @@ const { recordAgentChatChildRun } = await import('../projects/lib/agent-bots/run
 const { AGENT_CHAT_VERSION_CONTEXT_KEY } = await import('../projects/lib/agent-bots/session-hooks');
 const { autoPostMessageId, autoPostTurnReply, insertPersonMessage } = await import('../projects/lib/agent-bots/messages');
 const { createAccountToken } = await import('../repositories/account-tokens');
+const { hashSecretKey } = await import('../shared/crypto');
 const { db } = await import('../shared/db');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
@@ -344,14 +348,24 @@ describe('auto-post at turn end (the Slack rule)', () => {
     expect(posted?.text).toBe('Software: 640 EUR.');
   });
 
-  test('(d) a task session, an error end, an end with no turn id and empty text post nothing', async () => {
+  test('(d) a task session, an end with no turn id and empty text post nothing', async () => {
     const before = (await rowsOf()).length;
     expect(await autoPostTurnReply({ sessionId: taskSession, status: 'idle', finalText: 'Task report.', turnMessageId: 'msg_turn_d' })).toBeNull();
-    expect(await autoPostTurnReply({ sessionId: chatSession, status: 'error', finalText: 'Partial.', turnMessageId: 'msg_turn_f' })).toBeNull();
     expect(await autoPostTurnReply({ sessionId: chatSession, status: 'idle', finalText: 'No id.', turnMessageId: null })).toBeNull();
     expect(await autoPostTurnReply({ sessionId: chatSession, status: 'idle', finalText: '   ', turnMessageId: 'msg_turn_g' })).toBeNull();
     expect(await autoPostTurnReply({ sessionId: plainSession, status: 'idle', finalText: 'Not a chat.', turnMessageId: 'msg_turn_h' })).toBeNull();
     expect((await rowsOf()).length).toBe(before);
+  });
+
+  test('(e) an aborted or failed turn that wrote text posts it: the person saw it stream; once per turn', async () => {
+    await openTurn('Total May too.');
+    const before = (await autoRows()).length;
+    const posted = await autoPostTurnReply({ sessionId: chatSession, status: 'error', finalText: 'May so far: 2,300 EUR.', turnMessageId: 'msg_turn_f' });
+    expect(posted).toMatchObject({ message_id: autoPostMessageId(chatSession, 'msg_turn_f'), source: 'auto', text: 'May so far: 2,300 EUR.' });
+    expect(await autoPostTurnReply({ sessionId: chatSession, status: 'error', finalText: 'May so far: 2,300 EUR.', turnMessageId: 'msg_turn_f' })).toBeNull();
+    // A failed turn with no text (and no stored log) posts nothing.
+    expect(await autoPostTurnReply({ sessionId: chatSession, status: 'error', finalText: '', turnMessageId: 'msg_turn_i' })).toBeNull();
+    expect((await autoRows()).length).toBe(before + 1);
   });
 });
 
@@ -420,5 +434,30 @@ describe('sidebar', () => {
     expect((await prompt(chatSession, 'Thanks.')).status).toBe(202);
     expect(await ledger()).toMatchObject({ last_message: { text: 'Thanks.', from: 'person' } });
     expect(await db.select().from(agentChatMessages).where(and(eq(agentChatMessages.chatId, chatId), eq(agentChatMessages.text, 'Thanks.')))).toHaveLength(1);
+  });
+});
+
+describe('person messages from other clients', () => {
+  test('a person prompting through an OAuth token (Kortix MCP `send_message`) joins the DM; the chat session prompting itself does not', async () => {
+    const client = crypto.randomUUID();
+    await db.insert(oauthClients).values({ clientId: client, clientSecretHash: hashSecretKey('unused'), name: 'bot-messages', clientType: 'public', scopes: ['kortix'] });
+    const access = `kortix_oat_${crypto.randomUUID().replaceAll('-', '')}`;
+    await db.insert(oauthAccessTokens).values({
+      tokenHash: hashSecretKey(access), clientId: client, userId: A, accountId: ACCOUNT, scopes: ['kortix'], expiresAt: new Date(Date.now() + 3600_000),
+    });
+    try {
+      const sent = await req('POST', `/sessions/${chatSession}/prompts`, access, { client_message_id: crypto.randomUUID(), parts: [{ type: 'text', text: 'Sent from an MCP client.' }] });
+      expect(sent.status).toBe(202);
+      const rows = await db.select().from(agentChatMessages).where(eq(agentChatMessages.messageId, sent.body.prompt_id));
+      expect(rows.map((row) => [row.author, row.source, row.userId, row.text])).toEqual([['person', 'person', A, 'Sent from an MCP client.']]);
+
+      // The chat session's own token (a pointer note, a task report) is no person.
+      const own = await req('POST', `/sessions/${chatSession}/prompts`, keys.chat!, { client_message_id: crypto.randomUUID(), parts: [{ type: 'text', text: 'From the chat session itself.' }] });
+      expect(own.status).toBeLessThan(300);
+      expect(await db.select().from(agentChatMessages).where(eq(agentChatMessages.text, 'From the chat session itself.'))).toHaveLength(0);
+    } finally {
+      await db.delete(oauthAccessTokens).where(eq(oauthAccessTokens.clientId, client));
+      await db.delete(oauthClients).where(eq(oauthClients.clientId, client));
+    }
   });
 });

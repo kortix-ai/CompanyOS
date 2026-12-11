@@ -106,10 +106,12 @@ interface Run {
   token?: string;
   flags?: string;
   stdin?: string;
+  /** The top-level command: `chat` (default) or `board`. */
+  command?: 'chat' | 'board';
 }
 
 async function cli(args: string[], run: Run = {}) {
-  const proc = Bun.spawn(['bun', join(import.meta.dir, '..', 'index.ts'), 'chat', ...args], {
+  const proc = Bun.spawn(['bun', join(import.meta.dir, '..', 'index.ts'), run.command ?? 'chat', ...args], {
     cwd: home,
     env: {
       ...process.env,
@@ -127,7 +129,7 @@ async function cli(args: string[], run: Run = {}) {
     stderr: 'pipe',
   });
   const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-  return { code, stdout, out: stdout + stderr };
+  return { code, stdout, stderr, out: stdout + stderr };
 }
 
 const last = () => requests.at(-1)!;
@@ -256,6 +258,17 @@ describe('kortix board post|history input', () => {
       expect({ args: cases[i][0].join(' ').slice(0, 60), code: run.code }).toEqual({ args: cases[i][0].join(' ').slice(0, 60), code: 2 });
       expect(run.out).toContain(cases[i][1]);
     });
+    expect(requests.length).toBe(before);
+  });
+
+  test('kortix board with a verb other than post, send or history is a usage error: exit 2 on stderr, before any request', async () => {
+    const before = requests.length;
+    for (const verb of ['histroy', 'list']) {
+      const run = await cli([verb, 'Hello'], { command: 'board' });
+      expect(run.code).toBe(2);
+      expect(run.stdout).toBe('');
+      expect(run.stderr).toContain(`Unknown subcommand ${verb}. Run kortix board --help.`);
+    }
     expect(requests.length).toBe(before);
   });
 

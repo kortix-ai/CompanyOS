@@ -64,8 +64,8 @@ export function agentChatNote(input: AgentChatNoteInput): string {
   const memory = `${AGENT_DRIVE_MOUNT}/Memory`;
   const lines = [
     '## This chat',
-    `You are ${name}. One person messages you here, in a direct message (DM), as they would a colleague.`,
-    'Only what is posted to the DM reaches them. The last message of each of your turns is posted for you, so end every turn with your answer.',
+    `You are ${name}. One person messages you here, in a direct chat, as they would a colleague.`,
+    'Only what is posted to this chat reaches them. The last message of each of your turns is posted for you, so end every turn with your answer.',
     '',
     '## How you talk',
     '- Each message is 1-3 short sentences in plain words. No headings, no preamble, no restating the request, no "Let me know if…".',
@@ -93,7 +93,7 @@ export function agentChatNote(input: AgentChatNoteInput): string {
       ? [`- Memory: one fact per Markdown file in \`${memory}/\`. Read it before work that needs it.`]
       : []),
     '',
-    '## Posting and reading the DM',
+    '## Posting and reading the chat',
     '- Post before your turn ends when it helps: a question while you work, a file, the result of long work. Run `kortix board post "<text>"`, with `--file <path>` for each file. A task session you start can post here the same way.',
     '- Keep your final answer as the last message of your turn; do not post it again with `kortix board post`.',
     '- Read the conversation with `kortix board history` (`--search <words>`, `--before <seq>`, `--limit <n>`). Never guess what was said.',

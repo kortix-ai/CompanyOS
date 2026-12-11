@@ -1,8 +1,20 @@
 import type { AgentConfigBlock, Bot } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
+import { createElement, useState } from 'react';
+import { type ReactTestRenderer, act, create } from 'react-test-renderer';
 
 import { canOpenAgentEditorDialog } from './agent-editor-dialog';
-import { agentEditorMode, agentEditorRows, botUpdateFromDraft } from './agent-editor';
+import {
+  agentEditorMode,
+  agentEditorRows,
+  blockWithBotFallback,
+  botInstructionsLocked,
+  botUpdateFromDraft,
+  configBackedRow,
+} from './agent-editor';
+import { IdentityHero } from './agent-editor-general';
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const access = (configure: boolean) => ({ use: true, configure, share: configure });
 
@@ -99,9 +111,84 @@ describe('botUpdateFromDraft', () => {
   });
 });
 
+describe('a failed agent-config read: the editor starts from the Bot read', () => {
+  const summary = { enabled: true, behavior: { description: 'from summary', model: 'a/b' } } as AgentConfigBlock;
+  const bot = {
+    name: 'Scout',
+    description: 'Finds leads',
+    instructions: 'Answer in German.',
+    instructions_unavailable: false,
+    model: null,
+    color: '#2b91f7',
+  } as Pick<Bot, 'name' | 'description' | 'instructions' | 'instructions_unavailable' | 'model' | 'color'>;
+  test("the Bot's prompt seeds Instructions, so the field is never a blank stand-in", () => {
+    expect(blockWithBotFallback(summary, bot)).toEqual({
+      enabled: true,
+      title: 'Scout',
+      behavior: { description: 'Finds leads', prompt: 'Answer in German.', color: '#2b91f7' },
+    } as AgentConfigBlock);
+    expect(botInstructionsLocked(bot as Bot, true)).toBe(false);
+  });
+  test('without a prompt from the Bot, Instructions is locked and a Save never sends it', () => {
+    const blank = { ...bot, instructions: '' };
+    expect(blockWithBotFallback(summary, blank).behavior?.prompt).toBeUndefined();
+    expect(botInstructionsLocked(blank as Bot, true)).toBe(true);
+    expect(botInstructionsLocked({ ...bot, instructions_unavailable: true } as Bot, false)).toBe(true);
+    expect(botInstructionsLocked(blank as Bot, false)).toBe(false);
+  });
+  test('a seeded field unchanged sends nothing', () => {
+    const block = blockWithBotFallback(summary, bot);
+    expect(botUpdateFromDraft(block, block)).toEqual({});
+  });
+  test('only rows the Bot read cannot fill show the error', () => {
+    expect(configBackedRow('kortix', null)).toBe(true);
+    expect(configBackedRow('model', { model: undefined })).toBe(true);
+    expect(configBackedRow('model', { model: null })).toBe(false);
+    for (const row of ['general', 'instructions', 'people', 'files', 'identity'] as const) {
+      expect(configBackedRow(row, { model: null })).toBe(false);
+    }
+  });
+});
+
 describe('canOpenAgentEditorDialog', () => {
   test('a viewer who may not configure the agent gets no gear', () => {
     expect(canOpenAgentEditorDialog({ access: access(false) } as Bot)).toBe(false);
     expect(canOpenAgentEditorDialog({ access: access(true) } as Bot)).toBe(true);
+  });
+});
+
+/** The hero over a draft title, as AgentGeneral wires it: the shown name trimmed, the field raw. */
+function Harness() {
+  const [title, setTitle] = useState('Scout');
+  return createElement(IdentityHero, {
+    slug: 'scout',
+    name: title.trim() || 'Scout',
+    nameValue: title,
+    description: '',
+    color: undefined,
+    builtin: false,
+    meta: '',
+    editable: true,
+    onName: setTitle,
+    onDescription: () => {},
+    onColor: () => {},
+  });
+}
+
+describe('IdentityHero name field', () => {
+  test('keeps a trailing space while typing and can be cleared', () => {
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(createElement(Harness));
+    });
+    act(() => {
+      renderer.root.findByType('button').props.onClick();
+    });
+    const field = () => renderer.root.findAll((node) => node.type === 'input' && node.props['aria-label'] !== undefined)[0]!;
+    act(() => field().props.onChange({ target: { value: 'Scout ' } }));
+    expect(field().props.value).toBe('Scout ');
+    act(() => field().props.onChange({ target: { value: '' } }));
+    expect(field().props.value).toBe('');
+    act(() => renderer.unmount());
   });
 });

@@ -161,6 +161,20 @@ describe('dmConversation: the chat drawn from its stored DM', () => {
     expect(later.items.map((item) => item.key)).toEqual([dmKey(ask.message_id), liveKey('m4'), dmKey(nextAsk.message_id)]);
   });
 
+  test('a turn that ended with no post keeps its reply when the next prompt starts, above that prompt, until an agent post after it lands', () => {
+    const ask = stored('person', 'Draft it', 100);
+    const nextAsk = stored('person', 'Shorter', 200);
+    const thread = [user('m3', 'Draft it', 100), reply('m4', 'Here is the draft.', 110), user('m5', 'Shorter', 200)];
+    const live = botLiveReply([ask, nextAsk], thread, { sessionId: CHAT, busy: true });
+    const held = dmConversation(input({ messages: [ask, nextAsk], thread, busy: true, live }));
+    expect(shape(held.items)).toEqual(['person:Draft it', 'bot:Here is the draft.', 'person:Shorter']);
+    expect(held.items[1]).toMatchObject({ key: liveKey('m4'), post: 'live', streaming: false });
+
+    const posted = stored('agent', 'Shorter draft.', 215);
+    const after = dmConversation(input({ messages: [ask, nextAsk, posted], thread, busy: true, live: botLiveReply([ask, nextAsk, posted], thread, { sessionId: CHAT, busy: true }) }));
+    expect(shape(after.items)).toEqual(['person:Draft it', 'person:Shorter', 'bot:Shorter draft.']);
+  });
+
   test('every key is unique: a stored post and the live reply never both draw', () => {
     const thread = [user('m3', 'Draft it', 100), reply('m4', 'Here is the draft.', 110)];
     const messages = [stored('person', 'Draft it', 100), stored('agent', 'Here is the draft.', 112, { source: 'cli' })];

@@ -143,8 +143,9 @@ import {
 } from './agent-tabs';
 import { useSpacesEnabled } from '../../internal/lib/space-scope';
 import { useDefaultAgent } from './use-default-agent';
-import { AgentEditor, agentEditorMode } from './agent-editor';
+import { AgentEditor, type AgentConfigError, agentEditorMode } from './agent-editor';
 import {
+  agentBlockFromScope,
   CENTER_COLUMN,
   Embedded,
   grantsAppRead,
@@ -290,9 +291,10 @@ export function AgentPage({
         projectId={projectId}
         agent={agent}
         config={config}
-        block={configQuery.data?.block ?? (editable ? {} : blockFromScope(agent))}
+        block={configQuery.data?.block ?? (editable ? {} : agentBlockFromScope(agent))}
         editable={editable}
         canWrite={canWrite}
+        configError={configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
         renderApps={renderApps}
       />
     );
@@ -310,7 +312,7 @@ export function AgentPage({
       projectId={projectId}
       agent={agent}
       config={config}
-      block={configQuery.data?.block ?? blockFromScope(agent)}
+      block={configQuery.data?.block ?? agentBlockFromScope(agent)}
       canWrite={canWrite}
     />
   );
@@ -330,6 +332,7 @@ function AgentEditorPage({
   block,
   editable,
   canWrite,
+  configError,
   renderApps,
 }: {
   projectId: string;
@@ -339,6 +342,8 @@ function AgentEditorPage({
   /** `project.agent.write` and an editable agent-config answer. */
   editable: boolean;
   canWrite: boolean;
+  /** The agent-config read failed: the editor starts from the Bot read. */
+  configError: AgentConfigError | null;
   renderApps?: RenderAgentApps;
 }) {
   const primary = isPrimaryAgent(agent);
@@ -358,6 +363,7 @@ function AgentEditorPage({
       initial={block}
       mode={agentEditorMode({ canWriteConfig: editable, bot })}
       bot={bot}
+      configError={configError}
       renderApps={renderApps}
       header={(draft) => (
         <AgentBreadcrumbHeader
@@ -386,25 +392,6 @@ function ErrorDetails({ error }: { error: unknown }) {
       <p className="text-muted-foreground mt-2 font-mono text-xs break-words">{message}</p>
     </details>
   );
-}
-
-/** The block a reader sees when the agent-config read returned nothing. */
-function blockFromScope(agent: Agent): AgentConfigBlock {
-  const scope = agent.scope;
-  return {
-    enabled: agent.enabled,
-    space: agent.space ?? undefined,
-    sandbox: agent.sandbox ?? undefined,
-    connectors: scope?.connectors,
-    secrets: scope?.env,
-    apps: scope?.apps,
-    kortix_permissions: scope?.kortix_permissions ?? scope?.kortix_cli,
-    behavior: {
-      description: agent.description ?? undefined,
-      model: agent.model ?? undefined,
-      ...(isPrimaryAgent(agent) ? { primary: true } : {}),
-    },
-  };
 }
 
 // ─── Shared hooks ────────────────────────────────────────────────────────────

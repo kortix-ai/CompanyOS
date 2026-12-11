@@ -178,6 +178,7 @@ export async function runChat(argv: string[]): Promise<number> {
     process.stdout.write(HELP);
     return 0;
   }
+  if (verb !== 'post' && verb !== 'send' && verb !== 'history') return fail(`Unknown subcommand ${verb}. Run kortix board --help.`);
   const isPost = verb === 'post' || verb === 'send';
   let flags: { files: string[]; limit?: string; before?: string; search?: string; project?: string; host?: string };
   let json = false;

@@ -171,7 +171,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const dmFlag = useFeatureFlag(session.projectId, 'kortix_bot').enabled === true;
   const taskRunning = useMemo(() => (runList ?? []).some((run) => run.trigger === 'child' && run.status === 'running'), [runList]);
   const dm = useBotMessages(session.projectId, bot.bot_id, { enabled: dmFlag, sessionId: session.sessionId, live: busy || taskRunning });
-  const dmMode = dmFlag && !dm.isError && dm.messages.length > 0;
+  // A failed re-read keeps the last good pages (react-query holds `data` on error): the stored chat stays on screen.
+  const dmMode = dmFlag && dm.messages.length > 0;
   // The reply the chat session writes now, until a post carries it (`botLiveReply`).
   const liveReply = useMemo(
     () => (dmMode ? botLiveReply(dm.messages, thread?.messages ?? [], { sessionId: session.sessionId, busy }) : null),

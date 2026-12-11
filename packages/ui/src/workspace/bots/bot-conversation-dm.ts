@@ -165,6 +165,12 @@ export function dmConversation(input: DmConversationInput): DmConversation {
     return item;
   });
 
+  // The previous turn's reply no stored message carries yet (`live.earlier`): an unstored row, in time order, until an agent post after it lands.
+  const earlier = live?.earlier;
+  const earlierAt = earlier?.messageId ? liveKey(earlier.messageId) : null;
+  if (earlier && earlierAt && earlierAt !== liveAt && !stored.some((item) => item.key === earlierAt) && !beforeDm(earlier.at, first))
+    extras.push({ kind: 'bot', key: earlierAt, text: earlier.text, at: messageTime(earlier.at), streaming: false, post: 'live' });
+
   // Each extra goes before the first stored message newer than it.
   const merged: ConversationItem[] = [];
   let next = 0;

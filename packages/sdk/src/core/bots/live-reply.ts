@@ -28,6 +28,13 @@ export interface BotLiveReply {
   activity: string;
   /** The stored message that carries the reply now; null until one does. A host shows that message, not this reply. */
   postedAs: string | null;
+  /**
+   * The previous turn's reply while no stored message carries it: a turn that
+   * ended with no post (or whose post has not landed) when the next prompt
+   * started. A host draws it as an unstored row until an agent post of the
+   * chat session written after it lands. Absent otherwise.
+   */
+  earlier?: BotLiveReply;
 }
 
 /**
@@ -72,8 +79,10 @@ const time = (iso: string | null | undefined) => {
  * prompt; the reply is its newest assistant message with text. `postedAs`
  * names a post of the chat session that carries it: one with the same text
  * (whitespace collapsed) since the turn's prompt, or, once the turn is idle,
- * the turn-end post written after the reply started. Null when there is
- * nothing to draw: an idle turn with no text, or an empty idle thread.
+ * the turn-end post written after the reply started. `earlier` holds the
+ * previous turn's reply while no stored message carries it. Null when there
+ * is nothing to draw: an idle turn with no text and no `earlier`, or an empty
+ * idle thread.
  */
 export function botLiveReply(
   messages: readonly BotMessage[],
@@ -86,24 +95,14 @@ export function botLiveReply(
   const answers = turn.slice(lastPrompt + 1).filter((m) => m.role === 'assistant' && !m.hidden_reason);
   const reply = answers[lastIndexOf(answers, (m) => replyText(m) !== '')];
   const text = reply ? replyText(reply) : '';
-  if (!options.busy && !text) return null;
+  const earlier = lastPrompt > 0 ? earlierReply(messages, turn.slice(0, lastPrompt), options.sessionId) : null;
+  if (!options.busy && !text && !earlier) return null;
 
   const blocks = answers.flatMap((m) => m.blocks);
   const writing = blocks.at(-1)?.type === 'text';
   const activity = options.busy && blocks.length > 0 && !writing ? sessionLogActivityText({ blocks }) : '';
 
-  let postedAs: string | null = null;
-  if (reply) {
-    const since = (time(prompt?.created_at) ?? -Infinity) - CLOCK_SLACK_MS;
-    const started = (time(reply.created_at) ?? -Infinity) - CLOCK_SLACK_MS;
-    const post = messages[lastIndexOf(messages, (m) => {
-      if (m.author !== 'agent' || m.session_id !== options.sessionId) return false;
-      const at = time(m.created_at) ?? -Infinity;
-      if (sameText(m.text, text) && at >= since) return true;
-      return !options.busy && m.source === 'auto' && at >= started;
-    })];
-    postedAs = post?.message_id ?? null;
-  }
+  const postedAs = reply ? postOf(messages, options.sessionId, reply, text, prompt, (m) => !options.busy && m.source === 'auto') : null;
 
   return {
     messageId: reply?.message_id ?? null,
@@ -112,7 +111,48 @@ export function botLiveReply(
     at: reply ? (reply.completed_at || reply.created_at) : '',
     activity,
     postedAs,
+    ...(earlier ? { earlier } : {}),
   };
+}
+
+/**
+ * The stored post of the chat session that carries `reply`: one with the
+ * same text since the turn's prompt, or one written after the reply started
+ * that `after` accepts. Null while none does.
+ */
+function postOf(
+  messages: readonly BotMessage[],
+  sessionId: string,
+  reply: SessionLogMessage,
+  text: string,
+  prompt: SessionLogMessage | undefined,
+  after: (message: BotMessage) => boolean,
+): string | null {
+  const since = (time(prompt?.created_at) ?? -Infinity) - CLOCK_SLACK_MS;
+  const started = (time(reply.created_at) ?? -Infinity) - CLOCK_SLACK_MS;
+  const post = messages[lastIndexOf(messages, (m) => {
+    if (m.author !== 'agent' || m.session_id !== sessionId) return false;
+    const at = time(m.created_at) ?? -Infinity;
+    if (sameText(m.text, text) && at >= since) return true;
+    return at >= started && after(m);
+  })];
+  return post?.message_id ?? null;
+}
+
+/**
+ * The reply of the turn before the newest prompt (`before`: the turn
+ * messages up to that prompt), while no stored message carries it: no post
+ * with its text since its prompt, and no agent post of the chat session
+ * written after it. Null otherwise.
+ */
+function earlierReply(messages: readonly BotMessage[], before: readonly SessionLogMessage[], sessionId: string): BotLiveReply | null {
+  const promptAt = lastIndexOf(before, (m) => m.role === 'user');
+  const answers = before.slice(promptAt + 1).filter((m) => m.role === 'assistant' && !m.hidden_reason);
+  const reply = answers[lastIndexOf(answers, (m) => replyText(m) !== '')];
+  if (!reply) return null;
+  const text = replyText(reply);
+  if (postOf(messages, sessionId, reply, text, promptAt >= 0 ? before[promptAt] : undefined, () => true)) return null;
+  return { messageId: reply.message_id, text, streaming: false, at: reply.completed_at || reply.created_at, activity: '', postedAs: null };
 }
 
 /**

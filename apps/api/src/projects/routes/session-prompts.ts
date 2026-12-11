@@ -477,9 +477,13 @@ export function registerSessionPromptsRoutes(): void {
       if (!enqueued.deduped) await reopenAgentChatRun(loaded.row.metadata, sessionId);
 
       // A person's prompt into a Bot chat's own session joins the chat's DM (`kortix_bot`): web, mobile and the CLI
-      // all send here. Keyed on the prompt's own id, so a retry (deduped) stores it once; awaited, so the person's
-      // row takes its place before any post of the turn it starts. An agent's prompt is no person message. Never throws.
-      const dmPerson = authorSessionId ? null : personUserId(c, loaded);
+      // all send here, and so do an OAuth app (the Kortix MCP `send_message`) and an API key acting for the person.
+      // Keyed on the prompt's own id, so a retry (deduped) stores it once; awaited, so the person's row takes its
+      // place before any post of the turn it starts. A session-bound credential (an agent's task report, a pointer
+      // note), a service account and a legacy sandbox key are no person message. Never throws.
+      const dmCredential = loaded.actor?.credential.kind;
+      const dmPerson =
+        authorSessionId || isProjectSessionPrincipal(c) || (dmCredential !== 'jwt' && dmCredential !== 'pat') ? null : loaded.userId;
       if (dmPerson) {
         const dm = await insertPersonMessage({
           projectId,
@@ -770,7 +774,6 @@ export function registerSessionPromptsRoutes(): void {
         return c.json({ error: 'text or delivery is required' }, 400);
       }
       let outcome: Awaited<ReturnType<typeof editInboxPrompt>> | null = null;
-      let editedText: string | null = null;
       if (body.text !== undefined) {
         // The same limits a sent text part meets.
         const sanitized = sanitizeInboxPromptParts([{ type: 'text', text: body.text }]);
@@ -780,7 +783,9 @@ export function registerSessionPromptsRoutes(): void {
         // No drain kick and no hold release: an edit changes a waiting message,
         // it does not send one. `POST /prompts` would do both.
         outcome = await editInboxPrompt(sessionId, promptId, text, { userId: loaded.userId });
-        editedText = text;
+        // A Bot chat's DM shows the person's message as edited (`kortix_bot`), also when the interrupt below
+        // finds the row already with the agent: the text changed. Never throws.
+        if (outcome.outcome === 'edited') await editPersonMessage(loaded.row.metadata, outcome.row.commandId, text);
       }
       if (body.delivery === 'interrupt' && (!outcome || outcome.outcome === 'edited')) {
         outcome = await interruptInboxPrompt(sessionId, promptId, { userId: loaded.userId });
@@ -789,11 +794,7 @@ export function registerSessionPromptsRoutes(): void {
           void drainSessionLifecycleQueue({ idempotencyKey: outcome.row.idempotencyKey }).catch(() => undefined);
         }
       }
-      if (outcome?.outcome === 'edited') {
-        // A Bot chat's DM shows the person's message as edited (`kortix_bot`). Never throws.
-        if (editedText !== null) await editPersonMessage(loaded.row.metadata, outcome.row.commandId, editedText);
-        return c.json(serializePrompt(outcome.row), 200);
-      }
+      if (outcome?.outcome === 'edited') return c.json(serializePrompt(outcome.row), 200);
       if (outcome?.outcome === 'not_author') return c.json(NOT_PROMPT_AUTHOR, 403);
       if (outcome?.outcome === 'delivering') {
         return c.json({ error: 'Prompt is already with the agent' }, 409);

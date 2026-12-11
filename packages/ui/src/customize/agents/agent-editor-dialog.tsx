@@ -30,6 +30,7 @@ import Loading from '../../primitives/loading';
 import { Modal, ModalContent, ModalTitle } from '../../primitives/modal';
 import { toArray } from '../shared/utils';
 import { AgentEditor, agentEditorMode } from './agent-editor';
+import { agentBlockFromScope } from './agent-editor-parts';
 import type { AgentEditorFocus, AgentEditorLocation, AgentEditorRow } from './agent-tabs';
 
 export type { AgentEditorRow } from './agent-tabs';
@@ -172,14 +173,16 @@ function DialogBody({
       </div>
     );
   }
-  if (detail.isError || configQuery.isError || !config || !agent) {
+  // A failed agent-config read still opens the editor from the Bot read: only
+  // the project read is needed for the agent itself.
+  if (detail.isError || !config || !agent) {
     return (
       <div className="flex flex-1 items-center justify-center px-6">
         <ErrorState
           size="sm"
           title={t('loadError', { name: bot.name })}
           action={
-            <Button variant="outline" onClick={() => void Promise.all([detail.refetch(), configQuery.refetch()])}>
+            <Button variant="outline" onClick={() => void detail.refetch()}>
               {t('retry')}
             </Button>
           }
@@ -194,9 +197,10 @@ function DialogBody({
       projectId={projectId}
       agent={agent}
       config={config}
-      initial={configQuery.data?.block ?? {}}
+      initial={configQuery.data?.block ?? agentBlockFromScope(agent)}
       mode={agentEditorMode({ canWriteConfig: canWrite && configQuery.data?.editable === true, bot })}
       bot={bot}
+      configError={configQuery.isError ? { retry: () => void configQuery.refetch() } : null}
       location={location}
       onLocationChange={onLocationChange}
       onDirtyChange={onDirtyChange}

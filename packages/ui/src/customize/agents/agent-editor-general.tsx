@@ -113,6 +113,7 @@ export function AgentGeneral({
         <IdentityHero
           slug={agent.name}
           name={name}
+          nameValue={draftTitle(block) ?? name}
           description={description}
           color={color}
           builtin={builtin}
@@ -241,9 +242,10 @@ function JumpRow({
  * in the same place; Done (or Escape in a field) closes them. The fields write
  * the draft at once, so nothing here saves on its own.
  */
-function IdentityHero({
+export function IdentityHero({
   slug,
   name,
+  nameValue,
   description,
   color,
   builtin,
@@ -254,7 +256,10 @@ function IdentityHero({
   onColor,
 }: {
   slug: string;
+  /** The name to show: trimmed, never blank. */
   name: string;
+  /** The name field's value: the draft as typed, so a space or an empty field stays. */
+  nameValue: string;
   description: string;
   color: string | undefined;
   builtin: boolean;
@@ -285,7 +290,7 @@ function IdentityHero({
             autoComplete="off"
             aria-label={t('name')}
             placeholder={t('namePlaceholder')}
-            value={name}
+            value={nameValue}
             maxLength={NAME_MAX}
             className="font-medium"
             onChange={(event) => onName(event.target.value)}

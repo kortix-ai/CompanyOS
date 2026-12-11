@@ -688,10 +688,10 @@ export type PostChatMessageResponse = z.infer<typeof PostChatMessageResponseSche
 /**
  * Routes (under `/v1/workspaces`, the same mount as `BOT_ROUTES`; flag `kortix_bot`, off: `403 feature_disabled`):
  * - `GET  list`        `bots.messages.list`           → BotMessagesResponse. The caller's own chat with
- *   the Bot; `404 bot_not_found` when the caller has no chat with it; a session token `403 bot_forbidden`.
+ *   the agent; `404 bot_not_found` when the caller has no chat with it; a session token `403 bot_forbidden`.
  * - `POST sessionPost` `sessions.chatMessages.create` → PostChatMessageResponse (201). Only the
- *   session's own token (`403 bot_forbidden`); the session is the chat session or a run of that chat,
- *   else `404 bot_not_found`.
+ *   session's own token (`403 bot_forbidden`); the session is the chat session or one of its tasks,
+ *   else `404 bot_not_found` ("This session is not an agent chat or one of its tasks.").
  * - `GET  sessionList` `sessions.chatMessages.list`   → BotMessagesResponse. Same auth as
  *   `sessionPost`; the chat's whole history across every session; `q` filters.
  */

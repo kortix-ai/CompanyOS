@@ -83,6 +83,12 @@ interface Scope {
   person: boolean;
 }
 
+/**
+ * `session`: project.session.start. `content`: also project.session.read, for a
+ * route that returns what a chat or a task said. `read`: project.read.
+ */
+type BotTier = 'session' | 'read' | 'content';
+
 /** The project, the flag, and who calls. A Response when the request ends here. */
 /**
  * `tier`: the project access the route asks. `read` only for a route a session
@@ -90,12 +96,16 @@ interface Scope {
  * workspace.read, so a Bot whose `kortix_permissions` is none still posts and
  * reads its own DM and writes its task's plan.
  */
-async function scopeOf(c: BotContextC, tier: 'session' | 'read' = 'session'): Promise<Scope | Response> {
+async function scopeOf(c: BotContextC, tier: BotTier = 'session'): Promise<Scope | Response> {
   const projectId = workspaceIdParam(c) ?? '';
-  const loaded = await loadProjectForUser(c, projectId, tier);
+  const loaded = await loadProjectForUser(c, projectId, tier === 'content' ? 'session' : tier);
   if (!loaded) return c.json({ error: 'Not found', code: 'bot_not_found' }, 404);
   const gate = requireFeatureFlag(c, loaded.row.metadata, 'kortix_bot');
   if (gate) return gate;
+  // A chat's messages and a task's report are session content: the same leaf as the session log.
+  if (tier === 'content' && !(await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, 'project.session.read'))) {
+    return c.json({ error: 'This credential may not read session content.', code: 'bot_forbidden' }, 403);
+  }
   const bound = callerKortixSessionId(c);
   const sessionId = isProjectSessionPrincipal(c) && bound ? bound : null;
   const mayWriteAgents = await mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, action));
@@ -104,9 +114,10 @@ async function scopeOf(c: BotContextC, tier: 'session' | 'read' = 'session'): Pr
   const needsYouByBotOf = () => (byBot ??= needsYouCallerOf(c, loaded).then((caller) => needsYouByBot(loaded.row, { ...caller, actor: loaded.actor })));
   const visibility = { callerSessionId: (c.get('sessionId') as string | undefined) ?? null, boundCredentialSessionId: bound };
   const visibleSessions = (ids: readonly string[]) => visibleAskSessionIds(loaded, ids, visibility);
+  const mayStopSessions = () => projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, 'project.session.stop');
   return {
     project: loaded.row,
-    actor: { userId: loaded.userId, iam: loaded.actor, mayWriteAgents, sessionId, sessionBound: bound !== null, needsYouByBot: needsYouByBotOf, visibleSessions },
+    actor: { userId: loaded.userId, iam: loaded.actor, mayWriteAgents, sessionId, sessionBound: bound !== null, needsYouByBot: needsYouByBotOf, visibleSessions, mayStopSessions },
     person: personUserId(c, loaded) !== null,
   };
 }
@@ -130,7 +141,7 @@ function failure(c: BotContextC, error: unknown): Response {
  * body. The route's typed-response check cannot follow a shared helper's
  * Response, so it is skipped here (as in routes/goals.ts).
  */
-function handler(fn: (c: BotContextC, scope: Scope) => Promise<Response>, tier: 'session' | 'read' = 'session'): never {
+function handler(fn: (c: BotContextC, scope: Scope) => Promise<Response>, tier: BotTier = 'session'): never {
   return (async (c: BotContextC) => {
     const scope = await scopeOf(c, tier);
     if (scope instanceof Response) return scope;
@@ -430,7 +441,7 @@ function registerBotTaskRoutes(): void {
       if (rawBot && rawBot.length > BOT_SLUG_MAX) return c.json({ error: 'bot is not an agent slug.', code: 'bot_invalid' }, 400);
       const bot = rawBot ? canonicalAgentName(rawBot) : null;
       return c.json(await botTasks.listBotTasks(scope.project, scope.actor, { bot, view: view.data, limit }), 200);
-    }),
+    }, 'content'),
   );
 
   projectsApp.openapi(
@@ -449,7 +460,7 @@ function registerBotTaskRoutes(): void {
       request: { params: taskParams },
       responses: { 200: json(BotTaskDetailSchema, 'The task'), ...BOT_ERRORS },
     }),
-    handler(async (c, scope) => c.json(await botTasks.getBotTask(scope.project, scope.actor, param(c, 'taskId')), 200)),
+    handler(async (c, scope) => c.json(await botTasks.getBotTask(scope.project, scope.actor, param(c, 'taskId')), 200), 'content'),
   );
 
   projectsApp.openapi(
@@ -472,8 +483,9 @@ function registerBotTaskRoutes(): void {
     handler(async (c, scope) => {
       const body = await parseBody(c, BotTaskCreateInputSchema);
       if (body instanceof Response) return body;
-      const promptEvent = scope.person ? { source: analyticsSource(c) } : null;
-      return c.json(await botTasks.createAgentChatTask(scope.project, scope.actor, param(c, 'botId'), body, {}, promptEvent), 201);
+      // A person's own credential only: a service account or a session token would be recorded as the person.
+      if (!scope.person) return c.json({ error: 'Only a person adds a task for an agent.', code: 'bot_forbidden' }, 403);
+      return c.json(await botTasks.createAgentChatTask(scope.project, scope.actor, param(c, 'botId'), body, {}, { source: analyticsSource(c) }), 201);
     }),
   );
 
@@ -543,7 +555,7 @@ function registerBotMessageRoutes(): void {
       const query = messagesQuery(c);
       if (query instanceof Response) return query;
       return c.json(await bots.listAgentBotMessages(scope.project, scope.actor, param(c, 'botId'), query), 200);
-    }),
+    }, 'content'),
   );
 
   projectsApp.openapi(

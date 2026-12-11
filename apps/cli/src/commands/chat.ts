@@ -19,7 +19,7 @@
  * index.ts routes only a first argument `post`, `send` or `history` here.
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { clientFromAuth } from '../api/client.ts';
 import { sandboxEnvValue } from '../api/sandbox-env.ts';
@@ -229,9 +229,11 @@ export async function runChat(argv: string[]): Promise<number> {
     }
     if (flags.files.length > FILES_MAX) return fail(`At most ${FILES_MAX} --file per post; got ${flags.files.length}.`);
     for (const file of flags.files) {
-      const path = resolve(file);
+      let path = resolve(file);
       let isFile = false;
       try {
+        // The file a symlink names: the chat stores where the bytes are.
+        path = realpathSync(path);
         isFile = statSync(path).isFile();
       } catch {
         return fail(`--file ${file}: no such file.`);

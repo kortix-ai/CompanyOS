@@ -11,8 +11,12 @@ import { shownResultDetail, shownResultGlyph, type BotMediaItem } from './bot-me
 
 type FileResult = Extract<BotMediaItem, { kind: 'file' }>;
 
-/** The kinds whose first page reads at card size. Others show their type glyph. */
-const PAGED: ReadonlySet<FileCategory> = new Set(['code', 'text', 'pdf', 'docx', 'pptx', 'xlsx', 'csv', 'html', 'image']);
+/**
+ * The kinds whose first page reads at card size. Others show their type glyph.
+ * Never `html`: its page is a live document that runs its own scripts, so it
+ * runs only when the person opens the file.
+ */
+const PAGED: ReadonlySet<FileCategory> = new Set(['code', 'text', 'pdf', 'docx', 'pptx', 'xlsx', 'csv', 'image']);
 
 /** The page is the document at this zoom: a 220px page lays it out at ~490px, like a narrow window. */
 const PAGE_SCALE = 0.45;

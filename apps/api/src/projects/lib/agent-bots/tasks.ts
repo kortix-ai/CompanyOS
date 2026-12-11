@@ -43,7 +43,7 @@ import { agentChatOwnerOfSession } from './runs';
 import { openAgentBotChat, usableAgentBotSlugs } from './service';
 import { captureBotTaskEvent } from './task-events';
 import { botTaskCounts, currentStepOf, deriveBotTaskStatus, taskSummaryOf } from './task-status';
-import { AgentBotError, AgentBotPassthroughError, botForbidden, botInvalid, botTaskNotFound, type BotActor } from './types';
+import { AgentBotError, AgentBotPassthroughError, botForbidden, botInvalid, botTaskNotFound, type BotActor, loggedError } from './types';
 
 type TaskRow = typeof agentChatTasks.$inferSelect;
 type RunRow = typeof agentChatRuns.$inferSelect;
@@ -74,7 +74,7 @@ export interface BotTaskDeps {
 }
 
 const warn = (what: string, taskId: string) => (error: unknown) => {
-  logger.warn(`[agent-bots] ${what}`, { task_id: taskId, error: error instanceof Error ? error.message : String(error) });
+  logger.warn(`[agent-bots] ${what}`, { task_id: taskId, error: loggedError(error) });
 };
 
 const iso = (value: Date | null | undefined) => value?.toISOString() ?? null;
@@ -503,7 +503,8 @@ export async function updateBotTask(project: ProjectRow, actor: BotActor, taskId
   if ((stateChange === 'done' || stateChange === 'archived') && before.task.sessionId) {
     await disableActiveSessionReminders(project.projectId, before.task.sessionId, now).catch(warn('task reminders not switched off', taskId));
     // Its box stops when it is idle; the transcript stays. A reply or `started` re-opens it.
-    trackDetached(stopIdleTaskSession(project, actor.userId, before.task.sessionId));
+    // Checked inside the request (the check reads it); the stop itself runs detached.
+    if (await actor.mayStopSessions?.().catch(() => false)) trackDetached(stopIdleTaskSession(project, actor.userId, before.task.sessionId));
   }
   if (stateChange === 'started' && before.task.sessionId) {
     // A re-open (Undo, Re-open) turns back on the reminders its close switched off.

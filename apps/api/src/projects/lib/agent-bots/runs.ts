@@ -25,6 +25,7 @@ import { db } from '../../../shared/db';
 import { projectsView } from '../../../workspaces/rows';
 import { listActiveRemindersOfSessions, rearmSessionReminders } from '../session-reminders';
 import { captureBotTaskEvent } from './task-events';
+import { loggedError } from './types';
 
 type RunRow = typeof agentChatRuns.$inferSelect;
 
@@ -34,7 +35,7 @@ const TITLE_MAX = 200;
 export const RECENT_RUN_DAYS = 30;
 
 const warn = (what: string, sessionId: string) => (error: unknown) => {
-  logger.warn(`[agent-bots] ${what}`, { session_id: sessionId, error: error instanceof Error ? error.message : String(error) });
+  logger.warn(`[agent-bots] ${what}`, { session_id: sessionId, error: loggedError(error) });
 };
 
 /**

@@ -4,6 +4,7 @@
  * the routes answer. Pure: no I/O.
  */
 import type { Actor } from '../../../iam/actor';
+import { databaseErrorSummary } from '../../../shared/database-errors';
 
 /** Who calls a Bot route. Built by `routes/bots.ts` from the credential. */
 export interface BotActor {
@@ -26,6 +27,11 @@ export interface BotActor {
    * Absent: the open asks of the caller's chat trees are counted instead.
    */
   needsYouByBot?: () => Promise<Readonly<Record<string, number>>>;
+  /**
+   * The caller holds `project.session.stop`: closing a task stops its idle box only then, the same
+   * leaf the stop route asks. Absent: the box is left running.
+   */
+  mayStopSessions?: () => Promise<boolean>;
   /**
    * The sessions of `ids` this request's credential may open (`visibleAskSessionIds`, the session
    * list rule). Chat previews, task counts and task lists show only these sessions.
@@ -74,3 +80,11 @@ export const botNotFound = () => new AgentBotError(404, 'bot_not_found', 'Agent 
 export const botForbidden = (message: string) => new AgentBotError(403, 'bot_forbidden', message);
 export const botInvalid = (message: string) => new AgentBotError(400, 'bot_invalid', message);
 export const botTaskNotFound = () => new AgentBotError(404, 'bot_task_not_found', 'Task not found.');
+
+/**
+ * An error as a log line may carry it: a database error without its statement
+ * or bound values (a prompt, a task note), else the error's own message.
+ */
+export function loggedError(error: unknown): string {
+  return databaseErrorSummary(error) ?? (error instanceof Error ? error.message : String(error));
+}

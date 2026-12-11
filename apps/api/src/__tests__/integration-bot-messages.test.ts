@@ -492,3 +492,61 @@ describe('person messages from other clients', () => {
     }
   });
 });
+
+describe('security review', () => {
+  test("a delegate (a session the chat started that runs another agent) neither reads nor posts the person's chat", async () => {
+    const delegate = crypto.randomUUID();
+    await insertSession(delegate, A, chatSession, { spawned_by_session: chatSession });
+    await db.update(projectSessions).set({ agentName: 'helper' }).where(eq(projectSessions.sessionId, delegate));
+    await recordAgentChatChildRun({ projectMetadata: FLAGS, sessionId: delegate, parentSessionId: chatSession, brief: 'Check the totals.' });
+    const key = await sessionKey(delegate);
+    const before = (await rowsOf()).length;
+    const read = await req('GET', `/sessions/${delegate}/chat-messages`, key);
+    expect([read.status, read.body.code]).toEqual([403, 'bot_forbidden']);
+    const post = await req('POST', `/sessions/${delegate}/chat-messages`, key, { text: 'I am the Bot.' });
+    expect([post.status, post.body.code]).toEqual([403, 'bot_forbidden']);
+    expect((await rowsOf()).length).toBe(before);
+  });
+
+  test('a posted file lies under /workspace or /drives after normalization; anything else is 400 bot_invalid', async () => {
+    for (const path of ['/etc/passwd', '/workspace/../etc/passwd', '/workspace', '/workspace/', 'notes.md', '/proc/self/environ', '/drivesx/a.md']) {
+      const refused = await req('POST', `/sessions/${chatSession}/chat-messages`, keys.chat!, { text: 'file', files: [{ path }] });
+      expect([path, refused.status, refused.body.code]).toEqual([path, 400, 'bot_invalid']);
+    }
+    const posted = await req('POST', `/sessions/${chatSession}/chat-messages`, keys.chat!, {
+      text: 'Two files.',
+      files: [{ path: '/workspace/./out/../out/report.md' }, { path: '/drives/agent/notes.md' }],
+    });
+    expect(posted.status).toBe(201);
+    expect(posted.body.message.files.map((file: { path: string }) => file.path)).toEqual(['/workspace/out/report.md', '/drives/agent/notes.md']);
+  });
+
+  test('a stop whose log still ends on the previous turn posts nothing: that answer is in the chat already', async () => {
+    const autoRows = async () => (await rowsOf()).filter((row) => row.source === 'auto');
+    expect((await prompt(chatSession, 'Which carrier is cheapest?')).status).toBe(202);
+    expect(await autoPostTurnReply({ sessionId: chatSession, status: 'idle', finalText: 'North Haul is cheapest.', turnMessageId: 'msg_turn_prev' })).not.toBeNull();
+    expect((await prompt(chatSession, 'And the fastest?')).status).toBe(202);
+    const before = (await autoRows()).length;
+    // The stopped turn's prompt is not in the stored log yet: the log's last answer is the previous turn's.
+    storedAnswer = 'North Haul is cheapest.';
+    try {
+      const turn = { token: 'tok_prev', state: 'active', runtimeSessionId: 'ses_prev', messageId: 'msg_turn_next', startedAtMs: 1 };
+      await postStoppedTurnReplies(chatSession, { activeTurns: { tok_prev: turn } });
+    } finally {
+      storedAnswer = null;
+    }
+    expect((await autoRows()).length).toBe(before);
+  });
+
+  test("a retried prompt id writes the queued text to the chat, never the retry's own body", async () => {
+    const id = crypto.randomUUID();
+    const first = await prompt(chatSession, 'Book the North Haul slot.', id);
+    expect(first.status).toBe(202);
+    // The person row was written by the first send; drop it to stand for a write that failed.
+    await db.delete(agentChatMessages).where(eq(agentChatMessages.messageId, first.body.prompt_id));
+    const retry = await prompt(chatSession, 'Cancel every booking.', id);
+    expect(retry.body.deduped).toBe(true);
+    const rows = await db.select().from(agentChatMessages).where(eq(agentChatMessages.messageId, first.body.prompt_id));
+    expect(rows.map((row) => row.text)).toEqual(['Book the North Haul slot.']);
+  });
+});

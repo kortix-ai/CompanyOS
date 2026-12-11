@@ -41,7 +41,7 @@ import { sessionIsTombstoned } from '../session-visibility';
 import { agentChatCreateKey } from './chat-key';
 import { agentChatPointerNote } from './chat-note';
 import { AGENT_CHAT_VERSION_CONTEXT_KEY } from './session-hooks';
-import { AgentBotPassthroughError } from './types';
+import { AgentBotPassthroughError, loggedError } from './types';
 
 type ChatRow = typeof agentChats.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -80,7 +80,7 @@ export function pointerRepairAction(statuses: readonly string[], marked: boolean
 }
 
 const warn = (what: string, chatId: string, sessionId: string | null) => (error: unknown) => {
-  logger.warn(`[agent-bots] ${what}`, { chat_id: chatId, session_id: sessionId, error: error instanceof Error ? error.message : String(error) });
+  logger.warn(`[agent-bots] ${what}`, { chat_id: chatId, session_id: sessionId, error: loggedError(error) });
 };
 
 /** The caller's chat row with agent `agentName`, created on first use. */
@@ -218,7 +218,7 @@ async function stampAgentChatVersion(sessionId: string, version: string): Promis
         WHERE ctx.context ->> ${AGENT_CHAT_VERSION_CONTEXT_KEY} IS NULL
     `);
   } catch (error) {
-    logger.warn('[agent-bots] chat version stamp not written', { session_id: sessionId, error: error instanceof Error ? error.message : String(error) });
+    logger.warn('[agent-bots] chat version stamp not written', { session_id: sessionId, error: loggedError(error) });
   }
 }
 

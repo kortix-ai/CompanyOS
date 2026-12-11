@@ -488,15 +488,18 @@ export function registerSessionPromptsRoutes(): void {
       const dmCredential = loaded.actor?.credential.kind;
       const dmPerson =
         authorSessionId || isProjectSessionPrincipal(c) || (dmCredential !== 'jwt' && dmCredential !== 'pat') ? null : loaded.userId;
-      if (dmPerson) {
+      // A retry (deduped) writes what the queue holds, never the retry's own body, and only for the person who sent it.
+      const queued = (enqueued.row.payload ?? {}) as { text?: unknown; parts?: unknown };
+      const dmFromQueue = enqueued.deduped;
+      if (dmPerson && (!dmFromQueue || enqueued.row.actorUserId === dmPerson)) {
         const dm = await insertPersonMessage({
           projectId,
           projectMetadata: loaded.row.metadata,
           sessionId,
           userId: dmPerson,
           promptId: enqueued.row.commandId,
-          text,
-          parts: parts as unknown as ReadonlyArray<Record<string, unknown>>,
+          text: dmFromQueue ? (typeof queued.text === 'string' ? queued.text : '') : text,
+          parts: (dmFromQueue ? (Array.isArray(queued.parts) ? queued.parts : []) : parts) as unknown as ReadonlyArray<Record<string, unknown>>,
         });
         if (dm?.created) {
           capturePersonEvent(c, loaded, projectId, 'bot_message_posted', { author: 'person', via: 'person', bot_kind: botKindOf(dm.agentName) }, dm.message.message_id);

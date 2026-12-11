@@ -27,10 +27,11 @@
 import type { BotMessage, BotMessageAuthor, BotMessageSource, BotMessagesQuery, BotMessagesResponse, PostChatMessageBody } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
 import { sessionTurns } from '@kortix/db';
-import { agentChatMessages, agentChatRuns, agentChats, agentChatTasks } from '@kortix/db/schema';
+import { agentChatMessages, agentChatRuns, agentChats, agentChatTasks, projectSessions } from '@kortix/db/schema';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { and, desc, eq, gte, ilike, lt, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
+import { posix } from 'node:path';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
@@ -40,18 +41,28 @@ import type { ProjectRow } from '../serializers';
 import { readLastTurnAnswer } from '../session-last-answer';
 import { storedSandboxTurns } from '../../session-turn-ledger';
 import { botKindOf } from './task-events';
-import { AgentBotError, botForbidden, botInvalid, botNotFound, type BotActor } from './types';
+import { AgentBotError, botForbidden, botInvalid, botNotFound, type BotActor, loggedError } from './types';
 
 type MessageRow = typeof agentChatMessages.$inferSelect;
 type MessageFile = { path: string; kind: string };
 
 /** The longest file path a post may name. */
 const FILE_PATH_MAX = 1_024;
+/** Where a posted file may live: the workspace and the mounted drives, never the box's system files. */
+const FILE_ROOTS = ['/workspace/', '/drives/'] as const;
+
+/** A posted file's path, normalized, when it lies under `FILE_ROOTS`; else null. Pure. */
+export function postedFilePath(raw: string): string | null {
+  const path = raw.trim();
+  if (!path.startsWith('/') || path.includes('\0')) return null;
+  const normal = posix.normalize(path);
+  return FILE_ROOTS.some((root) => normal.startsWith(root) && normal.length > root.length) ? normal : null;
+}
 /** Session-log messages read for the turn's answer when the end frame carries no text. */
 const ANSWER_READ_LIMIT = 20;
 
 const warn = (what: string, sessionId: string) => (error: unknown) => {
-  logger.warn(`[agent-bots] ${what}`, { session_id: sessionId, error: error instanceof Error ? error.message : String(error) });
+  logger.warn(`[agent-bots] ${what}`, { session_id: sessionId, error: loggedError(error) });
 };
 
 /** The chat a session belongs to, with what a message from it records. */
@@ -314,7 +325,17 @@ async function ownSessionChat(project: ProjectRow, actor: BotActor, sessionId: s
   if (!actor.sessionId || actor.sessionId !== sessionId) throw botForbidden("Only the session's own token reads or posts its chat.");
   const chat = await agentChatOfSession(sessionId, project.projectId);
   if (!chat || !chat.flagOn) throw new AgentBotError(404, 'bot_not_found', 'This session is not an agent chat or one of its tasks.');
+  // A run the chat started may run another agent (a delegate). Only the Bot's own
+  // agent reads the person's chat or speaks in it as the Bot.
+  if (chat.trigger === 'child' && (await sessionAgentName(sessionId)) !== chat.agentName.toLowerCase()) {
+    throw botForbidden("Only the agent's own sessions read or post its chat.");
+  }
   return chat;
+}
+
+async function sessionAgentName(sessionId: string): Promise<string | null> {
+  const [row] = await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+  return row?.agentName.toLowerCase() ?? null;
 }
 
 /** The chat's whole DM, one page, read by one of its sessions (`GET …/sessions/:id/chat-messages`). */
@@ -339,8 +360,9 @@ export async function postAgentMessage(
   if (!text) throw botInvalid('text is empty.');
   const files: MessageFile[] = [];
   for (const file of body.files ?? []) {
-    const path = file.path.trim();
-    if (!path || path.length > FILE_PATH_MAX) throw botInvalid(`A file path is 1-${FILE_PATH_MAX} characters.`);
+    if (!file.path.trim() || file.path.length > FILE_PATH_MAX) throw botInvalid(`A file path is 1-${FILE_PATH_MAX} characters.`);
+    const path = postedFilePath(file.path);
+    if (!path) throw botInvalid(`A posted file lies under ${FILE_ROOTS.join(' or ')}: ${file.path.slice(0, 200)}`);
     files.push({ path, kind: fileKindOf(path) });
   }
   const stored = await insertChatMessage({
@@ -410,10 +432,13 @@ export async function autoPostTurnReply(input: TurnReplyInput): Promise<BotMessa
     // The frame's text is relayed to markdown already; the stored log's is turned into markdown here, the same way.
     const fromLog = async () =>
       genuiToMarkdown(((await readLastTurnAnswer(input.sessionId, { limit: ANSWER_READ_LIMIT, maxChars: BOT_LIMITS.message_text_max, full: true }))?.text ?? '').trim());
-    const text = (input.finalText?.trim() || (await fromLog()).trim()).slice(0, BOT_LIMITS.message_text_max);
+    const fromFrame = input.finalText?.trim() ?? '';
+    const text = (fromFrame || (await fromLog()).trim()).slice(0, BOT_LIMITS.message_text_max);
     if (!text) return null;
-    // No known turn start: the check is skipped, so an answer the agent posted in an earlier turn never hides this one.
-    const since = await turnStartOf(chat.chatId, input.sessionId, input.turnMessageId);
+    // Text read from the log (a stop, an older daemon) may be the turn before this one, when this
+    // turn's prompt is not stored yet: it is checked against everything this session posted.
+    // No known turn start for frame text: the check is skipped, so an earlier answer never hides this one.
+    const since = fromFrame ? await turnStartOf(chat.chatId, input.sessionId, input.turnMessageId) : new Date(0);
     if (since) {
       const posted = await db
         .select({ text: agentChatMessages.text })

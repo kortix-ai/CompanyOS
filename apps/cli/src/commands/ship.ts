@@ -71,8 +71,9 @@ Branches:
   \`main\` it pushes main; checked out on a \`feature\` branch, it pushes feature.
 
 A workspace served from its config volume:
-  Ship never runs git there. Run it in the folder \`kortix config pull\` wrote
-  (the folder names its workspace): it runs step 1, saves the files you changed
+  Ship never runs git there. Run it in the folder \`kortix config pull\` wrote,
+  for the workspace it holds (--workspace, the link or the default workspace;
+  a folder of another workspace is refused): it runs step 1, saves the files you changed
   as one config version (\`kortix config push\`), then steps 3, 5 and 6. A
   change that waits for a person prints its change request and exits 3. With
   path_access on, a step 1 error only warns: the folder holds only the files
@@ -173,7 +174,7 @@ export async function runShip(argv: string[]): Promise<number> {
     return 1;
   }
   // A folder `kortix config pull` wrote from a config volume need not be a git
-  // checkout: its workspace decides, once ship has read it (shipExisting).
+  // checkout: the target workspace decides, once ship has read it (shipExisting).
   const pulled = pulledWorkspace();
   const inGit = run(['rev-parse', '--is-inside-work-tree']).ok;
   if (!inGit && !pulled) return notInGit();
@@ -188,6 +189,12 @@ export async function runShip(argv: string[]): Promise<number> {
   const link = loadLink();
   const hostName = flags.host ?? link?.host ?? activeHostName() ?? undefined;
   const hostUrl = hostName ? getHost(hostName)?.url : undefined;
+  // The target: --workspace, the checkout's link, the saved host default. Never
+  // the pulled folder's state: it gives only the base version and the hashes,
+  // and a state of another workspace is refused (shipConfigVolume).
+  const linkedId = flags.project ?? link?.project_id ??
+    (hostName ? getHost(hostName)?.default_project?.project_id : undefined);
+  if (!inGit && !linkedId) return notInGit();
   // A link that records no host name (an older CLI's, or a clone made with no
   // active host) still records its server's url: compare that one.
   if (
@@ -235,8 +242,6 @@ export async function runShip(argv: string[]): Promise<number> {
   if (!prepared.ok) return 1;
 
   // ── Resolve state: already linked (sync) vs first ship (create) ───────────
-  const linkedId = flags.project ?? link?.project_id ?? pulled ??
-    (hostName ? getHost(hostName)?.default_project?.project_id : undefined);
   try {
     if (linkedId) {
       return await shipExisting(client, auth, linkedId, flags, prepared, inGit);
@@ -637,6 +642,12 @@ async function shipConfigVolume(client: ApiClient, auth: Auth, project: ProjectS
     process.stderr.write(
       `${status.err(`${name} keeps its config in its config volume, so ship never pushes git there.`)}\n` +
         `  ${C.dim}This folder holds no pulled config: run ${C.reset}${C.cyan}kortix config pull <new folder>${C.reset}${C.dim}, make your changes there and run ${C.reset}${C.cyan}kortix ship${C.reset}${C.dim} in it.${C.reset}\n`,
+    );
+    return 1;
+  }
+  if (pulled.workspace_id !== projectId) {
+    process.stderr.write(
+      `${status.err(`This folder holds the config of workspace ${terminalSafe(pulled.workspace_id)}, not of ${projectId}, the workspace ship targets: run kortix ship --workspace ${terminalSafe(pulled.workspace_id)} to ship it there.`)}\n`,
     );
     return 1;
   }

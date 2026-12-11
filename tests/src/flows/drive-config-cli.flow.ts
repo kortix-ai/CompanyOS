@@ -214,14 +214,14 @@ flow(
       const mainBefore = gitMain();
       check(Boolean(mainBefore), "the workspace's local git repository has a main branch to compare", { repo, mainBefore });
       const shipArgs = ['ship', '-y', '--no-env', '--no-connect'];
-      await ctx.step("OWNER's kortix ship in the folder kortix config pull wrote (no --workspace: the folder names it) → exit 0: one new config version holds the edit; git is not pushed", async () => {
+      await ctx.step("OWNER's kortix ship --workspace in the folder kortix config pull wrote → exit 0: one new config version holds the edit; git is not pushed", async () => {
         const pulled = await ownerCli.run(['config', 'pull', 'ship-owner', ...at]);
         check(pulled.exitCode === 0, 'OWNER pulls', pulled.all);
         const file = join(ownerCli.cwd, 'ship-owner', 'agents', 'worker.yaml');
         const edited = SPLIT['agents/worker.yaml']!.replace('The sessions agent.', 'The sessions agent, shipped from the CLI.');
         writeFileSync(file, edited);
         const before = await head();
-        const r = await ownerCli.run([...shipArgs, '-m', 'Ship from the CLI'], { cwd: join(ownerCli.cwd, 'ship-owner') });
+        const r = await ownerCli.run([...shipArgs, '-m', 'Ship from the CLI', ...at], { cwd: join(ownerCli.cwd, 'ship-owner') });
         check(r.exitCode === 0, 'exit 0', r.all);
         const saved = /Saved version (vc_\w+): 1 written, 0 removed\./.exec(r.stdout)?.[1] ?? fail('the saved version', r.all);
         check(r.stdout.includes('Shipped') && r.stdout.includes(`version  ${saved}`), 'the ship report names the version', r.all);
@@ -239,7 +239,7 @@ flow(
         const root = join(memberCli.cwd, 'ship-member', 'kortix.yaml');
         writeFileSync(root, `${readFileSync(root, 'utf8')}# Shipped by a member.\n`);
         const before = await head();
-        const r = await memberCli.run(shipArgs, { cwd: join(memberCli.cwd, 'ship-member') });
+        const r = await memberCli.run([...shipArgs, ...at], { cwd: join(memberCli.cwd, 'ship-member') });
         check(r.exitCode === 3, 'exit 3', r.all);
         const held = /Nothing was saved yet\. A person must merge change request #(\d+)/.exec(r.stdout)?.[1] ?? fail('the change request number', r.all);
         check(Number(held) !== number, 'a new suggestion: the first one was merged', { held, number });

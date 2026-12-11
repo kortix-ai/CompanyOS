@@ -402,7 +402,7 @@ After a clone, commit and push with plain git. `kortix ship` runs these steps in
 
 `-n` / `--dry-run` prints the plan and changes nothing. `kortix deploy` is an alias.
 
-On a workspace served from its [config volume](#config-versions), `kortix ship` never runs git. Run it in the folder `kortix config pull` wrote: the folder names its workspace. Ship runs the checks, saves the files you changed as one config version, as `kortix config push` does, then runs steps 3 and 5. With `path_access` on, a check error does not stop ship: the folder holds only the files you may read, and the save checks the whole config (`422 MANIFEST_INVALID`, nothing saved). A change that waits for a person prints its change request and exits `3`. In a folder with no pulled config, and with `--no-commit`, ship stops with exit `1` and changes nothing.
+On a workspace served from its [config volume](#config-versions), `kortix ship` never runs git. Run it in the folder `kortix config pull` wrote. Ship targets `--workspace`, the folder's link or the default workspace, never the folder's own record: a folder that holds another workspace's config stops ship with exit `1` before it sends anything. Ship runs the checks, saves the files you changed as one config version, as `kortix config push` does, then runs steps 3 and 5. With `path_access` on, a check error does not stop ship: the folder holds only the files you may read, and the save checks the whole config (`422 MANIFEST_INVALID`, nothing saved). A change that waits for a person prints its change request and exits `3`. In a folder with no pulled config, and with `--no-commit`, ship stops with exit `1` and changes nothing.
 
 #### The first ship
 

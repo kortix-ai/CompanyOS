@@ -1,7 +1,9 @@
 // `kortix ship` on a workspace served from its config volume (Drive-style
 // Access Plan A4.3): ship runs `kortix config push` on the folder `kortix
-// config pull` wrote and never runs git. The flag off, and the flag on before
-// the volume serves (409 `config_volume_off`), keep today's git ship.
+// config pull` wrote and never runs git. The target is --workspace, the
+// checkout's link or the host default, never the folder's state file: a state
+// of another workspace is refused before any write. The flag off, and the flag
+// on before the volume serves (409 `config_volume_off`), keep today's git ship.
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,6 +12,8 @@ import { join, resolve } from 'node:path';
 
 const CLI = resolve(import.meta.dir, '../index.ts');
 const WS = 'ws_volume';
+/** A second workspace served from its config volume: the host default in the target tests. */
+const OTHER = 'ws_other';
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const MANIFEST = 'name: synthetic-workspace\n';
 const BEFORE = 'agents:\n  a: {}\n';
@@ -29,6 +33,8 @@ let pathAccess: boolean;
 /** The config routes serve the volume; false answers 409 `config_volume_off`. */
 let served: boolean;
 let answer: 'applied' | 'held' | 'overlap';
+/** The saved host's default workspace; none when null. */
+let hostDefault: string | null;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'kortix-ship-volume-'));
@@ -41,14 +47,16 @@ beforeEach(() => {
   pathAccess = false;
   served = true;
   answer = 'applied';
+  hostDefault = null;
   server = Bun.serve({
     port: 0,
     async fetch(req) {
       const url = new URL(req.url);
       hits.push(`${req.method} ${url.pathname}`);
-      if (url.pathname === `/v1/workspaces/${WS}`) {
+      const ws = url.pathname.match(/^\/v1\/workspaces\/(ws_volume|ws_other)(\/.*)?$/);
+      if (ws && !ws[2]) {
         return Response.json({
-          project_id: WS,
+          project_id: ws[1],
           account_id: 'account_synthetic',
           name: 'Workspace',
           repo_url: bareRepo,
@@ -57,12 +65,12 @@ beforeEach(() => {
           experimental: { config_volume: flagOn, path_access: pathAccess },
         });
       }
-      if (url.pathname === `/v1/workspaces/${WS}/config/versions`) {
+      if (ws && ws[2] === '/config/versions') {
         return served
           ? Response.json({ versions: [], next_cursor: null, head: 'vc_1' })
           : Response.json({ status: 'refused', http_status: 409, code: 'config_volume_off', error: 'This workspace keeps its config in git.' }, { status: 409 });
       }
-      if (req.method === 'POST' && url.pathname === `/v1/workspaces/${WS}/config/changes`) {
+      if (req.method === 'POST' && ws && ws[2] === '/config/changes') {
         posted.push(await req.json());
         if (answer === 'held') {
           return Response.json(
@@ -84,6 +92,7 @@ beforeEach(() => {
         }
         return Response.json({ status: 'applied', version: { id: 'vc_2' }, noop: false });
       }
+      if (ws && ws[2] === '/secrets') return Response.json({ items: [] });
       if (url.pathname.endsWith('/git-token')) return Response.json({ push_token: 'synthetic', repo_url: bareRepo });
       if (url.pathname.endsWith('/connectors/sync')) return Response.json({ ok: true });
       if (url.pathname.endsWith('/sandbox-templates/reconcile')) return Response.json({ error: 'Not found' }, { status: 404 });
@@ -91,6 +100,10 @@ beforeEach(() => {
     },
   });
   configFile = join(root, 'config.json');
+  writeHosts();
+});
+/** The CLI config: one saved host, with `hostDefault` as its default workspace. */
+function writeHosts(): void {
   writeFileSync(
     configFile,
     JSON.stringify({
@@ -103,11 +116,12 @@ beforeEach(() => {
           user_email: 'person@example.test',
           account_id: 'account_synthetic',
           logged_in_at: '2026-01-01T00:00:00Z',
+          ...(hostDefault ? { default_project: { project_id: hostDefault, account_id: 'account_synthetic', name: 'Default' } } : {}),
         },
       },
     }),
   );
-});
+}
 afterEach(() => {
   server.stop(true);
   rmSync(root, { recursive: true, force: true });
@@ -131,7 +145,7 @@ async function cli(args: string[]) {
   return { code, stdout, stderr, all: `${stdout}\n${stderr}` };
 }
 
-const SHIP = ['ship', '--no-verify', '--no-env', '--no-connect', '-y'];
+const SHIP = ['ship', '--no-verify', '--no-env', '--no-connect', '-y', '--workspace', WS];
 
 /** The folder `kortix config pull` writes: the files and `.kortix/config-state.json` at vc_1. */
 function pulledFolder(manifest = MANIFEST): void {
@@ -161,7 +175,7 @@ function linkedCheckout(): void {
 }
 const remoteMain = () => Bun.spawnSync(['git', '--git-dir', bareRepo, 'show', 'main:kortix.yaml'], { stdout: 'pipe', stderr: 'pipe' });
 
-test('config volume: ship in the pulled folder saves the changed files as one version (the folder names the workspace) and never runs git', async () => {
+test('config volume: ship --workspace in the pulled folder saves the changed files as one version and never runs git', async () => {
   pulledFolder();
   writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
   const r = await cli([...SHIP, '-m', 'Edit agent a']);
@@ -269,7 +283,7 @@ test("flag off: a pulled folder that is no git checkout gets today's git refusal
 
 /** A root that names an agent whose file the folder lacks: with path_access on, one the person may not read. */
 const NAMES_HIDDEN = 'project:\n  name: synthetic\ndefault_agent: ghost\n';
-const CHECKED = ['ship', '--no-env', '--no-connect', '-y'];
+const CHECKED = ['ship', '--no-env', '--no-connect', '-y', '--workspace', WS];
 
 test('config volume, path_access on: a check error in the pulled folder warns, and the save (which checks the whole config) runs', async () => {
   pathAccess = true;
@@ -292,4 +306,51 @@ test('config volume, path_access off: the folder is the whole config, so a check
   expect(r.stderr).toContain('"ghost" is not a declared agent.');
   expect(r.stderr).toContain('Fix them, or bypass with --no-verify.');
   expect(posted).toEqual([]);
+});
+
+/** A root that declares an env secret: an env step would read the workspace's secrets. */
+const WITH_ENV = 'name: synthetic-workspace\nenv:\n  required: [SYNTHETIC_KEY]\n';
+const NO_TARGET = ['ship', '--no-verify', '--no-connect', '-y'];
+
+test('the target: a pulled folder alone never names it (no --workspace, no link, no host default): no request, today\'s refusal', async () => {
+  pulledFolder();
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli(NO_TARGET);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain('Not inside a git repository.');
+  expect(hits).toEqual([]);
+});
+
+test("the target: the host default is another workspace than the folder's: refused before the env step or any write, naming both and --workspace", async () => {
+  hostDefault = OTHER;
+  writeHosts();
+  pulledFolder(WITH_ENV);
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli(NO_TARGET);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain(`This folder holds the config of workspace ${WS}, not of ws_other, the workspace ship targets: run kortix ship --workspace ${WS} to ship it there.`);
+  expect(posted).toEqual([]);
+  expect(hits).toEqual([`GET /v1/workspaces/${OTHER}`, `GET /v1/workspaces/${OTHER}/config/versions`]);
+  expect(state().version).toBe('vc_1');
+});
+
+test("the target: --workspace names another workspace than the folder's: refused the same, nothing sent", async () => {
+  pulledFolder(WITH_ENV);
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli([...NO_TARGET, '--workspace', OTHER]);
+  expect(r.code, r.all).toBe(1);
+  expect(r.stderr).toContain(`--workspace ${WS}`);
+  expect(posted).toEqual([]);
+  expect(hits.filter((hit) => hit.startsWith('POST') || hit.includes('/secrets'))).toEqual([]);
+});
+
+test("the target: --workspace equal to the folder's workspace saves; the host default does not override it", async () => {
+  hostDefault = OTHER;
+  writeHosts();
+  pulledFolder();
+  writeFileSync(join(cwd, 'agents', 'a.yaml'), AFTER);
+  const r = await cli([...NO_TARGET, '--no-env', '--workspace', WS]);
+  expect(r.code, r.all).toBe(0);
+  expect(posted).toHaveLength(1);
+  expect(hits).toContain(`POST /v1/workspaces/${WS}/config/changes`);
 });

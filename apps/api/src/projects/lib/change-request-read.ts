@@ -131,7 +131,7 @@ async function accepts(c: Context, loaded: Loaded, requires: SuggestionRequireme
     if (requires.agents.some((name) => name === '*' || hidden.agent(name))) return false;
     if (requires.skills.some((slug) => slug === '*' || hidden.skill(slug))) return false;
   }
-  return (await requirementShortfall(requires, accepter)) === null;
+  return (await requirementShortfall(requires, accepter, loaded.row.manifestPath ?? 'kortix.yaml')) === null;
 }
 
 /** Whether the caller reads person suggestion `cr` because they merged it, or may accept it while it is open (AD17). Flag off, or any other request: false, no query. */

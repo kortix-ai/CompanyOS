@@ -633,17 +633,33 @@ const facts = (over: Partial<WriteLevelFacts> = {}): WriteLevelFacts => ({
 describe('PR4 treeWriteAction and treeLevel: the tree path decides the action', () => {
   test('a root in a folder: config/agents/<n>.yaml is /Agents and asks project.agent.write (PR3 kept project.file.write)', () => {
     expect(treePath('config/agents/alpha.yaml', 'config/kortix.yaml')).toBe('/Agents/alpha.yaml');
-    expect(treeWriteAction('/Agents/alpha.yaml')).toBe(AGENT);
+    expect(treeWriteAction('/Agents/alpha.yaml', 'kortix.yaml')).toBe(AGENT);
     expect(treeLevel('/Agents/alpha.yaml', facts({ may: holds(AGENT) }))).toBe('manage');
     expect(treeLevel('/Agents/alpha.yaml', facts({ may: holds(FILE) }))).toBe('read');
     // Flag off and PR3 keep today's action for the config path.
     expect(configWriteAction('config/agents/alpha.yaml')).toBe(FILE);
   });
 
+  test('a root in a folder (#14151): /Config paths in the agent and skill folders beside it ask their own write right, never file write', () => {
+    const nested = 'config/kortix.yaml';
+    expect(treePath('config/agents/alpha.md', nested)).toBe('/Config/config/agents/alpha.md');
+    expect(treeWriteAction('/Config/config/agents/alpha.md', nested)).toBe(AGENT);
+    expect(treeWriteAction('/Config/config/skills/triage/SKILL.md', nested)).toBe(SKILL);
+    // Never looser than at the top: a top-level agents folder keeps its right beside a nested root.
+    expect(treeWriteAction('/Config/agents/alpha.md', nested)).toBe(AGENT);
+    // A file-only role reads them; the agent and skill roles write them.
+    const fileOnly = facts({ root: nested, may: holds(FILE) });
+    expect(writeLevel('config/agents/alpha.md', fileOnly)).toBe('read');
+    expect(writeLevel('config/skills/triage/SKILL.md', fileOnly)).toBe('read');
+    expect(writeLevel('config/workflows/daily.md', fileOnly)).toBe('write');
+    expect(writeLevel('config/agents/alpha.md', facts({ root: nested, may: holds(AGENT) }))).toBe('write');
+    expect(writeLevel('config/skills/triage/SKILL.md', facts({ root: nested, may: holds(SKILL) }))).toBe('write');
+  });
+
   test('/Skills asks project.skill.write; /Config the config path\'s action', () => {
-    expect(treeWriteAction('/Skills/triage/SKILL.md')).toBe(SKILL);
-    expect(treeWriteAction('/Config/workflows/daily.md')).toBe(FILE);
-    expect(treeWriteAction('/Config/agents')).toBe(AGENT);
+    expect(treeWriteAction('/Skills/triage/SKILL.md', 'kortix.yaml')).toBe(SKILL);
+    expect(treeWriteAction('/Config/workflows/daily.md', 'kortix.yaml')).toBe(FILE);
+    expect(treeWriteAction('/Config/agents', 'kortix.yaml')).toBe(AGENT);
   });
 
   test('an agent\'s live rule writes only when it may automerge (T3); a grant still raises it', () => {
@@ -759,17 +775,17 @@ describe('AD17 (security review 3): what accepting a suggestion asks, stored and
 
   test('a path at its need by the rule or a grant: none short; below it: that path; a section action IAM refuses: that action', async () => {
     const paths = req({ paths: [{ tree: '/Agents/alpha.yaml', need: 'write' }, { tree: '/Config/workflows/a.md', need: 'write' }] });
-    expect(await requirementShortfall(paths, accepter([AGENT, FILE]))).toBeNull();
-    expect(await requirementShortfall(paths, accepter([AGENT]))).toEqual({ tree: '/Config/workflows/a.md', need: 'write', level: 'read' });
-    expect(await requirementShortfall(paths, accepter([], [{ path: '/Agents/alpha.yaml', level: 'write' }, { path: '/Config/workflows', level: 'write' }]))).toBeNull();
+    expect(await requirementShortfall(paths, accepter([AGENT, FILE]), 'kortix.yaml')).toBeNull();
+    expect(await requirementShortfall(paths, accepter([AGENT]), 'kortix.yaml')).toEqual({ tree: '/Config/workflows/a.md', need: 'write', level: 'read' });
+    expect(await requirementShortfall(paths, accepter([], [{ path: '/Agents/alpha.yaml', level: 'write' }, { path: '/Config/workflows', level: 'write' }]), 'kortix.yaml')).toBeNull();
     // AD13: a permission-line change needs manage; a write grant is short, project.agent.write (manage on /Agents) is not.
     const lines = req({ paths: [{ tree: '/Agents/alpha.yaml', need: 'manage' }] });
-    expect(await requirementShortfall(lines, accepter([], [{ path: '/Agents/alpha.yaml', level: 'write' }]))).toEqual({ tree: '/Agents/alpha.yaml', need: 'manage', level: 'write' });
-    expect(await requirementShortfall(lines, accepter([AGENT]))).toBeNull();
+    expect(await requirementShortfall(lines, accepter([], [{ path: '/Agents/alpha.yaml', level: 'write' }]), 'kortix.yaml')).toEqual({ tree: '/Agents/alpha.yaml', need: 'manage', level: 'write' });
+    expect(await requirementShortfall(lines, accepter([AGENT]), 'kortix.yaml')).toBeNull();
     // AD29: a root section asks its action only; a section-only accepter meets it.
     const section = req({ actions: ['project.connector.write'] });
-    expect(await requirementShortfall(section, accepter(['project.connector.write']))).toBeNull();
-    expect(await requirementShortfall(section, accepter([FILE]))).toEqual({ action: 'project.connector.write' });
+    expect(await requirementShortfall(section, accepter(['project.connector.write']), 'kortix.yaml')).toBeNull();
+    expect(await requirementShortfall(section, accepter([FILE]), 'kortix.yaml')).toEqual({ action: 'project.connector.write' });
   });
 
   test('a join: the joining write\'s paths take its need, the others keep theirs; actions, agents and skills add up', () => {

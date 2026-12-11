@@ -38,6 +38,7 @@ import { captureProductEvent } from '../../../shared/product-analytics';
 import { projectsView } from '../../../workspaces/rows';
 import type { ProjectRow } from '../serializers';
 import { readLastTurnAnswer } from '../session-last-answer';
+import { storedSandboxTurns } from '../../session-turn-ledger';
 import { botKindOf } from './task-events';
 import { AgentBotError, botForbidden, botInvalid, botNotFound, type BotActor } from './types';
 
@@ -453,5 +454,18 @@ export async function autoPostTurnReply(input: TurnReplyInput): Promise<BotMessa
   } catch (error) {
     warn('turn reply not posted', input.sessionId)(error);
     return null;
+  }
+}
+
+/**
+ * A computer stop (`POST …/stop`) ends the box with its turn, and the box is
+ * often gone before its end frame arrives. So the stop posts, for each turn
+ * the box was running, the text that turn wrote, read from the stored log.
+ * The same row as the end frame's own post (`autoPostMessageId`), so a frame
+ * that still arrives writes nothing. Never throws.
+ */
+export async function postStoppedTurnReplies(sessionId: string, metadata: Record<string, unknown> | null | undefined): Promise<void> {
+  for (const turn of storedSandboxTurns(metadata)) {
+    if (turn.messageId) await autoPostTurnReply({ sessionId, status: 'error', turnMessageId: turn.messageId });
   }
 }

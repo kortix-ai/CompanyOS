@@ -19,7 +19,8 @@
  *   with the final text when the agent posted nothing; none when it posted the
  *   same text this turn; one when it posted other text; none for a task
  *   session; one per turn when the end is sent again; one for an aborted or
- *   failed turn that wrote text.
+ *   failed turn that wrote text, also when a computer stop ended it and the
+ *   text is read from the stored log.
  * - A person prompting through an OAuth token joins the DM; the chat
  *   session's own token does not.
  * - `seq` is strictly increasing with no gap, also under concurrent posts.
@@ -33,6 +34,13 @@ import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import * as realDrain from '../projects/session-lifecycle/drain';
 
 mock.module('../projects/session-lifecycle/drain', () => ({ ...realDrain, drainSessionLifecycleQueue: async () => undefined }));
+// The stored session log's last answer. Null (no log) unless a test sets it.
+import * as realLastAnswer from '../projects/lib/session-last-answer';
+let storedAnswer: string | null = null;
+mock.module('../projects/lib/session-last-answer', () => ({
+  ...realLastAnswer,
+  readLastTurnAnswer: async () => (storedAnswer === null ? null : { id: 'msg_stored', text: storedAnswer, error: null }),
+}));
 
 const { accountMembers, accounts, oauthAccessTokens, oauthClients, projectMembers, projectSessionRuntimeContexts, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
 const { agentChatMessages, agentChatTasks, agentChats } = await import('@kortix/db/schema');
@@ -42,7 +50,7 @@ const { grantBotToPerson } = await import('../projects/lib/agent-bots/grants');
 const { ensureAgentChat } = await import('../projects/lib/agent-bots/chat');
 const { recordAgentChatChildRun } = await import('../projects/lib/agent-bots/runs');
 const { AGENT_CHAT_VERSION_CONTEXT_KEY } = await import('../projects/lib/agent-bots/session-hooks');
-const { autoPostMessageId, autoPostTurnReply, insertPersonMessage } = await import('../projects/lib/agent-bots/messages');
+const { autoPostMessageId, autoPostTurnReply, insertPersonMessage, postStoppedTurnReplies } = await import('../projects/lib/agent-bots/messages');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { hashSecretKey } = await import('../shared/crypto');
 const { db } = await import('../shared/db');
@@ -365,6 +373,29 @@ describe('auto-post at turn end (the Slack rule)', () => {
     expect(await autoPostTurnReply({ sessionId: chatSession, status: 'error', finalText: 'May so far: 2,300 EUR.', turnMessageId: 'msg_turn_f' })).toBeNull();
     // A failed turn with no text (and no stored log) posts nothing.
     expect(await autoPostTurnReply({ sessionId: chatSession, status: 'error', finalText: '', turnMessageId: 'msg_turn_i' })).toBeNull();
+    expect((await autoRows()).length).toBe(before + 1);
+  });
+
+  test('(f) a turn a computer stop ended posts the text it wrote, read from the stored log; once, whichever end comes first', async () => {
+    await openTurn('List three carriers.');
+    const before = (await autoRows()).length;
+    const turn = { token: 'tok_stop', state: 'active', runtimeSessionId: 'ses_stop', messageId: 'msg_turn_stop', startedAtMs: 1 };
+    const metadata = { activeTurns: { tok_stop: turn, tok_none: { ...turn, token: 'tok_none', messageId: undefined } } };
+    storedAnswer = '1. North Haul\n2. Blue Lane';
+    try {
+      await postStoppedTurnReplies(chatSession, metadata);
+      await postStoppedTurnReplies(chatSession, metadata);
+      // The abort's own end frame, when it still arrives, is the same row.
+      expect(await autoPostTurnReply({ sessionId: chatSession, status: 'error', turnMessageId: 'msg_turn_stop' })).toBeNull();
+    } finally {
+      storedAnswer = null;
+    }
+    const rows = await autoRows();
+    expect(rows.length).toBe(before + 1);
+    expect(rows.at(-1)).toMatchObject({ messageId: autoPostMessageId(chatSession, 'msg_turn_stop'), text: '1. North Haul\n2. Blue Lane' });
+    // No open turn, or no stored text: nothing.
+    await postStoppedTurnReplies(chatSession, {});
+    await postStoppedTurnReplies(chatSession, { activeTurns: { tok_x: { ...turn, token: 'tok_x', messageId: 'msg_turn_empty' } } });
     expect((await autoRows()).length).toBe(before + 1);
   });
 });

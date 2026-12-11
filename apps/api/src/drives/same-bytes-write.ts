@@ -77,13 +77,14 @@ export async function writeOnBase(store: SameBytesStore, path: string, bytes: Ui
       if (!isFileChanged(err) || attempt >= ATTEMPTS) throw err;
       let same: string | null = null;
       if (!held) {
-        const found = await sameAtHead(store, path, base);
+        const found = await sameAtHead(store, path, base, true);
         if (found) [same, held] = [found.version, found.bytes];
-      } else {
-        // One read (bytes and version) keeps up with a box that re-commits every ~2 s; the
-        // commit scan takes ~1 s and lost that race.
+      }
+      // One read (bytes and version) keeps up with a box that re-commits every ~2 s (the commit
+      // scan takes ~1 s and lost that race), and sees a live write head does not show yet.
+      if (held && (!same || same === ifMatch)) {
         const now = await store.live(path).catch(() => null);
-        if (now?.version && Buffer.from(now.bytes).equals(Buffer.from(held))) same = now.version;
+        same = now?.version && Buffer.from(now.bytes).equals(Buffer.from(held)) ? now.version : null;
       }
       if (!same || same === ifMatch) throw err;
       ifMatch = same;
@@ -101,15 +102,15 @@ export async function unchangedSince(store: SameBytesStore, path: string, base: 
 }
 
 /** {@link unchangedSince}, with the bytes it compared. */
-async function sameAtHead(store: SameBytesStore, path: string, base: string): Promise<{ version: string; bytes: Uint8Array | null } | null> {
+async function sameAtHead(store: SameBytesStore, path: string, base: string, withBytes = false): Promise<{ version: string; bytes: Uint8Array | null } | null> {
   try {
     const commits = await store.commits();
     const head = commits[0];
     if (!head) return null;
     const now = await store.stat(path, head.id);
     if (!now?.version || now.size > STALE_CHECK_LIMIT) return null;
-    // Head is still at the base: the live file moved past it (a caller's 409 stands).
-    if (now.version === base) return { version: base, bytes: null };
+    // Head is still at the base: only the live file moved past it.
+    if (now.version === base) return { version: base, bytes: withBytes ? await store.read(path, head.id) : null };
     // Stats go out in batches, newest first: the storage round trip, not the scan, is the cost.
     const older = commits.slice(1);
     for (let i = 0; i < older.length; i += STAT_BATCH) {

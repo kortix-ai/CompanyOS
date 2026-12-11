@@ -15,6 +15,8 @@ let puts: string[];
 /** Runs before each write is checked: a commit landing between the scan and the write. */
 let beforeWrite: ((n: number) => void) | null;
 let failing: 'commits' | 'stat' | null;
+/** The live file ahead of head (a box's write not committed yet): its version and text. */
+let ahead: { version: string; text: string } | null;
 
 const store: SameBytesStore = {
   commits: async () => {
@@ -27,11 +29,12 @@ const store: SameBytesStore = {
     return c ? { version: c.version, size: c.text.length } : null;
   },
   read: async (_path, at) => enc(head.find((x) => x.id === at)!.text),
-  live: async () => (head[0] ? { version: head[0].version, bytes: enc(head[0].text) } : null),
+  live: async () => (ahead ? { version: ahead.version, bytes: enc(ahead.text) } : head[0] ? { version: head[0].version, bytes: enc(head[0].text) } : null),
   write: async (_path, bytes, ifMatch) => {
     puts.push(ifMatch);
     beforeWrite?.(puts.length);
-    if (ifMatch !== head[0]!.version) throw new DriveStorageError(409, 'changed', 'file_changed');
+    if (ifMatch !== (ahead?.version ?? head[0]!.version)) throw new DriveStorageError(409, 'changed', 'file_changed');
+    ahead = null;
     const version = `W${puts.length}`;
     head.unshift({ id: `vc_${version}`, kind: 'api', version, text: new TextDecoder().decode(bytes) });
     return { version };
@@ -45,6 +48,7 @@ beforeEach(() => {
   puts = [];
   beforeWrite = null;
   failing = null;
+  ahead = null;
   head = [{ id: 'vc_A1', kind: 'api', version: 'A1', text: 'deck v1' }];
   recommit('S1');
 });
@@ -93,6 +97,19 @@ test('a box that re-commits the same bytes before every write: the save still la
   await writeOnBase(store, P, enc('deck v2'), 'A1');
   expect(puts).toEqual(['A1', 'S1', 'S2', 'S3', 'S4']);
   expect(head[0]!.text).toBe('deck v2');
+});
+
+test('the live file re-written with the same bytes before head shows it: the save lands', async () => {
+  ahead = { version: 'L1', text: 'deck v1' };
+  await writeOnBase(store, P, enc('deck v2'), 'S1');
+  expect(puts).toEqual(['S1', 'L1']);
+  expect(head[0]!.text).toBe('deck v2');
+});
+
+test('the live file changed before head shows it: the 409 stands', async () => {
+  ahead = { version: 'L1', text: 'deck by the agent' };
+  await expect(writeOnBase(store, P, enc('deck v2'), 'S1')).rejects.toMatchObject({ code: 'file_changed' });
+  expect(puts).toEqual(['S1']);
 });
 
 test('a real change during the re-commits still refuses', async () => {

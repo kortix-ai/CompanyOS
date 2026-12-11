@@ -96,7 +96,8 @@ const palette: MarkdownPalette = {
 };
 
 test('Android shares compact column widths, stacks on overflow and remeasures after text scaling', () => {
-  const element = () => <MarkdownTable node={node} palette={palette} isDark={false} />;
+  let current = node;
+  const element = () => <MarkdownTable node={current} palette={palette} isDark={false} />;
   act(() => {
     tree = create(element());
   });
@@ -131,6 +132,17 @@ test('Android shares compact column widths, stacks on overflow and remeasures af
       .findAll((n) => String(n.type) === 'text' && n.props.accessibilityLabel)
       .map((n) => n.props.accessibilityLabel)
   ).toEqual(['Target: Probe', 'Downlink: —']);
+  current = structuredClone(node);
+  current.children[1].children[0].children[0].content = 'A distant probe with a long target description';
+  act(() => mounted.update(element()));
+  layout(320);
+  measure([40, 60, 420, 0]);
+  expect(rows()).toHaveLength(0);
+  current = node;
+  act(() => mounted.update(element()));
+  layout(320);
+  measure([40, 60, 35, 0]);
+  expect(rows()).toHaveLength(2);
   fontScale = 2;
   act(() => mounted.update(element()));
   layout(230);

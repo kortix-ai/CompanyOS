@@ -185,9 +185,7 @@ function layout(root: Root, width: number) {
 }
 /** Native layout is an adapter: inject measured widths, not a second text-width estimator. */
 function measure(root: Root, widths: number[]) {
-  const probes = root
-    .findAll((n) => String(n.type) === 'gh-scroll')[0]
-    .findAll((n) => String(n.type) === 'uitextview' && n.props.onLayout);
+  const probes = root.findAll((n) => String(n.type) === 'uitextview' && n.props.onLayout);
   expect(probes).toHaveLength(widths.length);
   act(() =>
     probes.forEach((probe, i) =>
@@ -272,6 +270,60 @@ test('two columns with long content stack and become a table again when the cont
   expect(rows(root)).toHaveLength(3);
   layout(root, 300);
   expect(rows(root)).toHaveLength(0);
+});
+
+test('streamed cell changes with stable AST keys remeasure in both directions', () => {
+  const root = renderTable(COMPACT);
+  layout(root, 320);
+  measure(root, [40, 60, 35, 45, 35, 45]);
+  expect(rows(root)).toHaveLength(3);
+  if (!tree) throw new Error('table did not mount');
+  const mounted = tree;
+  const original: AstNode = root.findByType(MarkdownTable).props.node;
+  // The shipped parser keys nodes by structural path, not their content.
+  // Preserve those keys even when running against an unpatched dependency install.
+  const changed = parser(
+    COMPACT.replace('Probe', 'A distant probe with a long target description'),
+    (nodes) => nodes,
+    MarkdownIt({ typographer: true })
+  ).find((node) => node.type === 'table');
+  if (!changed) throw new Error('no updated table in AST');
+  const preserveKeys = (node: AstNode, previous: AstNode) => {
+    node.key = previous.key;
+    node.children.forEach((child, index) => preserveKeys(child, previous.children[index]));
+  };
+  preserveKeys(changed, original);
+  const update = (node: AstNode) => act(() => mounted.update(
+    <MarkdownSurfaceContext.Provider value={undefined}>
+      <MarkdownTable node={node} palette={palette} isDark={false} />
+    </MarkdownSurfaceContext.Provider>
+  ));
+
+  update(changed);
+  layout(root, 320);
+  measure(root, [40, 60, 420, 45, 35, 45]);
+  expect(rows(root)).toHaveLength(0);
+  expect(fields(root).map((field) => field.props.accessibilityLabel)).toContain(
+    'Target: A distant probe with a long target description'
+  );
+  update(original);
+  layout(root, 320);
+  measure(root, [40, 60, 35, 45, 35, 45]);
+  expect(rows(root)).toHaveLength(3);
+  expect(fields(root).map((field) => field.props.accessibilityLabel)).toContain('Target: Probe');
+  update(structuredClone(original));
+  expect(rows(root)).toHaveLength(3);
+  expect(root.findAll((node) => String(node.type) === 'gh-scroll')).toHaveLength(0);
+  const emphasized = structuredClone(original);
+  const emphasize = (node: AstNode) => {
+    if (node.type === 'text' && node.content === 'Probe') node.type = 'strong';
+    node.children.forEach(emphasize);
+  };
+  emphasize(emphasized);
+  update(emphasized);
+  layout(root, 320);
+  measure(root, [40, 60, 38, 45, 35, 45]);
+  expect(rows(root)).toHaveLength(3);
 });
 
 test('the same compact content stacks when larger text no longer fits', () => {

@@ -104,9 +104,9 @@ export function MarkdownTable({
   isDark: boolean;
 }) {
   const { fontScale } = useWindowDimensions();
-  // A new AST or text size needs new native measurements, not stale widths from the previous table.
+  // Parser keys follow structural paths, so text and inline formatting must also invalidate widths.
   return (
-    <MeasuredTable key={`${node.key}:${fontScale}`} node={node} palette={palette} isDark={isDark} />
+    <MeasuredTable key={`${fontScale}:${JSON.stringify(node)}`} node={node} palette={palette} isDark={isDark} />
   );
 }
 

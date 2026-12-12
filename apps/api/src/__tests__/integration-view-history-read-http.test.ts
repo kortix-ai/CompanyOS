@@ -991,6 +991,8 @@ describe('view mode: a merge refusal names no path its caller may not read', () 
     const merger = await fx.personWithout(w, ['project.file.read']);
     const { upsertResourceGrant } = await import('../iam');
     await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'b', principalType: 'member', principalId: merger.userId, grantedBy: w.owner });
+    // The same role with no agent grant: IAM closes both agents to them.
+    const blind = await fx.personWithout(w, ['project.file.read']);
     clearAuthorizeCaches();
     // `agentsOurs` into `agentsTheirs`: each adds agents/b.yaml and agents/c.yaml another way, so both conflict.
     const conflicting = await gitRequest('agentsTheirs', 'agentsOurs', merger.userId, 'Synthetic conflicting agents');
@@ -1010,6 +1012,11 @@ describe('view mode: a merge refusal names no path its caller may not read', () 
       const member = await mergeAs(merger.bearer, crId);
       expect([code, member.answer, member.text.includes('agents/c.yaml')]).toEqual([code, [409, code, ['agents/b.yaml'], 1], false]);
       expect([code, (await mergeAs(w, crId)).answer]).toEqual([code, [409, code, both, null]]);
+      // Every path hidden: a count, and no name.
+      await db.update(changeRequests).set({ createdBy: blind.userId }).where(eq(changeRequests.crId, crId));
+      const none = await mergeAs(blind.bearer, crId);
+      expect([code, none.answer, none.text.includes('agents/')]).toEqual([code, [409, code, [], 2], false]);
+      await db.update(changeRequests).set({ createdBy: merger.userId }).where(eq(changeRequests.crId, crId));
     }
     // Flag off: the answers of today, for both.
     await setMetadata(OFF);

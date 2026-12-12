@@ -82,14 +82,16 @@ import {
   type ConfigRouteAnswer,
   type ConfigRouteRefusal,
   type ConfigWriter,
+  type HiddenPaths,
   type ListScope,
   type ScopeAt,
 } from '../config-versions/service';
 import { projectsApp } from '../lib/app';
 import { configHoldRule } from '../lib/config-save';
 import { servedConfigVolume } from '../lib/config-volume-files';
-import { assertConfigRead, loadProjectForUser } from '../lib/http-project-access';
+import { assertConfigRead, CONFIG_VOLUME_ROUTE, loadProjectForUser, sessionReadsConfigOnly } from '../lib/http-project-access';
 import { servedConfigVolumeHead } from '../lib/config-volume-head';
+import { isWorkspaceContent } from '../config-source/config-paths';
 import { resourceDeniersAtVersions, resourceScopeApplies, type ResourceDenier } from '../lib/project-resources';
 
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
@@ -126,12 +128,19 @@ async function forRead(c: Context<AppEnv>) {
   const projectId = workspaceIdParam(c);
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return { response: c.json({ error: 'Not found' }, 404) as Response };
-  const { fileRead } = await assertConfigRead(c, loaded.row.accountId, projectId, {
-    row: loaded.row,
-    paths: [''],
-    under: true,
-    readAtHead: async () => (await servedConfigVolumeHead(loaded.row)) !== null,
-  });
+  // In view mode an agent session reads the config versions at its level (M1 is git only; `ConfigVolumeRequest`).
+  const { fileRead } = await assertConfigRead(
+    c,
+    loaded.row.accountId,
+    projectId,
+    {
+      row: loaded.row,
+      paths: [''],
+      under: true,
+      readAtHead: async () => (await servedConfigVolumeHead(loaded.row)) !== null,
+    },
+    CONFIG_VOLUME_ROUTE,
+  );
   const cv = await servedConfigVolume(loaded.row);
   if (!cv) return { response: refuse(c, configVolumeOff()) };
   return { projectId, loaded, cv, fileRead };
@@ -151,35 +160,49 @@ const scopeContext = (loaded: Loaded, need: 'read' | 'write' = 'read', fileRead 
 });
 
 /**
+ * `hidden`, and for an agent session in view mode (`sessionReadsConfigOnly`) every workspace content path too
+ * (`memory/`, `apps/<name>/`): the repository's, at level none whatever its config grants (M1). Its name, hash and
+ * patch are left out of every version read, and a revert that would touch one answers as a hidden path does.
+ */
+function withoutContent(c: Context<AppEnv>, hidden: HiddenPaths): HiddenPaths {
+  if (!sessionReadsConfigOnly(c)) return hidden;
+  return hidden ? (path) => isWorkspaceContent(path) || hidden(path) : isWorkspaceContent;
+}
+
+/**
  * The caller's scope at the head version `head` and at `refs` (a version and
  * its parent), failing closed: when the config at the head or at one of
  * `refs` cannot be read, every path is hidden (as the list hides that
  * version's paths). Reads then show none of the version's files; a write
  * that touches a path answers 404, and a restore of every path restores none.
+ * An agent session in view mode never sees workspace content ({@link withoutContent}).
  */
 function hiddenAt(c: Context<AppEnv>, loaded: Loaded, head: string, need: 'read' | 'write' = 'read', fileRead = true): ScopeAt {
   return async (refs) => {
     const deniers = await resourceDeniersAtVersions(scopeContext(loaded, need, fileRead), head, refs, refs.length);
-    if (!deniers) return null;
+    if (!deniers) return withoutContent(c, null);
     const atRefs = refs.map((ref) => deniers.at(ref));
     if (deniers.head === undefined || atRefs.some((denier) => denier === undefined)) return () => true;
     const all = [deniers.head, ...atRefs].filter((denier): denier is ResourceDenier => !!denier);
-    return all.length ? (path: string) => all.some((denier) => denier.isDenied(path)) : null;
+    return withoutContent(c, all.length ? (path: string) => all.some((denier) => denier.isDenied(path)) : null);
   };
 }
 
 /** The most configs one scoped list page reads: each version and its parent. */
 const SCOPED_PAGE_CONFIG_READS = 2 * CONFIG_VERSIONS_SCOPED_PAGE_MAX + 1;
 
-/** The caller's scope for a list page: the head's and each version's config read once (see `resourceDeniersAtVersions`). */
+/**
+ * The caller's scope for a list page: the head's and each version's config read once (see `resourceDeniersAtVersions`).
+ * An agent session in view mode never sees workspace content ({@link withoutContent}).
+ */
 function listScope(c: Context<AppEnv>, loaded: Loaded, head: string, fileRead: boolean): ListScope {
   return async (refs) => {
     const deniers = await resourceDeniersAtVersions(scopeContext(loaded, 'read', fileRead), head, refs, SCOPED_PAGE_CONFIG_READS);
-    if (!deniers) return null;
+    if (!deniers) return sessionReadsConfigOnly(c) ? { at: () => isWorkspaceContent } : null;
     return {
       at: (ref) => {
         const denier = deniers.at(ref);
-        return denier === undefined ? undefined : denier ? (path: string) => denier.isDenied(path) : null;
+        return denier === undefined ? undefined : withoutContent(c, denier ? (path: string) => denier.isDenied(path) : null);
       },
     };
   };
@@ -197,8 +220,10 @@ async function forWrite(c: Context<AppEnv>, paths: readonly string[] | null) {
   // A write reads the files it restores or reverts: the read right of `GET /files` first, or, with `path_access` on,
   // a level at read or above on every path it changes (S4, A2.11, `ConfigRequestPaths`: the role rule and the config
   // grants; no path named: the read right alone). It first runs `assertAgentSessionWorkspaceAllowsRepository` (an
-  // agent session whose workspace has no repository access: 403 `session_repository_access_denied`).
-  await assertConfigRead(c, loaded.row.accountId, projectId, { row: loaded.row, paths: paths ?? [] });
+  // agent session whose workspace has no repository access: 403 `session_repository_access_denied`), but in view mode:
+  // a write saves only on the config volume, and the write path decides each path by the session's level (M1 is git
+  // only; `ConfigVolumeRequest`).
+  await assertConfigRead(c, loaded.row.accountId, projectId, { row: loaded.row, paths: paths ?? [] }, CONFIG_VOLUME_ROUTE);
   const cv = await servedConfigVolume(loaded.row);
   if (!cv) return { response: refuse(c, configVolumeOff()) };
   const caller = {
@@ -331,6 +356,7 @@ export function registerConfigVersionRoutes(): void {
         `Each version with its id, parent, author, message, time and the paths it changed, and \`head\`, the current version. \`limit\` from 1 to ${CONFIG_VERSIONS_PAGE_MAX} (default ${CONFIG_VERSIONS_PAGE_DEFAULT}); send \`next_cursor\` as \`cursor\` for the next page. ` +
         `Paths the caller's agent and skill scope hides at the head, at the version or at its parent are left out; when that scope applies, a page holds at most ${CONFIG_VERSIONS_SCOPED_PAGE_MAX} versions, and a version whose config cannot be read lists no paths. ` +
         'With `path_access` on, a person without `project.file.read` reads the versions where their level reads some config path (`/Agents` by the role rule, or a config grant), and every path their level leaves at none is left out. ' +
+        'In view mode an agent session never sees workspace content (`memory/`, `apps/<name>/`): its paths are left out at every level. ' +
         `Each version names at most ${LIST_PATHS_PER_VERSION} of its paths, in byte order: from the path index, else from one page of ${LIST_PATHS_PER_VERSION} changes of Platinum's diff against its parent (folders and workspace content count). A version that changed more has \`paths_truncated: true\`; the detail names up to ${CONFIG_VERSION_FILES_MAX}. ` +
         'Every Platinum call stops at the request deadline (503 `request_deadline`). A read never answers 202. ' +
         'A refusal (409 `config_volume_off`, 400 `config_version_invalid` and 404 `config_version_not_found` for a cursor) has the shape `status: "refused"`, `http_status`, `code`, `error` and its detail. ' +
@@ -349,7 +375,8 @@ export function registerConfigVersionRoutes(): void {
       const ready = await forRead(c);
       if ('response' in ready) return ready.response as never;
       const query = c.req.valid('query');
-      const scoped = await resourceScopeApplies(scopeContext(ready.loaded, 'read', ready.fileRead));
+      // An agent session in view mode always takes a scope: workspace content is never listed to it.
+      const scoped = sessionReadsConfigOnly(c) || (await resourceScopeApplies(scopeContext(ready.loaded, 'read', ready.fileRead)));
       const asked = query.limit ?? CONFIG_VERSIONS_PAGE_DEFAULT;
       const limit = scoped ? Math.min(asked, CONFIG_VERSIONS_SCOPED_PAGE_MAX) : asked;
       const deadline = requestDeadlineSignal(c);
@@ -384,6 +411,7 @@ export function registerConfigVersionRoutes(): void {
         `The diff takes each changed file's sizes and modes from Platinum's diff between the parent and the version, and reads both sides of each changed path, in byte order, while those sizes fit in ${CONFIG_VERSION_DIFF_READ_MAX_BYTES} bytes, at most ${CONFIG_VERSION_FILES_MAX} paths: a path whose two sizes together pass ${CONFIG_VERSION_DIFF_TEXT_MAX_BYTES} bytes, that does not fit in what is left, or that comes after that many paths, is not read and has \`patch_omitted: "too_large"\` with its status from that diff; a later path that fits is still read while the count allows. ` +
         `The patches of one version hold at most ${CONFIG_VERSION_DIFF_MAX_BYTES} bytes in all, and its line diffs run within a time budget; a file past either has \`patch_omitted: "too_large"\`. ` +
         "Paths the caller's agent and skill scope hides at the head, at the version or at its parent are left out; when that scope applies and the config at the version or its parent cannot be read, the version lists no files. " +
+        'In view mode an agent session never sees workspace content (`memory/`, `apps/<name>/`): its paths, files and patches are left out at every level. ' +
         `Every Platinum call (the version, the listing, the diffs and the file reads) stops at the request deadline (503 \`request_deadline\`). ` +
         `The version names at most ${CONFIG_VERSION_FILES_MAX} of the paths it changed, in byte order: from the path index, else from one page of ${CONFIG_VERSION_FILES_MAX} changes of Platinum's diff against the parent. The sizes of the changed files come from one page of ${VOLUME_DIFF_PAGE_LIMIT} changes of Platinum's diff between the parent and the version (the first version's from its listing; folders and workspace content count). ` +
         '`paths_truncated: true` when the version changed more paths, or when its changed files fill more than that page: the diff then names the files that page holds. ' +
@@ -455,6 +483,7 @@ export function registerConfigVersionRoutes(): void {
         'Undoes the version on the current head as one new version (`Revert <version>`): each path it changed goes back to its parent\'s content, or is removed when the version added it. ' +
         "It decides from Platinum's diffs between the parent and the version and between the version and the head, so the head is never read at a path the second diff does not name: the head still holds what the version wrote there. " +
         'A path the head changed since: 409 `config_conflict` naming it, nothing saved (a size that differs tells it; at one size the bytes are compared). The first version: 400 `config_version_no_parent`. ' +
+        "A version that changed a path the caller's scope hides (for an agent session in view mode, any workspace content: `memory/`, `apps/<name>/`): 404 `config_file_not_found`, nothing saved, no path named. " +
         `More than ${CONFIG_CHANGE_MAX_PATHS} changed files, more than ${CONFIG_CHANGE_MAX_BYTES} bytes to compare, or more than ${CONFIG_CHANGE_MAX_BYTES} bytes to write: 400 \`config_change_too_large\`, nothing saved; the diffs' sizes count all three before any file is read. ` +
         HEAD_DIFF_BOUND +
         `A version that changed more than ${CONFIG_VERSION_FILES_MAX} paths (from the path index, or one page of that many changes of Platinum's diff against its parent): 400 \`config_change_too_large\` before any other diff, nothing saved; a retry gets the same answer, as a version never changes. ` +

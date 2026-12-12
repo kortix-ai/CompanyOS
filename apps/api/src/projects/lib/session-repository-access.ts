@@ -31,17 +31,17 @@
  * session's actor (its owner's role ∩ its agent's grant) on every call.
  *
  * In view mode (`path_access` on, the workspace seeded, its config volume
- * serving it; Drive-style Access Plan A5.1, OQ3 / AD33,
- * `CLONE_NEEDS_WHOLE_CONFIG_READ` in config-releases/view.ts), the session's
- * view must also read the whole config tree and `/Project` (`viewMayClone`):
- * the clone holds every config file and the workspace content, so it would
- * bypass the view. A session with no view (`none`) gets no
- * clone. View mode is decided in full ({@link repositoryAccessDecidedByView}):
- * outside it no query. A view narrows with no manifest change (a grant
- * change), so in view mode a repository gate decides a stored `true` again
- * too: the Git proxy from the project row it reads, a repository route from
- * the project row it reads for a session that holds the marker
- * ({@link REPOSITORY_ACCESS_BY_VIEW}).
+ * serving it; Drive-style Access Plan A5.1) a session never gets the
+ * repository: owner decision M1 (A4.5, replaces OQ3 / AD33). The clone holds
+ * every agent, prompt and config file, so it would bypass every view; the
+ * session's box holds its view, and git is for workspace owners and admins
+ * (workspace-git-access.ts). View mode is decided in full
+ * ({@link repositoryAccessDecidedByView}): outside it no query. A session
+ * created before the flip holds a stored `true` (a legacy row holds no key,
+ * which reads as `true`), so a repository gate decides every stored `true`
+ * again against view mode: from the project row the route already read
+ * (`project`), else from the row it loads. The Git proxy refuses every
+ * session in view mode on its own (projects/lib/git.ts).
  */
 import { projectSessions } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
@@ -49,7 +49,7 @@ import { logger } from '../../lib/logger';
 import { isServiceAccountActive } from '../../repositories/service-accounts';
 import { db } from '../../shared/db';
 import { errorMessage } from '../../shared/error-message';
-import { viewModeOn } from '../../config-releases/view-mode';
+import { viewModeOn, viewModePossible } from '../../config-releases/view-mode';
 // Types only: the agents module loads the manifest stack, and the session
 // lifecycle modules that import this one must not pull it in at load time.
 import type { LoadedAgents } from '../agents';
@@ -66,7 +66,7 @@ export type RepositoryLauncher = { kind: 'service_account' } | { kind: 'person';
 /**
  * THE rule, at create and at every refresh: the agent's grant allows
  * `project.gitops.read`, and the launcher is a service account or a person who
- * may read the files.
+ * may read the files. In view mode: never (M1).
  */
 export async function repositoryAccessFor(
   input: {
@@ -75,18 +75,20 @@ export async function repositoryAccessFor(
     launcher: RepositoryLauncher;
     accountId: string;
     projectId: string;
-    /** The project row: its `metadata` decides view mode (OQ3). Absent: the rule as with the flag off. */
+    /** The project row: its `metadata` decides view mode (M1). Absent: the rule as with the flag off. */
     project?: ViewedProject;
   },
   deps: { launcherMayRead: typeof launcherMayReadRepository } = { launcherMayRead: launcherMayReadRepository },
 ): Promise<boolean> {
+  // M1: in view mode no session gets the repository. Off or unseeded: no query.
+  if (input.project && (await repositoryAccessDecidedByView(input.project))) return false;
   const { agentGrantAllowsRepository } = await import('../agents');
   if (!agentGrantAllowsRepository(input.agentName, input.loadedAgents)) return false;
   if (input.launcher.kind === 'person') {
     if (!input.launcher.userId) return false;
     if (!(await deps.launcherMayRead(input.launcher.userId, input.accountId, input.projectId))) return false;
   }
-  return input.project && viewModeOn(input.project) ? viewReadsWholeConfigFor({ ...input, project: input.project }) : true;
+  return true;
 }
 
 /**
@@ -109,34 +111,6 @@ export interface ViewedProject {
   metadata?: unknown;
 }
 
-/**
- * OQ3: does the session's view read the whole config tree and `/Project`
- * (`viewMayClone`)? True when the
- * switch is off or git serves the workspace (the rule as with the flag off).
- * The view is the one the session's release gets (`viewSessionAgent`,
- * `viewVariantFor`): its stored agent's, never the project default's; in a
- * workspace that declares no agents, the launching person's. A session with
- * no view (`none`: bound to `default`, or its agent dropped) reads nothing.
- */
-async function viewReadsWholeConfigFor(input: {
-  agentName: string;
-  loadedAgents: LoadedAgents;
-  launcher: RepositoryLauncher;
-  project: ViewedProject;
-}): Promise<boolean> {
-  // Loaded on use: the config release modules must not load with the session lifecycle modules.
-  const view = await import('../../config-releases/view');
-  if (!view.CLONE_NEEDS_WHOLE_CONFIG_READ || !(await view.viewVersion(input.project))) return true;
-  const { rosterFromLoadedAgents, viewSessionAgent, viewVariantFor } = await import('../../config-releases/session-agent');
-  const roster = rosterFromLoadedAgents(input.loadedAgents);
-  const own = viewVariantFor(viewSessionAgent(input.agentName, roster), roster);
-  // My Kortix keeps the view of its agent name (a product decision, F7). `none` loads no view.
-  const variant = own === 'mykortix' ? (`view:${input.agentName}` as const) : own;
-  const owner = input.launcher.kind === 'person' ? input.launcher.userId : null;
-  const loaded = await view.loadConfigView(input.project, variant, owner);
-  return !!loaded && view.viewMayClone(loaded, input.project.manifestPath ?? 'kortix.yaml');
-}
-
 export interface SessionRepositoryAccessRow {
   sessionId: string;
   projectId: string;
@@ -147,9 +121,9 @@ export interface SessionRepositoryAccessRow {
 }
 
 export interface RefreshRepositoryAccessDeps {
-  /** The agents, and the project row they were read for (`project`: its `metadata` decides view mode, OQ3). */
+  /** The agents, and the project row they were read for (`project`: its `metadata` decides view mode, M1). */
   loadAgents: (projectId: string) => Promise<(LoadedAgents & { project?: ViewedProject }) | null>;
-  /** The project row, for a repository route's gate on a session that holds the view-mode marker. Default: one row read. */
+  /** The project row, for a repository gate whose caller has none (a stored `true` is decided against view mode). Default: one row read. */
   loadProject?: (projectId: string) => Promise<ViewedProject | null>;
   isServiceAccount: (accountId: string, userId: string) => Promise<boolean>;
   launcherMayRead: typeof launcherMayReadRepository;
@@ -196,9 +170,10 @@ async function loadAgentsAtGate(projectId: string): Promise<LoadedAgents | null>
 
 /**
  * The session metadata key that marks repository access decided in view
- * mode: a repository route's gate, which reads no project row, decides a
- * stored `true` again only for a session that holds it. Session create sets
- * it in view mode, and every refresh sets or clears it with the decision.
+ * mode: a refusal names its reason (M1, `git_needs_manage`). Session create
+ * sets it in view mode, and every refresh sets or clears it with the
+ * decision. A gate does not trust its absence: a session from before the
+ * flip holds none.
  */
 export const REPOSITORY_ACCESS_BY_VIEW = 'repository_access_view';
 
@@ -262,86 +237,125 @@ const gateDeps: RefreshRepositoryAccessDeps = { ...defaultDeps, loadAgents: load
  * store it when it changed. Returns the value the caller must use now.
  *
  * `only: 'grant'` asks only to turn access on (a refusing gate); a stored
- * `true` is then returned as is, but in view mode: a view narrows with no
- * manifest change, so the gate decides a stored `true` again (OQ3). View
- * mode is decided in full ({@link repositoryAccessDecidedByView}) on
- * `project`, the project row the gate read (the Git proxy); a repository
- * route reads the row only for a session that holds the marker
- * ({@link REPOSITORY_ACCESS_BY_VIEW}). Outside view mode (the flag off, the
- * workspace unseeded, its volume no longer serving) a stored `true` stands,
- * marker or not. The view's facts are read on every decision
- * (config-releases/view.ts `loadConfigView`).
+ * `true` is then returned as is, but in view mode: a session created before
+ * the flip holds a stored `true` (a legacy row with no key too), and in view
+ * mode no session gets the repository (M1), so the gate decides it again,
+ * with no roster read. View mode is decided in full
+ * ({@link repositoryAccessDecidedByView}) on `project`, the project row the
+ * caller read: its flags decide with no query, and only a seeded workspace
+ * with `path_access` on reads its volume head. A gate with no row loads it
+ * (one read), unless no project of this platform can be in view mode
+ * (`viewModePossible`). Outside view mode (the flag off, the workspace
+ * unseeded, its volume no longer serving) a stored `true` stands, marker or
+ * not.
  *
- * A failed read decides nothing: the stored value stands. In view mode a
- * gate (`only: 'grant'`) fails closed instead: it answers `false` for this
- * request and stores nothing, so the next good read restores access. A clone
- * on a read that failed could bypass the view (OQ3).
+ * `project` also lets a refresh of both directions (a new box, the daemon's
+ * config request) decide view mode first: in view mode it answers `false`
+ * with no roster read, so no missing default branch or failed compile keeps
+ * a stored `true`.
+ *
+ * A failed read decides nothing: the stored value stands. A view mode that
+ * cannot be told (the row or the volume head read failed) fails closed
+ * instead: `false` for this request, nothing stored.
  */
 export async function refreshSessionRepositoryAccess(
   session: SessionRepositoryAccessRow,
   opts: { only?: 'grant'; project?: ViewedProject } = {},
   deps: RefreshRepositoryAccessDeps = defaultDeps,
 ): Promise<boolean> {
+  return (await refreshSessionRepositoryVerdict(session, opts, deps)).access;
+}
+
+/** {@link refreshSessionRepositoryAccess}'s answer, and whether view mode decided it (M1): a refusal names its reason. */
+export interface SessionRepositoryVerdict {
+  access: boolean;
+  /** View mode decided `access` (the session's marker, {@link REPOSITORY_ACCESS_BY_VIEW}, as stored after this call). */
+  byView: boolean;
+  /**
+   * This call read that the workspace is in view mode now (M1 decided `access: false`), not a marker it kept. A
+   * config request at the config volume head is then decided by the session's level (http-project-access.ts
+   * `ConfigVolumeRequest`). False when view mode could not be told: the refusal stands.
+   */
+  viewMode: boolean;
+}
+
+/** {@link refreshSessionRepositoryAccess} with the reason of its answer ({@link SessionRepositoryVerdict}): the same reads and writes. */
+export async function refreshSessionRepositoryVerdict(
+  session: SessionRepositoryAccessRow,
+  opts: { only?: 'grant'; project?: ViewedProject } = {},
+  deps: RefreshRepositoryAccessDeps = defaultDeps,
+): Promise<SessionRepositoryVerdict> {
   const stored = repositoryAccessFromSessionMetadata(session.metadata);
   const storedByView = decidedByView(session.metadata);
+  const keep = (): SessionRepositoryVerdict => ({ access: stored, byView: storedByView, viewMode: false });
+  const gate = opts.only === 'grant';
+  // View mode first, from the caller's project row: in view mode nothing else decides (M1). A gate decides
+  // every stored `true` against it, marker or not (a session from before the flip holds no marker: Strix,
+  // PR5c round 3), and loads the row when the caller has none.
   let viewed = false;
-  if (stored && opts.only === 'grant') {
+  const viewKnown = !!opts.project || (gate && stored);
+  if (viewKnown) {
     try {
-      const project = opts.project ?? (storedByView ? await (deps.loadProject ?? loadViewedProject)(session.projectId) : null);
+      const project = opts.project ?? (viewModePossible() ? await (deps.loadProject ?? loadViewedProject)(session.projectId) : null);
       viewed = !!project && (await repositoryAccessDecidedByView(project));
     } catch (error) {
-      // Reached only in view mode (its flags, or the session's marker): fail closed for this request, store nothing.
+      // A failed project or volume head read: no access for this request, nothing stored.
       logger.warn('[session-repository-access] could not tell view mode; this request is refused, the stored value stays', {
         session_id: session.sessionId,
         project_id: session.projectId,
         error: errorMessage(error),
       });
-      return false;
+      return { access: false, byView: true, viewMode: false };
     }
-    if (!viewed) return true;
+    if (gate && stored && !viewed) return { access: true, byView: storedByView, viewMode: false };
   }
   let byView = storedByView;
   let decided: boolean;
-  try {
-    const loadedAgents = await deps.loadAgents(session.projectId);
-    // No default branch: no kortix.yaml to decide from. Keep what create decided.
-    if (!loadedAgents) return stored;
-    byView = !!loadedAgents.project && (await repositoryAccessDecidedByView(loadedAgents.project));
-    // Trigger runs are re-owned to the agent's service account
-    // (trigger-session-access.ts); that account is governed by its grant.
-    const launcher: RepositoryLauncher =
-      session.createdBy && (await deps.isServiceAccount(session.accountId, session.createdBy))
-        ? { kind: 'service_account' }
-        : { kind: 'person', userId: session.createdBy };
-    decided = await repositoryAccessFor(
-      {
-        agentName: session.agentName ?? DEFAULT_AGENT,
-        loadedAgents,
-        launcher,
-        accountId: session.accountId,
-        projectId: session.projectId,
-        ...(loadedAgents.project ? { project: loadedAgents.project } : {}),
-      },
-      { launcherMayRead: deps.launcherMayRead },
-    );
-  } catch (error) {
-    // Never decide on a failed read: nothing is stored.
-    if (opts.only === 'grant' && (viewed || byView)) {
-      logger.warn('[session-repository-access] could not decide repository access in view mode; this request is refused, the stored value stays', {
+  if (viewed) {
+    // M1: in view mode a session never gets the repository. Nothing to read.
+    byView = true;
+    decided = false;
+  } else {
+    try {
+      const loadedAgents = await deps.loadAgents(session.projectId);
+      // No default branch: no kortix.yaml to decide from. Keep what create decided.
+      if (!loadedAgents) return keep();
+      // Asked above from the caller's row: not in view mode.
+      byView = !viewKnown && !!loadedAgents.project && (await repositoryAccessDecidedByView(loadedAgents.project));
+      if (byView) {
+        // M1: in view mode a session never gets the repository.
+        decided = false;
+      } else {
+        // Trigger runs are re-owned to the agent's service account
+        // (trigger-session-access.ts); that account is governed by its grant.
+        const launcher: RepositoryLauncher =
+          session.createdBy && (await deps.isServiceAccount(session.accountId, session.createdBy))
+            ? { kind: 'service_account' }
+            : { kind: 'person', userId: session.createdBy };
+        // View mode is decided above: the rule with no project row.
+        decided = await repositoryAccessFor(
+          {
+            agentName: session.agentName ?? DEFAULT_AGENT,
+            loadedAgents,
+            launcher,
+            accountId: session.accountId,
+            projectId: session.projectId,
+          },
+          { launcherMayRead: deps.launcherMayRead },
+        );
+      }
+    } catch (error) {
+      // Never decide on a failed read: nothing is stored.
+      logger.warn('[session-repository-access] could not decide repository access; the stored value stands', {
         session_id: session.sessionId,
         project_id: session.projectId,
         error: errorMessage(error),
       });
-      return false;
+      return keep();
     }
-    logger.warn('[session-repository-access] could not decide repository access; the stored value stands', {
-      session_id: session.sessionId,
-      project_id: session.projectId,
-      error: errorMessage(error),
-    });
-    return stored;
   }
-  if (decided === stored && byView === storedByView) return stored;
+  // `byView` was read in this call whenever it is true here: from the row (`viewed`) or from the agents' project.
+  if (decided === stored && byView === storedByView) return { ...keep(), viewMode: byView };
   // The marker moves only when view mode did: outside it, the statement of today.
   await deps.persist(session.sessionId, decided, session.projectId, byView === storedByView ? undefined : byView);
   if (decided !== stored) {
@@ -353,7 +367,7 @@ export async function refreshSessionRepositoryAccess(
       to: decided,
     });
   }
-  return decided;
+  return { access: decided, byView, viewMode: byView };
 }
 
 /**
@@ -368,9 +382,29 @@ export async function refreshSessionRepositoryAccess(
  * publish after a save).
  */
 export async function sessionRepositoryAccessNow(
-  input: { sessionId: string; accountId: string; projectId: string },
+  input: SessionRepositoryGateInput,
   deps?: RefreshRepositoryAccessDeps,
 ): Promise<boolean> {
+  return (await sessionRepositoryVerdictNow(input, deps)).access;
+}
+
+/**
+ * What a repository gate asks about: the session and its project, and the
+ * project row the route already read (`project`): view mode is decided from
+ * it with no read. Without it the gate loads the row for a stored `true`.
+ */
+export interface SessionRepositoryGateInput {
+  sessionId: string;
+  accountId: string;
+  projectId: string;
+  project?: ViewedProject;
+}
+
+/** {@link sessionRepositoryAccessNow} with the reason of its answer ({@link SessionRepositoryVerdict}): the same reads. */
+export async function sessionRepositoryVerdictNow(
+  input: SessionRepositoryGateInput,
+  deps?: RefreshRepositoryAccessDeps,
+): Promise<SessionRepositoryVerdict> {
   const [session] = await db
     .select({
       agentName: projectSessions.agentName,
@@ -386,6 +420,9 @@ export async function sessionRepositoryAccessNow(
       ),
     )
     .limit(1);
-  if (!session) return false;
-  return refreshSessionRepositoryAccess({ ...input, ...session }, { only: 'grant' }, deps ?? gateDeps);
+  if (!session) return { access: false, byView: false, viewMode: false };
+  const { project, ...ids } = input;
+  // The caller's row counts only for this project.
+  const viewed = project && project.projectId === input.projectId ? { project } : {};
+  return refreshSessionRepositoryVerdict({ ...ids, ...session }, { only: 'grant', ...viewed }, deps ?? gateDeps);
 }

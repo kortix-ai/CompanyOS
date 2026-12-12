@@ -45,12 +45,15 @@ import {
   configPrincipalKind,
   configWriteAction,
   configWriteTargets,
+  CONFIG_TREE_ROOT,
+  GIT_NEEDS_MANAGE_CODE,
   grantLevel,
   grantWithinScope,
   levelTreeOf,
   levelTreePath,
   loadConfigTreeWrites,
   loadConfigWriteFacts,
+  mayUseWorkspaceGit,
   NO_CONFIG_WRITES,
   pathLevel,
   pathLevelAtLeast,
@@ -1236,6 +1239,48 @@ describe('PR4 route gates: today\'s actions with the flag off; read on the targe
     expect(routeReadLevel('/Skills/triage/SKILL.md', false, [])).toBe('none');
     expect(routeReadLevel('/Skills/triage/SKILL.md', true, [])).toBe('read');
     expect(routeReadLevel('/Config/workflows/daily.md', false, [{ path: '/Config/workflows', level: 'write' }])).toBe('write');
+  });
+});
+
+describe('M1 (A4.5): the root of the tree, and the workspace repository', () => {
+  const access = (over: Partial<ConfigAccessFacts> = {}): ConfigAccessFacts => ({ kind: 'person', root: 'kortix.yaml', grants: [], ...over });
+  const atRoot = (a: ConfigAccessFacts) => pathLevel({ config: { writes: new Set([AGENT, SKILL, FILE]), hidden: null, access: a } }, 'config', CONFIG_TREE_ROOT);
+  const grant = (path: string, level: FolderGrant['level'], principalType: FolderGrant['principalType'] = 'user'): FolderGrant => ({ path, level, principalType, principalId: 'p1' });
+
+  test('the root is `/`, a path no config path is (config paths are repository-relative)', () => {
+    expect(CONFIG_TREE_ROOT).toBe('/');
+    expect(GIT_NEEDS_MANAGE_CODE).toBe('git_needs_manage');
+  });
+
+  test('a workspace owner or admin manages the root; every write action, or manage on each top folder, does not', () => {
+    expect(atRoot(access({ ownerOrAdmin: true }))).toBe('manage');
+    expect(atRoot(access({ kind: 'service_account', ownerOrAdmin: true }))).toBe('manage');
+    expect(atRoot(access())).toBe('none');
+    expect(atRoot(access({ grants: ['/Agents', '/Skills', '/Config'].map((top) => grant(top, 'manage')) }))).toBe('none');
+  });
+
+  test('a grant on the root itself counts; a session or an agent never takes its role there', () => {
+    expect(atRoot(access({ grants: [grant('/', 'manage')] }))).toBe('manage');
+    expect(atRoot(access({ grants: [grant('/', 'read')] }))).toBe('read');
+    for (const kind of ['agent', 'borrowed'] as const) expect(atRoot(access({ kind, ownerOrAdmin: true }))).toBe('none');
+    expect(atRoot(access({ kind: 'agent', grants: [grant('/', 'manage', 'agent')] }))).toBe('manage');
+  });
+
+  test('git: a person or a service account with manage at the root; an agent or a session never, a manage grant at the root included', () => {
+    expect(mayUseWorkspaceGit(access({ ownerOrAdmin: true }))).toBe(true);
+    expect(mayUseWorkspaceGit(access({ kind: 'service_account', ownerOrAdmin: true }))).toBe(true);
+    expect(mayUseWorkspaceGit(access({ grants: [grant('/', 'manage')] }))).toBe(true);
+    expect(mayUseWorkspaceGit(access())).toBe(false);
+    expect(mayUseWorkspaceGit(access({ grants: [grant('/', 'write')] }))).toBe(false);
+    for (const kind of ['agent', 'borrowed'] as const) {
+      expect(mayUseWorkspaceGit(access({ kind, ownerOrAdmin: true, grants: [grant('/', 'manage', 'agent')] }))).toBe(false);
+    }
+  });
+
+  test('below the root nothing changes: a config path takes its level as before', () => {
+    const facts = { writes: new Set([AGENT]), hidden: null };
+    expect(pathLevel({ config: { ...facts, access: access({ ownerOrAdmin: true }) } }, 'config', 'agents/alpha.yaml')).toBe(configAccessLevel('agents/alpha.yaml', facts, access()));
+    expect(pathLevel({ config: { ...facts, access: access({ ownerOrAdmin: true }) } }, 'config', 'skills/triage/SKILL.md')).toBe('read');
   });
 });
 

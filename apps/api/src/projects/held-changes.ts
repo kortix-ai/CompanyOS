@@ -880,6 +880,20 @@ function hiddenPath(): HeldMergeRefusal & { status: 404 } {
   return refuse(404, CONFIG_FILE_HIDDEN_CODE, { error: 'File not found. Nothing was merged.' });
 }
 
+/**
+ * 403 `config_level_insufficient`, the answer of a merge below the level it
+ * needs: in view mode the merging person's level leaves a held path below
+ * read (`viewHistoryHides`: no write action counts without
+ * `project.file.read`, a config grant does), so its diff leaves the path out.
+ * Names no path. Thrown as the route's own permission check throws it.
+ */
+function unreadHeldPath(): MergeRefusal & { status: 403 } {
+  const code = 'config_level_insufficient';
+  const error = 'Merging this change needs write on every file it changes, and you cannot read some of them here. Nothing was merged.';
+  const action = PROJECT_ACTIONS.PROJECT_FILE_READ;
+  return { ok: false, status: 403, code, body: { error, code, action }, rethrow: buildDenialError(action, code, error) };
+}
+
 /** 409 `CR_HELD_BASE_UNAVAILABLE`: the version a held change is based on is not served (the workspace left its volume, or the version is gone). */
 function baseUnavailable(cr: Pick<ChangeRequestRow, 'number'>): MergeRefusal & { status: 409 } {
   return refuse(409, 'CR_HELD_BASE_UNAVAILABLE', {
@@ -1232,6 +1246,14 @@ export interface HeldMergeInput {
   /** The merging person's agent and skill scope, asked as the diff asks it ({@link hiddenInHeldChange}). */
   scope: HeldScope;
   /**
+   * View mode (M1): the paths the merging person's level leaves below read
+   * (`viewHistoryHides`, lib/workspace-git-access.ts), which the diff leaves
+   * out for them. A held path among them answers 403
+   * `config_level_insufficient` ({@link unreadHeldPath}). Null or absent:
+   * outside view mode, or a person with `project.file.read`.
+   */
+  viewHides?: HiddenPaths;
+  /**
    * A person's suggestion: the revision the merging person read
    * (`metadata.held_change.revision`); another answers 409
    * `suggestion_changed`. With `path_access` on it is required (400
@@ -1252,7 +1274,10 @@ export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { s
  * head, at a held base or by the held config, and every held path when that
  * scope cannot be decided) answers 404 `config_file_not_found` that names no
  * path, before any answer names a held path: nothing saved, the request open
- * with its files. A held file another write moved between its base and the
+ * with its files. In view mode a held path the diff leaves out for the
+ * person's level (`input.viewHides`) answers 403 `config_level_insufficient`
+ * that names no path, at the same point, the same way: a person accepts no
+ * diff they cannot read. A held file another write moved between its base and the
  * head answers 409 `MERGE_CONFLICT`, nothing saved, the request open with its
  * files. A trigger the change adds or changes asks the merging person the
  * agent and pinned-session checks of the trigger routes, on the config each
@@ -1329,6 +1354,12 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
     if (hidden && files.some((f) => hidden(f.path))) {
       await release();
       return hiddenPath();
+    }
+    // View mode: a person accepts no diff they cannot read. The diff's own rule (the Files tree's level, M1).
+    const unread = input.viewHides;
+    if (unread && files.some((f) => unread(f.path))) {
+      await release();
+      return unreadHeldPath();
     }
     // Strix review 3: a session's write that joined after the review is a new revision; the merge names the one it read.
     const revisionRefusal = sessionRevisioned ? sessionRevisionRefusal(cr, record.revision, input.expectedRevision) : null;
@@ -1559,8 +1590,16 @@ async function fileAt(cv: ConfigVolume, path: string, at: string): Promise<{ siz
  * volume serves no head or one of their configs does not load.
  * A path it hides is left out of `files`, the counts and the patch, before
  * any read of it.
+ *
+ * `viewHides`: in view mode, the paths the caller's level leaves at none
+ * (`viewHistoryHides`, lib/workspace-git-access.ts), left out the same way.
  */
-export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId' | 'manifestPath'>, cr: ChangeRequestRow, hide?: HeldScope): Promise<HeldDiffResult> {
+export async function heldChangeDiff(
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  cr: ChangeRequestRow,
+  hide?: HeldScope,
+  viewHides: HiddenPaths = null,
+): Promise<HeldDiffResult> {
   const record = heldChangeOf(cr);
   if (!record || cr.status === 'closed') return filesGone(cr);
   const cv = await findConfigVolume(project.projectId);
@@ -1568,11 +1607,12 @@ export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId' | 'ma
   try {
     if (cr.status === 'merged') {
       if (!record.version_id) return filesGone(cr);
-      return { ok: true, diff: await versionDiff(cv, project, record.version_id, hide) };
+      return { ok: true, diff: await versionDiff(cv, project, record.version_id, hide, viewHides) };
     }
     const files = await heldFilesOf(cr.crId);
     if (files.length === 0) return filesGone(cr);
-    const hidden = hide ? await hiddenInHeldChange(cv, () => heldChangeHead(cv), project, record, files, hide) : null;
+    const scoped = hide ? await hiddenInHeldChange(cv, () => heldChangeHead(cv), project, record, files, hide) : null;
+    const hidden = eitherHides(scoped, viewHides);
     return { ok: true, diff: await openDiff(cv, record.base, hidden ? files.filter((f) => !hidden(f.path)) : files) };
   } catch (error) {
     if (isUnknownVersion(error)) return baseUnavailable(cr);
@@ -1625,12 +1665,24 @@ async function openDiff(cv: ConfigVolume, base: string, held: HeldFile[]): Promi
   return out;
 }
 
-/** A merged held change: the version its merge saved, against the version before it, within the caller's scope (`hide`). */
-async function versionDiff(cv: ConfigVolume, project: Pick<ProjectRow, 'projectId' | 'manifestPath'>, versionId: string, hide: HeldScope | undefined): Promise<HeldDiff> {
+/** A path that `a` or `b` hides; null when neither hides a path. */
+function eitherHides(a: HiddenPaths, b: HiddenPaths): HiddenPaths {
+  if (!a || !b) return a ?? b;
+  return (path) => a(path) || b(path);
+}
+
+/** A merged held change: the version its merge saved, against the version before it, within the caller's scope (`hide`) and level (`viewHides`). */
+async function versionDiff(
+  cv: ConfigVolume,
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  versionId: string,
+  hide: HeldScope | undefined,
+  viewHides: HiddenPaths,
+): Promise<HeldDiff> {
   const parent = await volumeVersionParent(cv, versionId);
   // The live head, as the open diff and the merge read it (`heldChangeHead`).
   const atVersions = hide && (await hide.applies()) ? await hiddenAtVersions(await heldChangeHead(cv), project.projectId, parent ? [versionId, parent] : [versionId], hide) : null;
-  const hidden = atVersions === undefined ? everyPathButRootManifest(project.manifestPath ?? null) : atVersions;
+  const hidden = eitherHides(atVersions === undefined ? everyPathButRootManifest(project.manifestPath ?? null) : atVersions, viewHides);
   const view = hidden ? { visible: (path: string) => !hidden(path) } : {};
   const detail = await volumeCommitDetail(cv, project.projectId, versionId, view);
   let patch = '';

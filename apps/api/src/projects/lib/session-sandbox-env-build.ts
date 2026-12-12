@@ -147,6 +147,8 @@ type SessionSandboxEnvInput = {
    *  grants at create)? False: only the session's own agent is compiled, and no release archive
    *  of the repository tree is signed for it. */
   repositoryAccess?: boolean;
+  /** View mode decided `repositoryAccess` (owner decision M1): the box's `repos_skipped` says git is admin-only. */
+  repositoryAccessByView?: boolean;
 };
 
 /** Compile the session's agent config and resolve its secret grant (one manifest read). */
@@ -568,6 +570,7 @@ export async function buildSessionSandboxEnvVars(sessionInput: SessionSandboxEnv
       workspaceSetup,
       requiredSecrets,
       repositoryAccess: input.repositoryAccess ?? true,
+      ...(input.repositoryAccessByView ? { repositoryAccessByView: true } : {}),
       piPackagesBundle,
     }),
     // The platform coordinator uses API-level delegation.

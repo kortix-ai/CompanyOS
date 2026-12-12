@@ -17,6 +17,7 @@ import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
 import { changeRequestReadFilter, heldChangeScope, readableCr } from '../lib/change-request-read';
+import { viewHistoryHides } from '../lib/workspace-git-access';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -143,7 +144,8 @@ export function registerChangeRequestActionsRoutes(): void {
 
       const merged = held
         ? // `applyConfigChange` with the held files and base, as this person, within their agent and skill scope:
-          // a held path it hides answers 404, as the diff leaves it out (held-changes.ts).
+          // a held path it hides answers 404, as the diff leaves it out (held-changes.ts). In view mode a held path
+          // the diff leaves out for the person's level answers 403 (`viewHistoryHides`, M1).
           await mergeHeldChange({
             actor: await actorOf(c, loaded.row.accountId),
             authType: c.get('authType') as string | undefined,
@@ -153,6 +155,7 @@ export function registerChangeRequestActionsRoutes(): void {
             allowSecrets: body.allow_secrets === true,
             mergedBy: loaded.userId,
             scope: heldChangeScope(loaded, 'write'),
+            viewHides: await viewHistoryHides(loaded.actor, loaded.row),
             ...(typeof body.expected_revision === 'number' ? { expectedRevision: body.expected_revision } : {}),
           })
         : await mergeChangeRequest({

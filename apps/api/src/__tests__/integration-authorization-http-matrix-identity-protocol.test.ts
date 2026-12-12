@@ -32,7 +32,7 @@ async function grant(cell: AuthorizationMatrixCell) {
     code, redirect_uri: redirectUri, code_verifier: verifier }));
   expect(response.status).toBe(200);
   const body = await response.json();
-  expect(body).toMatchObject({ token_type: 'Bearer', scope: 'profile', expires_in: expect.any(Number) });
+  expect({ token_type: body.token_type, scope: body.scope, expires_in: body.expires_in }).toEqual({ token_type: 'Bearer', scope: 'profile', expires_in: expect.any(Number) });
   // Check credential shapes without putting a bearer value into assertion output.
   expect(typeof body.access_token === 'string' && body.access_token.startsWith('kortix_oat_')).toBe(true);
   expect(typeof body.refresh_token === 'string' && body.refresh_token.startsWith('kortix_ort_')).toBe(true);
@@ -55,7 +55,7 @@ registerAuthorizationMatrix('identity-protocol', {
     const response = await cell.request('oauth.tokens.exchange', form({ grant_type: 'refresh_token', client_id: issued.clientId, refresh_token: issued.refreshToken }));
     expect(response.status).toBe(200);
     const rotated = await response.json();
-    expect(rotated).toMatchObject({ token_type: 'Bearer', scope: 'profile' });
+    expect({ token_type: rotated.token_type, scope: rotated.scope }).toEqual({ token_type: 'Bearer', scope: 'profile' });
     expect(rotated.access_token !== issued.accessToken).toBe(true);
     expect(rotated.refresh_token !== issued.refreshToken).toBe(true);
     const rows = await db.select({ revokedAt: oauthRefreshTokens.revokedAt }).from(oauthRefreshTokens).where(eq(oauthRefreshTokens.clientId, issued.clientId));

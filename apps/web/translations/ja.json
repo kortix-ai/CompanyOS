@@ -28717,9 +28717,7 @@
     "cardCommit": "コミット",
     "cardLinearIssue": "Linear の課題",
     "cardGithubUser": "GitHub アカウント",
-    "cardGithubRepo": "リポジトリ",
-    "openIn": "{app} で開く",
-    "copyLink": "リンクをコピー"
+    "cardGithubRepo": "リポジトリ"
   },
   "subscriptionUsage": {
     "fiveHour": "5時間",

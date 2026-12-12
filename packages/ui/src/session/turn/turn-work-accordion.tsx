@@ -24,11 +24,14 @@ export function TurnWorkFold({
   durationMs,
   open,
   onToggle,
+  controls,
 }: {
   /** `sessionTurnDurationMs(turn)`; `null` reads "Worked". */
   durationMs: number | null;
   open: boolean;
   onToggle: () => void;
+  /** The ids of the folded segments, space-separated, for `aria-controls`. */
+  controls?: string;
 }) {
   const t = useTranslations('thread');
   const duration = durationMs == null ? '' : formatDuration(durationMs);
@@ -42,6 +45,7 @@ export function TurnWorkFold({
         <button
           type="button"
           data-testid="turn-work-fold"
+          aria-controls={controls}
           className={cn(
             'text-muted-foreground hover:text-foreground flex min-w-0 cursor-pointer items-center gap-2',
             'focus-visible:ring-ring/50 rounded-md text-left text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none',

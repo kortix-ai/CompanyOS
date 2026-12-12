@@ -28717,9 +28717,7 @@
     "cardCommit": "Commit",
     "cardLinearIssue": "Incidencia de Linear",
     "cardGithubUser": "Cuenta de GitHub",
-    "cardGithubRepo": "Repositorio",
-    "openIn": "Abrir en {app}",
-    "copyLink": "Copiar enlace"
+    "cardGithubRepo": "Repositorio"
   },
   "subscriptionUsage": {
     "fiveHour": "5 horas",

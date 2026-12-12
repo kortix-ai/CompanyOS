@@ -11831,9 +11831,7 @@ const catalog = {
     "cardCommit": "Commit",
     "cardLinearIssue": "Linear issue",
     "cardGithubUser": "GitHub account",
-    "cardGithubRepo": "Repository",
-    "openIn": "Open in {app}",
-    "copyLink": "Copy link"
+    "cardGithubRepo": "Repository"
   },
   "subscriptionUsage": {
     "fiveHour": "5-hour",

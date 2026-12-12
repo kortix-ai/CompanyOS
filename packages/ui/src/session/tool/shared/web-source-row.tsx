@@ -22,8 +22,8 @@ import { useToolCardFrame } from './surface';
  * the row sits inside a `rounded-xl` (12px) card with `p-1.5` (6px), and
  * concentric radius wants inner = outer − padding.
  *
- * The title underlines on hover: a row that opens a new tab has to read as a
- * link, not only tint like a menu item.
+ * The title is underlined at rest, brighter on hover: a row that opens a new tab
+ * has to read as a link, not only tint like a menu item.
  */
 const ROW_CLASS = 'flex h-8 items-center gap-2.5 rounded-md px-2';
 
@@ -36,7 +36,7 @@ export function WebSourceRow({ url, title }: { url: string; title: string }) {
       <span
         className={cn(
           'text-foreground min-w-0 flex-1 truncate text-sm',
-          safe && 'decoration-foreground/40 underline-offset-2 group-hover:underline',
+          safe && 'decoration-foreground/25 group-hover:decoration-foreground/60 underline underline-offset-2',
         )}
       >
         {title}

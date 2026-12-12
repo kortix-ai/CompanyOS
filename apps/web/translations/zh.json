@@ -28717,9 +28717,7 @@
     "cardCommit": "提交",
     "cardLinearIssue": "Linear 议题",
     "cardGithubUser": "GitHub 账户",
-    "cardGithubRepo": "代码仓库",
-    "openIn": "在 {app} 中打开",
-    "copyLink": "复制链接"
+    "cardGithubRepo": "代码仓库"
   },
   "subscriptionUsage": {
     "fiveHour": "5 小时",

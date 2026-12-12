@@ -28717,9 +28717,7 @@
     "cardCommit": "Commit",
     "cardLinearIssue": "Ticket Linear",
     "cardGithubUser": "Compte GitHub",
-    "cardGithubRepo": "Dépôt",
-    "openIn": "Ouvrir dans {app}",
-    "copyLink": "Copier le lien"
+    "cardGithubRepo": "Dépôt"
   },
   "subscriptionUsage": {
     "fiveHour": "5 heures",

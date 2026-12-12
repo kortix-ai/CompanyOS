@@ -3,10 +3,8 @@
 import type React from 'react';
 
 import { useTranslations } from '../i18n';
-import { Button } from '../primitives/button';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '../primitives/hover-card';
 import type { AppLink } from './app-links';
-import { CopyButton } from './copy-button';
 
 /** The `markdownAppLinks` key that names each kind in the card header. */
 const KIND_KEY = {
@@ -27,25 +25,11 @@ const KIND_KEY = {
   googleSlides: 'googleSlides',
 } as const satisfies Record<AppLink['kind'], string>;
 
-/** The product a link opens in, for "Open in …". Product names stay untranslated. */
-function productName(link: AppLink): string {
-  switch (link.kind) {
-    case 'googleDoc':
-      return 'Google Docs';
-    case 'googleSheet':
-      return 'Google Sheets';
-    case 'googleSlides':
-      return 'Google Slides';
-    case 'figjamBoard':
-      return 'FigJam';
-    default:
-      return { github: 'GitHub', linear: 'Linear', slack: 'Slack', figma: 'Figma', notion: 'Notion', google: 'Google' }[link.app];
-  }
-}
 
 /**
  * Hover or focus an app link in agent prose, see what it points at: the kind
- * and identifier, the GitHub repository, the full URL, and two actions.
+ * and identifier, the GitHub repository and the full URL. Information only: the
+ * link itself opens the page, and a card that closes on Tab cannot hold controls.
  *
  * Structure only, read from the URL (`appLink`). No live status: no host API
  * returns a pull request's state to the client.
@@ -79,14 +63,6 @@ export function AppLinkHoverCard({
         </div>
         {repo ? <p className="text-foreground mt-1 truncate">{repo}</p> : null}
         <p className="text-muted-foreground mt-1 truncate font-mono text-xs">{href}</p>
-        <div className="mt-3 flex items-center gap-1">
-          <Button asChild variant="outline" size="sm">
-            <a href={href} target="_blank" rel="noopener noreferrer">
-              {t('openIn', { app: productName(link) })}
-            </a>
-          </Button>
-          <CopyButton code={href} label={t('copyLink')} size="sm" hintSide="bottom" />
-        </div>
       </HoverCardContent>
     </HoverCard>
   );

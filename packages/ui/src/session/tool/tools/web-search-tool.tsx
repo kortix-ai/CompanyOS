@@ -73,15 +73,19 @@ function FlatSourceList({ queryResults }: { queryResults: WebSearchQueryResult[]
       </ToolResultCard>
     );
   }
-  const seen = new Set<string>();
-  const segments = queryResults.map((qr) => ({
-    ...qr,
-    sources: qr.sources.filter((src) => {
-      if (seen.has(src.url)) return false;
-      seen.add(src.url);
-      return true;
-    }),
-  }));
+  // Repeats drop within a query; a result two queries share stays under both, so no query of a
+  // batch ends up with an empty list.
+  const segments = queryResults.map((qr) => {
+    const seen = new Set<string>();
+    return {
+      ...qr,
+      sources: qr.sources.filter((src) => {
+        if (seen.has(src.url)) return false;
+        seen.add(src.url);
+        return true;
+      }),
+    };
+  });
   return (
     <WebResultsCard>
       {segments.map((qr, qi) => (

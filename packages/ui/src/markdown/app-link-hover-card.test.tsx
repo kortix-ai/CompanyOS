@@ -54,11 +54,8 @@ test('focus opens the card with kind, number, repository, URL and actions; Escap
   expect(text).toContain('#123');
   expect(text).toContain('example/project');
   expect(text).toContain(HREF);
-  const open = card!.querySelector('a') as unknown as HTMLAnchorElement;
-  expect(open.textContent).toBe('Open in GitHub');
-  expect(open.getAttribute('href')).toBe(HREF);
-  expect(open.getAttribute('target')).toBe('_blank');
-  expect(card!.querySelector('button[aria-label="Copy link"]')).not.toBeNull();
+  // Information only: nothing in the card takes focus, so Tab never strands a control.
+  expect(card!.querySelector('a, button, [tabindex]')).toBeNull();
 
   await act(async () => {
     anchor.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }) as unknown as Event);

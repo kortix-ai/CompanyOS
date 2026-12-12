@@ -72,10 +72,10 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * A workspace with no repository yet (`setup_required`: it pays now) is set
  * up here, at most `setupTries` times; a workspace a create already made is
  * waited for until its seed is done (`workspaceSeedPending`). Then it is
- * stamped onboarded, so its home opens on the composer, not the setup
- * wizard. By account, not by the return URL's id: a reload during an older
- * create can hold the account's one workspace under another id. Null when no
- * ready workspace appears in `attempts` reads: the caller offers Try again.
+ * stamped onboarded, so it opens on the first chat, not the setup wizard. By
+ * account, not by the return URL's id: a reload during an older create can
+ * hold the account's one workspace under another id. Null when no ready
+ * workspace appears in `attempts` reads: the caller offers Try again.
  */
 export async function readySignupTrialWorkspace(
   accountId: string,

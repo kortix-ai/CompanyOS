@@ -5,6 +5,8 @@ import { qk } from '@kortix/sdk/react';
 import { uiRoutes } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { invalidateAccountState } from '@kortix/ui/internal/billing/index';
+import { useComposerPrefillStore } from '@kortix/ui/internal/stores/composer-prefill-store';
+import { firstChatHref, useFirstChatStore } from '@kortix/ui/internal/stores/first-chat-store';
 import { KortixLogo } from '@kortix/ui/kortix-logo';
 import Loading from '@kortix/ui/loading';
 import { errorToast, infoToast, successToast } from '@kortix/ui/toast';
@@ -33,20 +35,22 @@ type Screen = 'setting_up' | 'pending' | 'failed' | 'offer' | null;
  * `?signup_trial=<account>`: confetti, and "Setting up your workspace" over
  * the page. Once the server has the trial, the workspace gets its repository
  * (`readySignupTrialWorkspace`: a first workspace has none until the card is
- * in) and opens on its home, ready for a first prompt. Nothing is sent for
- * the person. `ProjectAccessBoundary` holds its pending frame while the
+ * in) and opens on its first chat, which starts the onboarding by itself
+ * (KRTX-5732). `ProjectAccessBoundary` holds its pending frame while the
  * marker is in the URL; the marker goes only once the workspace is ready, so
  * a reload tries again. A trial that has not arrived or a setup that failed
  * shows Try again in place: the person is never left on a bare loader.
  *
  * `?signup_trial_canceled=<account>`: the Checkout was left, nothing started.
  * A workspace that exists (an older create made it before the Checkout)
- * opens, and a toast offers the trial again. A first workspace with no
- * repository is hidden until it pays, so the offer stays on screen instead.
+ * opens on its home, and a toast offers the trial again; the onboarding starts
+ * on the trial's own return, once. A first workspace with no repository is
+ * hidden until it pays, so the offer stays on screen instead.
  * Mount once, app-wide, inside Suspense (it reads search params).
  */
 export function SignupTrialReturnWatcher() {
   const t = useTranslations('signupTrial');
+  const tFirstChat = useTranslations('firstChat');
   const tCommon = useTranslations('hardcodedUi.i18nComplete');
   const { signOut } = useAuth();
   const searchParams = useSearchParams();
@@ -63,7 +67,7 @@ export function SignupTrialReturnWatcher() {
   const accountId = started ?? canceled;
 
   const finishStarted = useCallback(
-    async (account: string, route: string) => {
+    async (account: string) => {
       setScreen('setting_up');
       if (!(await waitForTrialStart(account))) {
         setScreen('pending');
@@ -78,11 +82,17 @@ export function SignupTrialReturnWatcher() {
       void refreshModelAvailability(queryClient);
       await queryClient.invalidateQueries({ queryKey: qk.project.summary(projectId) });
       successToast(t('startedTitle'), { description: t('startedDescription') });
-      if (projectId !== route) router.replace(uiRoutes().project(encodeURIComponent(projectId)));
-      else stripParam(SIGNUP_TRIAL_PARAM);
+      // The trial's return is the new workspace's first visit, so it starts the
+      // onboarding (KRTX-5732), once: the first chat opens with the kickoff
+      // queued, and its composer sends it once a model can run it
+      // (`'when-ready'`; with no model it waits under the Connect rows). The
+      // first chat's address carries no trial marker, so the marker goes too.
+      useFirstChatStore.getState().start(projectId);
+      useComposerPrefillStore.getState().setPrefill(projectId, tFirstChat('kickoff'), { submit: 'when-ready' });
+      router.replace(firstChatHref(projectId));
       setScreen(null);
     },
-    [queryClient, router, t],
+    [queryClient, router, t, tFirstChat],
   );
 
   const finishCanceled = useCallback(
@@ -112,7 +122,7 @@ export function SignupTrialReturnWatcher() {
     handled.current = accountId;
     if (started) {
       fireConfetti();
-      void finishStarted(accountId, routeId).catch(() => setScreen('failed'));
+      void finishStarted(accountId).catch(() => setScreen('failed'));
       return;
     }
     void finishCanceled(accountId).catch(() => setScreen('offer'));
@@ -120,7 +130,7 @@ export function SignupTrialReturnWatcher() {
 
   if (!screen || !accountId || !routeId) return null;
 
-  const retry = () => void finishStarted(accountId, routeId).catch(() => setScreen('failed'));
+  const retry = () => void finishStarted(accountId).catch(() => setScreen('failed'));
   const startTrial = () => {
     setStarting(true);
     void openSignupTrialCheckout(routeId, accountId)

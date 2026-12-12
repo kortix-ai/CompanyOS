@@ -4,11 +4,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 /**
  * The signup trial's Checkout return (KRTX-5516), driven through the mounted
  * watcher. Paid: "Setting up your workspace" over the page, then the
- * workspace opens on its home with nothing sent; the marker stays until then,
- * and a trial not there yet or a failed setup shows Try again in place. Left:
- * a workspace that exists opens with an offer toast; a first workspace with no
+ * workspace opens on its first chat with the onboarding kickoff queued to send
+ * (KRTX-5732); the marker stays until then, and a trial not there yet or a
+ * failed setup shows Try again in place. Left: a workspace that exists opens
+ * on its home with an offer toast and no kickoff; a first workspace with no
  * repository keeps the offer on screen. The trial helpers, SDK, toasts and
- * router are the boundary.
+ * router are the boundary; the first-chat and prefill stores are real.
  */
 type Toast = { title: string; options?: { actions?: Array<{ label: string; onClick: () => void }> } };
 
@@ -73,6 +74,14 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, con
 
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { SignupTrialReturnWatcher } = await import('./signup-trial-return');
+const { firstChatHref, useFirstChatStore } = await import('@kortix/ui/internal/stores/first-chat-store');
+const { useComposerPrefillStore } = await import('@kortix/ui/internal/stores/composer-prefill-store');
+
+/** The workspaces whose first chat is open, and the prompt queued for one. */
+const firstChats = () => useFirstChatStore.getState().projectIds;
+const queued = (projectId: string) => useComposerPrefillStore.getState().prefillByProject[projectId];
+/** The onboarding kickoff, sent by the composer once a model can run it. */
+const kickoff: { text: string; submit: 'when-ready' } = { text: 'firstChat.kickoff', submit: 'when-ready' };
 
 async function mount() {
   let view: ReactTestRenderer | undefined;
@@ -103,15 +112,19 @@ beforeEach(() => {
   for (const list of [calls.wait, calls.ready, calls.checkout, calls.onboarded, calls.stripped, calls.replaced, calls.toasts]) list.length = 0;
   calls.confetti = 0;
   signedOut = 0;
+  useFirstChatStore.setState(useFirstChatStore.getInitialState(), true);
+  useComposerPrefillStore.setState({ prefillByProject: {} });
 });
 
-test('paid: confetti, the workspace is set up, the marker goes and the home opens with nothing sent', async () => {
+test('paid: confetti, the workspace is set up, the marker goes and the first chat opens with the kickoff queued', async () => {
   const view = await mount();
   expect(calls.confetti).toBe(1);
   expect(calls.wait).toEqual(['acc-1']);
   expect(calls.ready).toEqual(['acc-1']);
-  expect(calls.stripped).toEqual(['signup_trial']);
-  expect(calls.replaced).toEqual([]);
+  // The first chat's address carries no marker, so the marker goes with it.
+  expect(calls.replaced).toEqual([firstChatHref('w1')]);
+  expect(firstChats()).toEqual(['w1']);
+  expect(queued('w1')).toEqual(kickoff);
   expect(calls.toasts.map((t) => [t.kind, t.title])).toEqual([['success', 'signupTrial.startedTitle']]);
   expect(screenOf(view)).toBeNull();
 });
@@ -121,10 +134,11 @@ test('the trial is not on the server yet: Try again in place, marker kept; Try a
   const view = await mount();
   expect(screenOf(view)).toBe('pending');
   expect(calls.ready).toEqual([]);
-  expect(calls.stripped).toEqual([]);
+  expect(calls.replaced).toEqual([]);
+  expect(firstChats()).toEqual([]);
   await act(async () => buttonLabeled(view, 'signupTrial.retryAction')!.props.onClick());
   expect(calls.ready).toEqual(['acc-1']);
-  expect(calls.stripped).toEqual(['signup_trial']);
+  expect(calls.replaced).toEqual([firstChatHref('w1')]);
   expect(screenOf(view)).toBeNull();
 });
 
@@ -132,17 +146,23 @@ test('setup failed: the failed screen with Try again, marker kept; Try again set
   ready = [null, 'w1'];
   const view = await mount();
   expect(screenOf(view)).toBe('failed');
-  expect(calls.stripped).toEqual([]);
+  expect(calls.replaced).toEqual([]);
+  expect(queued('w1')).toBeUndefined();
   await act(async () => buttonLabeled(view, 'signupTrial.retryAction')!.props.onClick());
   expect(calls.ready).toEqual(['acc-1', 'acc-1']);
-  expect(calls.stripped).toEqual(['signup_trial']);
+  // One queued kickoff, one first chat: the retry starts it once.
+  expect(calls.replaced).toEqual([firstChatHref('w1')]);
+  expect(firstChats()).toEqual(['w1']);
+  expect(queued('w1')).toEqual(kickoff);
 });
 
 test("an older create holds the account's workspace under another id: that one opens", async () => {
   ready = ['w2'];
   await mount();
-  expect(calls.replaced).toEqual(['/workspaces/w2']);
-  expect(calls.stripped).toEqual([]);
+  expect(calls.replaced).toEqual([firstChatHref('w2')]);
+  expect(firstChats()).toEqual(['w2']);
+  expect(queued('w2')).toEqual(kickoff);
+  expect(queued('w1')).toBeUndefined();
 });
 
 test('left Checkout, first workspace with no repository: the offer stays on screen and starts the Checkout', async () => {
@@ -164,6 +184,9 @@ test('left Checkout, the workspace exists: it opens onboarded, the marker goes, 
   const view = await mount();
   expect(calls.onboarded).toEqual(['w1']);
   expect(calls.stripped).toEqual(['signup_trial_canceled']);
+  // No trial, no onboarding: it starts on the trial's own return, once.
+  expect(firstChats()).toEqual([]);
+  expect(queued('w1')).toBeUndefined();
   expect(screenOf(view)).toBeNull();
   const offer = calls.toasts.at(-1);
   expect(offer).toMatchObject({ kind: 'info', title: 'signupTrial.canceledTitle' });
@@ -171,10 +194,13 @@ test('left Checkout, the workspace exists: it opens onboarded, the marker goes, 
   expect(calls.checkout).toEqual([['w1', 'acc-1']]);
 });
 
-test('no marker: nothing happens', async () => {
+test('no marker: nothing happens, and no onboarding chat starts', async () => {
   search = new URLSearchParams();
   const view = await mount();
   expect(calls.wait).toEqual([]);
   expect(calls.confetti).toBe(0);
   expect(screenOf(view)).toBeNull();
+  expect(calls.replaced).toEqual([]);
+  expect(firstChats()).toEqual([]);
+  expect(queued('w1')).toBeUndefined();
 });

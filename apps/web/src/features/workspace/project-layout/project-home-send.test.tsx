@@ -287,7 +287,7 @@ test('the wizard opens even when the address asks for the first chat', () => {
   expect(firstChat).toBeUndefined();
 });
 
-test('finishing the wizard opens the first chat, without sending anything', () => {
+test('finishing the wizard opens the first chat; the home itself sends nothing', () => {
   onboardedAt = null;
   firstChatRequested = false;
   const onSend = mock(async () => {});
@@ -357,10 +357,11 @@ test('a host that does not opt in keeps the usual home on an unstamped project',
   expect(firstChat).toBeUndefined();
 });
 
-test('an onboarded project never shows the wizard', () => {
+test('an onboarded project never shows the wizard, and queues no kickoff', () => {
   mount(mock(async () => {}), true);
 
   expect(wizard).toBeUndefined();
+  expect(composer.prefill).toBeNull();
 });
 
 test('a send from the home stamps nothing: only the wizard finishes the onboarding', async () => {
@@ -416,6 +417,21 @@ test('mounted home releases the temporary first-chat bridge after the URL catche
     await rerender();
     expect(firstChat).toBeUndefined();
     expect(onSend).not.toHaveBeenCalled();
+  });
+});
+
+// The onboarding runs by itself (KRTX-5732): the kickoff lands in the first
+// chat's composer, which sends it once a model can run it (`'when-ready'`).
+// With no model yet it waits there, under the Connect rows.
+test('mounted wizard exit queues the kickoff to send once a model can run it', async () => {
+  onboardedAt = null;
+  firstChatRequested = false;
+  await mountedHome(async () => {
+    expect(wizard).toBeDefined();
+    await act(async () => wizard!.onFinished());
+    expect(firstChat).toBeDefined();
+    expect(composer.prefill?.text).toBe('firstChat.kickoff');
+    expect(composer.prefill?.submit).toBe('when-ready');
   });
 });
 

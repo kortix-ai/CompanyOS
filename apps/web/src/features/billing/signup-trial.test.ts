@@ -25,6 +25,8 @@ let workspaceLists: Row[][] = [[]];
 let listCalls = 0;
 /** What each `setupWorkspace` call does, in order: resolve, or throw. */
 let setupOutcomes: Array<'ok' | Error> = [];
+/** Projects the server holds the onboarding stamp for. */
+const stamped = new Set<string>();
 
 const sdk = await import('@kortix/sdk');
 mock.module('@kortix/sdk', () => ({
@@ -45,8 +47,13 @@ mock.module('@kortix/sdk', () => ({
   },
   syncSubscription: async () => ({ success: true }),
   getAccountState: async () => ({ subscription: { status: subscriptionStatus } }),
+  // As the API does (KRTX-5732): the stamp is written once, and only the
+  // request that wrote it is told `onboarding_completed_now: true`.
   setWorkspaceOnboardingComplete: async (projectId: string) => {
     calls.onboarded.push(projectId);
+    const now = !stamped.has(projectId);
+    stamped.add(projectId);
+    return { project_id: projectId, onboarding_completed_now: now };
   },
   // As the SDK does: only active rows unless the caller asks for the rest.
   listWorkspaces: async (options: { includeInactive?: boolean } = {}) => {
@@ -79,6 +86,7 @@ beforeEach(() => {
   workspaceLists = [[]];
   listCalls = 0;
   setupOutcomes = [];
+  stamped.clear();
 });
 
 describe('openFirstWorkspaceTrial', () => {
@@ -157,6 +165,16 @@ describe('readySignupTrialWorkspace', () => {
     workspaceLists = [[row('active', ONBOARDED)]];
     expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: false });
     expect(calls.onboarded).toEqual([]);
+  });
+
+  // Two Checkout returns at once (two tabs, two browsers): both read the
+  // workspace unstamped, both ask the server to stamp it, and the server
+  // names one winner. Only that one is the first visit.
+  test('two returns at once on an unstamped workspace: one first visit', async () => {
+    workspaceLists = [[row('active')]];
+    const results = await Promise.all([readySignupTrialWorkspace('acc-1', FAST), readySignupTrialWorkspace('acc-1', FAST)]);
+    expect(calls.onboarded).toEqual(['w1', 'w1']);
+    expect(results.map((result) => result?.firstVisit).sort()).toEqual([false, true]);
   });
 
   test('no workspace for the account in time: null', async () => {

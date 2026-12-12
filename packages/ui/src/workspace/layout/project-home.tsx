@@ -278,9 +278,12 @@ function ProjectHomeView({
   // open the first chat, the sidebar row and the address. The kickoff sends
   // itself once a model can run it (`'when-ready'`); a prompt that arrived
   // meanwhile stays in the composer for the person to send. Drawn as the first
-  // chat from this render on, before the address catches up.
+  // chat from this render on, before the address catches up. Not `started`:
+  // another tab or member finished first and the onboarding runs there, so
+  // this one stays on the plain home (the stamp ends the wizard).
   const [wizardFinished, setWizardFinished] = useState(false);
-  const finishOnboarding = useCallback(() => {
+  const finishOnboarding = useCallback((started: boolean) => {
+    if (!started) return;
     useFirstChatStore.getState().start(projectId);
     setWizardFinished(true);
     // A prompt that arrived while the wizard was open (`?q=`) wins over the kickoff.

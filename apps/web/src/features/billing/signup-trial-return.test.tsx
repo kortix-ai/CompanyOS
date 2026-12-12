@@ -19,6 +19,8 @@ let ready: Array<{ projectId: string; firstVisit: boolean } | null> = [];
 let rows: Array<{ account_id: string; project_id: string; state?: string; metadata?: Record<string, unknown> }> = [];
 /** The real readiness helper on the next returns, reading `rows` as the server. */
 let realReady = false;
+/** What every workspace list answers instead of `rows`: a read made before another tab's stamp. */
+let staleRows: typeof rows | null = null;
 const calls = {
   wait: [] as string[],
   ready: [] as string[],
@@ -52,11 +54,19 @@ mock.module('@/features/billing/billing-return', () => ({
 const sdk = await import('@kortix/sdk');
 mock.module('@kortix/sdk', () => ({
   ...sdk,
-  listWorkspaces: async () => rows,
-  // As the server does: the stamp lands on the row, for every later read.
+  // A copy, as a fetch answers: a later stamp does not change a read already made.
+  listWorkspaces: async () => structuredClone(staleRows ?? rows),
+  // As the server does: the stamp lands on the row once, for every later
+  // read, and only the request that wrote it is told so (KRTX-5732).
   setWorkspaceOnboardingComplete: async (projectId: string) => {
     calls.onboarded.push(projectId);
-    for (const row of rows) if (row.project_id === projectId) row.metadata = { ...row.metadata, onboarding_completed_at: 'now' };
+    let now = false;
+    for (const row of rows) {
+      if (row.project_id !== projectId || row.metadata?.onboarding_completed_at) continue;
+      row.metadata = { ...row.metadata, onboarding_completed_at: 'now' };
+      now = true;
+    }
+    return { project_id: projectId, onboarding_completed_now: now };
   },
 }));
 const realTrial = { ...(await import('./signup-trial')) };
@@ -118,6 +128,7 @@ beforeEach(() => {
   ready = [];
   rows = [];
   realReady = false;
+  staleRows = null;
   for (const list of [calls.wait, calls.ready, calls.checkout, calls.onboarded, calls.stripped, calls.replaced, calls.toasts]) list.length = 0;
   calls.confetti = 0;
   signedOut = 0;
@@ -164,6 +175,31 @@ test('the same paid return opened again, in a new tab: the onboarding starts onc
   expect(queued('w1')).toBeUndefined();
   expect(firstChats()).toEqual([]);
   expect(calls.replaced).toEqual([firstChatHref('w1')]);
+});
+
+// Two returns overlap (two tabs or browsers): both read the workspace before
+// either stamped it. The server stamps once and names that request, so only
+// one tab queues the kickoff.
+test('two paid returns at once on an unstamped workspace: the onboarding starts once', async () => {
+  realReady = true;
+  rows = [{ account_id: 'acc-1', project_id: 'w1', state: 'active', metadata: {} }];
+  staleRows = structuredClone(rows);
+  const first = await mount();
+  expect(queued('w1')).toEqual(kickoff);
+  useComposerPrefillStore.getState().consume('w1');
+  // The second tab: its own memory, and a read from before the first stamp.
+  useFirstChatStore.setState(useFirstChatStore.getInitialState(), true);
+  search = new URLSearchParams({ signup_trial: 'acc-1' });
+  const second = await mount();
+  expect(calls.onboarded).toEqual(['w1', 'w1']);
+  expect(queued('w1')).toBeUndefined();
+  expect(firstChats()).toEqual([]);
+  expect(calls.replaced).toEqual([firstChatHref('w1')]);
+  expect(calls.stripped).toEqual(['signup_trial']);
+  act(() => {
+    first.unmount();
+    second.unmount();
+  });
 });
 
 test('the trial is not on the server yet: Try again in place, marker kept; Try again finishes', async () => {

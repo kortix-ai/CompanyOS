@@ -15,14 +15,23 @@ const { registerAuthorizationMatrix } = await import('./helpers/authorization-ht
 
 const original = { id: 'matrix', name: 'Original provider', base_url: 'https://example.test/v1', models: [{ id: 'local-model', name: 'Local model' }] };
 const updated = { ...original, name: 'Updated provider' };
+// The two operations share a workspace cell; use different rows so DELETE
+// does not depend on the result of PUT.
+const removable = { ...original, id: 'removable' };
 registerAuthorizationMatrix('billing-custom-providers', Object.fromEntries(['custom_providers.set', 'custom_providers.delete'].map(operation => [
   operation, async (cell: AuthorizationMatrixCell) => {
-    const stored = async () => (await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, cell.projectId)))[0]?.metadata?.custom_llm_providers;
-    const initial = [original];
-    expect(await stored()).toEqual(initial);
     const isSet = operation === 'custom_providers.set';
-    const changed = isSet ? [updated] : [];
-    const response = await cell.request(operation, { params: { providerId: original.id }, ...(isSet ? { body: updated } : {}) });
+    const providerId = isSet ? original.id : removable.id;
+    const stored = async () => {
+      const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, cell.projectId));
+      const providers = row?.metadata?.custom_llm_providers;
+      expect(Array.isArray(providers)).toBe(true);
+      return Array.isArray(providers) ? providers.find(provider => provider.id === providerId) : undefined;
+    };
+    const initial = isSet ? original : removable;
+    const changed = isSet ? updated : undefined;
+    expect(await stored()).toEqual(initial);
+    const response = await cell.request(operation, { params: { providerId }, ...(isSet ? { body: updated } : {}) });
     if (cell.sessionCaller && cell.policy === 'deny') {
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: 'policy_block', operation });
@@ -47,4 +56,4 @@ registerAuthorizationMatrix('billing-custom-providers', Object.fromEntries(['cus
       expect(await stored()).toEqual(authorized ? changed : initial);
     }
   },
-])), { metadata: { custom_llm_providers: [original] } });
+])), { metadata: { custom_llm_providers: [original, removable] } });

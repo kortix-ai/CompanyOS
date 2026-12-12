@@ -1447,6 +1447,10 @@
         "library": {
           "name": "Library",
           "description": "Eine Library-Seite für alles, was Agenten erstellen: Die Apps, die sie bereitstellen, und die Dokumente, Folien, Tabellen und Seiten, die sie veröffentlichen, teilen sich ein Raster, eine Suche und eine Ordnerstruktur, mit einem Tab pro Art und Erstellen für Folien und Tabellen. Ausgeschaltet sind Apps und Artifacts zwei Seiten mit eigenen Zeilen in der Seitenleiste. In Arbeit."
+        },
+        "canvas": {
+          "name": "Leinwand",
+          "description": "Ein Leinwand-Artefakt: Live-HTML-Boards neben Haftnotizen, Text, Formen, Bereichen, Pfeilen, Stiftstrichen und Aufgaben auf einer unendlichen Leinwand. Personen bearbeiten sie in der App (Doppelklick auf ein Board bearbeitet seine Seite direkt); Agenten bauen und ändern sie mit `kortix canvas` und übernehmen ihre Aufgaben. In Arbeit."
         }
       },
       "channelsSwitch": {

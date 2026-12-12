@@ -1447,6 +1447,10 @@
         "library": {
           "name": "Library",
           "description": "Una sola página Library para todo lo que crean los agentes: las Apps que despliegan y los documentos, presentaciones, hojas y páginas que publican comparten una cuadrícula, una búsqueda y un conjunto de carpetas, con una pestaña por tipo y Crear para presentaciones y hojas. Desactivada, Apps y Artifacts son dos páginas con sus propias filas en la barra lateral. En desarrollo."
+        },
+        "canvas": {
+          "name": "Lienzo",
+          "description": "Un artefacto de lienzo: tableros HTML en vivo junto a notas adhesivas, texto, formas, secciones, flechas, trazos de lápiz y tareas en un lienzo infinito. Las personas lo editan en la app (doble clic en un tablero para editar su página ahí mismo); los agentes lo crean y lo cambian con `kortix canvas` y toman sus tareas. En desarrollo."
         }
       },
       "channelsSwitch": {

@@ -143,6 +143,8 @@ import { readTextStyles, readThemeColors, type ThemeColor } from './deck-text-se
 import { ColorPanel, TextStylePicker } from './deck-text-toolbar';
 
 const SECTIONS_KEY = 'kortix.deck.props.sections';
+/** A CSS value example, typed as is in every locale. */
+const TEXT_STROKE_EXAMPLE = '2px #000';
 const EASE = { duration: 0.18, ease: [0.23, 1, 0.32, 1] as const };
 
 type Mode = 'commit' | 'step' | 'scrub';
@@ -1896,7 +1898,7 @@ function AdvancedSection({ reads, write, style, each }: SectionCtx) {
           onCheckedChange={(on) => write(style({ 'font-variant-numeric': on ? 'tabular-nums' : null }), 'tabular')}
         />
       </Row>
-      {free('-webkit-text-stroke', t('props.textStroke'), '2px #000')}
+      {free('-webkit-text-stroke', t('props.textStroke'), TEXT_STROKE_EXAMPLE)}
       {free('filter', t('props.filter'), 'none')}
       {free('backdrop-filter', t('props.backdropFilter'), 'none')}
       {free('transform', t('props.transform'), 'none')}

@@ -40,6 +40,8 @@ export interface DeckHistory {
 }
 
 export const COALESCE_MS = 800;
+/** The label of a step from outside the editor: a code, never shown. */
+const EXTERNAL = 'external';
 
 interface Entry {
   html: string;
@@ -81,11 +83,11 @@ export function createHistory(initial: string, { limit = 200, now = Date.now }: 
       lastKey = null;
       const at = entries[index];
       if (join && at.join === join && index === entries.length - 1 && index > 0) {
-        entries[index] = { html, label: 'external', join };
+        entries[index] = { html, label: EXTERNAL, join };
         return;
       }
       if (html === at.html) return;
-      append({ html, label: 'external', ...(join ? { join } : {}) });
+      append({ html, label: EXTERNAL, ...(join ? { join } : {}) });
     },
     undo() {
       lastKey = null;

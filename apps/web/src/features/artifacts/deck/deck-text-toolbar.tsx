@@ -86,6 +86,8 @@ const UI = { 'data-deck-text-ui': '' };
 const PanelSide = createContext<'top' | 'bottom'>('bottom');
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = IS_MAC ? '⌘' : 'Ctrl+';
+/** The hex format a person types, the same in every locale. */
+const HEX_PLACEHOLDER = '#RRGGBB';
 
 /** Recent colors, per deck editor, for this page's life. */
 const recentColors = new WeakMap<DeckStore, string[]>();
@@ -755,7 +757,7 @@ export function ColorPanel({
           size="sm"
           value={hex}
           onChange={(e) => setHex(e.target.value.replace(/[^#0-9a-f]/gi, '').slice(0, 7))}
-          placeholder="#RRGGBB"
+          placeholder={HEX_PLACEHOLDER}
           aria-label={t('text.colorCustom')}
           aria-invalid={hex !== '' && !hexOk}
           spellCheck={false}

@@ -346,17 +346,19 @@ export function agentEditorHref(pathname: string, row: AgentEditorRow, focus?: A
  * `agent-tabs.test.ts` fails when the manifest schema gains a key this map
  * lacks, so no key is ever invisible.
  */
+const GENERAL_ROW = 'general';
+const INSTRUCTIONS_ROW = 'instructions';
 export const YAML_KEY_EDITOR_ROW = {
-  title: 'general',
-  description: 'general',
-  enabled: 'general',
-  hidden: 'general',
-  mode: 'general',
-  primary: 'general',
-  space: 'general',
-  color: 'general',
-  prompt: 'instructions',
-  prompt_file: 'instructions',
+  title: GENERAL_ROW,
+  description: GENERAL_ROW,
+  enabled: GENERAL_ROW,
+  hidden: GENERAL_ROW,
+  mode: GENERAL_ROW,
+  primary: GENERAL_ROW,
+  space: GENERAL_ROW,
+  color: GENERAL_ROW,
+  prompt: INSTRUCTIONS_ROW,
+  prompt_file: INSTRUCTIONS_ROW,
   model: 'model',
   variant: 'model',
   temperature: 'model',

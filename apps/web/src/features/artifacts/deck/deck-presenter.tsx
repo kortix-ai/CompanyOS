@@ -28,6 +28,9 @@ export const NOTES_FONT_MIN = 14;
 export const NOTES_FONT_MAX = 32;
 const NOTES_FONT_STEP = 2;
 const NOTES_FONT_DEFAULT = 20;
+/** The notes font buttons' glyphs, the same in every locale: their aria-labels carry the words. */
+const FONT_DOWN_GLYPH = 'A−';
+const FONT_UP_GLYPH = 'A+';
 
 /**
  * Open (or reuse) the presenter popup and give it the app's style sheets, theme class and a
@@ -172,7 +175,7 @@ export function DeckPresenter({
                   disabled={fontSize <= NOTES_FONT_MIN}
                   onClick={() => setFontSize((n) => Math.max(NOTES_FONT_MIN, n - NOTES_FONT_STEP))}
                 >
-                  <span className="text-xs">A−</span>
+                  <span className="text-xs">{FONT_DOWN_GLYPH}</span>
                 </Button>
                 <Button
                   size="icon-sm"
@@ -181,7 +184,7 @@ export function DeckPresenter({
                   disabled={fontSize >= NOTES_FONT_MAX}
                   onClick={() => setFontSize((n) => Math.min(NOTES_FONT_MAX, n + NOTES_FONT_STEP))}
                 >
-                  <span className="text-sm">A+</span>
+                  <span className="text-sm">{FONT_UP_GLYPH}</span>
                 </Button>
               </div>
             </div>

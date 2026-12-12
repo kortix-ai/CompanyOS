@@ -1447,6 +1447,10 @@
         "library": {
           "name": "Library",
           "description": "Une seule page Library pour tout ce que créent les agents : les Apps qu'ils déploient et les documents, présentations, feuilles et pages qu'ils publient partagent une grille, une recherche et un ensemble de dossiers, avec un onglet par type et Créer pour les présentations et les feuilles. Désactivée, Apps et Artifacts sont deux pages avec leurs propres lignes dans la barre latérale. En cours de développement."
+        },
+        "canvas": {
+          "name": "Canevas",
+          "description": "Un artefact canevas : des plans de travail HTML en direct à côté de notes adhésives, de texte, de formes, de sections, de flèches, de traits de stylo et de tâches sur un canevas infini. Les personnes le modifient dans l’app (double-cliquez sur un plan de travail pour modifier sa page sur place) ; les agents le construisent et le modifient avec `kortix canvas` et prennent ses tâches. En cours de développement."
         }
       },
       "channelsSwitch": {

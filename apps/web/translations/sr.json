@@ -1447,6 +1447,10 @@
         "library": {
           "name": "Library",
           "description": "Једна Library страница за све што агенти направе: апликације које објаве и документи, слајдови, табеле и странице које објаве деле једну мрежу, једну претрагу и један скуп фасцикли, са картицом за сваку врсту и Креирај за слајдове и табеле. Када је искључено, апликације и Artifacts су две странице са сопственим редовима у бочној траци. У изради."
+        },
+        "canvas": {
+          "name": "Platno",
+          "description": "Artefakt platna: žive HTML table pored lepljivih beleški, teksta, oblika, odeljaka, strelica, poteza olovkom i zadataka na beskonačnom platnu. Ljudi ga uređuju u aplikaciji (dvaput klikni tablu da urediš njenu stranicu na licu mesta); agenti ga grade i menjaju komandom `kortix canvas` i preuzimaju njegove zadatke. U izradi."
         }
       },
       "channelsSwitch": {

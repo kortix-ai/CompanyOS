@@ -1447,6 +1447,10 @@
         "library": {
           "name": "Library",
           "description": "Uma página Library para tudo o que os agentes criam: os Apps que publicam e os documentos, apresentações, planilhas e páginas que compartilham usam uma só grade, uma só pesquisa e um só conjunto de pastas, com uma aba por tipo e Criar para apresentações e planilhas. Desativado, Apps e Artifacts são duas páginas com suas próprias linhas na barra lateral. Em desenvolvimento."
+        },
+        "canvas": {
+          "name": "Tela",
+          "description": "Um artefato de tela: pranchetas HTML ao vivo ao lado de notas adesivas, texto, formas, seções, setas, traços de caneta e tarefas em uma tela infinita. As pessoas editam no app (clique duas vezes em uma prancheta para editar a página no lugar); os agentes a criam e mudam com `kortix canvas` e assumem suas tarefas. Em desenvolvimento."
         }
       },
       "channelsSwitch": {

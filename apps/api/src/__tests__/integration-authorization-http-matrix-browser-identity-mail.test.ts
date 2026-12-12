@@ -10,9 +10,16 @@ const magic = 'auth.sign_in.magic_link';
 const reset = 'auth.password.reset';
 const otp = 'auth.otp.verify';
 const newEmail = () => `identity-matrix-${crypto.randomUUID()}@example.com`;
-const authApi = () => createClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY, {
+const auth = () => createClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
-}).auth.admin;
+}).auth;
+
+async function expectSession(token: unknown, userId: string) {
+  if (typeof token !== 'string' || !token) throw new Error('Expected an issued loopback access token');
+  const { data, error } = await auth().getUser(token);
+  expect(Boolean(error)).toBe(false);
+  expect(data.user?.id).toBe(userId);
+}
 // replica-local: synthetic user IDs created by this single test process.
 const cleanup = new Set<string>();
 let clientNumber = 0;
@@ -23,7 +30,7 @@ const headers = () => {
 
 afterAll(async () => {
   for (const id of cleanup) {
-    const { error } = await authApi().deleteUser(id);
+    const { error } = await auth().admin.deleteUser(id);
     if (error) throw new Error('Loopback GoTrue could not remove a synthetic mail test user');
   }
 });
@@ -43,6 +50,7 @@ async function verifyMail(cell: AuthorizationMatrixCell, email: string, type: 'm
   const body = await response.json();
   expect(body.user.email).toBe(email);
   expect(body.session.token_type).toBe('bearer');
+  await expectSession(body.session.access_token, body.user.id);
   return body.user.id;
 }
 
@@ -58,6 +66,7 @@ registerAuthorizationMatrix('browser-identity-mail', {
     expect(body.user.id).not.toBe(cell.userId);
     expect(body.requires_email_confirmation).toBe(false);
     expect(body.session.token_type).toBe('bearer');
+    await expectSession(body.session.access_token, body.user.id);
   },
   [magic]: async cell => {
     const browser = cell.browserSession;
@@ -75,7 +84,7 @@ registerAuthorizationMatrix('browser-identity-mail', {
     const email = newEmail();
     let id: string | undefined;
     if (cell.browserSession) {
-      const result = await authApi().createUser({ email, password: crypto.randomUUID(), email_confirm: true });
+      const result = await auth().admin.createUser({ email, password: crypto.randomUUID(), email_confirm: true });
       if (result.error || !result.data.user) throw new Error('Loopback GoTrue did not create an isolated recovery identity');
       id = result.data.user.id;
       cleanup.add(id);

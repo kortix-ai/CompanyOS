@@ -14,20 +14,23 @@ type Operation = 'chrome.connections.list' | 'chrome.connections.update' | 'chro
 async function check(cell: AuthorizationMatrixCell, operation: Operation) {
   const id = crypto.randomUUID();
   const otherId = crypto.randomUUID();
-  const rows = () => db.select().from(chromeConnections).where(eq(chromeConnections.chromeId, id));
+  const rows = (chromeId: string) => db.select().from(chromeConnections).where(eq(chromeConnections.chromeId, chromeId));
   await db.insert(chromeConnections).values([
-    { chromeId: id, userId: cell.userId, accountId: cell.accountId, name: 'My offline browser', brand: 'chrome', os: 'linux' },
+    { chromeId: id, userId: cell.userId, accountId: cell.accountId, name: 'My offline browser', brand: 'chrome', os: 'linux', tabScope: 'own', updatedAt: new Date('2000-01-01T00:00:00Z') },
     { chromeId: otherId, userId: crypto.randomUUID(), accountId: cell.accountId, name: 'Another offline browser', brand: 'chrome', os: 'linux' },
   ]);
   const list = operation === 'chrome.connections.list';
   const update = operation === 'chrome.connections.update';
   const input = list ? {} : { params: { id }, ...(update ? { body: { name: 'Renamed browser', accessMode: 'ask' } } : {}) };
   try {
-    const before = await rows();
+    const [before] = await rows(id);
+    const [otherBefore] = await rows(otherId);
+    if (!before || !otherBefore) throw new Error('Missing seeded offline browser');
     const unauthenticated = await cell.request(operation, { ...input, credential: '' });
     expect(unauthenticated.status).toBe(401);
     expect(await unauthenticated.json()).toMatchObject({ message: 'Unsupported Authorization scheme: expected "Bearer <token>"' });
-    expect(await rows()).toEqual(before);
+    expect(await rows(id)).toEqual([before]);
+    expect(await rows(otherId)).toEqual([otherBefore]);
     const response = await cell.request(operation, input);
     if (cell.sessionCaller) {
       expect(response.status).toBe(403);
@@ -41,17 +44,17 @@ async function check(cell: AuthorizationMatrixCell, operation: Operation) {
       expect(await response.json()).toEqual([expect.objectContaining({ id, name: 'My offline browser', online: false, activeSessions: [] })]);
     } else if (update) {
       expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({ id, name: 'Renamed browser', accessMode: 'ask', online: false });
-      expect(await rows()).toEqual([expect.objectContaining({ chromeId: id, name: 'Renamed browser', accessMode: 'ask', revokedAt: null })]);
+      expect(await response.json()).toMatchObject({ id, name: 'Renamed browser', accessMode: 'ask', tabScope: before.tabScope, online: false });
+      const after = await rows(id);
+      expect(after).toEqual([{ ...before, name: 'Renamed browser', accessMode: 'ask', updatedAt: expect.any(Date) }]);
+      expect(after[0]?.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
     } else {
       expect(response.status).toBe(204);
       expect(await response.text()).toBe('');
-      expect(await rows()).toEqual([expect.objectContaining({ chromeId: id, revokedAt: expect.any(Date) })]);
+      expect(await rows(id)).toEqual([expect.objectContaining({ chromeId: id, revokedAt: expect.any(Date) })]);
     }
-    if (list || cell.caller !== 'person') expect(await rows()).toEqual(before);
-    expect(await db.select().from(chromeConnections).where(eq(chromeConnections.chromeId, otherId))).toEqual([
-      expect.objectContaining({ name: 'Another offline browser', accessMode: 'always', revokedAt: null }),
-    ]);
+    if (list || cell.caller !== 'person') expect(await rows(id)).toEqual([before]);
+    expect(await rows(otherId)).toEqual([otherBefore]);
   } finally {
     await db.delete(chromeConnections).where(inArray(chromeConnections.chromeId, [id, otherId]));
   }

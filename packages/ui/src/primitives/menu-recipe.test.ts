@@ -3,8 +3,9 @@ import { expect, test } from 'bun:test';
 import { drawerRow } from './menu-recipe';
 
 test('clickable drawer rows inherit the themed cursor and keep disabled controls inert', () => {
-  const classes = new Set(drawerRow('sm', 'default').split(' '));
-  expect(classes.has('cursor-default')).toBe(false);
-  expect(classes.has('disabled:pointer-events-none')).toBe(true);
-  expect(classes.has('aria-disabled:pointer-events-none')).toBe(true);
+  const classes = drawerRow('sm', 'default').split(' ');
+  // Any cursor utility beats the theme.css base rule that gives clickable elements the pointer.
+  expect(classes.filter((cls) => cls.startsWith('cursor-'))).toEqual([]);
+  expect(classes).toContain('disabled:pointer-events-none');
+  expect(classes).toContain('aria-disabled:pointer-events-none');
 });

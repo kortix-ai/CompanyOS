@@ -929,7 +929,11 @@ async function syncProjectConnectorsFenced(
 async function reconcileAccessFromManifest(projectId: string, accountId: string, manifest: ParsedManifest, fence: ConnectorSyncFence, opts: SyncOptions): Promise<void> {
   const agents = manifest.raw.agents;
   const result = await withConnectorSyncWrite(fence, AGENT_ACCESS_SCOPE, (tx) =>
-    reconcileAgentConnectorAccess(tx, { projectId, agents: agents && typeof agents === 'object' && !Array.isArray(agents) ? (agents as Record<string, unknown>) : {} }),
+    reconcileAgentConnectorAccess(tx, {
+      projectId,
+      agents: agents && typeof agents === 'object' && !Array.isArray(agents) ? (agents as Record<string, unknown>) : {},
+      connectors: manifest.raw.connectors,
+    }),
   );
   if (!result || result.changed.length === 0) return;
   await auditAgentAccessSync(projectId, accountId, result);

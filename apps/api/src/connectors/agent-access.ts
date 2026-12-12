@@ -191,11 +191,13 @@ export async function setAgentConnectorAccess(input: {
 
 /**
  * The rule set of the one row an agent gets on a connector whose `accounts`
- * entries name no account the workspace holds. No set can have this name
- * (`POLICY_SET_NAME_RE` refuses `!`), so the gateway blocks every call there
- * (`policy_set_missing`): an entry that resolves to nothing fails closed. A
- * row with no account and no set would let the call run as any account the
- * session reaches.
+ * entries name no account the workspace holds, or only under a rule set the
+ * connector does not declare; also of a built-in connector's row whose
+ * `policy_sets.<slug>` names a set the connector does not declare. No set can
+ * have this name (`POLICY_SET_NAME_RE` refuses `!`), so the gateway blocks
+ * every call there (`policy_set_missing`): an entry that resolves to nothing
+ * fails closed. A row with no account and no set would let the call run as
+ * any account the session reaches.
  */
 export const UNRESOLVED_ACCOUNT_POLICY_SET = '!account-unresolved';
 
@@ -222,20 +224,47 @@ export interface AgentAccessReconcile {
 const tableOf = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
-/** The rows the agents' blocks say: `accounts.<slug>` (account connectors) and `policy_sets.<slug>` (built-in connectors). */
+/** The set names each connector entry of the manifest declares (`connectors[].policy_sets`), by canonical slug. */
+function declaredPolicySets(connectorEntries: unknown): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const entry of Array.isArray(connectorEntries) ? connectorEntries : []) {
+    const row = tableOf(entry);
+    if (!row || typeof row.slug !== 'string') continue;
+    out.set(canonicalConnectorAlias(row.slug.trim()), new Set(Object.keys(tableOf(row.policy_sets) ?? {}).map((name) => name.trim())));
+  }
+  return out;
+}
+
+/** Whether `block` holds its own set inline on connector `slug` (`policy_sets.<slug>` as a table): what `own` names. */
+const holdsInlineSet = (block: Record<string, unknown>, slug: string) =>
+  Object.entries(tableOf(block.policy_sets) ?? {}).some(([key, set]) => canonicalConnectorAlias(key.trim()) === slug && tableOf(set) !== null);
+
+/**
+ * The rows the agents' blocks say: `accounts.<slug>` (account connectors) and
+ * `policy_sets.<slug>` (built-in connectors). A set reference resolves only
+ * to a set the connector entry declares (`declared`), or, `own` or an inline
+ * table, to the agent's own `@<agent>`: never to another agent's set. An
+ * account entry under any other name is not given; a built-in connector's
+ * row under one gets {@link UNRESOLVED_ACCOUNT_POLICY_SET}. The manifest
+ * validation refuses such a file already; this holds for any version.
+ */
 function desiredAccessRows(
   agents: Record<string, unknown>,
   connectorBySlug: ReadonlyMap<string, string>,
   accounts: ReadonlyArray<{ connectionId: string; connectorId: string; ownerType: string; ownerId: string | null; label: string; status: string }>,
+  declared: ReadonlyMap<string, ReadonlySet<string>>,
 ): AccessRow[] {
   const out: AccessRow[] = [];
+  const declares = (slug: string, set: string) => !set.startsWith(AGENT_OWN_POLICY_SET_PREFIX) && declared.get(slug)?.has(set) === true;
   for (const [agentName, value] of Object.entries(agents)) {
     const block = tableOf(value);
     if (!block) continue;
     for (const [key, set] of Object.entries(tableOf(block.policy_sets) ?? {})) {
-      const connectorId = connectorBySlug.get(canonicalConnectorAlias(key.trim()));
-      if (!connectorId || !isBuiltInConnector(canonicalConnectorAlias(key.trim()))) continue;
-      const policySet = typeof set === 'string' ? set.trim() : tableOf(set) ? agentOwnPolicySetName(agentName) : null;
+      const slug = canonicalConnectorAlias(key.trim());
+      const connectorId = connectorBySlug.get(slug);
+      if (!connectorId || !isBuiltInConnector(slug)) continue;
+      const name = typeof set === 'string' ? set.trim() : null;
+      const policySet = name ? (declares(slug, name) ? name : UNRESOLVED_ACCOUNT_POLICY_SET) : tableOf(set) ? agentOwnPolicySetName(agentName) : null;
       if (policySet) out.push({ agentName, connectorId, connectionId: null, policySet, isDefault: true });
     }
     for (const [key, list] of Object.entries(tableOf(block.accounts) ?? {})) {
@@ -256,14 +285,11 @@ function desiredAccessRows(
             (owner ? a.ownerType === 'member' && a.ownerId === owner : a.ownerType === 'project'),
         );
         if (!label || !account || rows.some((row) => row.connectionId === account.connectionId)) return;
-        const set = typeof entry.policy_set === 'string' ? entry.policy_set.trim() : null;
-        rows.push({
-          agentName,
-          connectorId,
-          connectionId: account.connectionId,
-          policySet: set === OWN_POLICY_SET_REF ? agentOwnPolicySetName(agentName) : set || null,
-          isDefault: index === (marked >= 0 ? marked : 0),
-        });
+        const set = typeof entry.policy_set === 'string' ? entry.policy_set.trim() : '';
+        const policySet = set === '' ? null : set === OWN_POLICY_SET_REF ? (holdsInlineSet(block, slug) ? agentOwnPolicySetName(agentName) : undefined) : declares(slug, set) ? set : undefined;
+        // A set the connector does not declare (another agent's `@<agent>` among them): the account is not given.
+        if (policySet === undefined) return;
+        rows.push({ agentName, connectorId, connectionId: account.connectionId, policySet, isDefault: index === (marked >= 0 ? marked : 0) });
       });
       out.push(...(rows.length > 0 ? rows : [{ agentName, connectorId, connectionId: null, policySet: UNRESOLVED_ACCOUNT_POLICY_SET, isDefault: false }]));
     }
@@ -280,14 +306,15 @@ const groupValue = (rows: readonly AccessRow[]) =>
 
 /**
  * With `path_access` on, make `agent_connector_access` what the agents'
- * blocks say (`agents`: the merged manifest's map). Each (agent, connector)
- * whose rows differ is deleted and written again; rows of an agent the
- * manifest does not declare go. `tx` is one fenced sync write
+ * blocks say (`agents`: the merged manifest's map; `connectors`: its
+ * connector entries, whose `policy_sets` keys are the sets a row may name).
+ * Each (agent, connector) whose rows differ is deleted and written again;
+ * rows of an agent the manifest does not declare go. `tx` is one fenced sync write
  * (connectors/sync.ts); the caller records {@link auditAgentAccessSync}.
  */
 export async function reconcileAgentConnectorAccess(
   tx: AccessTx,
-  input: { projectId: string; agents: Record<string, unknown> },
+  input: { projectId: string; agents: Record<string, unknown>; connectors: unknown },
 ): Promise<AgentAccessReconcile> {
   const projectConnectors = await tx
     .select({ connectorId: connectors.connectorId, slug: connectors.slug })
@@ -309,7 +336,7 @@ export async function reconcileAgentConnectorAccess(
         .from(connectorConnections)
         .where(eq(connectorConnections.projectId, input.projectId))
     : [];
-  const desired = desiredAccessRows(input.agents, connectorBySlug, accounts);
+  const desired = desiredAccessRows(input.agents, connectorBySlug, accounts, declaredPolicySets(input.connectors));
   const current = await tx
     .select({
       accessId: agentConnectorAccess.accessId,

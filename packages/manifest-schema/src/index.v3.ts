@@ -199,9 +199,9 @@ export interface AgentBlockV3 {
    */
   policy_sets?: Record<string, string | AgentInlinePolicySetV3>;
   /**
-   * Connector slug → the accounts the agent runs as (AD42). No effect yet:
-   * validated and stored only, until A1.5 (PR2b) and A7.4 (PR4b) wire it
-   * (`validateAgentAccounts`).
+   * Connector slug → the accounts the agent runs as (AD42). With
+   * `path_access` on, the access rows follow it; off, validated and stored
+   * only (`validateAgentAccounts`).
    */
   accounts?: Record<string, AgentAccountV3[]>;
   secrets?: GrantSetV2;

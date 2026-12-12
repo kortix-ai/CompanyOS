@@ -6,9 +6,9 @@
  * The suite makes the state the old offboarding left: each person got their own
  * folder (`ensurePersonalFolder`), the record was revoked through the audited
  * revoke, and their membership went. One newcomer then got a departed person's
- * folder, as the old code did. The backfill must restore the record and the
- * owner takeover, never touch the folder a newcomer holds (only list it), write
- * nothing on a dry run, and nothing on a second apply.
+ * folder, as the old code did (its record written directly). The backfill must
+ * restore the record and the owner takeover, never touch the folder a newcomer
+ * holds (only list it), write nothing on a dry run, and nothing on a second apply.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
@@ -18,7 +18,7 @@ import { SYSTEM_ACTOR, revokeAssignment } from '../iam/assignments';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
 
-const { ensurePersonalFolder, ensureProjectDrive, listFolderGrants, personalFolderFor } = await import('../drives/service');
+const { ensurePersonalFolder, ensureProjectDrive, listFolderGrants, personalFolderFor, setFolderGrant } = await import('../drives/service');
 const { planOffboardFolderBackfill } = await import('../drives/offboard-folder-backfill');
 
 const [TEAM, SOLO_ACCOUNT, PROJECT, SOLO_PROJECT] = Array.from({ length: 4 }, () => crypto.randomUUID());
@@ -84,9 +84,10 @@ beforeAll(async () => {
   await oldOffboarding(SOLO_ACCOUNT, SOLO_PROJECT, SOLO);
   // Lost the record but is a member now (a promotion to admin deleted it, before the fix).
   await oldOffboarding(TEAM, PROJECT, BACK, false);
-  // A newcomer then got the departed person's folder, files and all.
+  // A newcomer then got the departed person's folder, files and all: the record the old code wrote
+  // (ensurePersonalFolder now refuses a name that was someone's, integration-personal-folder-name-reuse).
   await insertIntoView(db, accountMembers, { accountId: TEAM, userId: NEWCOMER, accountRole: 'member' });
-  expect(await ensurePersonalFolder(drive, NEWCOMER)).toBe(folders[REUSED]!);
+  await setFolderGrant({ drive, path: folders[REUSED]!, principal: { type: 'user', id: NEWCOMER }, level: 'manage', grantedBy: null, source: 'system' });
   // A person whose user is deleted since.
   await db.execute(sql`DELETE FROM auth.users WHERE id = ${DELETED}::uuid`);
 });

@@ -77,6 +77,7 @@ import {
   sandboxMountLimit,
   sandboxMountPaths,
   sandboxVolumeMounts,
+  statVolumeFile,
   unmountGuestMountsExcept,
   unmountInGuest,
   writeVolumeFile,
@@ -743,27 +744,106 @@ export async function memberPersonalFolder(drive: Pick<DriveRow, 'accountId'>, g
   return folder && (await inAccount(userId, drive.accountId)) ? folder : null;
 }
 
+/** At most this many names are looked up on the volume for one new folder; then the person's id names it. */
+const PERSONAL_FOLDER_VOLUME_CHECKS = 10;
+
+/**
+ * The `/Users/<name>` names (lower case) the database says belonged to someone: every grant row on
+ * the folder or a path in it, whoever holds it (a kept record, an owner's takeover, a share), and
+ * every own folder grant the audit trail shows to someone other than `userId` (granted, revoked or
+ * expired). The trail keeps a name taken after its rows are gone: a deleted user, a cascade.
+ */
+async function takenPersonalFolderNames(drive: DriveRow, userId: string): Promise<Set<string>> {
+  const rows = (await db.execute(sql`
+    select lower(split_part(ra.object_id, '/', 3)) as name
+      from kortix.role_assignments ra
+     where ra.account_id = ${drive.accountId}::uuid
+       and ra.scope_type in ('project', 'workspace') and ra.scope_id = ${drive.projectId}::uuid
+       and ra.object_type = 'folder' and ra.object_id like '/Users/%'
+    union
+    select lower(split_part(d.row->>'object_id', '/', 3))
+      from kortix.audit_events e
+      cross join lateral (values (e.after), (e.before)) as d(row)
+     where e.account_id = ${drive.accountId}::uuid
+       and e.action in ('iam.assignment.granted', 'iam.assignment.revoked', 'iam.assignment.expired')
+       and d.row->>'object_type' = 'folder' and d.row->>'principal_type' = 'user' and d.row->>'source' = 'system'
+       and d.row->>'role_key' = 'folder-manager' and d.row->>'scope_id' = ${drive.projectId}
+       and d.row->>'object_id' like '/Users/%' and d.row->>'principal_id' <> ${userId}
+  `)) as unknown as { name: string }[];
+  return new Set(rows.map((row) => row.name).filter(Boolean));
+}
+
+/**
+ * The folder exists on the drive's volume. A folder under `/Users` is made only as someone's own
+ * (people cannot make one there), so one that exists was someone's, whatever the database says.
+ * A drive with no volume yet has none. A storage error other than "not found" throws: no name is
+ * given while the volume cannot answer.
+ */
+async function personalFolderOnVolume(drive: DriveRow, path: string): Promise<boolean> {
+  try {
+    return await readDriveVolume(drive, async (volume) => !!(await statVolumeFile(volume, path)), () => false);
+  } catch (err) {
+    if (err instanceof DriveStorageError && err.status === 404) return false;
+    throw err;
+  }
+}
+
+/**
+ * The first of `<base>`, `<base>-2`, … that is not `taken` and not on the volume; `seen` keeps the
+ * volume's answers. `askVolume` false: the database decides alone (an id that is no user, which the
+ * grant refuses before any storage call, as before).
+ */
+async function freePersonalFolderName(
+  drive: DriveRow,
+  userId: string,
+  base: string,
+  taken: ReadonlySet<string>,
+  seen: Map<string, boolean>,
+  askVolume: boolean,
+): Promise<string> {
+  let looked = 0;
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? base : `${base}-${n}`;
+    const key = name.toLowerCase();
+    if (taken.has(key)) continue;
+    if (!askVolume) return name;
+    if (!seen.has(key)) {
+      if (looked++ >= PERSONAL_FOLDER_VOLUME_CHECKS) return `${base}-${userId}`;
+      seen.set(key, await personalFolderOnVolume(drive, `${USERS_DIR}/${name}`));
+    }
+    if (!seen.get(key)) return name;
+  }
+}
+
 /**
  * The person's folder, `/Users/<name>`, made the first time they need it.
+ *
+ * A name that ever belonged to someone else is never given again, whatever happened to that person
+ * (removed, left, deprovisioned, deleted, their rows cascaded away): a grant row names it, the audit
+ * trail shows it as someone's own folder, or it exists on the volume. The next free `<name>-<n>` is
+ * given instead.
  *
  * Picking a free name and granting it is one step per drive: a transaction
  * holding the drive's advisory lock re-reads the grants before choosing, so two
  * first visits whose handles match (alex@a, alex@b) cannot both pick /Users/alex.
+ * The volume answers before the lock (a network call holds no transaction); under the
+ * lock it is asked again only for a name the database took meanwhile.
  */
 export async function ensurePersonalFolder(drive: DriveRow, userId: string, grants?: FolderGrant[]): Promise<string> {
   const existing = personalFolderFor(grants ?? (await listFolderGrants(drive)), userId);
   if (existing) return existing;
-  const email = (await userEmails([userId])).get(userId) ?? null;
-  const base = personalFolderName(email, userId);
+  const [person] = (await db.execute(sql`SELECT email FROM auth.users WHERE id = ${userId}::uuid`)) as unknown as Array<{ email: string | null }>;
+  const base = personalFolderName(person?.email ?? null, userId);
+  const seen = new Map<string, boolean>();
+  if (person) await freePersonalFolderName(drive, userId, base, await takenPersonalFolderNames(drive, userId), seen, true);
   return withDbTransaction(async () => {
     await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`drive-personal-folder:${drive.driveId}`}, 0))`);
     const known = await listFolderGrants(drive);
     const raced = personalFolderFor(known, userId);
     if (raced) return raced;
-    const taken = new Set(known.filter((g) => g.path.startsWith(`${USERS_DIR}/`)).map((g) => g.path.split('/')[2]?.toLowerCase()));
-    let name = base;
-    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base}-${n}`;
-    const path = `${USERS_DIR}/${name}`;
+    const taken = await takenPersonalFolderNames(drive, userId);
+    for (const g of known) if (g.path.startsWith(`${USERS_DIR}/`)) taken.add(g.path.split('/')[2]!.toLowerCase());
+    const path = `${USERS_DIR}/${await freePersonalFolderName(drive, userId, base, taken, seen, !!person)}`;
     await setFolderGrant({ drive, path, principal: { type: 'user', id: userId }, level: 'manage', grantedBy: null, source: 'system' });
     return path;
   });

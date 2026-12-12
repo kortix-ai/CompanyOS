@@ -994,6 +994,9 @@ const envSchema = z.object({
   // resolves off for every project. Unset or `on` leaves it to each project
   // (default off). It uses PLATINUM_API_URL and PLATINUM_API_KEY unless the
   // two overrides below name another Platinum (a local control plane in dev).
+  // The key must be minted by an owner or admin of a Platinum org that has the
+  // `agents` grant: each session stores its gateway credential as a Platinum
+  // secret, and a member or userless key gets 403 owner_admin_only.
   KORTIX_MANAGED_PI: optStr,
   MANAGED_PI_API_URL: optStr,
   MANAGED_PI_API_KEY: optStr,

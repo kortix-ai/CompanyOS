@@ -3,8 +3,12 @@ import { sql } from 'drizzle-orm';
 import { driveIndexEntries } from '@kortix/db';
 import { ensureProjectDrive, setFolderGrant } from '../drives/service';
 import { db } from '../shared/db';
+import { installOperationExecutor } from '../shared/in-process-caller';
 import { registerAuthorizationMatrix } from './helpers/authorization-http-matrix';
 import { createLocalGitUpstream } from './helpers/local-git-upstream';
+
+// eslint-disable-next-line kortix-api/layers -- Integration test observes the assembled app's original held response.
+const { app } = await import('../app');
 
 const upstream = createLocalGitUpstream('workspace-auth-search', { 'kortix.yaml': 'kortix_version: 3\nagents: {}\n' });
 afterAll(() => upstream.remove());
@@ -36,12 +40,31 @@ registerAuthorizationMatrix('workspaces-search', {
       const id = await cell.approvalId(response, 'workspaces.search');
       expect((await cell.resolve(id, cell.decision)).status).toBe(cell.role === 'none' ? 403 : 200);
       if (cell.role !== 'none') {
-        await cell.runHeldCall(id);
-        expect(await cell.held(id)).toMatchObject(cell.decision === 'deny' ? { state: 'cancelled' } : { state: 'ok', outcome: { upstream_status: 200 } });
-        if (cell.decision === 'approve') {
-          const person = await cell.request('workspaces.search', { query: { q: 'needle' }, credential: cell.person });
-          expect(person.status).toBe(200);
-          expect(await person.json()).toMatchObject({ hits: [expect.objectContaining({ path: '/Users/matrix/needle.txt' })], next_cursor: null });
+        const replay: Response[] = [];
+        // Observe the response before the audit preview redacts its hits. Forward the caller's env unchanged.
+        installOperationExecutor(async (request, env) => {
+          const result = await app.fetch(request, env);
+          const url = new URL(request.url);
+          if (request.method === 'GET' && url.pathname === `/v1/workspaces/${cell.projectId}/search` && url.searchParams.get('q') === 'needle') {
+            replay.push(result.clone());
+          }
+          return result;
+        });
+        try {
+          await cell.runHeldCall(id);
+        } finally {
+          installOperationExecutor(async (request, env) => app.fetch(request, env));
+        }
+        if (cell.decision === 'deny') {
+          expect(await cell.held(id)).toMatchObject({ state: 'cancelled' });
+          expect(replay).toHaveLength(0);
+        } else {
+          expect(await cell.held(id)).toMatchObject({ state: 'ok', outcome: { upstream_status: 200 } });
+          expect(replay).toHaveLength(1);
+          const [result] = replay;
+          if (!result) throw new Error('Missing held workspace search response');
+          expect(result.status).toBe(200);
+          expect(await result.json()).toEqual(expected);
         }
       }
     } else if (cell.caller === 'service-account') {
@@ -51,7 +74,7 @@ registerAuthorizationMatrix('workspaces-search', {
       expect(await response.json()).toMatchObject({ message: 'principal_id is not a known user' });
     } else {
       expect(response.status).toBe(readable ? 200 : 403);
-      if (readable) expect(await response.json()).toMatchObject(expected);
+      if (readable) expect(await response.json()).toEqual(expected);
     }
     // The seeded drive never held a remote volume.
     expect(drive.platinumVolumeId).toBeNull();

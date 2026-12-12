@@ -39,7 +39,7 @@ registerAuthorizationMatrix('sessions-retention', {
         await cell.runHeldCall(id);
         allowed = cell.decision === 'approve';
         const held = await cell.held(id);
-        expect(held).toMatchObject(allowed ? { state: 'ok', outcome: { output_preview: expect.stringContaining('restore_until') } } : { state: 'cancelled' });
+        expect(structuredClone(held)).toMatchObject(allowed ? { state: 'ok', outcome: { output_preview: expect.stringContaining('restore_until') } } : { state: 'cancelled' });
         if (allowed) restoreUntil = JSON.parse(String(held?.outcome?.output_preview)).data.restore_until;
       }
     } else {

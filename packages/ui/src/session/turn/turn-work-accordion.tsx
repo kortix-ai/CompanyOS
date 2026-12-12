@@ -30,7 +30,8 @@ export function TurnWorkFold({
   durationMs: number | null;
   open: boolean;
   onToggle: () => void;
-  /** The ids of the folded segments, space-separated, for `aria-controls`. */
+  /** The ids of the folded segments, space-separated, for `aria-controls`. An agent run's fold
+   *  spans several turns and names none, so the trigger omits the attribute. */
   controls?: string;
 }) {
   const t = useTranslations('thread');

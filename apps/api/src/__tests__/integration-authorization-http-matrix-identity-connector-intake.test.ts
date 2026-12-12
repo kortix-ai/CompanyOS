@@ -97,7 +97,7 @@ registerAuthorizationMatrix('identity-connector-intake', {
           expect(link).toBeUndefined();
         } else {
           expect(await cell.held(id)).toMatchObject({ state: 'ok', outcome: { upstream_status: 200 } });
-          expect(link).toMatchObject({ ok: true, projectId: cell.projectId, payload: { kind: 'connector', slug, app, label, owner: 'me', sid: cell.sessionId } });
+          expect(link).toMatchObject({ ok: true, projectId: cell.projectId, payload: { kind: 'connector', slug, app, label, owner: 'me', uid: cell.userId, sid: cell.sessionId } });
         }
       }
     } else {
@@ -108,6 +108,10 @@ registerAuthorizationMatrix('identity-connector-intake', {
         expect(body).toMatchObject({ kind: 'connector', slug, app, label, owner: 'me' });
         const href = new URL(body.url);
         expect(href.pathname.startsWith('/connect/')).toBe(true);
+        expect(resolveSetupLink(linkToken(body.url))).toMatchObject({
+          ok: true, projectId: cell.projectId,
+          payload: { kind: 'connector', slug, app, label, owner: 'me', uid: cell.userId, sid: cell.sessionId },
+        });
         const resolved = await cell.request(read, { params: { token: href.pathname.split('/').at(-1) ?? '' }, headers: headers() });
         expect(resolved.status).toBe(200);
         expect(await resolved.json()).toMatchObject({ project_id: cell.projectId, slug, app, label, owner: 'me' });

@@ -492,10 +492,14 @@ describe('the list is capped', () => {
     const refused = posts.filter((res) => res.status !== 201);
     expect(refused).toHaveLength(3);
     expect(refused.every((res) => res.status === 409 && res.body.code === 'bot_suggestion_limit')).toBe(true);
+    const rows = await suggestionRows();
+    expect(rows).toHaveLength(BOT_TASK_LIMITS.suggestions_max);
+    // Replay a persisted winner: launch order does not determine which posts fit.
+    const winner = rows.find((row) => row.title.startsWith('Reconcile account '));
+    if (!winner) throw new Error('No concurrent suggestion was persisted');
+    const held2 = await suggest(chatSession, keys.chat!, { suggestion_id: crypto.randomUUID(), title: winner.title.toLowerCase() });
+    expect([held2.status, held2.body.created, held2.body.task?.task_id]).toEqual([200, false, winner.taskId]);
     expect(await suggestionRows()).toHaveLength(BOT_TASK_LIMITS.suggestions_max);
-    // A title the full list already holds still answers that task.
-    const held2 = await suggest(chatSession, keys.chat!, { suggestion_id: crypto.randomUUID(), title: 'reconcile account 1' });
-    expect([held2.status, held2.body.created]).toEqual([200, false]);
   });
 
   test('Undo of a dismissal is 409 bot_suggestion_limit while the list is full: it stays dismissed', async () => {

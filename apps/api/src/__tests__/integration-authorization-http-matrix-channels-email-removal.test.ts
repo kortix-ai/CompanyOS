@@ -48,9 +48,8 @@ async function verifyRemoval(cell: AuthorizationMatrixCell, legacy: boolean) {
   assert(connector, 'Email connector exists');
   const { connectorId } = connector;
 
-  async function seedInbox(email: string, ownerId: string | null = null) {
+  async function seedInbox(email: string, ownerId: string | null = null, agentName = 'fixture-email-agent') {
     const inboxId = crypto.randomUUID();
-    const agentName = 'fixture-email-agent';
     await reserveEmailInbox({ projectId: cell.projectId, inboxId, email, agentName });
     return insertEmailInboxAccount({
       ...scope, connectorId, ownerType: ownerId === null ? 'project' : 'member', ownerId,
@@ -144,6 +143,60 @@ async function verifyRemoval(cell: AuthorizationMatrixCell, legacy: boolean) {
   for (const inbox of [first, second]) {
     await releaseEmailInbox(cell.projectId, inbox.inboxId);
     await db.delete(connectorConnections).where(eq(connectorConnections.connectionId, inbox.connectionId));
+  }
+
+  if (legacy && cell.caller === 'named-agent' && cell.role === 'manager' && cell.policy === 'allow') {
+    const otherMember = crypto.randomUUID();
+    await db.execute(sql`insert into auth.users (id, email) values (${otherMember}::uuid, ${`${otherMember}@example.test`})`);
+    await insertIntoView(db, accountMembers, { accountId: cell.accountId, userId: otherMember, accountRole: 'member' });
+    // The global default belongs to this agent but is hidden from the caller.
+    // The visible default answers as a different agent and must stay unchanged.
+    const hidden = await seedInbox('hidden-agent@example.test', otherMember, 'fixture-agent');
+    const visible = await seedInbox('visible-agent@example.test', cell.userId);
+    const hiddenBefore = await state(hidden);
+    const visibleBefore = await state(visible);
+    const body = { sender_policy: { mode: 'restricted', allowed_emails: ['allowed@example.test'] } };
+    try {
+      for (const operation of ['channels.email.installation.update', 'channels.email.disconnect']) {
+        const input = operation.endsWith('update') ? { body } : {};
+        const direct = await fetch(new URL(`/v1/workspaces/${cell.projectId}/channels/email/installation`, server.url), {
+          method: operation.endsWith('update') ? 'PATCH' : 'DELETE',
+          headers: { authorization: `Bearer ${cell.token}`, 'content-type': 'application/json' },
+          ...(operation.endsWith('update') ? { body: JSON.stringify(body) } : {}),
+        });
+        expect(await state(hidden)).toEqual(hiddenBefore);
+        expect(await state(visible)).toEqual(visibleBefore);
+        expect(direct.status).toBe(403);
+        expect(await direct.json()).toMatchObject({ code: 'agent_boundary' });
+        const connector = await cell.request('connectors.call', { body: {
+          connector: 'kortix', action: operation, args: { workspaceId: cell.projectId, ...input },
+        } });
+        expect(await state(hidden)).toEqual(hiddenBefore);
+        expect(await state(visible)).toEqual(visibleBefore);
+        expect(connector.status).toBe(403);
+        await connector.body?.cancel();
+      }
+      // A caller-visible inbox of this agent passes both adapters.
+      await db.update(connectorConnections).set({ metadata: { ...visibleBefore.account.metadata, agent_name: 'fixture-agent' } })
+        .where(eq(connectorConnections.connectionId, visible.connectionId));
+      const ownUpdate = await cell.request('channels.email.installation.update', { body });
+      expect(ownUpdate.status).toBe(200);
+      expect(await ownUpdate.json()).toMatchObject({ connection_id: visible.connectionId, senderPolicy: { mode: 'restricted' } });
+      const ownDisconnect = await cell.request('connectors.call', { body: {
+        connector: 'kortix', action: 'channels.email.disconnect', args: { workspaceId: cell.projectId },
+      } });
+      expect(ownDisconnect.status).toBe(200);
+      await ownDisconnect.body?.cancel();
+      expect(await state(visible)).toMatchObject({ account: { status: 'revoked', isDefault: false }, credentials: [], installs: [], bindings: [] });
+      expect(await state(hidden)).toEqual(hiddenBefore);
+      expect(providerCalls).toBe(attempts);
+    } finally {
+      for (const inbox of [hidden, visible]) {
+        await releaseEmailInbox(cell.projectId, inbox.inboxId);
+        await db.delete(connectorConnections).where(eq(connectorConnections.connectionId, inbox.connectionId));
+      }
+      await db.execute(sql`delete from auth.users where id = ${otherMember}::uuid`);
+    }
   }
 
   if (legacy && cell.caller === 'person' && cell.role === 'manager' && cell.policy === 'allow') {

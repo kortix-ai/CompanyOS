@@ -4,7 +4,7 @@
  * workspace content (plan task P6.1).
  */
 import { describe, expect, test } from 'bun:test';
-import { configPathClass, configPathsByName, configReferences, isConfigPath, isContentPath, levelOpensPath, type ConfigPathRules } from './config-paths';
+import { configPathClass, configPathsByName, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, manifestReferences, type ConfigPathRules } from './config-paths';
 
 const classes = (paths: string[], rules?: ConfigPathRules) => Object.fromEntries(paths.map((p) => [p, configPathClass(p, rules)]));
 const notConfig = (paths: string[], rules?: ConfigPathRules) => paths.filter((p) => isConfigPath(p, rules));
@@ -239,5 +239,68 @@ describe('configReferences', () => {
   test('a manifest that names nothing adds nothing', () => {
     expect(configReferences({})).toEqual({ files: new Set(), folders: new Set() });
     expect([...configReferences({ agents: 'not a map', skills: ['x'], connectors: { a: { spec: 'x.json' } } }).files]).toEqual([]);
+  });
+});
+
+describe('contentDeclarations (Drive-style Access Plan AD49)', () => {
+  /** Every key the reference walk reads, each naming workspace content (`memory/`, `apps/<slug>/`). */
+  const everyKey = {
+    agents: { writer: { prompt_file: 'memory/prompts/writer.md' } },
+    commands: { ship: { prompt_file: 'memory/notes.md' } },
+    skills: { vault: 'memory/skills/vault', hidden: 'apps/site/skills/hidden', all: 'apps' },
+    tools: { lookup: 'apps/site/x.ts' },
+    environments: { base: { dockerfile: 'memory/base.containerfile' } },
+    connectors: [{ slug: 'crm', provider: 'openapi', spec: 'memory/crm.json' }],
+  };
+  const imports = ['memory/extra.yaml'];
+  const named = (raw: Record<string, unknown>, files: string[] = []) => {
+    const refs = configReferences(raw, files);
+    return [...refs.files, ...refs.folders].sort();
+  };
+
+  test('the walk reads these keys, one reference each: a new key fails here until the fixture above names it', () => {
+    // `commands.ship.prompt_file` → `commands.*.prompt_file`; `connectors[0].spec` → `connectors[*].spec`; a folder ends in `/`.
+    const shapes = manifestReferences(everyKey, imports).map(({ key, folder }) => `${key.replace(/^(\w+)\.[^.]+/, '$1.*').replace(/\[\d+\]/, '[*]')}${folder ? '/' : ''}`);
+    expect([...new Set(shapes)].sort()).toEqual([
+      'agents.*.prompt_file',
+      'commands.*.prompt_file',
+      'connectors[*].spec',
+      'environments.*.dockerfile',
+      'imports',
+      'skills.*/',
+      'tools.*',
+    ]);
+  });
+
+  test('is every path configReferences reads, when each names workspace content: a key the walk adds is covered', () => {
+    expect(contentDeclarations(everyKey, imports)).toEqual(named(everyKey, imports));
+    expect(contentDeclarations(everyKey, imports)).toEqual([
+      'apps',
+      'apps/site/skills/hidden',
+      'apps/site/x.ts',
+      'memory/base.containerfile',
+      'memory/crm.json',
+      'memory/extra.yaml',
+      'memory/notes.md',
+      'memory/prompts/writer.md',
+      'memory/skills/vault',
+    ]);
+  });
+
+  test('keeps only the content paths of a manifest that names config too', () => {
+    const mixed = {
+      ...everyKey,
+      agents: { writer: { prompt_file: 'guides/writer.md' }, noter: { prompt_file: './memory/prompt.md' } },
+      skills: { research: 'library/research', vault: 'memory/skills/vault' },
+      tools: { lookup: 'lib/lookup.ts' },
+      connectors: [{ slug: 'web', provider: 'openapi', spec: 'https://example.test/openapi.json' }, { slug: 'crm', provider: 'openapi', spec: 'specs/crm.json' }],
+    };
+    expect(contentDeclarations(mixed, ['agents/team.yaml'])).toEqual(named(mixed, ['agents/team.yaml']).filter((path) => path.startsWith('memory/') || path.startsWith('apps/')));
+    expect(contentDeclarations(mixed, ['agents/team.yaml'])).toEqual(['memory/base.containerfile', 'memory/notes.md', 'memory/prompt.md', 'memory/skills/vault']);
+  });
+
+  test('a manifest that names no content declares nothing', () => {
+    expect(contentDeclarations({})).toEqual([]);
+    expect(contentDeclarations({ agents: { writer: { prompt_file: 'guides/writer.md' } }, commands: { ship: { prompt_file: 'commands/ship.md' } }, tools: { lookup: 'lib/lookup.ts' } }, ['agents/team.yaml'])).toEqual([]);
   });
 });

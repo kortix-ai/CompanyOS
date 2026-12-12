@@ -10,8 +10,10 @@
  * is `memory/secret.md`, an agent `keeper` whose `prompt_file` is
  * `apps/site/keeper.md`, a skill `hidden` at `apps/site/skills/hidden` and a
  * skill `vault` at `memory/skills/vault`. The config change path refuses such
- * a declaration with `path_access` on (AD49, the last describe), as the
- * switch refuses such a prompt declared before it. A grant names each of them for one
+ * a declaration with `path_access` on (AD49, the last two describes): every
+ * key the manifest names a file or folder with (imports, `prompt_file` of
+ * agents and commands, skills, tools, environment dockerfiles, connector
+ * specs), as the switch refuses such an agent prompt declared before it. A grant names each of them for one
  * member (OPEN), so IAM closes them to every other member (CLOSED); both
  * hold `project.file.read`. CLOSED gets 404 for each such file (read and raw
  * read), does not see it in a listing, and cannot take an archive that holds
@@ -217,5 +219,57 @@ describe('a declaration that names workspace content (AD49)', () => {
     await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
     const r = await world.operatorPut(w.projectId, 'path_access', true);
     expect([r.status, r.body.code ?? null, [...((r.body.paths as string[] | undefined) ?? [])].sort()]).toEqual([400, 'config_path_invalid', ['apps/site/keeper.md', 'memory/secret.md']]);
+  });
+});
+
+/** One root change per key the manifest names a file with, each naming workspace content; the content it names. */
+const KEY_CASES: Array<[key: string, edit: (root: string) => string, path: string]> = [
+  ['an import', (root) => root.replace('  - agents/\n', '  - agents/\n  - memory/extra.yaml\n'), 'memory/extra.yaml'],
+  ["a command's prompt_file", (root) => `${root}commands:\n  ship:\n    description: Synthetic.\n    prompt_file: memory/notes.md\n`, 'memory/notes.md'],
+  ['a tool', (root) => `${root}tools:\n  lookup: apps/site/x.ts\n`, 'apps/site/x.ts'],
+  ["an environment's dockerfile", (root) => `${root}environments:\n  base:\n    dockerfile: memory/base.containerfile\n`, 'memory/base.containerfile'],
+  ["a connector's spec", (root) => root.replace('connectors:\n', 'connectors:\n  - slug: synthetic-crm\n    provider: openapi\n    spec: memory/crm.json\n'), 'memory/crm.json'],
+];
+/** The content files {@link KEY_CASES} name, beside CONTENT. */
+const KEY_CONTENT: Record<string, string> = {
+  'memory/extra.yaml': 'agents:\n  extra:\n    description: Synthetic.\n    prompt: You are extra.\n    tools: "*"\n    kortix_permissions: [project.read]\n    connectors: []\n    secrets: []\n',
+  'apps/site/x.ts': 'export default async function lookup() {\n  return "synthetic";\n}\n',
+  'memory/base.containerfile': 'FROM ubuntu:24.04\n',
+  'memory/crm.json': '{"openapi":"3.0.0","info":{"title":"synthetic","version":"1"},"paths":{}}\n',
+};
+/** The root with every case of {@link KEY_CASES} applied. */
+const everyKeyRoot = (root: string) => KEY_CASES.reduce((text, [, edit]) => edit(text), root);
+const rootChange = (w: Workspace, content: string, message: string) =>
+  call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message, files: [{ path: 'kortix.yaml', content }], removes: [] });
+
+describe('AD49 covers every key the manifest names a file or folder with', () => {
+  test.each(KEY_CASES)("after the switch, a change that points %s at workspace content: 400 config_path_invalid naming it, nothing saved", async (_key, edit, path) => {
+    const w = await workspaceAt('seeded', { ...CONFIG, ...CONTENT, ...KEY_CONTENT });
+    const head = fx.headOf(w);
+    const root = fx.fileAtHead(w, 'kortix.yaml')!;
+    const r = await rootChange(w, edit(root), 'synthetic: name content');
+    expect([r.status, r.body.code, r.body.paths]).toEqual([400, 'config_path_invalid', [path]]);
+    expect(String(r.body.error)).toContain('workspace content');
+    expect([fx.headOf(w), fx.fileAtHead(w, 'kortix.yaml')]).toEqual([head, root]);
+  });
+
+  test('a head that names content with every key before the rule keeps it: an edit of another file saves (200)', async () => {
+    const w = await workspaceAt('seeded', { ...CONFIG, ...CONTENT, ...KEY_CONTENT });
+    const id = world.fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, { 'kortix.yaml': everyKeyRoot(fx.fileAtHead(w, 'kortix.yaml')!) });
+    await db.update(configVolumes).set({ headVersionId: id }).where(eq(configVolumes.projectId, w.projectId));
+    const edit = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base: fx.headOf(w), message: 'synthetic: edit the skill', files: [{ path: 'skills/triage/SKILL.md', content: skillMd('triage').replace('synthetic', 'edited') }], removes: [],
+    });
+    expect([edit.status, edit.body.status, edit.body.code ?? null]).toEqual([200, 'applied', null]);
+  });
+
+  test('flag off: the change that names content with every key is applied (200), and the head keeps it', async () => {
+    const files = { ...CONFIG, ...CONTENT, ...KEY_CONTENT };
+    const w = await fx.workspace('on', { main: files, volume: files });
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
+    const root = everyKeyRoot(fx.fileAtHead(w, 'kortix.yaml')!);
+    const r = await rootChange(w, root, 'synthetic: name content');
+    expect([r.status, r.body.status ?? null, r.body.code ?? null]).toEqual([200, 'applied', null]);
+    expect(fx.fileAtHead(w, 'kortix.yaml')).toBe(root);
   });
 });

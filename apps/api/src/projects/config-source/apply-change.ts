@@ -50,8 +50,8 @@
  *    `apps/<slug>/`), or that is no config path (`isConfigPath`, with the
  *    manifest names and the references of before and after): 400
  *    `config_path_invalid`. With `path_access` on, also a change whose merged
- *    manifest newly declares an agent `prompt_file` or a skill folder in
- *    workspace content (AD49, `contentDeclarationRefusal`). Git checks every path of the change (the repo
+ *    manifest newly names workspace content with any key that names a file
+ *    or folder (AD49, `contentDeclarationRefusal`). Git checks every path of the change (the repo
  *    holds app source and CI too); the volume checks a path new to it (the
  *    import put only config paths there). Then a written file where that
  *    version holds a folder (with files, or empty: a sandbox `mkdir` leaves
@@ -1184,9 +1184,11 @@ function configPathRefusal(
 
 /**
  * Check 1 with `path_access` on (Drive-style Access Plan AD49): the change
- * declares no agent `prompt_file` and no skill folder in workspace content
- * (`memory/`, `apps/<slug>/`, `contentDeclarations`). Content is never config:
- * the switch refuses such a prompt declared before it with the same code
+ * names no workspace content (`memory/`, `apps/<slug>/`) as config with any
+ * key that names a file or folder: an import, a `prompt_file` of an agent or
+ * a command, a skill folder, a tool, an environment `dockerfile`, a connector
+ * `spec` (`contentDeclarations`, one walk with `configReferences`). Content
+ * is never config: the switch refuses an agent prompt declared before it with the same code
  * (agent-split.ts), and the read scope hides it by the agent's or the skill's
  * name before the content rule (`SCOPE_HIDES_BEFORE_CONTENT`). Only a
  * declaration `before` does not hold refuses: a head declared before this rule
@@ -1197,7 +1199,7 @@ function configPathRefusal(
 function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion): ConfigChangeRefused | null {
   const declared = (compiled: CompiledVersion) => {
     const raw = parsedManifest(compiled);
-    return raw && typeof raw === 'object' ? contentDeclarations(raw) : [];
+    return raw && typeof raw === 'object' ? contentDeclarations(raw, compiled.manifest?.imports?.files.map((f) => f.path) ?? []) : [];
   };
   const had = new Set(declared(before));
   const added = declared(after).filter((path) => !had.has(path));
@@ -1205,7 +1207,7 @@ function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersi
   return refused(
     400,
     'config_path_invalid',
-    "A config change may not point an agent's prompt_file, or a skill, at workspace content (memory/, apps/<name>/): workspace content is never config.",
+    'A config change may not name workspace content (memory/, apps/<name>/) as an import, a prompt_file, a skill, a tool, a dockerfile or a connector spec: workspace content is never config.',
     { paths: added },
   );
 }

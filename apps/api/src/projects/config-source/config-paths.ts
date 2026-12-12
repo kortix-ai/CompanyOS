@@ -169,8 +169,6 @@ function table(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-/** The values of a map (`agents`, `skills`, `tools` …); nothing for any other shape. */
-const values = (value: unknown): unknown[] => Object.values(table(value) ?? {});
 /** The entries of a list (`connectors`); nothing for any other shape. */
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
@@ -206,51 +204,61 @@ export function promptFileAgents(raw: Record<string, unknown>): Map<string, stri
   return owners;
 }
 
-/**
- * The workspace content paths (`memory/`, `apps/<slug>/`, {@link isContentPath})
- * a merged manifest document (`raw`) declares as config: an agent's
- * `prompt_file`, and a skill folder whose files are content (`memory/skills/x`,
- * `apps/site`, `apps`). As {@link configReferences} reads them; sorted, each
- * once. The rule of Drive-style Access Plan AD49
- * (config-source/apply-change.ts `contentDeclarationRefusal`).
- */
-export function contentDeclarations(raw: Record<string, unknown>): string[] {
-  const out = new Set<string>();
-  for (const entry of values(raw.agents)) {
-    const file = referencePath(table(entry)?.prompt_file);
-    if (file && isContentPath(file)) out.add(file);
-  }
-  for (const value of values(raw.skills)) {
-    const folder = referencePath(value);
-    if (folder && (isContentPath(folder) || isContentPath(`${folder}/skill/SKILL.md`))) out.add(folder);
-  }
-  return [...out].sort();
+/** A repository path a manifest key names: the key (`commands.ship.prompt_file`), the path, and whether it names a folder (a skill). */
+export interface ConfigReference {
+  key: string;
+  path: string;
+  folder: boolean;
 }
 
 /**
- * The files and folders a merged manifest document names (`raw`, imports
- * resolved), plus the imported files themselves (`importFiles`): `prompt_file`
- * of agents and commands, skill folders, tool modules, environment
- * `dockerfile`s, and connector `spec`s that are repository paths. A value
- * that is not a repository path (a URL, `..`) names nothing. The eval suites,
- * the legacy conversion, Postman specs and template rows are added by the
- * git half of the import with their readers' own resolvers.
+ * Every repository path a merged manifest document (`raw`, imports resolved)
+ * names, with the key that names it, plus the imported files themselves
+ * (`importFiles`, key `imports`): `prompt_file` of agents and commands, skill
+ * folders, tool modules, environment `dockerfile`s, and connector `spec`s.
+ * A value that is not a repository path (a URL, `..`) names nothing. The one
+ * walk of {@link configReferences} and {@link contentDeclarations}: a key the
+ * manifest names a file with is added here, and both read it.
+ */
+export function manifestReferences(raw: Record<string, unknown>, importFiles: readonly string[] = []): ConfigReference[] {
+  const out: ConfigReference[] = [];
+  const add = (key: string, value: unknown, folder = false) => {
+    const path = referencePath(value);
+    if (path) out.push({ key, path, folder });
+  };
+  const entries = (value: unknown) => Object.entries(table(value) ?? {});
+  for (const path of importFiles) add('imports', path);
+  for (const key of ['agents', 'commands']) for (const [name, entry] of entries(raw[key])) add(`${key}.${name}.prompt_file`, table(entry)?.prompt_file);
+  for (const [name, value] of entries(raw.skills)) add(`skills.${name}`, value, true);
+  for (const [name, value] of entries(raw.tools)) add(`tools.${name}`, value);
+  for (const [name, entry] of entries(raw.environments)) add(`environments.${name}.dockerfile`, table(entry)?.dockerfile);
+  list(raw.connectors).forEach((entry, index) => add(`connectors[${index}].spec`, table(entry)?.spec));
+  return out;
+}
+
+/**
+ * The workspace content paths (`memory/`, `apps/<slug>/`, {@link isContentPath})
+ * a merged manifest document (`raw`, its imported files `importFiles`)
+ * declares as config: each path of {@link manifestReferences} that is
+ * content, and a skill folder whose files are content (`memory/skills/x`,
+ * `apps/site`, `apps`). Sorted, each once. The rule of Drive-style Access
+ * Plan AD49 (config-source/apply-change.ts `contentDeclarationRefusal`).
+ */
+export function contentDeclarations(raw: Record<string, unknown>, importFiles: readonly string[] = []): string[] {
+  const content = ({ path, folder }: ConfigReference) => isContentPath(path) || (folder && isContentPath(`${path}/skill/SKILL.md`));
+  return [...new Set(manifestReferences(raw, importFiles).filter(content).map((ref) => ref.path))].sort();
+}
+
+/**
+ * The files and folders of {@link manifestReferences}: what a merged manifest
+ * document names (`raw`, imports resolved), plus the imported files
+ * themselves (`importFiles`). The eval suites, the legacy conversion,
+ * Postman specs and template rows are added by the git half of the import
+ * with their readers' own resolvers.
  */
 export function configReferences(raw: Record<string, unknown>, importFiles: readonly string[] = []): { files: Set<string>; folders: Set<string> } {
   const files = new Set<string>();
   const folders = new Set<string>();
-  const file = (value: unknown) => {
-    const path = referencePath(value);
-    if (path) files.add(path);
-  };
-  for (const path of importFiles) file(path);
-  for (const key of ['agents', 'commands']) for (const entry of values(raw[key])) file(table(entry)?.prompt_file);
-  for (const value of values(raw.skills)) {
-    const path = referencePath(value);
-    if (path) folders.add(path);
-  }
-  for (const value of values(raw.tools)) file(value);
-  for (const entry of values(raw.environments)) file(table(entry)?.dockerfile);
-  for (const { spec } of repositorySpecs(raw)) file(spec);
+  for (const { path, folder } of manifestReferences(raw, importFiles)) (folder ? folders : files).add(path);
   return { files, folders };
 }

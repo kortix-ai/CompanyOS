@@ -49,7 +49,9 @@
  * 1. Config paths: a path that is workspace content (`memory/`,
  *    `apps/<slug>/`), or that is no config path (`isConfigPath`, with the
  *    manifest names and the references of before and after): 400
- *    `config_path_invalid`. Git checks every path of the change (the repo
+ *    `config_path_invalid`. With `path_access` on, also a change whose merged
+ *    manifest newly declares an agent `prompt_file` or a skill folder in
+ *    workspace content (AD49, `contentDeclarationRefusal`). Git checks every path of the change (the repo
  *    holds app source and CI too); the volume checks a path new to it (the
  *    import put only config paths there). Then a written file where that
  *    version holds a folder (with files, or empty: a sandbox `mkdir` leaves
@@ -219,6 +221,7 @@ import {
   agentFileDeclarationIssue,
   agentHoldsAgent,
   agentOfTree,
+  agentTreePath,
   fileAgents,
   agentPermissionLinesChanged,
   configTreeSource,
@@ -287,7 +290,7 @@ import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
-import { configReferences, isConfigPath, isContentPath, levelOpensPath, promptFileAgents } from './config-paths';
+import { configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
@@ -649,11 +652,12 @@ async function checkAt(
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
-  // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only.
+  // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only, and no prompt
+  // or skill is declared in workspace content (AD49).
   const pathRefusal =
     configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
     (await folderRefusal(planned, on)) ??
-    (principal ? agentFileRefusal(planned, atBase, rootOf(before, compiled, manifestPath)) : null);
+    (principal ? (agentFileRefusal(planned, atBase, rootOf(before, compiled, manifestPath)) ?? contentDeclarationRefusal(before, compiled)) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
   const otherRefusal = async (): Promise<PersonRefusal | null> =>
@@ -1176,6 +1180,34 @@ function configPathRefusal(
   const bad = changedPaths(planned).filter((path) => isContentPath(path) || (checked(path) && !isConfigPath(path, { manifestPath, references })));
   if (!bad.length) return null;
   return refused(400, 'config_path_invalid', 'A config change writes config paths only: the manifest, the config folders, and the files the manifest names.', { paths: bad });
+}
+
+/**
+ * Check 1 with `path_access` on (Drive-style Access Plan AD49): the change
+ * declares no agent `prompt_file` and no skill folder in workspace content
+ * (`memory/`, `apps/<slug>/`, `contentDeclarations`). Content is never config:
+ * the switch refuses such a prompt declared before it with the same code
+ * (agent-split.ts), and the read scope hides it by the agent's or the skill's
+ * name before the content rule (`SCOPE_HIDES_BEFORE_CONTENT`). Only a
+ * declaration `before` does not hold refuses: a head declared before this rule
+ * saves its other changes. Each side's merged manifest, read whether or not it
+ * validates (check 6 refuses an invalid one); one that does not read declares
+ * nothing. 400 `config_path_invalid` naming each new declaration; null when there is none.
+ */
+function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion): ConfigChangeRefused | null {
+  const declared = (compiled: CompiledVersion) => {
+    const raw = parsedManifest(compiled);
+    return raw && typeof raw === 'object' ? contentDeclarations(raw) : [];
+  };
+  const had = new Set(declared(before));
+  const added = declared(after).filter((path) => !had.has(path));
+  if (!added.length) return null;
+  return refused(
+    400,
+    'config_path_invalid',
+    "A config change may not point an agent's prompt_file, or a skill, at workspace content (memory/, apps/<name>/): workspace content is never config.",
+    { paths: added },
+  );
 }
 
 /**
@@ -1845,17 +1877,18 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
   // A manifest file that takes its path level: its bytes change outside the sections the change changes (AD29).
   const outside = !section && target === null && manifest.has(short.path);
   const lines = needs.some((n) => n.path === short.path && n.need === 'manage' && !n.shared);
+  const agent = targetWords(target, at, facts);
   const why =
     facts.kind === 'borrowed'
       ? ' This session acts as the person who started it, and its config changes wait for a person.'
       : facts.ungoverned && target !== null && target !== facts.agent
-        ? ` This session has no agent grant, so it holds no grant of agent "${target}".`
+        ? ` This session has no agent grant, so it holds no grant of ${agent}.`
         : facts.kind === 'agent' && !facts.automerge
         ? ' The agent may not apply config changes on its own.'
         : facts.kind === 'agent' && target !== null && target !== facts.agent && pathLevelAtLeast(treeLevel(at, facts), 'write')
-          ? ` Agent "${facts.agent}" does not hold every grant of agent "${target}".`
+          ? ` Agent "${facts.agent}" does not hold every grant of ${agent}.`
           : lines && short.need === 'manage'
-            ? ` The change edits the permission lines of agent "${target}".`
+            ? ` The change edits the permission lines of ${agent}.`
             : needs.some((n) => n.path === short.path && n.shared)
               ? ' The change removes what another person, team or agent holds a grant on, or what general access names: that needs manage there (AD37).'
             : outside
@@ -1868,6 +1901,19 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
     action: treeWriteAction(short.tree, facts.root),
     paths: [short.path],
   });
+}
+
+/**
+ * How a {@link levelRefusal} sentence names agent `target`: `agent "<name>"`
+ * when the path names it (the agent of the file the level was asked at), or
+ * when the writer reads that agent's file at its level (`treeLevel`: a seeded
+ * agent by its grants alone). Else "another agent that uses this file": a
+ * prompt file two agents name must not tell a writer the name of an agent it
+ * may not read (Drive-style Access Plan A4.7, owner decision M1).
+ */
+function targetWords(target: string | null, at: string, facts: WriteLevelFacts): string {
+  const shown = target === null || target === agentOfTree(at) || pathLevelAtLeast(treeLevel(agentTreePath(target), facts), 'read');
+  return shown ? `agent "${target}"` : 'another agent that uses this file';
 }
 
 /** The agent grants of one side: its manifest's; governed with the default session denied when it does not compile (an import that does not resolve). */

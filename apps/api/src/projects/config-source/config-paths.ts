@@ -207,6 +207,27 @@ export function promptFileAgents(raw: Record<string, unknown>): Map<string, stri
 }
 
 /**
+ * The workspace content paths (`memory/`, `apps/<slug>/`, {@link isContentPath})
+ * a merged manifest document (`raw`) declares as config: an agent's
+ * `prompt_file`, and a skill folder whose files are content (`memory/skills/x`,
+ * `apps/site`, `apps`). As {@link configReferences} reads them; sorted, each
+ * once. The rule of Drive-style Access Plan AD49
+ * (config-source/apply-change.ts `contentDeclarationRefusal`).
+ */
+export function contentDeclarations(raw: Record<string, unknown>): string[] {
+  const out = new Set<string>();
+  for (const entry of values(raw.agents)) {
+    const file = referencePath(table(entry)?.prompt_file);
+    if (file && isContentPath(file)) out.add(file);
+  }
+  for (const value of values(raw.skills)) {
+    const folder = referencePath(value);
+    if (folder && (isContentPath(folder) || isContentPath(`${folder}/skill/SKILL.md`))) out.add(folder);
+  }
+  return [...out].sort();
+}
+
+/**
  * The files and folders a merged manifest document names (`raw`, imports
  * resolved), plus the imported files themselves (`importFiles`): `prompt_file`
  * of agents and commands, skill folders, tool modules, environment

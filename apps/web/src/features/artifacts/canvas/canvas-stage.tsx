@@ -780,6 +780,18 @@ export function CanvasStage({
         onPage={(id) => { setPage(id); setSelection([]); }}
         onOps={(ops) => { const made = run(ops); const added = ops.find((o) => o.op === 'page.add'); if (made && added) setPage(made[made.length - 1]!); }}
       />
+      {/* While a board plays, its clicks are its own: this says so, and is the way out (Escape cannot reach in). */}
+      {live && view.boards[live] ? (
+        <div
+          className="cv-ui absolute top-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#1d1d1b] py-1 pr-1 pl-3.5 text-[13px] text-white shadow-lg"
+          role="status"
+        >
+          <span className="max-w-64 truncate">{t('playing', { name: view.boards[live]!.title || live.replace(/\.html$/i, '') })}</span>
+          <button type="button" onClick={() => setLive(null)} className="rounded-full bg-white px-3 py-1 font-medium text-[#1d1d1b] hover:bg-white/90">
+            {t('stopPlaying')}
+          </button>
+        </div>
+      ) : null}
       {designing ? (
         <BoardDesigner
           key={designing}

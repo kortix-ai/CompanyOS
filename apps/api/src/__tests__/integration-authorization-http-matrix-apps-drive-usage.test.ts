@@ -6,6 +6,21 @@ import { ensurePersonalFolder, ensureProjectDrive } from '../drives/service';
 import { db } from '../shared/db';
 import { registerAuthorizationMatrix } from './helpers/authorization-http-matrix';
 
+// eslint-disable-next-line kortix-api/layers -- Observe the real replay response before held-outcome depth redaction.
+const { app: replayApp } = await import('../app');
+const { installOperationExecutor } = await import('../shared/in-process-caller');
+let replayResponse: Response | null = null;
+installOperationExecutor(async (request, env) => {
+  const response = await replayApp.fetch(request, env);
+  replayResponse = response.clone();
+  return response;
+});
+async function replayJson() {
+  if (!replayResponse) throw new Error('Missing actual Drive usage replay');
+  expect(replayResponse.status).toBe(200);
+  return replayResponse.json();
+}
+
 const origin = 'http://127.0.0.1:41239';
 const original = { url: config.PLATINUM_API_URL, key: config.PLATINUM_API_KEY, fetch: globalThis.fetch };
 // replica-local: synthetic response data lives only in this isolated test process.
@@ -46,6 +61,14 @@ registerAuthorizationMatrix('apps-drive-usage', Object.fromEntries(operations.ma
   const project = operation === 'drives.usage.get';
   // The account check follows the project check in this cell, so it reuses that volume measurement.
   const expectedReads = project ? [volume] : [];
+  const limitFields = { projectBytes: 65536, folderMountBytes: 4096, mountsPerSession: 8 };
+  const expectedBody = project
+    ? { driveId: drive.driveId, projectId: cell.projectId, usedBytes: bytes, fileCount: 1, limits: limitFields,
+      folders: cell.caller === 'cron' ? [] : [{ path: folder, bytes, complete: true, state: 'ok' }],
+    }
+    : { accountId: cell.accountId, usedBytes: bytes, complete: true, limits: limitFields,
+      projects: [{ projectId: cell.projectId, driveId: drive.driveId, usedBytes: bytes, fileCount: 1 }],
+    };
   const input = project ? { params: { driveId: drive.driveId } } : { query: { account_id: cell.accountId } };
   const response = await cell.request(operation, input);
   const allowed = cell.role !== 'none' && cell.caller !== 'service-account';
@@ -59,8 +82,17 @@ registerAuthorizationMatrix('apps-drive-usage', Object.fromEntries(operations.ma
     expect(reads).toHaveLength(start);
     expect((await cell.resolve(id, cell.decision)).status).toBe(cell.role === 'none' ? 403 : 200);
     if (cell.role !== 'none') {
+      replayResponse = null;
       await cell.runHeldCall(id);
-      expect(await cell.held(id)).toMatchObject(cell.decision === 'approve' ? { state: 'ok', outcome: { upstream_status: 200 } } : { state: 'cancelled' });
+      const held = await cell.held(id);
+      expect(held).toMatchObject(cell.decision === 'approve' ? { state: 'ok', outcome: { upstream_status: 200 } } : { state: 'cancelled' });
+      if (cell.decision === 'approve') {
+        expect(JSON.parse(String(held?.outcome?.output_preview))).toMatchObject({ status: 200,
+          data: { ...expectedBody, limits: '[object]', [project ? 'folders' : 'projects']: '[array]' },
+        });
+        // The persisted preview collapses nested values; verify those on the actual HTTP replay too.
+        expect(await replayJson()).toMatchObject(expectedBody);
+      }
       expect(reads.slice(start)).toEqual(cell.decision === 'approve' ? expectedReads : []);
       expect(await db.select({ sessionId: sessionLifecycleCommands.sessionId, status: sessionLifecycleCommands.status, attempts: sessionLifecycleCommands.attempts }).from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, `approval-run:${id}`)))
         .toEqual(cell.decision === 'approve' ? [{ sessionId: cell.sessionId, status: 'queued', attempts: 0 }] : []);
@@ -73,16 +105,7 @@ registerAuthorizationMatrix('apps-drive-usage', Object.fromEntries(operations.ma
       expect(reads).toHaveLength(start);
     } else {
       expect(reads.slice(start)).toEqual(expectedReads);
-      const limitFields = { projectBytes: 65536, folderMountBytes: 4096, mountsPerSession: 8 };
-      if (project) {
-        expect(body).toMatchObject({ driveId: drive.driveId, projectId: cell.projectId, usedBytes: bytes, fileCount: 1, limits: limitFields,
-          folders: cell.caller === 'cron' ? [] : [{ path: folder, bytes, complete: true, state: 'ok' }],
-        });
-      } else {
-        expect(body).toMatchObject({ accountId: cell.accountId, usedBytes: bytes, complete: true, limits: limitFields,
-          projects: [{ projectId: cell.projectId, driveId: drive.driveId, usedBytes: bytes, fileCount: 1 }],
-        });
-      }
+      expect(body).toMatchObject(expectedBody);
     }
   }
   fixtures.delete(volume);

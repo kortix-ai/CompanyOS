@@ -3,10 +3,11 @@ import { config } from '../config';
 import type { AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
 const subscriptions = await import('../billing/services/subscriptions');
 const calls: string[] = [];
+const checkout = { session_id: 'cs_synthetic', amount_total: 1000, amount_subtotal: 1000, amount_discount: 0, amount_tax: 0, currency: 'usd', coupon_id: null, coupon_name: null, promotion_code: null, balance_transaction_id: null, status: 'complete', payment_status: 'paid' };
 mock.module('../billing/services/subscriptions', () => ({ ...subscriptions, getCheckoutSessionDetails: async (accountId: string, sessionId: string) => {
   expect(sessionId).toBe('cs_synthetic');
   calls.push(accountId);
-  return { status: 'complete', amount_total: 1000 };
+  return checkout;
 } }));
 const { registerAuthorizationMatrix } = await import('./helpers/authorization-http-matrix');
 const previousBilling = config.KORTIX_BILLING_INTERNAL_ENABLED;
@@ -18,7 +19,7 @@ registerAuthorizationMatrix('billing-extra-reads', {
     const response = await cell.request('billing.checkout_sessions.get', { params: { sessionId: 'cs_synthetic' } });
     const allowed = !cell.sessionCaller;
     expect(response.status).toBe(allowed ? 200 : 403);
-    if (allowed) expect(await response.json()).toEqual({ status: 'complete', amount_total: 1000 });
+    if (allowed) expect(await response.json()).toEqual(checkout);
     else expect(await response.json()).toMatchObject({ code: 'operation_not_for_agents', operation: 'billing.checkout_sessions.get' });
     expect(calls.slice(before)).toEqual(allowed ? [cell.accountId] : []);
   },

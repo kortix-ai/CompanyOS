@@ -5,9 +5,17 @@ import type { AuthorizationMatrixCell } from './helpers/authorization-http-matri
 // Replace only money/email adapters; HTTP authentication and IAM remain real.
 const subscriptions = await import('../billing/services/subscriptions');
 const calls: Array<{ operation: string; accountId: string; input: unknown }> = [];
+const outputs: Record<string, object> = {
+  'billing.plan.set': { status: 'unchanged', change: 'none', monthly_usd: 50 },
+  'billing.plan.preview': { change: 'checkout', monthly_usd: 50, current_monthly_usd: null, due_now_usd: 50, credits_now: 5000, effective_at: null },
+  'billing.trial.start': { status: 'unavailable' },
+  'billing.portal_sessions.create': { portal_url: 'https://example.test/portal' },
+  'billing.subscription.sync': { success: true, message: 'Subscription synced' },
+  'billing.enterprise_offer.checkout': { checkout_url: 'https://example.test/checkout', contract_id: crypto.randomUUID() },
+};
 const record = (operation: string, accountId: string, input: unknown) => {
   calls.push({ operation, accountId, input });
-  return { status: 'fixture_ok', account_id: accountId };
+  return outputs[operation];
 };
 mock.module('../billing/services/subscriptions', () => ({
   ...subscriptions,
@@ -42,7 +50,7 @@ registerAuthorizationMatrix('billing-subscriptions', Object.fromEntries(Object.e
     const response = await cell.request(operation, { body });
     const allowed = cell.caller === 'person' && cell.role === 'owner';
     expect(response.status, `${operation}/${cell.caller}/${cell.role}`).toBe(allowed ? 200 : 403);
-    const checkoutInput = { accountId: cell.accountId, email: `${cell.userId}@example.test`, successUrl: 'https://example.test/success', cancelUrl: 'https://example.test/cancel' };
+    const checkoutInput = { accountId: cell.accountId, email: '', successUrl: 'https://example.test/success', cancelUrl: 'https://example.test/cancel' };
     const inputs: Record<string, unknown> = {
       'billing.plan.set': { ...checkoutInput, monthlyUsd: 50, locale: undefined },
       'billing.plan.preview': { accountId: cell.accountId, monthlyUsd: 50 },
@@ -52,7 +60,7 @@ registerAuthorizationMatrix('billing-subscriptions', Object.fromEntries(Object.e
       'billing.enterprise_offer.checkout': checkoutInput,
     };
     expect(calls.slice(before)).toEqual(allowed ? [{ operation, accountId: cell.accountId, input: inputs[operation] }] : []);
-    if (allowed) expect(await response.json()).toEqual({ status: 'fixture_ok', account_id: cell.accountId });
+    if (allowed) expect(await response.json()).toEqual(outputs[operation]);
     else if (cell.sessionCaller) expect(JSON.stringify(await response.json())).toContain('agent_human_only_action');
   },
 ])));

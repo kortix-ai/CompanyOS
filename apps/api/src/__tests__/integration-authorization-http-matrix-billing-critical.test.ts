@@ -3,15 +3,19 @@ import { config } from '../config';
 import type { AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
 const subscriptions = await import('../billing/services/subscriptions');
 const calls: Array<{ operation: string; accountId: string; subscriptionId?: string }> = [];
+const outputs: Record<string, object> = {
+  'billing.subscription.cancel': { success: true, cancel_at: 1893456000, message: 'Subscription will cancel at end of billing period' },
+  'billing.subscription.reactivate': { success: true, message: 'Subscription reactivated' },
+};
 mock.module('../billing/services/subscriptions', () => ({
   ...subscriptions,
   cancelSubscription: async (accountId: string, _feedback?: string, subscriptionId?: string) => {
     calls.push({ operation: 'billing.subscription.cancel', accountId, subscriptionId });
-    return { status: 'cancelled' };
+    return outputs['billing.subscription.cancel'];
   },
   reactivateSubscription: async (accountId: string, subscriptionId?: string) => {
     calls.push({ operation: 'billing.subscription.reactivate', accountId, subscriptionId });
-    return { status: 'reactivated' };
+    return outputs['billing.subscription.reactivate'];
   },
 }));
 const { registerAuthorizationMatrix } = await import('./helpers/authorization-http-matrix');
@@ -46,7 +50,7 @@ registerAuthorizationMatrix('billing-critical', Object.fromEntries(['billing.sub
     } else {
       ran = cell.caller === 'person' && cell.role === 'owner';
       expect(response.status).toBe(ran ? 200 : 403);
-      if (ran) expect(await response.json()).toEqual({ status: operation.endsWith('.cancel') ? 'cancelled' : 'reactivated' });
+      if (ran) expect(await response.json()).toEqual(outputs[operation]);
     }
     expect(calls.slice(before)).toEqual(ran ? [{ operation, accountId: cell.accountId, subscriptionId: cell.sessionCaller ? 'sub_synthetic' : undefined }] : []);
   },

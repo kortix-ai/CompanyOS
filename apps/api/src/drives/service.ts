@@ -1455,8 +1455,12 @@ export async function planSessionDrives(input: {
     sessionSpaceFolder(projectId, sessionId, grants),
     sessionGroupFolder(projectId, sessionId),
   ]);
+  // A DM's folder lies in its person's own folder (`sessionSpaceFolder`), and their own folder grant
+  // outlives the membership (iam/own-folder-grant.ts): someone who left takes it no more than their folder.
+  // Asked only for a DM session whose creator is no `owner` here.
+  const dmFolderLeft = !!channelSpaceFolder && personalFolderOf(channelSpaceFolder) !== null && !owner && !(session?.createdBy && (await inAccount(session.createdBy, accountId)));
   // A channel's folder wins over a space's: a session in both mounts the channel's.
-  const spaceFolder = channelSpaceFolder ?? groupFolder;
+  const spaceFolder = (dmFolderLeft ? null : channelSpaceFolder) ?? groupFolder;
   // With `kortix_bot` on, the agent's own folder (`/Agents/<agent>`): its Bot chat's agent, else the
   // nearest primary agent on its spawn chain, unless its switch is off (drives/agent-folder.ts).
   const agentFolder = state.kortixBot ? await sessionAgentFolder(projectId, sessionId) : null;
@@ -3671,8 +3675,8 @@ export async function releaseMemberDrives(accountId: string, userId: string): Pr
       }
       for (const g of grants) {
         if (g.principalType === 'user' && g.principalId === userId && g.grantId) {
-          // Their own folder's system grant stays as the record of whose folder it was;
-          // it reaches nobody once they are out of the account.
+          // Their own folder's system grant stays as the record of whose folder it was (the
+          // grant delete keeps it: iam/own-folder-grant.ts); it reaches nobody once they are out of the account.
           if (g.path === own && g.source === 'system') continue;
           await removeFolderGrant(drive, g.grantId);
         }

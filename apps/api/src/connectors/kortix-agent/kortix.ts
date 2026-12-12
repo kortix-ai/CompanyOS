@@ -21,14 +21,12 @@ export const STREAM_WINDOW_MS = 10_000;
 /** The most stream text a call keeps. */
 export const MAX_STREAM_TEXT = 256_000;
 
-type StreamRead = { text: string; complete: boolean };
-
 /**
  * Read an SSE body until it ends, STREAM_WINDOW_MS pass or MAX_STREAM_TEXT
  * arrive, then cancel it: the route's cancel closes its tail. An open stream
  * keeps only whole frames, so its last `id:` is a cursor to read on from.
  */
-async function readStream(body: ReadableStream<Uint8Array>, sleep: (ms: number) => Promise<void>): Promise<StreamRead> {
+async function readStream(body: ReadableStream<Uint8Array>, sleep: (ms: number) => Promise<void>): Promise<{ text: string; complete: boolean }> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const window = sleep(STREAM_WINDOW_MS).then(() => null);

@@ -28,12 +28,18 @@ agents:
 afterAll(() => upstream.remove());
 type Input = NonNullable<Parameters<AuthorizationMatrixCell['request']>[1]>;
 
+// replica-local: the matrix gives each serial cell its own project. Its fixture
+// grants never change across these contracts, so seed them once before its first request.
+const preparedProjects = new Set<string>();
+
 async function prepare(cell: AuthorizationMatrixCell) {
+  if (preparedProjects.has(cell.projectId)) return;
   if (cell.sessionCaller && cell.caller !== 'my-kortix') {
     const id = await ensureAgentServiceAccount({ accountId: cell.accountId, projectId: cell.projectId, agentName: 'fixture-agent' });
     await assignRole(SYSTEM_ACTOR, cell.accountId, { principal: { type: 'service_account', id }, roleKey: 'member', scope: { type: 'project', id: cell.projectId }, source: 'seed' });
   }
   await grantBotToWorkspace({ accountId: cell.accountId, projectId: cell.projectId, slug: 'fixture-agent', grantedBy: cell.userId });
+  preparedProjects.add(cell.projectId);
 }
 
 async function contract(cell: AuthorizationMatrixCell, operation: string, input: Input, output: object, status = 200, human = false, sessionRefusal = false) {
@@ -135,6 +141,15 @@ registerAuthorizationMatrix('automations-bots', {
     assert(task, 'Synthetic task was inserted');
     await contract(cell, 'bots.tasks.update', { params: { taskId: task.taskId }, body: { title: 'Renamed synthetic task' } }, { task_id: task.taskId, title: 'Renamed synthetic task' }, 200, true);
     expect((await db.select().from(agentChatTasks).where(eq(agentChatTasks.taskId, task.taskId)))[0]?.title).toBe(!cell.sessionCaller && (cell.role !== 'none' || cell.caller === 'service-account') ? 'Renamed synthetic task' : 'Original synthetic task');
+  },
+  // The fixture workspace has no connected app: the answer is 200 and nothing is queued.
+  'bots.suggestions.request': async cell => {
+    if (cell.caller !== 'service-account') return contract(cell, 'bots.suggestions.request', { params: { botId: 'fixture-agent' } }, { requested: false, apps: [] }, 200, true);
+    // A person only: the request goes to the Bot as that person.
+    await prepare(cell);
+    const response = await cell.request('bots.suggestions.request', { params: { botId: 'fixture-agent' } });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'bot_forbidden' });
   },
   'bots.list': async cell => contract(cell, 'bots.list', {}, { bots: expect.arrayContaining([expect.objectContaining(bot)]) }),
   'bots.get': async cell => contract(cell, 'bots.get', { params: { botId: 'fixture-agent' } }, bot),

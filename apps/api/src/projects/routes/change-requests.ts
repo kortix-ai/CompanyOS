@@ -22,7 +22,6 @@ import {
   withLastActivity,
 } from '../change-requests';
 import {
-  type DiffHideAt,
   getBranchDiff,
   getDiffBetweenShas,
   invalidateProjectMirror,
@@ -49,10 +48,10 @@ import { requestDeadlineAt } from '../../middleware/request-deadline';
 import { sandboxTokenMayActOnSession } from '../lib/sandbox-token-session';
 import { ChangeRequestListSchema, ChangeRequestSchema, projectsApp } from '../lib/app';
 import { mayPromptSession } from '../lib/change-request-prompt';
-import { changeRequestVisibleTo, heldChangeScope, readableCr } from '../lib/change-request-read';
+import { changeRequestHideAt, changeRequestVisibleTo, heldChangeScope, readableCr } from '../lib/change-request-read';
 import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
-import { resourceDenierAtRef } from '../lib/project-resources';
+import { viewHeldRecordHides, viewHistoryHides } from '../lib/workspace-git-access';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
@@ -204,6 +203,9 @@ export function registerChangeRequestsRoutes(): void {
       const rawPath = normalizeString(c.req.query('path'));
       const tree = rawPath != null ? suggestionTreePath(rawPath) : null;
       if (rawPath != null && tree == null) return c.json({ error: 'Invalid path: name a path in /Agents, /Skills or /Config' }, 400);
+      // In view mode, a held change's record names no path the caller may not read, and a path it may not read
+      // filters as one no held change touches (M1, `viewHeldRecordHides`).
+      const hidden = await viewHeldRecordHides(loaded.actor, loaded.row);
 
       return c.json(
         await listChangeRequestsForProject(projectId, {
@@ -213,7 +215,8 @@ export function registerChangeRequestsRoutes(): void {
           cursor: cursor ?? undefined,
           visibleTo: await changeRequestVisibleTo(c, loaded, view),
           ...(held ? { held: held as ChangeRequestHeldFilter } : {}),
-          ...(tree ? { crIds: await heldChangesAtTreePath(projectId, tree, loaded.row.manifestPath ?? 'kortix.yaml') } : {}),
+          ...(tree ? { crIds: hidden?.(tree) ? [] : await heldChangesAtTreePath(projectId, tree, loaded.row.manifestPath ?? 'kortix.yaml') } : {}),
+          ...(hidden ? { hidden } : {}),
         }),
       );
     },
@@ -707,7 +710,8 @@ export function registerChangeRequestsRoutes(): void {
       const view = await projectReadView(c, loaded);
       const replaced = await supersededByFor(projectId, [cr], await changeRequestVisibleTo(c, loaded, view));
 
-      return c.json({ change_request: serializeChangeRequest(cr, replaced.get(cr.crId) ?? null) });
+      // In view mode, its held change's record names no path the caller may not read (M1, `viewHeldRecordHides`).
+      return c.json({ change_request: serializeChangeRequest(cr, replaced.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row)) });
     },
   );
 
@@ -769,7 +773,7 @@ export function registerChangeRequestsRoutes(): void {
         // display number, which matched the CR above but would 22P02 here.
         .where(eq(changeRequests.crId, cr.crId))
         .returning();
-      return c.json(serializeChangeRequest(row));
+      return c.json(serializeChangeRequest(row, null, await viewHeldRecordHides(loaded.actor, loaded.row)));
     },
   );
 
@@ -871,7 +875,7 @@ export function registerChangeRequestsRoutes(): void {
         if (!delivering) logger.error('[change-requests] request-changes prompt not queued', { crId: cr.crId, sessionId, outcome });
       }
 
-      return c.json({ change_request: serializeChangeRequest(row), delivering });
+      return c.json({ change_request: serializeChangeRequest(row, null, await viewHeldRecordHides(loaded.actor, loaded.row)), delivering });
     },
   );
 
@@ -907,11 +911,13 @@ export function registerChangeRequestsRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const cr = await readableCr(c, loaded, crId);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
+      // In view mode, also every changed file the caller may not read at its level (M1, `viewHistoryHides`).
+      const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
 
       if (isHeldChangeRequest(cr)) {
         // An agent or skill file outside the caller's scope is left out of `files`, the counts and the patch: the
         // scope at the head and at the held change's bases, or at the version its merge saved and the one before.
-        const held = await heldChangeDiff(loaded.row, cr, heldChangeScope(loaded));
+        const held = await heldChangeDiff(loaded.row, cr, heldChangeScope(loaded), viewHides);
         if (!held.ok) return c.json(held.body, held.status);
         return c.json({ cr_id: cr.crId, base_ref: cr.baseRef, head_ref: cr.headRef, ...held.diff });
       }
@@ -921,11 +927,7 @@ export function registerChangeRequestsRoutes(): void {
       // An agent or skill file outside the caller's scope is left out of `files`,
       // the counts and the patch, under its new or its old name, at the head's
       // paths and at those of both ends and their merge base (the file routes' rule).
-      const hideAt: DiffHideAt = ({ base, head, mergeBase }) =>
-        resourceDenierAtRef(
-          { actor: loaded.actor, projectId, row: loaded.row },
-          async () => [base, head, mergeBase],
-        );
+      const hideAt = changeRequestHideAt(loaded, viewHides);
 
       try {
         const useSnapshot = cr.status === 'merged' && cr.baseCommitSha && cr.headCommitSha;
@@ -950,7 +952,8 @@ export function registerChangeRequestsRoutes(): void {
         rethrowDatabaseError(error);
         return c.json(
           {
-            error: error instanceof Error ? error.message : 'Failed to compute diff',
+            // git's own text can name a path: in view mode a reader without `project.file.read` gets the fixed one (M1).
+            error: !viewHides && error instanceof Error ? error.message : 'Failed to compute diff',
           },
           400,
         );
@@ -985,8 +988,10 @@ export function registerChangeRequestsRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const cr = await readableCr(c, loaded, crId);
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
-      // A held config change: read from Postgres only (held-changes.ts).
+      // A held config change: read from Postgres only (held-changes.ts). It names no conflicting file.
       if (isHeldChangeRequest(cr)) return c.json(await heldMergePreview(loaded.row, cr));
+      // In view mode, a conflicting file the caller may not read at its level is left out (M1, `viewHistoryHides`).
+      const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
 
       try {
         const preview = await previewMerge(
@@ -994,12 +999,16 @@ export function registerChangeRequestsRoutes(): void {
           cr.baseRef,
           cr.headRef,
         );
-        return c.json(preview);
+        // A conflict on an agent or skill file outside the caller's scope is left out too, at both ends and their
+        // merge base: the diff's rule (`changeRequestHideAt`), so the two name the same files.
+        const hidden = await changeRequestHideAt(loaded, viewHides)({ base: preview.base_sha, head: preview.head_sha, mergeBase: preview.merge_base });
+        return c.json(hidden ? { ...preview, conflicts: preview.conflicts.filter((path) => !hidden.isDenied(path)) } : preview);
       } catch (error) {
         rethrowDatabaseError(error);
         return c.json(
           {
-            error: error instanceof Error ? error.message : 'Failed to preview merge',
+            // git's own text can name a path: in view mode a reader without `project.file.read` gets the fixed one (M1).
+            error: !viewHides && error instanceof Error ? error.message : 'Failed to preview merge',
           },
           400,
         );

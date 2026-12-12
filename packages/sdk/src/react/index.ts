@@ -233,7 +233,9 @@ export {
   useUpdateBot,
 } from './use-bots';
 export {
+  BOT_SUGGESTIONS_WAIT_MS,
   prefetchBotTask,
+  useBotSuggestionsRequestedAt,
   useBotTask,
   useBotTaskCounts,
   useBotTaskReplies,
@@ -242,6 +244,7 @@ export {
   useCreateBotTask,
   useCreateSessionReminder,
   usePrefetchBotTask,
+  useRequestBotSuggestions,
   useUpdateBotTask,
   type BotTaskDraft,
   type BotTaskReplyBubble,

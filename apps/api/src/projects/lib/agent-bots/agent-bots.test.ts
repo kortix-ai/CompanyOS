@@ -79,6 +79,25 @@ describe('agentChatNote', () => {
     expect(note).toContain('`kortix board history` (`--search <words>`, `--before <seq>`, `--limit <n>`)');
   });
 
+  test('a reminder: the Bot sets it itself with kortix board remind, answers in one line, and never promises a fire while triggers are paused', () => {
+    for (const input of [
+      { name: 'Ledger', driveEnabled: true, driveAvailable: true },
+      { name: 'Ledger', driveEnabled: true, driveAvailable: false },
+      { name: 'Ledger', driveEnabled: false },
+    ]) {
+      const note = agentChatNote(input);
+      expect(note).toContain('`kortix board remind "<what to tell them then>" --in 30m`');
+      expect(note).toContain('`kortix board remind cancel <id>`');
+      expect(note).toContain('never a UTC clock time');
+      expect(note).toContain('never start a background task for it');
+      expect(note).toContain('Never say it will fire.');
+      expect(note).toContain('When a reminder fires, its text arrives as a message. Send ONE short line');
+      // The whole note fits: its last line is never cut off.
+      expect(note.endsWith('piped to `rg` or `jq`.')).toBe(true);
+      expect(note.length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
+    }
+  });
+
   test('a question shows in this chat and in Needs you, never in a Review inbox', () => {
     const note = agentChatNote({ name: 'Ledger', driveEnabled: false });
     expect(note).toContain('Your question shows in this chat and in the person\'s Needs you list.');

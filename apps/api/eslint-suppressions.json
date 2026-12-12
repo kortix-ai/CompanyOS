@@ -1644,6 +1644,11 @@
       "count": 1
     }
   },
+  "src/projects/lib/workspace-git-access.ts": {
+    "kortix-api/path-access-read-gate": {
+      "count": 1
+    }
+  },
   "src/projects/maintenance.ts": {
     "no-console": {
       "count": 12

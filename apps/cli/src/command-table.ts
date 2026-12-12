@@ -131,8 +131,8 @@ export const TIERS: readonly CommandTier[] = [
           // kortix board post|history (chat.ts). kortix chat post|send|history routes to the same code.
           {
             name: 'board',
-            args: 'post | history',
-            blurb: "An agent's chat with a person: post to it from the agent's session, read it",
+            args: 'post | history | remind | suggest',
+            blurb: "An agent's chat with a person: post to it from the agent's session, read it, set a reminder on it, suggest a task",
             featureFlag: 'kortix_bot',
           },
           {

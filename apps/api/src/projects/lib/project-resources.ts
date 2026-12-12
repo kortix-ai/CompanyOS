@@ -33,10 +33,10 @@ import {
 } from '../../iam/path-access';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { agentFilePath } from '../agent-files';
-import { servedConfigVolumeHead } from './config-volume-head';
+import { levelReadRules, servedConfigVolumeHead } from './config-volume-head';
 import { loadProjectConfig } from '../git';
 import { configReaderAt } from '../config-source';
-import { isContentPath } from '../config-source/config-paths';
+import { levelOpensPath, type ConfigPathRules } from '../config-source/config-paths';
 import type { ProjectFileEntry } from '../git/types';
 import { canonicalTreePath, refreshMirror } from '../git/mirror';
 import { withProjectGitAuth } from './git';
@@ -193,7 +193,10 @@ export function projectHasResource(
  * `assertConfigRead`, Drive-style Access Plan A2.11). With `path_access` on,
  * the scope then applies whatever IAM lets the caller use, and a path is
  * hidden where the level is none: `/Skills` and `/Config` read only through
- * a config grant, workspace content never.
+ * a config grant, and only a path a level opens (`levelOpensPath`: never a
+ * file that is no config path, workspace content included).
+ * `opens`: with `access.fileRead: false`, the rules of `levelOpensPath` when
+ * the caller loaded them itself (the Files tree): the scope reads no other.
  */
 interface ResourceAccessContext {
   actor: Actor;
@@ -202,6 +205,7 @@ interface ResourceAccessContext {
   need?: ScopeNeed;
   access?: ConfigAccessFacts;
   fileRead?: boolean;
+  opens?: ConfigPathRules;
 }
 
 /** What a scope gates: a read (the default) or a write. */
@@ -313,6 +317,8 @@ interface ScopeRules {
   access?: ConfigAccessFacts;
   /** The request's need (`ResourceAccessContext.need`): with `access`, a write opens a hidden path only at write. */
   need?: ScopeNeed;
+  /** A read the level opened (`access.fileRead: false`): the rules of the paths a level opens ({@link withLevelPaths}). */
+  opens?: ConfigPathRules;
 }
 
 /**
@@ -334,7 +340,19 @@ async function scopeRules(ctx: ResourceAccessContext): Promise<ScopeRules | null
   // Flag off: no further await, so the scope answers on the same turn as before.
   if (!resolveFeatureFlag(ctx.row.metadata, 'path_access')) return { agent, skill };
   const access = ctx.access ?? (await readAccessOf(ctx));
-  return access ? { agent, skill, access, need: ctx.need ?? 'read' } : { agent, skill };
+  return access ? withLevelPaths(ctx, { agent, skill, access, need: ctx.need ?? 'read' }) : { agent, skill };
+}
+
+/**
+ * `rules` with the rules of the paths a level opens (`levelOpensPath`), for a
+ * read the level opened (`access.fileRead: false`): the served manifest's,
+ * read once (`levelReadRules`: one indexed read and the manifest), or the
+ * caller's own (`ctx.opens`). `rules` itself for any other read and for a
+ * write, with no query.
+ */
+async function withLevelPaths(ctx: ResourceAccessContext, rules: ScopeRules): Promise<ScopeRules> {
+  if (rules.need === 'write' || rules.access?.fileRead !== false) return rules;
+  return { ...rules, opens: ctx.opens ?? (await levelReadRules(ctx.row)) };
 }
 
 /**
@@ -359,7 +377,7 @@ async function levelScope(ctx: ResourceAccessContext, agent: ObjectRule, skill: 
   if (need === 'write' || !resolveFeatureFlag(ctx.row.metadata, 'path_access')) return null;
   if (!roleRuleReadsEveryTop(ctx.fileRead ?? ctx.access?.fileRead ?? true, ctx.row.manifestPath ?? MANIFEST_FILENAME)) {
     const access = ctx.access ?? (await readAccessOf(ctx));
-    return access ? { agent, skill, access, need } : null;
+    return access ? withLevelPaths(ctx, { agent, skill, access, need }) : null;
   }
   if (pathAccessSeedOf(ctx.row.metadata) === null) return null;
   if (configPrincipalKind(ctx.actor.credential, null) !== 'agent') return null;
@@ -421,7 +439,7 @@ function scopeInputs(declared: DeclaredResources, rules: ScopeRules): [Set<strin
   const okAgents = new Set((declared.agents ?? []).map((a) => a.name).filter((name) => rules.agent.usable(name)));
   const okSkills = new Set((declared.skills ?? []).map(skillId).filter((slug) => rules.skill.usable(slug)));
   const closedAgent = rules.access && rules.need !== 'write' && !rules.agent.everyUsable ? (name: string) => !rules.agent.usable(name) : undefined;
-  return [okAgents, okSkills, { access: rules.access, closedAgent, need: rules.need }];
+  return [okAgents, okSkills, { access: rules.access, closedAgent, need: rules.need, ...(rules.opens ? { opens: rules.opens } : {}) }];
 }
 
 /**
@@ -506,9 +524,10 @@ export function buildResourceDenier(
   const levelsDecide = levelOpened || (need !== 'write' && seededGrantsDecide(access));
   if (!levelsDecide && deniedExact.size === 0 && deniedPrefixes.length === 0 && !agentFileClosed) return null;
   const scoped = scopeTest(hides, { access, need, levelPath });
-  // Workspace content (`memory/`, `apps/<name>/`) is `/Project`'s: a config grant never opens it, or a folder that
-  // holds only content, to a read the level opened.
-  const isDenied = levelOpened ? (path: string) => holdsOnlyContent(trimPath(path)) || scoped(path) : scoped;
+  // A read the level opened: only a path a level opens (`levelOpensPath`). Every other path of the config volume
+  // (`docs/open.md`, workspace content) is `/Project`'s, and no config grant opens it.
+  const opens = terms.opens ?? { manifestPath: access?.root ?? null };
+  const isDenied = levelOpened ? (path: string) => !levelOpensPath(path, opens) || scoped(path) : scoped;
   // A denied file, or skill folder, that a config grant opens is denied no more.
   const exact = access ? [...deniedExact].filter((file) => isDenied(file)) : [...deniedExact];
   const prefixes = access ? deniedPrefixes.filter((pre) => isDenied(pre.slice(0, -1))) : deniedPrefixes;
@@ -533,11 +552,6 @@ export function buildResourceDenier(
     return false;
   };
   return { isDenied, containsDenied, denied: [...exact, ...prefixes] };
-}
-
-/** Whether `path` is workspace content (`isContentPath`), or a folder whose every path is (`memory`, `apps/<name>`). */
-function holdsOnlyContent(path: string): boolean {
-  return isContentPath(path) || isContentPath(`${path}/child`);
 }
 
 /** What a scope hides of a config ({@link scopeFactsOf}), before any grant. */
@@ -635,6 +649,8 @@ interface ScopeTerms {
   need?: ScopeNeed;
   /** With `access`: the config path a level is asked at, for a path the scope hides. Default: the path. */
   levelPath?: (path: string) => string;
+  /** A read the level opened (`access.fileRead: false`): the rules of `levelOpensPath`. Default: the paths by name alone. */
+  opens?: ConfigPathRules;
 }
 
 /**

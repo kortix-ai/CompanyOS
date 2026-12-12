@@ -28,6 +28,7 @@ import {
   createBotTask,
   getBotTask,
   listBotTasks,
+  requestBotSuggestions,
   updateBotTask,
   listBotMessages,
   type Bot,
@@ -514,6 +515,40 @@ describe('bot tasks', () => {
     await expect(updateBotTask('P1', '.', { state: 'done' })).rejects.toThrow('task id');
     await expect(createBotTask('P1', '..', { task_id: TASK.task_id, title: 'x' })).rejects.toThrow('bot id');
     expect(calls).toEqual([]);
+  });
+
+  test('view suggested lists the suggestions, and the counts carry how many there are', async () => {
+    const calls: Call[] = [];
+    const suggestion: BotTask = { ...TASK, state: 'suggested', origin: 'suggestion', status: 'suggested', session_id: null, run_id: null, started_at: null };
+    const list: BotTaskListResponse = { tasks: [suggestion], counts: { ...COUNTS, suggested: 1 } };
+    serve({ 'GET /workspaces/P1/bot-tasks?bot=b1&view=suggested': { status: 200, body: list } }, calls);
+    const read = await listBotTasks('P1', { bot: 'b1', view: 'suggested' });
+    expect(read.tasks[0]).toMatchObject({ status: 'suggested', origin: 'suggestion', session_id: null });
+    expect(read.counts.suggested).toBe(1);
+    expect(calls.map((c) => c.key)).toEqual(['GET /workspaces/P1/bot-tasks?bot=b1&view=suggested']);
+  });
+
+  test('requestBotSuggestions posts to the Bot with an empty body; a refusal keeps its status', async () => {
+    const calls: Call[] = [];
+    serve({ 'POST /workspaces/P1/bots/b1/suggestions': { status: 202, body: { requested: true, apps: ['Synthetic Tracker'] } } }, calls);
+    expect(await requestBotSuggestions('P1', 'b1')).toEqual({ requested: true, apps: ['Synthetic Tracker'] });
+    expect(calls).toEqual([{ key: 'POST /workspaces/P1/bots/b1/suggestions', body: {} }]);
+    // No connected app: 200, and nothing is queued.
+    serve({ 'POST /workspaces/P1/bots/b1/suggestions': { status: 200, body: { requested: false, apps: [] } } }, []);
+    expect(await requestBotSuggestions('P1', 'b1')).toEqual({ requested: false, apps: [] });
+    serve({ 'POST /workspaces/P1/bots/b1/suggestions': { status: 409, body: { error: 'This chat holds 10 suggestions.', code: 'bot_suggestion_limit' } } }, []);
+    const error = await requestBotSuggestions('P1', 'b1').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(409);
+    await expect(requestBotSuggestions('P1', '..')).rejects.toThrow('bot id');
+  });
+
+  test('the facade asks for suggestions as project(id).bots.tasks.requestSuggestions', async () => {
+    const calls: Call[] = [];
+    serve({ 'POST /workspaces/P1/bots/b1/suggestions': { status: 202, body: { requested: true, apps: [] } } }, calls);
+    const kortix = createKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    expect(await kortix.project('P1').bots.tasks.requestSuggestions('b1')).toEqual({ requested: true, apps: [] });
+    expect(calls.map((c) => c.key)).toEqual(['POST /workspaces/P1/bots/b1/suggestions']);
   });
 
   test('the facade reaches the four routes as project(id).bots.tasks', async () => {

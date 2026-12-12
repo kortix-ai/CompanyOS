@@ -2,7 +2,7 @@
 
 import { ApiError, type Bot, type BotTask, type BotTaskDetail, type BotTaskOutput } from '@kortix/sdk';
 import { useBotTask, useBotTaskReply, useCreateSessionReminder, useFeatureFlag, useUpdateBotTask } from '@kortix/sdk/react';
-import { ArrowUpIcon, CaretLeftIcon, CaretRightIcon, ChatCircleIcon, CheckIcon, DotsThreeIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowUpIcon, CaretLeftIcon, CaretRightIcon, ChatCircleIcon, CheckIcon, DotsThreeIcon } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../../i18n';
@@ -33,9 +33,9 @@ import { errorToast, successToast } from '../../../primitives/toast';
 import { UiLink as Link } from '../../../providers/ui-provider';
 import { showFileTypeIcon } from '../../../session/tool/shared/show-helpers';
 import { BotTaskSteps, shownSteps } from '../bot-task-steps';
-import { BotMarkTile } from '../bot-status';
+import { BotMarkTile } from '../../../internal/components/bot-mark';
 import { HIT_STOP_MS } from './task-row';
-import { MOD_KEY, remindPresets, TASK_TITLE_MAX, type RemindPreset } from './task-model';
+import { differentFrom, MOD_KEY, remindPresets, TASK_TITLE_MAX, type RemindPreset } from './task-model';
 import { TaskStatusGlyph, useTaskStatusWord, useTaskWhen } from './task-status';
 import { TaskAsks, TaskThread } from './task-thread';
 
@@ -56,6 +56,10 @@ export interface TaskDetailProps {
   pager: TaskPager | null;
   /** Stack: back to the list. */
   onBack?: () => void;
+  /** The host's own controls at the end of the header (a panel's close button). */
+  trailing?: ReactNode;
+  /** Classes of the header row (the desktop title bar's row class in a panel). */
+  headerClassName?: string;
   /** Show "Open in chat" (the Bot's chat). False inside a Bot's panel: the chat is already open beside it. */
   chatLink?: boolean;
   /** Mark as done (with its toast and its Undo); the view moves the selection. */
@@ -64,14 +68,16 @@ export interface TaskDetailProps {
 }
 
 /**
- * One task, top to bottom: the header (back, the pager, ⋯, ✓), the title,
- * a one-line summary, the meta line (status · updated · Bot · Open in
- * chat), what it waits on the person for, its files, its steps, its result
- * and replies, Mark as done while it is ready, and "Reply to task" at the
- * bottom. Paints at once from the list row (`useBotTask` placeholder), then
- * the full read fills the report and the files.
+ * One task, top to bottom: the header (back, the pager, ⋯, then ✓ or
+ * Re-open in one slot), the title, a one-line summary while there is no
+ * result yet, the meta line (status · updated · Bot · Open in chat), what
+ * it waits on the person for, its files, its steps, its result and replies,
+ * Mark as done while it is ready, and "Reply to task" at the bottom. The
+ * work shows here: nothing links to the task's session page. Paints at once
+ * from the list row (`useBotTask` placeholder), then the full read fills the
+ * report and the files.
  */
-export function TaskDetail({ projectId, taskId, layout, bot, pager, onBack, chatLink = true, onDone, onArchive }: TaskDetailProps) {
+export function TaskDetail({ projectId, taskId, layout, bot, pager, onBack, trailing, headerClassName, chatLink = true, onDone, onArchive }: TaskDetailProps) {
   const t = useTranslations('botTasks');
   const query = useBotTask(projectId, taskId);
   const task = query.data;
@@ -80,7 +86,13 @@ export function TaskDetail({ projectId, taskId, layout, bot, pager, onBack, chat
     if (query.isError) {
       const missing = query.error instanceof ApiError && query.error.status === 404;
       return (
-        <DetailFrame header={<DetailHeader layout={layout} onBack={onBack} />}>
+        <DetailFrame
+          header={
+            <DetailHeader layout={layout} onBack={onBack} className={headerClassName}>
+              {trailing}
+            </DetailHeader>
+          }
+        >
           <ErrorState
             size="sm"
             className="py-16"
@@ -97,7 +109,7 @@ export function TaskDetail({ projectId, taskId, layout, bot, pager, onBack, chat
         </DetailFrame>
       );
     }
-    return <TaskDetailSkeleton layout={layout} onBack={onBack} />;
+    return <TaskDetailSkeleton layout={layout} onBack={onBack} trailing={trailing} headerClassName={headerClassName} />;
   }
   return (
     <LoadedDetail
@@ -108,6 +120,8 @@ export function TaskDetail({ projectId, taskId, layout, bot, pager, onBack, chat
       bot={bot}
       pager={pager}
       onBack={onBack}
+      trailing={trailing}
+      headerClassName={headerClassName}
       chatLink={chatLink}
       onDone={onDone}
       onArchive={onArchive}
@@ -115,7 +129,19 @@ export function TaskDetail({ projectId, taskId, layout, bot, pager, onBack, chat
   );
 }
 
-function LoadedDetail({ projectId, task, layout, bot, pager, onBack, chatLink, onDone, onArchive }: Omit<TaskDetailProps, 'taskId'> & { task: BotTaskDetail }) {
+function LoadedDetail({
+  projectId,
+  task,
+  layout,
+  bot,
+  pager,
+  onBack,
+  trailing,
+  headerClassName,
+  chatLink,
+  onDone,
+  onArchive,
+}: Omit<TaskDetailProps, 'taskId'> & { task: BotTaskDetail }) {
   const t = useTranslations('botTasks');
   const statusWord = useTaskStatusWord();
   const remindersOn = useFeatureFlag(projectId, 'reminders').enabled;
@@ -132,9 +158,9 @@ function LoadedDetail({ projectId, task, layout, bot, pager, onBack, chatLink, o
   const live = task.status === 'working' || task.status === 'needs_you';
   const runStatus = live ? 'running' : task.status === 'failed' ? 'failed' : 'done';
   const steps = shownSteps({ status: runStatus, steps: task.steps });
-  const summary = task.summary ?? firstSentence(task.brief);
+  // Said once: the result below opens with the same sentence, and a brief often repeats the title.
+  const summary = task.report ? null : differentFrom(task.title, task.summary ?? firstSentence(task.brief));
   const chatHref = chatLink ? (uiRoutes().bots?.(projectId, task.bot_id) ?? null) : null;
-  const sessionHref = task.session_id ? uiRoutes().session(projectId, task.session_id) : null;
 
   const markDone = () => {
     if (closed || checking) return;
@@ -169,7 +195,7 @@ function LoadedDetail({ projectId, task, layout, bot, pager, onBack, chatLink, o
   });
 
   const header = (
-    <DetailHeader layout={layout} onBack={onBack}>
+    <DetailHeader layout={layout} onBack={onBack} className={headerClassName}>
       {layout === 'split' && pager && pager.total > 1 && pager.index > 0 ? (
         <span className="text-muted-foreground px-1 text-xs tabular-nums">{t('detail.pager', { index: pager.index, total: pager.total })}</span>
       ) : null}
@@ -192,12 +218,6 @@ function LoadedDetail({ projectId, task, layout, bot, pager, onBack, chatLink, o
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => setRenaming(true)}>{t('detail.rename')}</DropdownMenuItem>
           {remindersOn && task.session_id && !closed ? <RemindMe projectId={projectId} sessionId={task.session_id} title={task.title} /> : null}
-          {sessionHref ? (
-            <DropdownMenuItem asChild>
-              <Link href={sessionHref}>{t('detail.openSession')}</Link>
-            </DropdownMenuItem>
-          ) : null}
-          {closed ? <DropdownMenuItem onSelect={reopen}>{t('detail.reopen')}</DropdownMenuItem> : null}
           {task.state !== 'archived' ? (
             <>
               <DropdownMenuSeparator />
@@ -206,7 +226,14 @@ function LoadedDetail({ projectId, task, layout, bot, pager, onBack, chatLink, o
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      {closed ? null : (
+      {/* One slot: Mark as done while the task is open, Re-open once it is closed. */}
+      {closed ? (
+        <Hint side="bottom" label={t('detail.reopen')}>
+          <Button variant="ghost" size="icon" aria-label={t('detail.reopen')} onClick={reopen}>
+            <ArrowCounterClockwiseIcon />
+          </Button>
+        </Hint>
+      ) : (
         <Hint
           side="bottom"
           label={
@@ -224,6 +251,7 @@ function LoadedDetail({ projectId, task, layout, bot, pager, onBack, chatLink, o
           </Button>
         </Hint>
       )}
+      {trailing}
     </DetailHeader>
   );
 
@@ -278,7 +306,7 @@ function LoadedDetail({ projectId, task, layout, bot, pager, onBack, chatLink, o
       <TaskThread projectId={projectId} task={task} live={live} />
       {ready ? (
         <div>
-          <Button onClick={markDone} aria-keyshortcuts="Meta+Enter Control+Enter">
+          <Button variant="outline" onClick={markDone} aria-keyshortcuts="Meta+Enter Control+Enter">
             <CheckIcon weight={checking ? 'bold' : 'regular'} />
             {t('detail.markDone')}
           </Button>
@@ -428,11 +456,11 @@ function TaskReply({ projectId, task }: { projectId: string; task: BotTaskDetail
   );
 }
 
-/** The detail's header row: back on the left in the stack layout, the controls on the right. */
-function DetailHeader({ layout, onBack, children }: { layout: 'split' | 'stack'; onBack?: () => void; children?: ReactNode }) {
+/** The detail's header row: back on the left in the stack layout, the controls on the right. No rule: the content fades out under it. */
+function DetailHeader({ layout, onBack, className, children }: { layout: 'split' | 'stack'; onBack?: () => void; className?: string; children?: ReactNode }) {
   const t = useTranslations('botTasks.detail');
   return (
-    <div className="border-border flex h-11 shrink-0 items-center gap-1 border-b px-3">
+    <div className={cn('relative flex h-11 shrink-0 items-center gap-1 px-2', className)}>
       {layout === 'stack' && onBack ? (
         <Hint side="bottom" label={t('back')}>
           <Button variant="ghost" size="icon" aria-label={t('back')} onClick={onBack}>
@@ -451,8 +479,12 @@ function DetailFrame({ header, children, footer }: { header: ReactNode; children
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
       {header}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 pt-6 pb-10 sm:px-8">{children}</div>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* The top fade: clear where the title rests (the column's top padding), so the content dissolves under the header. */}
+        <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-linear-to-b to-transparent" />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 pt-6 pb-10 sm:px-8">{children}</div>
+        </div>
       </div>
       {footer ? <div className="mx-auto w-full max-w-3xl shrink-0 px-5 pb-4 sm:px-8">{footer}</div> : null}
     </section>
@@ -489,9 +521,25 @@ function PagerButton({ href, label, keys, children }: { href: string | null; lab
 }
 
 /** The detail while it loads, in the loaded layout: the header, the title, two lines, the meta line and three steps. */
-export function TaskDetailSkeleton({ layout, onBack }: { layout: 'split' | 'stack'; onBack?: () => void }) {
+export function TaskDetailSkeleton({
+  layout,
+  onBack,
+  trailing,
+  headerClassName,
+}: {
+  layout: 'split' | 'stack';
+  onBack?: () => void;
+  trailing?: ReactNode;
+  headerClassName?: string;
+}) {
   return (
-    <DetailFrame header={<DetailHeader layout={layout} onBack={onBack} />}>
+    <DetailFrame
+      header={
+        <DetailHeader layout={layout} onBack={onBack} className={headerClassName}>
+          {trailing}
+        </DetailHeader>
+      }
+    >
       <div aria-hidden className="flex flex-col gap-2.5">
         <Skeleton className="h-5 w-3/5" />
         <Skeleton className="h-3.5 w-4/5" />

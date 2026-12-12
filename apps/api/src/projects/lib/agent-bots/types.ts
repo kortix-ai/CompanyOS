@@ -47,8 +47,11 @@ export type AgentBotErrorCode =
   | 'bot_exists'
   | 'bot_route_retired'
   | 'bot_prompt_unreadable'
+  | 'bot_reminder_limit'
+  | 'bot_reminder_not_found'
   | 'bot_task_not_found'
-  | 'bot_task_exists';
+  | 'bot_task_exists'
+  | 'bot_suggestion_limit';
 
 /** A refusal the routes answer as `{ error, code }` with `status`. */
 export class AgentBotError extends Error {

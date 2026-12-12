@@ -22,14 +22,16 @@ import { connectorConnections, connectorActions, connectorPolicies, connectorPol
  */
 import { and, eq, inArray, isNotNull, notExists, or, sql } from 'drizzle-orm';
 import { getImpersonationContext } from '../shared/impersonation';
-import { parseYamlText } from '@kortix/manifest-schema';
+import { POLICY_SETS_UNSUPPORTED_PROVIDERS, parseYamlText } from '@kortix/manifest-schema';
 import { hasEmailInboxes, loadSlackInstall, purgeLegacyEmailState } from '../channels/install-store';
 import { assertAllowedEndpointUrl, assertAllowedSourceAddress } from '../shared/source-address-guard';
 import { safeEgressFetch, UnsafeEgressError } from '../shared/ssrf-guard';
 import { configuredTimeoutMs, withTimeout } from '../shared/with-timeout';
 import { config } from '../config';
 import {
+  type ConnectorPolicySetSpec,
   type ConnectorSpec,
+  extractAgentOwnPolicySets,
   extractConnectors,
   manifestHashForConnector,
 } from '../projects/connectors';
@@ -647,6 +649,12 @@ async function syncProjectConnectorsFenced(
   const computerSpecs = await existingComputerConnectorSpecs(projectId, declaredSpecs);
   // The Kortix API is a connector in every project (`kortix`), declared or not.
   declaredSpecs = withPlatformConnectors(declaredSpecs);
+  // Each agent's own set, inline in its block (AD41), is stored beside the connector's sets as `@<agent>`.
+  if (manifest) {
+    const own = extractAgentOwnPolicySets(manifest);
+    errors.push(...own.errors.map((e) => ({ slug: e.slug, error: e.error })));
+    declaredSpecs = withAgentOwnPolicySets(declaredSpecs, own.sets);
+  }
   const specs = [...declaredSpecs, ...channelSpecs, ...computerSpecs];
   // The summary must agree with `connectors ls` (KRTX-2669): the list applies
   // two hiding predicates (`hideMachinelessComputers` and `hideSupersededSlack`,
@@ -1310,6 +1318,25 @@ export function withPlatformConnectors(declared: ConnectorSpec[]): ConnectorSpec
   });
   const slugs = new Set<string>(PLATFORM_CONNECTORS.map((c) => c.slug));
   return [...declared.filter((spec) => !slugs.has(spec.slug)), ...platform];
+}
+
+/**
+ * Add the agents' own sets (`extractAgentOwnPolicySets`, AD41) to the
+ * connectors they name, after the connector's declared sets: the sync writes
+ * each as one `connector_policy_sets` row named `@<agent>`, in the same
+ * transaction as the declared sets, and deletes it when the inline set or
+ * its agent goes. A platform connector's renamed tools apply to their rules
+ * too. A `channel` or `computer` connector carries no set (the validator
+ * refuses one there): the agent's grant names a set it does not find, and
+ * the gateway blocks the agent on it. With no own set, `declared` itself.
+ */
+export function withAgentOwnPolicySets(declared: ConnectorSpec[], own: ReadonlyMap<string, ConnectorPolicySetSpec[]>): ConnectorSpec[] {
+  if (own.size === 0) return declared;
+  return declared.map((spec) => {
+    const sets = own.get(spec.slug);
+    if (!sets?.length || (POLICY_SETS_UNSUPPORTED_PROVIDERS as readonly string[]).includes(spec.provider)) return spec;
+    return { ...spec, policySets: [...(spec.policySets ?? []), ...sets.map((set) => ({ ...set, policies: renamedRules(spec.slug, set.policies) }))] };
+  });
 }
 
 function computerConnectorSpec(input: {

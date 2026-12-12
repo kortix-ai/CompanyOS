@@ -294,7 +294,7 @@ async function boundaryOf(operationId: string, caller: string, c: Context, path:
   const kind = agentBoundaryKind(operationId);
   if (!kind) return undefined;
   const args = await boundaryArgs(c, path);
-  const resolved = args ? await agentBoundaryTargets(operationId, args, projectId) : { kind, targets: ['*'] };
+  const resolved = args ? await agentBoundaryTargets(operationId, args, projectId, c.get('userId') ?? null) : { kind, targets: ['*'] };
   if (!resolved) return undefined;
   // No person behind the request (a trigger run, an agent's workspace key): it
   // calls another agent only where a person allowed it.

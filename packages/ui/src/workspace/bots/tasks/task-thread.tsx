@@ -47,7 +47,7 @@ async function readTaskLog(projectId: string, sessionId: string): Promise<Sessio
 }
 
 /**
- * The task's result and its thread: the report in one Bot bubble, then the
+ * The task's result and its thread: the report as plain text, then the
  * later turns of the task session (the person's replies and the Bot's
  * answers, tool calls hidden), drawn with the Bot chat's own rows. Replies
  * this page sent show at once and leave when the transcript holds them.
@@ -73,12 +73,11 @@ export function TaskThread({ projectId, task, live }: { projectId: string; task:
 
   return (
     <>
+      {/* The result is the page's own text, not a message in a box. */}
       {task.report && thread.showReport ? (
-        <Bubble variant="secondary" align="start" className="mr-0 max-w-full min-w-0 rounded-xl">
-          <div className={RESULT_CLASS}>
-            <ThrottledMarkdown content={task.report} isStreaming={false} />
-          </div>
-        </Bubble>
+        <div className={RESULT_CLASS}>
+          <ThrottledMarkdown content={task.report} isStreaming={false} />
+        </div>
       ) : null}
       {sessionId && rows.length > 0 ? (
         <div className="flex flex-col gap-3">

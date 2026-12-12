@@ -25,16 +25,17 @@ import {
   CaretDownIcon,
   CaretLeftIcon,
   CaretRightIcon,
+  ChatTeardropTextIcon,
   PlayIcon,
   PlusIcon,
   SlidersHorizontalIcon,
-  SparkleIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
 import { Divider, useModKey } from '../doc-chrome';
+import { BAR_GLYPH, FLOATING_BAR } from '../floating-bar';
 import { announceDeck } from './deck-ask';
 import { useDeck, useDeckStore } from './deck-context';
 import { DeckInsertTools } from './deck-insert-bar';
@@ -180,7 +181,7 @@ export function DeckBottomBar({ canAsk = false }: { canAsk?: boolean }) {
       <div
         role="toolbar"
         aria-label={t('toolbar')}
-        className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 rounded-lg border p-1 shadow-xs"
+        className={`pointer-events-auto max-w-full ${FLOATING_BAR}`}
         data-testid="deck-bottom-bar"
       >
         {editable ? (
@@ -197,8 +198,8 @@ export function DeckBottomBar({ canAsk = false }: { canAsk?: boolean }) {
             </div>
             {canAsk ? (
               <Button
-                size="xs"
                 variant="ghost"
+                className="gap-1.5 px-2.5"
                 data-testid="deck-ask-button"
                 onClick={() => {
                   // The composer opens about what is selected on the slide on screen.
@@ -206,7 +207,7 @@ export function DeckBottomBar({ canAsk = false }: { canAsk?: boolean }) {
                   s.requestAsk({ slideId: s.currentSlideId, elementIds: s.selection.elements });
                 }}
               >
-                <SparkleIcon weight="fill" aria-hidden />
+                <ChatTeardropTextIcon aria-hidden className={BAR_GLYPH} />
                 {t('askKortix')}
               </Button>
             ) : null}
@@ -218,13 +219,13 @@ export function DeckBottomBar({ canAsk = false }: { canAsk?: boolean }) {
         ) : null}
         <Hint label={t('previous')} side="top">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={t('previous')}
             disabled={at <= 0}
             onClick={() => step(-1)}
           >
-            <CaretLeftIcon />
+            <CaretLeftIcon className={BAR_GLYPH} />
           </Button>
         </Hint>
         <span
@@ -237,13 +238,13 @@ export function DeckBottomBar({ canAsk = false }: { canAsk?: boolean }) {
         </span>
         <Hint label={t('next')} side="top">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={t('next')}
             disabled={at < 0 || at >= slides.length - 1}
             onClick={() => step(1)}
           >
-            <CaretRightIcon />
+            <CaretRightIcon className={BAR_GLYPH} />
           </Button>
         </Hint>
         <Divider />
@@ -271,7 +272,6 @@ function ZoomMenu() {
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button
-          size="xs"
           variant="ghost"
           aria-label={t('zoom')}
           className="tabular-nums"

@@ -23,7 +23,7 @@ const contracts = Object.fromEntries(operations.map(operation => [operation, asy
   const hiddenId = crypto.randomUUID();
   // Project sharing is explicit; a private sibling belongs to another person.
   await db.insert(artifacts).values([
-    { artifactId, projectId: cell.projectId, accountId: cell.accountId, driveId: drive.driveId, root: `/Shared/${artifactId}`, entry: 'index.md', folder: true, title: 'Before', type: 'doc', visibility: 'project', createdByUserId: cell.userId },
+    { artifactId, projectId: cell.projectId, accountId: cell.accountId, driveId: drive.driveId, root: `/Shared/${artifactId}`, entry: 'index.md', folder: true, title: 'Before', type: 'doc', visibility: 'project', createdByUserId: cell.userId, pinnedByUserIds: operation === 'artifacts.unpin' ? [cell.userId] : [] },
     { artifactId: hiddenId, projectId: cell.projectId, accountId: cell.accountId, driveId: drive.driveId, root: `/Shared/${hiddenId}`, entry: 'index.md', folder: true, title: 'Private sibling', type: 'doc', visibility: 'private', createdByUserId: crypto.randomUUID() },
   ]);
   const stored = () => db.select({ title: artifacts.title, pinned: artifacts.pinnedByUserIds }).from(artifacts).where(eq(artifacts.artifactId, artifactId));
@@ -66,7 +66,7 @@ const contracts = Object.fromEntries(operations.map(operation => [operation, asy
   if (executed && operation === 'artifacts.delete') expect(after).toEqual([]);
   else {
     expect(after[0]?.title).toBe(executed && operation === 'artifacts.update' ? 'After' : 'Before');
-    expect(after[0]?.pinned).toHaveLength(executed && operation === 'artifacts.pin' ? 1 : 0);
+    expect(after[0]?.pinned).toEqual(operation === 'artifacts.unpin' ? executed ? [] : [cell.userId] : executed && operation === 'artifacts.pin' ? [cell.userId] : []);
   }
   expect((await db.select({ title: artifacts.title }).from(artifacts).where(eq(artifacts.artifactId, hiddenId)))[0]).toEqual({ title: 'Private sibling' });
 }]));

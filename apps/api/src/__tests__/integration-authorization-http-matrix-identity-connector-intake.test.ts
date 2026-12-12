@@ -2,7 +2,7 @@ import { expect, mock } from 'bun:test';
 import { connectorConnections, connectors } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import type { ConnectorRouterDeps } from '../connectors/router-contract';
-import { mintSetupLink } from '../setup-links/token';
+import { mintSetupLink, resolveSetupLink } from '../setup-links/token';
 import { db } from '../shared/db';
 import type { AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
 
@@ -39,7 +39,28 @@ mock.module('../connectors/db-deps', () => ({ ...deps, dbConnectorRouterDeps: { 
     return { connected: true, connectedAs, provider: 'composio' };
   },
 } }));
+// replica-local: the real HTTP executor's decoded synthetic metadata stays in this test process.
+// Approved response previews intentionally omit the opaque link.
+const approvedLinks = new Map<string, ReturnType<typeof resolveSetupLink>>();
+const inProcess = await import('../shared/in-process-caller');
+const { runInProcess } = inProcess;
+mock.module('../shared/in-process-caller', () => ({ ...inProcess,
+  runInProcess: async (...args: Parameters<typeof runInProcess>) => {
+    const response = await runInProcess(...args);
+    const [request, caller] = args;
+    if (caller.approvedExecutionId && response.ok && new URL(request.url).pathname.endsWith('/connect-requests')) {
+      const { url } = await response.clone().json();
+      approvedLinks.set(caller.approvedExecutionId, resolveSetupLink(linkToken(url)));
+    }
+    return response;
+  },
+}));
 const { registerAuthorizationMatrix } = await import('./helpers/authorization-http-matrix');
+
+function linkToken(url: unknown) {
+  const path = typeof url === 'string' ? URL.parse(url)?.pathname : undefined;
+  return path?.startsWith('/connect/') ? path.split('/').at(-1) : undefined;
+}
 
 async function connector(cell: AuthorizationMatrixCell) {
   const [existing] = await db.select({ id: connectors.connectorId }).from(connectors)
@@ -69,7 +90,15 @@ registerAuthorizationMatrix('identity-connector-intake', {
       expect((await cell.resolve(id, cell.decision)).status).toBe(cell.role === 'none' ? 403 : 200);
       if (cell.role !== 'none') {
         await cell.runHeldCall(id);
-        expect(await cell.held(id)).toMatchObject({ state: cell.decision === 'deny' ? 'cancelled' : 'ok' });
+        const link = approvedLinks.get(id);
+        approvedLinks.delete(id);
+        if (cell.decision === 'deny') {
+          expect(await cell.held(id)).toMatchObject({ state: 'cancelled' });
+          expect(link).toBeUndefined();
+        } else {
+          expect(await cell.held(id)).toMatchObject({ state: 'ok', outcome: { upstream_status: 200 } });
+          expect(link).toMatchObject({ ok: true, projectId: cell.projectId, payload: { kind: 'connector', slug, app, label, owner: 'me', sid: cell.sessionId } });
+        }
       }
     } else {
       const allowed = cell.caller !== 'service-account' && cell.role !== 'none';

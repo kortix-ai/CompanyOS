@@ -90,6 +90,9 @@ function deadDaemonDeps(
         return { exitCode: 0, stdout: '{"relief":1,"groups":0,"processes":0}\n', stderr: '' };
       }
       calls.execs.push(cmd);
+      if (cmd.join('\n') === toolReliefCommand().join('\n')) {
+        return { exitCode: 0, stdout: '{"relief":1,"groups":0,"processes":0}\n', stderr: '' };
+      }
       return {
         exitCode: 0,
         stdout: '{"ok":true,"stage":"relaunched","agent_sha256":"a","entrypoint_sha256":"e"}\n',
@@ -122,8 +125,9 @@ describe('a running box whose daemon is gone', () => {
     const calls: Calls = { execs: [], patches: [] };
     const result = await bootstrapLegacyRuntime(input(), deadDaemonDeps({}, calls));
     expect(result.outcome).toBe('converged');
-    expect(calls.execs).toHaveLength(1);
-    expect(calls.execs[0][0]).toBe('bash');
+    expect(calls.execs).toHaveLength(2);
+    expect(calls.execs[0]).toEqual(toolReliefCommand());
+    expect(calls.execs[1]).toEqual(['bash', '-c', expect.stringContaining('/tmp/kx-legacy-bootstrap.sh')]);
   });
 
   test('a daemon that answers the SECOND probe is never relaunched', async () => {
@@ -181,7 +185,10 @@ describe('a running box whose daemon is gone', () => {
       deadDaemonDeps({ fetchTurnInFlight: async () => null }, calls),
     );
     expect(result.outcome).not.toBe('skipped-busy');
-    expect(calls.execs).toHaveLength(1);
+    expect(result.outcome).toBe('converged');
+    expect(calls.execs).toHaveLength(2);
+    expect(calls.execs[0]).toEqual(toolReliefCommand());
+    expect(calls.execs[1]).toEqual(['bash', '-c', expect.stringContaining('/tmp/kx-legacy-bootstrap.sh')]);
   });
 
   test('a staged record does not park a dead daemon for ever', async () => {
@@ -200,7 +207,9 @@ describe('a running box whose daemon is gone', () => {
     };
     const result = await bootstrapLegacyRuntime(input(metadata), deadDaemonDeps({}, calls));
     expect(result.outcome).toBe('converged');
-    expect(calls.execs).toHaveLength(1);
+    expect(calls.execs).toHaveLength(2);
+    expect(calls.execs[0]).toEqual(toolReliefCommand());
+    expect(calls.execs[1]).toEqual(['bash', '-c', expect.stringContaining('/tmp/kx-legacy-bootstrap.sh')]);
   });
 
   test('a pinned daemon is blocked, never relaunched, however the box looks to the provider', async () => {

@@ -554,15 +554,16 @@ export function buildResourceDenier(
   const scoped = scopeTest(hides, { access, need, levelPath });
   // A read the level opened: only a path a level opens (`levelOpensPath`). Every other path of the config volume
   // (`docs/open.md`, workspace content) is `/Project`'s, and no config grant opens it. That rule comes first; stored
-  // general access (A2.12) decides after it, and never closes workspace content (`memory/`, `apps/<name>/`, or a
-  // folder that holds only content): a read IAM opened reads it, as `/Project` follows repository access
-  // ({@link GENERAL_LEAVES_TO_IAM}).
+  // general access (A2.12) decides after it. Its level does not close workspace content (`memory/`, `apps/<name>/`,
+  // or a folder that holds only content): a read IAM opened reads it, as `/Project` follows repository access
+  // ({@link GENERAL_LEAVES_TO_IAM}). The scope's hidden test comes first: a closed agent's prompt or a closed
+  // skill's folder declared there stays hidden ({@link SCOPE_HIDES_BEFORE_CONTENT}).
   const opens = terms.opens ?? { manifestPath: access?.root ?? null };
   const general = !!access && generalAccessOf(access) !== undefined;
   const isDenied = levelOpened
     ? (path: string) => !levelOpensPath(path, opens) || scoped(path)
     : general
-      ? (path: string) => !leftToIam(path, opens) && scoped(path)
+      ? (path: string) => scoped(path) && ((SCOPE_HIDES_BEFORE_CONTENT && hides(path)) || !leftToIam(path, opens))
       : scoped;
   // A denied file, or skill folder, that a config grant opens is denied no more.
   const exact = access ? [...deniedExact].filter((file) => isDenied(file)) : [...deniedExact];
@@ -608,6 +609,20 @@ function holdsOnlyContent(path: string): boolean {
  * Decision AD47 records `content`.
  */
 export const GENERAL_LEAVES_TO_IAM: 'content' | 'non-config' = 'content';
+
+/**
+ * Strix review 3 of PR6f: with stored general access, the scope's hidden test
+ * (`hides`: the files of an agent or a skill IAM closes to the caller) runs
+ * before the content exemption ({@link leftToIam}). A valid declaration can
+ * name workspace content: after the switch, a config change that writes only
+ * the manifest may point an agent's `prompt_file` at `memory/<x>.md` or
+ * `apps/<slug>/<x>.md`, or a skill at a folder there (the change path refuses
+ * only a write of a content path; the switch refuses such a prompt declared
+ * before it). Such a file is hidden from a reader IAM closes it to, unless a
+ * config grant opens it, as it is outside content; a path the scope does not
+ * hide follows IAM (fail closed).
+ */
+export const SCOPE_HIDES_BEFORE_CONTENT = true;
 
 /** Whether stored general access leaves `path` to IAM ({@link GENERAL_LEAVES_TO_IAM}). */
 function leftToIam(path: string, opens: ConfigPathRules): boolean {

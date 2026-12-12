@@ -652,8 +652,8 @@ async function checkAt(
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
-  // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only, and no prompt
-  // or skill is declared in workspace content (AD49).
+  // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only, and no key
+  // names workspace content as config (AD49).
   const pathRefusal =
     configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
     (await folderRefusal(planned, on)) ??

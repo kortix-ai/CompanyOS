@@ -255,8 +255,7 @@ flow(
         if (pushed.exitCode !== 0 || !pushed.stdout.includes('Saved version')) fail('the new agent saves', pushed.all);
       });
 
-      await ctx.step("OWNER gives the member the agent maker (IAM agent-user grant: a new agent is closed to a member); the member's kortix config pull into a fresh folder → exit 0: agents/maker.yaml is the member's file", async () => {
-        await useAgent(member.userId!, 'maker');
+      await ctx.step("the member's kortix config pull into a fresh folder → exit 0: agents/maker.yaml is the member's file (the save gave its author a manage grant on it, which opens the agent IAM closes to a member)", async () => {
         const pulled = await memberCli.run(['config', 'pull', 'back', ...at]);
         if (pulled.exitCode !== 0) fail('the member pulls', pulled.all);
         const file = join(memberCli.cwd, 'back', 'agents', 'maker.yaml');

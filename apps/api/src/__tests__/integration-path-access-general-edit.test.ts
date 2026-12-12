@@ -24,7 +24,8 @@ const { LISTS, pathAccessSeedWorld } = await import('./helpers/path-access-seed-
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { sql } = await import('drizzle-orm');
-const { accountMembers, iamRoleActions, iamRoles, projectMembers } = await import('@kortix/db');
+const { accountMembers, iamRoleActions, iamRoles, projectMembers, projects } = await import('@kortix/db');
+const { eq } = await import('drizzle-orm');
 const { db } = await import('../shared/db');
 const { authorize, clearAuthorizeCaches } = await import('../iam/authorize');
 const { actorForUser } = await import('../iam/actor');
@@ -203,6 +204,24 @@ describe('a second switch', () => {
     await person(w, { actions: [...READS_FILES, 'project.file.write'] });
     expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
     expect(await generalRows(w)).toEqual(before);
+  });
+
+  test('a seed that derives general access again (its marker lost `general`) keeps every row a person set; it derives the rows of roles made since', async () => {
+    const { w, put } = await stored();
+    expect((await put(w, { path: '/Agents', principalType: 'workspace', level: 'write' })).status).toBe(200);
+    expect((await put(w, { path: '/Agents/writer.yaml', principalType: 'workspace', level: 'manage' })).status).toBe(200);
+    const before = await generalRows(w);
+    const late = await person(w, { actions: READS_FILES });
+    const lateKey = (await db.execute<{ key: string }>(sql`select key from kortix.roles where role_id = ${late.roleId}`))[0]!.key;
+    await db
+      .update(projects)
+      .set({ metadata: sql`jsonb_set(${projects.metadata}, '{path_access_seed}', (${projects.metadata} -> 'path_access_seed') - 'general')` })
+      .where(eq(projects.projectId, w.projectId));
+    expect(await operatorPut(w.projectId, 'path_access', false)).toMatchObject({ status: 200 });
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    const after = await generalRows(w);
+    expect(after.filter((r) => r.who !== `role:${lateKey}`)).toEqual(before);
+    expect(after.filter((r) => r.who === `role:${lateKey}`).map((r) => `${r.path} ${r.level} ${r.source}`)).toEqual(['/Config read seed', '/Skills read seed']);
   });
 });
 

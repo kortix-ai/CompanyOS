@@ -30,7 +30,10 @@
  * opens (`levelOpensPath`, config-source/config-paths.ts: a config path of
  * the served manifest), the raw routes' and history's own test: a file of
  * the config volume the manifest does not name (`docs/open.md`) is
- * `/Project`'s and absent here. A write keeps its level. An
+ * `/Project`'s and absent here. A write follows the same test: a save, a
+ * delete or a move of such a path, or a move onto one, answers 404 as its
+ * read does, whatever the caller's level, and the write path never sees
+ * it. An
  * agent session without repository access sees no config folder; a request
  * into one gets the raw routes' 403 `session_repository_access_denied`.
  *
@@ -212,9 +215,9 @@ function configFileOf(tree: ConfigTree, path: string): string | null {
 }
 
 /**
- * Whether a listing or a read shows config file `path` (a config path) to
- * the caller at all: with `project.file.read` every one; without it only a
- * path a level opens (`levelOpensPath`). Its level decides the rest.
+ * Whether a listing, a read or a write shows config file `path` (a config
+ * path) to the caller at all: with `project.file.read` every one; without it
+ * only a path a level opens (`levelOpensPath`). Its level decides the rest.
  */
 function shownFile(tree: ConfigTree, path: string): boolean {
   return tree.opens === null || levelOpensPath(path, tree.opens);
@@ -365,13 +368,13 @@ const filesWord = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
 /**
  * Save `bytes` (UTF-8 text) as config file `path`, whole: a new file or a
  * new copy. 400 for a Files path that names no config file, 404 at level
- * none (naming nothing), 422 for bytes that are not text; else the write
- * path's answer.
+ * none or on a path the caller is not shown ({@link shownFile}), naming
+ * nothing, 422 for bytes that are not text; else the write path's answer.
  */
 export async function writeConfigTreeFile(tree: ConfigTree, path: string, bytes: Uint8Array, opts: ConfigTreeWriteOptions): Promise<ConfigTreeWrite> {
   const configPath = configFileOf(tree, path);
   if (!configPath) return pathInvalid(path);
-  if (configTreeAccess(tree, path) === 'none') return notFound();
+  if (!shownFile(tree, configPath) || configTreeAccess(tree, path) === 'none') return notFound();
   const content = textOf(bytes);
   if (content === null) return notText('This file');
   return submit(tree, opts, { files: [{ path: configPath, content }], removes: [], message: `Save ${filesWord(1)} in Files` });
@@ -380,8 +383,9 @@ export async function writeConfigTreeFile(tree: ConfigTree, path: string, bytes:
 /**
  * The config files a delete or a move of tree path `path` takes, at the
  * head: the file, or every file below the folder. 400 for a top folder; 404
- * when the head holds none there, the caller's level there is none, or the
- * caller sees none of the folder's files (as for an absent folder); 403
+ * when the head holds none there, the caller's level there is none, the file
+ * is one the caller is not shown ({@link shownFile}), or the caller sees none
+ * of the folder's files (as for an absent folder); 403
  * `config_tree_folder_partly_hidden` for a folder that holds a file the
  * caller cannot see beside one they see (it is not theirs to empty).
  */
@@ -390,9 +394,9 @@ async function filesAt(tree: ConfigTree, path: string): Promise<{ folder: boolea
   const configPath = configFileOf(tree, path);
   if (!configPath || configTreeAccess(tree, path) === 'none') return notFound();
   const stat = await statConfigPath(tree.cv, configPath, tree.head);
-  if (stat?.type === 'file') return { folder: false, files: [{ tree: path, path: configPath, size: stat.size }] };
+  if (stat?.type === 'file') return shownFile(tree, configPath) ? { folder: false, files: [{ tree: path, path: configPath, size: stat.size }] } : notFound();
   const files = stat?.type === 'dir' ? await filesUnder(tree, path) : [];
-  const hidden = files.filter((f) => configTreeAccess(tree, f.tree) === 'none').length;
+  const hidden = files.filter((f) => !shownFile(tree, f.path) || configTreeAccess(tree, f.tree) === 'none').length;
   if (files.length === hidden) return notFound();
   if (hidden > 0) {
     return refuse(403, 'This folder holds config files you cannot see, so it cannot be moved or deleted as a whole. Move or delete the files you see one by one.', 'config_tree_folder_partly_hidden');
@@ -418,8 +422,8 @@ export async function removeConfigTreePath(tree: ConfigTree, path: string, recur
  * head, as text) and removes it at the old one. 400 for a top folder, a
  * destination that names no config path (an agent file is
  * `/Agents/<name>.yaml`), or a move past the bounds of one change; 404 for
- * what the caller cannot see; 409 when the destination holds a file; 422
- * for a file that is not text.
+ * what the caller cannot see, at either end; 409 when the destination holds
+ * a file; 422 for a file that is not text.
  */
 export async function moveConfigTreePath(tree: ConfigTree, from: string, to: string, opts: ConfigTreeWriteOptions): Promise<ConfigTreeWrite> {
   if (CONFIG_TREE_FOLDERS.includes(to)) return refuse(400, 'This folder holds the workspace config: nothing moves onto it');
@@ -430,7 +434,7 @@ export async function moveConfigTreePath(tree: ConfigTree, from: string, to: str
     const target = `${to}${f.tree.slice(from.length)}`;
     const configPath = configFileOf(tree, target);
     if (!configPath) return pathInvalid(target);
-    if (configTreeAccess(tree, target) === 'none') return notFound();
+    if (!shownFile(tree, configPath) || configTreeAccess(tree, target) === 'none') return notFound();
     moves.push({ from: f, to: configPath });
   }
   if (moves.length * 2 > CONFIG_CHANGE_MAX_PATHS || moves.reduce((sum, m) => sum + m.from.size, 0) > CONFIG_CHANGE_MAX_BYTES) {

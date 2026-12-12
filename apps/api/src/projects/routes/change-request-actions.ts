@@ -17,7 +17,7 @@ import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
 import { changeRequestReadFilter, heldChangeScope, readableCr } from '../lib/change-request-read';
-import { viewHistoryHides } from '../lib/workspace-git-access';
+import { viewHeldRecordHides, viewHistoryHides } from '../lib/workspace-git-access';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -349,7 +349,7 @@ export function registerChangeRequestActionsRoutes(): void {
         // The row moved after the read: a merge that raced the close wins,
         // and a close that raced another close answers with that close.
         const now = await getCrById(cr.crId, projectId);
-        if (now?.status === 'closed') return c.json(serializeChangeRequest(now));
+        if (now?.status === 'closed') return c.json(serializeChangeRequest(now, null, await viewHeldRecordHides(loaded.actor, loaded.row)));
         // Still open: a merge of its held config change claims it (P4.4). No version lands on a closed request.
         if (now?.status === 'open' && isHeldChangeRequest(now)) {
           return c.json(
@@ -363,7 +363,7 @@ export function registerChangeRequestActionsRoutes(): void {
         return c.json({ error: 'Cannot close a merged change request' }, 409);
       }
       const row = closed.row;
-      return c.json(serializeChangeRequest(row));
+      return c.json(serializeChangeRequest(row, null, await viewHeldRecordHides(loaded.actor, loaded.row)));
     },
   );
 
@@ -419,7 +419,7 @@ export function registerChangeRequestActionsRoutes(): void {
         return c.json({ error: `Cannot reopen a ${now?.status ?? cr.status} change request` }, 409);
       }
       const row = reopened.row;
-      return c.json(serializeChangeRequest(row));
+      return c.json(serializeChangeRequest(row, null, await viewHeldRecordHides(loaded.actor, loaded.row)));
     },
   );
 }

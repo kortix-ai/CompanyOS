@@ -469,7 +469,8 @@ export function registerProjectFilesRoutes(): void {
       await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
       const body = c.req.valid('json');
       // `project.file.write`, then `project.gitops.push`; with `path_access` on and the config volume serving the
-      // workspace, read on the file (config-write-gate.ts): the save decides between a save and a suggestion.
+      // workspace, read on the file (config-write-gate.ts): the save decides between a save and a suggestion. A level
+      // reads only a path a level opens: any other path needs `project.file.read` here, and answers as its read.
       await assertConfigWriteGate(c, loaded, 'file', () => {
         const target = editedFilePath(body.path);
         return target ? [configTreeOf(loaded.row, target)] : null;

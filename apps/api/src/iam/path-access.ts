@@ -762,6 +762,18 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string): Prom
 // ─── Read gates with path_access on (Drive-style Access Plan A2.11) ─────────
 
 /**
+ * IAM's refusal of `project.file.read` to `actor` in `projectId`, null when
+ * IAM allows it (one IAM answer). The read term of a write with `path_access`
+ * on (A4.5): without it a caller writes only a path a level opens, as it
+ * reads (projects/config-source/apply-change.ts `unreadPathRefusal`). The
+ * refusal carries the action, for a denial that names it.
+ */
+export async function fileReadRefusal(actor: Actor, projectId: string): Promise<{ action: string; verdict: Verdict } | null> {
+  const verdict = await authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, { type: 'project', id: projectId });
+  return verdict.allowed ? null : { action: PROJECT_ACTIONS.PROJECT_FILE_READ, verdict };
+}
+
+/**
  * A person's level at config path `configPath` for a read gate that IAM
  * refused `project.file.read`: the role rule with no write action and no
  * file read ({@link roleRule}: read in `/Agents`, none in `/Skills` and

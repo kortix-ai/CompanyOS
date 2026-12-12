@@ -41,8 +41,11 @@
  *
  * Volume: the checks run on every save attempt, against the head that
  * attempt saves on (attempt 1: `base`). Both stores: before = the config at
- * that version, after = that version plus the change. In this order (the
- * merge's checks, `change-request-merge.ts`):
+ * that version, after = that version plus the change. First, once, with
+ * `path_access` on: a caller without `project.file.read` changes only a path
+ * a level opens (`unreadPathRefusal`), or the change answers 403 as the read
+ * of that path does, before any read of the volume, never held. Then, in
+ * this order (the merge's checks, `change-request-merge.ts`):
  * 1. Config paths: a path that is workspace content (`memory/`,
  *    `apps/<slug>/`), or that is no config path (`isConfigPath`, with the
  *    manifest names and the references of before and after): 400
@@ -217,6 +220,7 @@ import {
   configWriteAction,
   configWriteTargets,
   decideWrite,
+  fileReadRefusal,
   loadConfigPrincipal,
   loadConfigWriteFacts,
   pathAccessReconcilePending,
@@ -275,7 +279,7 @@ import { withProjectGitAuth } from '../lib/git';
 import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
-import { configReferences, isConfigPath, isContentPath, promptFileAgents } from './config-paths';
+import { configReferences, isConfigPath, isContentPath, levelOpensPath, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
@@ -808,6 +812,31 @@ async function volumeVersionView(cv: ConfigVolume, at: string, bounds: ReadBound
   };
 }
 
+/**
+ * A write follows the read rule (`path_access` on, Drive-style Access Plan
+ * A4.5): without `project.file.read` a caller reads only a path a level
+ * opens (`levelOpensPath`, the served manifest's rules: the Files tree, the
+ * raw file routes and history ask the same test), and writes no other path.
+ * Such a change answers 403 with the reason IAM gave the read
+ * (`project_role_insufficient` for a member) and the action
+ * `project.file.read`, as `files/content` answers the read of that path:
+ * nothing saved, never held (no suggestion, no agent hold), whether the file
+ * exists or not. Null when every changed path is opened by its name alone
+ * (no query), or the caller reads files (one IAM answer); else the served
+ * manifest's rules decide (`levelReadRules`: one indexed read and the
+ * manifest).
+ */
+async function unreadPathRefusal(actor: Actor, project: ConfigStoreProject, planned: PlannedChange): Promise<ConfigChangeRefused | null> {
+  const paths = changedPaths(planned);
+  if (paths.every((path) => levelOpensPath(path, { manifestPath: project.manifestPath ?? null }))) return null;
+  const refusal = await fileReadRefusal(actor, project.projectId);
+  if (!refusal) return null;
+  // Loaded on use: the served manifest's reader imports the config store, which imports this module.
+  const { levelReadRules } = await import('../lib/config-volume-head');
+  const rules = await levelReadRules(project);
+  return paths.every((path) => levelOpensPath(path, rules)) ? null : deny(refusal.action, refusal.verdict);
+}
+
 /** 400 `config_change_too_large` for a compile past its pages or its bytes (`listing_too_large`); null for any other error. */
 function listingRefusal(err: unknown): ConfigChangeRefused | null {
   if (!(err instanceof DriveStorageError && err.code === CONFIG_LISTING_TOO_LARGE_CODE)) return null;
@@ -824,6 +853,11 @@ async function applyToVolume(
   opts: ApplyConfigChangeOptions,
 ): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
   const manifestPath = project.manifestPath ?? null;
+  const access = await pathAccessState(project);
+  // `path_access` on: a path no level opens is written only with `project.file.read`, before any answer that names a
+  // stored path (a missing remove, check 1), so a refusal never tells a file that exists from one that does not.
+  const unread = access?.on ? await unreadPathRefusal(actor, project, planned) : null;
+  if (unread) return unread;
   const bounds: ReadBounds = { maxListPages: CONFIG_LIST_MAX_PAGES, ...(opts.signal ? { signal: opts.signal } : {}) };
   const base = await volumeVersionView(cv, change.base, bounds);
   const atBase = await statesAt(base, changedPaths(planned));
@@ -836,7 +870,6 @@ async function applyToVolume(
   // `path_access` on (the volume serves the workspace): check 2 asks the Drive-style resolver. The principal and the
   // config grants that reach it are read once per request, by the first check with a path to decide.
   let loading: ReturnType<NonNullable<ConfigPrincipalLoader>> | undefined;
-  const access = await pathAccessState(project);
   const loadPrincipal = access ? () => (loading ??= loadConfigPrincipal(actor, project.projectId).then((p) => ({ ...p, seeded: access.seeded }))) : null;
   const principal: ConfigPrincipalLoader = access?.on ? loadPrincipal : null;
   let on: VersionView = base;

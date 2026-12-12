@@ -53,7 +53,7 @@ import { changeRequestVisibleTo, heldChangeScope, readableCr } from '../lib/chan
 import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
 import { resourceDenierAtRef } from '../lib/project-resources';
-import { viewHistoryHides, withViewHides } from '../lib/workspace-git-access';
+import { viewHeldRecordHides, viewHistoryHides, withViewHides } from '../lib/workspace-git-access';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
@@ -205,6 +205,9 @@ export function registerChangeRequestsRoutes(): void {
       const rawPath = normalizeString(c.req.query('path'));
       const tree = rawPath != null ? suggestionTreePath(rawPath) : null;
       if (rawPath != null && tree == null) return c.json({ error: 'Invalid path: name a path in /Agents, /Skills or /Config' }, 400);
+      // In view mode, a held change's record names no path the caller may not read, and a path it may not read
+      // filters as one no held change touches (M1, `viewHeldRecordHides`).
+      const hidden = await viewHeldRecordHides(loaded.actor, loaded.row);
 
       return c.json(
         await listChangeRequestsForProject(projectId, {
@@ -214,7 +217,8 @@ export function registerChangeRequestsRoutes(): void {
           cursor: cursor ?? undefined,
           visibleTo: await changeRequestVisibleTo(c, loaded, view),
           ...(held ? { held: held as ChangeRequestHeldFilter } : {}),
-          ...(tree ? { crIds: await heldChangesAtTreePath(projectId, tree, loaded.row.manifestPath ?? 'kortix.yaml') } : {}),
+          ...(tree ? { crIds: hidden?.(tree) ? [] : await heldChangesAtTreePath(projectId, tree, loaded.row.manifestPath ?? 'kortix.yaml') } : {}),
+          ...(hidden ? { hidden } : {}),
         }),
       );
     },
@@ -708,7 +712,8 @@ export function registerChangeRequestsRoutes(): void {
       const view = await projectReadView(c, loaded);
       const replaced = await supersededByFor(projectId, [cr], await changeRequestVisibleTo(c, loaded, view));
 
-      return c.json({ change_request: serializeChangeRequest(cr, replaced.get(cr.crId) ?? null) });
+      // In view mode, its held change's record names no path the caller may not read (M1, `viewHeldRecordHides`).
+      return c.json({ change_request: serializeChangeRequest(cr, replaced.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row)) });
     },
   );
 
@@ -770,7 +775,7 @@ export function registerChangeRequestsRoutes(): void {
         // display number, which matched the CR above but would 22P02 here.
         .where(eq(changeRequests.crId, cr.crId))
         .returning();
-      return c.json(serializeChangeRequest(row));
+      return c.json(serializeChangeRequest(row, null, await viewHeldRecordHides(loaded.actor, loaded.row)));
     },
   );
 
@@ -872,7 +877,7 @@ export function registerChangeRequestsRoutes(): void {
         if (!delivering) logger.error('[change-requests] request-changes prompt not queued', { crId: cr.crId, sessionId, outcome });
       }
 
-      return c.json({ change_request: serializeChangeRequest(row), delivering });
+      return c.json({ change_request: serializeChangeRequest(row, null, await viewHeldRecordHides(loaded.actor, loaded.row)), delivering });
     },
   );
 

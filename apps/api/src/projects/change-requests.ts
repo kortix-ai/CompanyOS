@@ -170,11 +170,63 @@ export function withLastActivity(at: Date, metadata: SQL = sql`coalesce(${change
   return sql`(${metadata}) || ${JSON.stringify({ [LAST_ACTIVITY_KEY]: at.toISOString() })}::jsonb`;
 }
 
-/** `metadata` as clients read it: without the internal keys. */
-function publicMetadata(metadata: unknown): Record<string, unknown> {
+/**
+ * The Files tree paths (`/Agents/<name>.yaml`, `/Skills/<slug>`,
+ * `/Config/<path>`) a reader may not read in view mode (projects/lib/workspace-git-access.ts
+ * `viewHeldRecordHides`): a held change's record names none of them.
+ */
+export type HiddenTreePath = (tree: string) => boolean;
+
+/** The Files tree paths a held change's `detail` names (`/Config/docs/open.md`, `/Skills/notes (its sections)`). */
+function treePathsIn(text: string): string[] {
+  return [...text.matchAll(/\/(?:Agents|Skills|Config)(?:\/[^\s;,"']*)?/g)].map((m) => m[0].replace(/[.)]+$/, ''));
+}
+
+/**
+ * A held change's record (`held_change`) as a reader in view mode reads it:
+ * what accepting it asks (`requires`) without a path, an agent or a skill
+ * whose tree path `hidden` hides, as history leaves such a file out; and no
+ * `detail` (the sentence of the check that held it, which names a path)
+ * once anything was left out or it names a hidden path. An entry of a shape
+ * this code does not read is left out too (fail closed).
+ */
+function heldRecordFor(record: Record<string, unknown>, hidden: HiddenTreePath): Record<string, unknown> {
+  let dropped = false;
+  const keep = <T>(items: unknown, treeOf: (item: unknown) => string | null): T[] | undefined => {
+    if (!Array.isArray(items)) return undefined;
+    return items.filter((item) => {
+      const tree = treeOf(item);
+      const shown = tree !== null && !hidden(tree);
+      if (!shown) dropped = true;
+      return shown;
+    }) as T[];
+  };
+  const out: Record<string, unknown> = { ...record };
+  const requires = record.requires;
+  if (requires && typeof requires === 'object') {
+    const r = requires as Record<string, unknown>;
+    const text = (item: unknown) => (typeof item === 'string' ? item : null);
+    const paths = keep(r.paths, (item) => (item && typeof item === 'object' && typeof (item as { tree?: unknown }).tree === 'string' ? (item as { tree: string }).tree : null));
+    const reads = keep(r.reads, text);
+    const agents = keep(r.agents, (item) => (typeof item === 'string' ? `/Agents/${item}.yaml` : null));
+    const skills = keep(r.skills, (item) => (typeof item === 'string' ? `/Skills/${item}` : null));
+    out.requires = { ...r, ...(paths ? { paths } : {}), ...(reads ? { reads } : {}), ...(agents ? { agents } : {}), ...(skills ? { skills } : {}) };
+  }
+  if (typeof record.detail === 'string' && (dropped || treePathsIn(record.detail).some(hidden))) out.detail = null;
+  return out;
+}
+
+/**
+ * `metadata` as clients read it: without the internal keys. With `hidden`
+ * (a reader in view mode without `project.file.read`): the held change's
+ * record names no path the reader may not read ({@link heldRecordFor}).
+ */
+function publicMetadata(metadata: unknown, hidden: HiddenTreePath | null = null): Record<string, unknown> {
   const all = (metadata as Record<string, unknown> | null) ?? {};
-  if (!INTERNAL_KEYS.some((key) => key in all)) return all;
-  return Object.fromEntries(Object.entries(all).filter(([key]) => !INTERNAL_KEYS.includes(key)));
+  const shown = INTERNAL_KEYS.some((key) => key in all) ? Object.fromEntries(Object.entries(all).filter(([key]) => !INTERNAL_KEYS.includes(key))) : all;
+  const record = shown[HELD_CHANGE_KEY];
+  if (!hidden || !record || typeof record !== 'object') return shown;
+  return { ...shown, [HELD_CHANGE_KEY]: heldRecordFor(record as Record<string, unknown>, hidden) };
 }
 
 export const CR_LATER_HEAD_NOT_MERGED = 'CR_LATER_HEAD_NOT_MERGED';
@@ -215,6 +267,7 @@ export function autoMergeRecordOf(row: Pick<ChangeRequestRow, 'metadata'>): Auto
 export function serializeChangeRequest(
   row: ChangeRequestRow,
   supersededBy: ChangeRequestRef | null = null,
+  hidden: HiddenTreePath | null = null,
 ): ChangeRequest {
   const autoMerge = autoMergeRecordOf(row);
   return {
@@ -237,7 +290,7 @@ export function serializeChangeRequest(
     closed_at: row.closedAt?.toISOString() ?? null,
     closed_by: row.closedBy,
     superseded_by: supersededBy,
-    metadata: publicMetadata(row.metadata),
+    metadata: publicMetadata(row.metadata, hidden),
     created_at: row.createdAt.toISOString(),
     updated_at: row.updatedAt.toISOString(),
     // Optional, and only where auto-merge ran: a project with the flag off
@@ -278,6 +331,8 @@ export interface ListChangeRequestsForProjectOptions {
   held?: ChangeRequestHeldFilter;
   /** Only these requests (`heldChangesAtTreePath`); empty: none. Absent: no filter. */
   crIds?: readonly string[];
+  /** A reader in view mode without `project.file.read`: each held change's record names no path it hides. */
+  hidden?: HiddenTreePath | null;
 }
 
 /** The `held` filter of the change request list. */
@@ -333,7 +388,7 @@ export async function listChangeRequestsForProject(
   const page = rows.slice(0, limit);
   const replaced = await supersededByFor(projectId, page, options.visibleTo);
   return {
-    change_requests: page.map((row) => serializeChangeRequest(row, replaced.get(row.crId) ?? null)),
+    change_requests: page.map((row) => serializeChangeRequest(row, replaced.get(row.crId) ?? null, options.hidden ?? null)),
     next_cursor: rows.length > limit ? String(page[page.length - 1].number) : null,
   };
 }

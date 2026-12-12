@@ -24,6 +24,7 @@ import type { Actor } from '../../iam/actor';
 import { authorize } from '../../iam/authorize';
 import {
   configReadWrites,
+  configTreeSource,
   GIT_NEEDS_MANAGE_CODE,
   GIT_NEEDS_MANAGE_MESSAGE,
   loadConfigPrincipal,
@@ -115,6 +116,25 @@ export async function viewHistoryHides(actor: Actor, project: ProjectRow): Promi
     seeded: pathAccessSeedOf(project.metadata) !== null,
   };
   return (path) => !levelOpensPath(path, opens) || pathLevel({ config: { writes, hidden: null, access } }, 'config', path) === 'none';
+}
+
+/**
+ * {@link viewHistoryHides} on Files tree paths (`/Agents/<name>.yaml`,
+ * `/Skills/<slug>`, `/Config/<path>`): what a held change's record
+ * (`metadata.held_change`) leaves out for `actor` (projects/change-requests.ts
+ * `heldRecordFor`), and the held changes a list filtered by a hidden path
+ * names (none). A tree path that maps to no config path is hidden. Null,
+ * with no query outside view mode, and for a caller with
+ * `project.file.read`: the record is served whole.
+ */
+export async function viewHeldRecordHides(actor: Actor, project: ProjectRow): Promise<((tree: string) => boolean) | null> {
+  const hides = await viewHistoryHides(actor, project);
+  if (!hides) return null;
+  const root = project.manifestPath ?? MANIFEST_FILENAME;
+  return (tree) => {
+    const path = configTreeSource(tree, root);
+    return path === null || hides(path);
+  };
 }
 
 /** `denier` with the files of {@link viewHistoryHides} denied too; `denier` itself when `hides` is null. */

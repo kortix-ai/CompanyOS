@@ -363,14 +363,14 @@ describe('flag off, and flag on but unseeded: the answers of today', () => {
 });
 
 
-/** A reader grant on `/Config` to the member, as a share stores it; `false` removes it. */
-async function configGrant(on: boolean) {
+/** A reader grant (or `role`) on `/Config` to the member, as a share stores it; `false` removes it. */
+async function configGrant(on: boolean, role: 'folder-reader' | 'folder-writer' = 'folder-reader') {
   await db.execute(sql`delete from kortix.role_assignments where account_id = ${w.accountId} and object_type = 'config' and principal_id = ${member.userId}`);
   if (on) {
     await db.execute(sql`
       insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
       select ${w.accountId}, 'user', ${member.userId}, r.role_id, 'project', ${w.projectId}, 'config', '/Config', 'manual'
-        from kortix.roles r where r.account_id is null and r.key = 'folder-reader'`);
+        from kortix.roles r where r.account_id is null and r.key = ${role}`);
   }
   clearAuthorizeCaches();
 }
@@ -492,29 +492,38 @@ const TREE_OF: Record<string, string> = {
 const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
 
 /**
- * For `token`, each path of {@link CLASS_PATHS} on every read surface at the head `version` (which changes all four):
- * the Files tree's read (200) and the listing of its folder there (names it), the raw folder listing (`files?path=`,
- * one level, names it), `files/content` and `files/raw` (200), the version's diff (names it) and the path's commit
- * list (200).
+ * For `token`, each path of {@link CLASS_PATHS} on every read surface at the head `version` (which changes all of
+ * them): the Files tree's read (200) and the listing of its folder there (names it), the raw folder listing
+ * (`files?path=`, one level, names it), `files/content` and `files/raw` (200), the version's diff (names it), the
+ * version's commit (`GET /commits/:sha`, its `files` name it), the path's commit list (200), held change request
+ * `crId` (`GET /change-requests/:crId` and the list: either names it, by its config path or its tree path), and the
+ * list filtered by the path's tree path (`?path=`: it lists `crId`).
  */
-async function surfaceReads(token: string, driveId: string, version: string) {
+async function surfaceReads(token: string, driveId: string, version: string, crId: string) {
   const as = fx.as(w, token);
   const get = (path: string) => call(as, 'GET', path);
   const base = `/v1/projects/${w.projectId}`;
   const diff = await get(`${base}/commits/${version}/diff`);
   const patch = typeof diff.body.patch === 'string' ? diff.body.patch : '';
   const inDiff = new Set([...patch.matchAll(/^diff --git a\/(\S+) b\//gm)].map((m) => m[1]!));
+  const commit = await get(`${base}/commits/${version}`);
+  const inCommit = new Set(commitFiles(commit.body) ?? []);
+  const [cr, crs] = await Promise.all([get(fx.changeRequestsPath(w, `/${crId}`)), get(fx.changeRequestsPath(w, '?status=all'))]);
+  const listed = ((crs.body.change_requests ?? []) as Array<{ cr_id: string }>).find((r) => r.cr_id === crId);
+  const crText = cr.status === 200 && crs.status === 200 && listed ? JSON.stringify([cr.body, listed]) : '';
+  const crNames = (path: string) => crText.includes(`"${path}"`) || crText.includes(TREE_OF[path]!);
   const out: Record<string, Record<string, boolean>> = {};
   for (const path of CLASS_PATHS) {
     const q = encodeURIComponent(path);
     const tree = TREE_OF[path]!;
-    const [treeRead, treeList, folderList, content, raw, commits] = await Promise.all([
+    const [treeRead, treeList, folderList, content, raw, commits, byPath] = await Promise.all([
       get(`/v1/drives/${driveId}/files/content?path=${encodeURIComponent(tree)}`),
       get(`/v1/drives/${driveId}/files?path=${encodeURIComponent(parentOf(tree))}`),
       get(`${base}/files?path=${encodeURIComponent(parentOf(path))}&depth=1`),
       get(`${base}/files/content?path=${q}`),
       get(`${base}/files/raw?path=${q}`),
       get(`${base}/commits?path=${q}`),
+      get(fx.changeRequestsPath(w, `?status=all&path=${encodeURIComponent(tree)}`)),
     ]);
     const names = (body: Record<string, unknown>, at: string) => Array.isArray(body.entries) && (body.entries as Array<{ path: string }>).some((e) => e.path === at);
     out[path] = {
@@ -524,46 +533,87 @@ async function surfaceReads(token: string, driveId: string, version: string) {
       'files/content': content.status === 200,
       'files/raw': raw.status === 200,
       history: diff.status === 200 && inDiff.has(path),
+      commit: commit.status === 200 && inCommit.has(path),
       'commit list': commits.status === 200,
+      'change request': crNames(path),
+      'change requests by path': byPath.status === 200 && ((byPath.body.change_requests ?? []) as Array<{ cr_id: string }>).some((r) => r.cr_id === crId),
     };
   }
   return out;
 }
 
-const SURFACES = ['tree read', 'tree listing', 'folder listing', 'files/content', 'files/raw', 'history', 'commit list'];
-/** Every surface serves each path of `served` and no other path; `notInTree` (workspace content) is served by every surface but the tree's two. */
-const servedBy = (served: string[], notInTree: string[] = []) =>
+const SURFACES = ['tree read', 'tree listing', 'folder listing', 'files/content', 'files/raw', 'history', 'commit', 'commit list', 'change request', 'change requests by path'];
+/**
+ * Every surface serves each path of `served` and no other path. Workspace content ({@link MEMORY}) is never in the
+ * Files tree (`/Project` holds it) nor in a held config change (a config change writes config paths only).
+ */
+const servedBy = (served: string[]) =>
   Object.fromEntries(
-    CLASS_PATHS.map((path) => [path, Object.fromEntries(SURFACES.map((s) => [s, served.includes(path) && !(s.startsWith('tree') && notInTree.includes(path))]))]),
+    CLASS_PATHS.map((path) => [
+      path,
+      Object.fromEntries(SURFACES.map((s) => [s, served.includes(path) && !(path === MEMORY && (s.startsWith('tree') || s.startsWith('change request')))])),
+    ]),
   );
 
+/**
+ * The Files tree of `w` on a Drive the fake volume holds, and a head version that changes every path of
+ * {@link CLASS_PATHS} (`n` versions its text). The member may use the agent `b` (IAM closes an agent to a member until a
+ * grant opens it).
+ */
+async function classVersion(n: number) {
+  const { ensureProjectDrive } = await import('../drives/service');
+  const { drives } = await import('@kortix/db');
+  const drive = await ensureProjectDrive(w.accountId, w.projectId);
+  const driveVolume = `vol_drive${w.label.replace(/[^a-z0-9]/g, '')}`;
+  await db.update(drives).set({ platinumVolumeName: driveVolume, platinumVolumeId: driveVolume }).where(eq(drives.driveId, drive.driveId));
+  if (!fake.volumes.has(driveVolume)) fake.volumes.set(driveVolume, new Map([['', new Map()]]));
+  const version = fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, {
+    [AGENT_B]: agentB(n),
+    [DOC]: `open v${n}\n`,
+    [HARNESS]: `{"synthetic": ${n}}\n`,
+    [MANIFEST]: `${ROSTER}\n# Synthetic edit v${n}\n`,
+    [MEMORY]: `# Synthetic memory v${n}\n`,
+  });
+  await db.update(configVolumes).set({ headVersionId: version }).where(eq(configVolumes.projectId, w.projectId));
+  const { upsertResourceGrant } = await import('../iam');
+  await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'b', principalType: 'member', principalId: member.userId, grantedBy: w.owner });
+  clearAuthorizeCaches();
+  return { driveId: drive.driveId, version };
+}
+
+/**
+ * A person's suggestion of every config path of {@link CLASS_PATHS}: a person who reads every file
+ * (`project.file.read`) and writes none (`project.file.write` left out) saves them on the head, and the change is held
+ * (202). Its record names what accepting it asks: each path (`requires.paths`) and the first path the person's level
+ * held (`detail`). The member reads it as their own.
+ */
+async function heldClassChange(n: number): Promise<string> {
+  const suggester = await fx.personWithout(w, ['project.file.write']);
+  // docs/open.md first: the record's `detail` names the first path the level held.
+  const files = { [DOC]: `open held v${n}\n`, [AGENT_B]: agentB(n), [HARNESS]: `{"held": ${n}}\n`, [MANIFEST]: `${ROSTER}\n# Synthetic held edit v${n}\n` };
+  const res = await call(suggester.bearer, 'POST', `/v1/workspaces/${w.projectId}/config/changes`, {
+    files: Object.entries(files).map(([path, content]) => ({ path, content })), removes: [], base: fx.headOf(w), message: 'synthetic: a suggestion',
+  });
+  expect(res.status).toBe(202);
+  const cr = (res.body.change_request as { cr_id: string }).cr_id;
+  await db.update(changeRequests).set({ createdBy: member.userId }).where(eq(changeRequests.crId, cr));
+  return cr;
+}
+
 describe('view mode: a file of the config volume that is no config path is /Project\'s, on every read surface', () => {
-  test('docs/open.md, kortix.yaml, agents/b.yaml, a harness file and memory/x.md: every surface agrees per caller; a member with read on /Config reads the config paths only', async () => {
+  test('docs/open.md, kortix.yaml, agents/b.yaml, a harness file and memory/x.md: every surface agrees per caller, a held change request included; a member with read on /Config reads the config paths only', async () => {
     await setMetadata(VIEW);
     await configGrant(true);
+    let crId: string | null = null;
     try {
-      const { ensureProjectDrive } = await import('../drives/service');
-      const { drives } = await import('@kortix/db');
-      const drive = await ensureProjectDrive(w.accountId, w.projectId);
-      const driveVolume = `vol_drive${w.label.replace(/[^a-z0-9]/g, '')}`;
-      await db.update(drives).set({ platinumVolumeName: driveVolume, platinumVolumeId: driveVolume }).where(eq(drives.driveId, drive.driveId));
-      fake.volumes.set(driveVolume, new Map([['', new Map()]]));
-      const version = fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, {
-        [AGENT_B]: agentB(8),
-        [DOC]: 'open v8\n',
-        [HARNESS]: '{"synthetic": 8}\n',
-        [MANIFEST]: `${ROSTER}\n# Synthetic edit v8\n`,
-        [MEMORY]: '# Synthetic memory v8\n',
-      });
-      await db.update(configVolumes).set({ headVersionId: version }).where(eq(configVolumes.projectId, w.projectId));
-      // The member may use the agent `b` (IAM closes an agent to a member until a grant opens it).
-      const { upsertResourceGrant } = await import('../iam');
-      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'b', principalType: 'member', principalId: member.userId, grantedBy: w.owner });
-      clearAuthorizeCaches();
+      const { driveId, version } = await classVersion(8);
+      const drive = { driveId };
+      // A held change of every config path, on the head: its record names the paths accepting it asks for.
+      crId = await heldClassChange(8);
 
       // The member reads the manifest and the harness file by the grant, the agent file by the role rule; docs/open.md
       // and memory/x.md on no surface.
-      expect(await surfaceReads(member.token, drive.driveId, version)).toEqual(servedBy([AGENT_B, HARNESS, MANIFEST]));
+      expect(await surfaceReads(member.token, drive.driveId, version, crId)).toEqual(servedBy([AGENT_B, HARNESS, MANIFEST]));
       // The raw read gate refuses them first: 403, as for a path no level opens.
       for (const read of ['files/content', 'files/raw']) {
         for (const path of [DOC, MEMORY]) {
@@ -580,9 +630,11 @@ describe('view mode: a file of the config volume that is no config path is /Proj
       const tree = await call(fx.as(w, member.token), 'GET', `/v1/drives/${drive.driveId}/files?path=${encodeURIComponent('/Config')}`);
       expect(((tree.body.entries ?? []) as Array<{ path: string }>).map((e) => e.path)).toEqual(['/Config/harnesses', '/Config/kortix.yaml']);
 
-      // The owner (project.file.read) reads all four as today; workspace content is never in /Config (the owner reads it in /Project).
-      expect(await surfaceReads(w.token, drive.driveId, version)).toEqual(servedBy(CLASS_PATHS, [MEMORY]));
+      // The owner (project.file.read) reads every path as today; workspace content is never in /Config (the owner reads it in /Project).
+      expect(await surfaceReads(w.token, drive.driveId, version, crId)).toEqual(servedBy(CLASS_PATHS));
     } finally {
+      // Closed: an open held change of these paths would refuse the next test's writes of them (`held_change_overlap`).
+      if (crId) await db.update(changeRequests).set({ status: 'closed' }).where(eq(changeRequests.crId, crId));
       await configGrant(false);
     }
   });
@@ -622,5 +674,169 @@ describe('view mode: a person merges a held change only at the level the Files t
     } finally {
       await skillsGrant(false);
     }
+  });
+});
+
+/** A path no level opens that the volume does not hold: no config path, and absent. */
+const NEW_DOC = 'docs/new.md';
+
+/** The answer a refusal gives: status and code. */
+const answer = (res: { status: number; body: Record<string, unknown> }) => [res.status, res.body.code ?? null];
+
+/** How many change requests the workspace holds. */
+async function requestCount(): Promise<number> {
+  const [{ n }] = (await db.execute(sql`select count(*)::int as n from kortix.change_requests where project_id = ${w.projectId}`)) as unknown as Array<{ n: number }>;
+  return n;
+}
+
+/**
+ * Every write surface for `token` on config path `path` (`tree`: its Files tree path), each answer `[status, code]`:
+ * the Files tree's save, delete and rename (to `/Config/docs/moved.md`), `PUT files/content`, and `POST /config/changes`
+ * writing it and removing it.
+ */
+async function writesOf(token: string, driveId: string, path: string, tree: string) {
+  const as = fx.as(w, token);
+  const drives = `/v1/drives/${driveId}`;
+  const treeSave = await fetchRaw(token, 'PUT', `${drives}/files/content?path=${encodeURIComponent(tree)}`, 'synthetic tree save\n');
+  const treeDelete = await fetchRaw(token, 'DELETE', `${drives}/files?path=${encodeURIComponent(tree)}`);
+  const treeMove = await call(as, 'POST', `${drives}/files/move`, { from: tree, to: '/Config/docs/moved.md' });
+  const fileSave = await call(as, 'PUT', `/v1/projects/${w.projectId}/files/content`, { path, ref: 'main', content: 'synthetic save\n', expected_revision: '0'.repeat(40) });
+  const change = (body: Record<string, unknown>) => call(as, 'POST', `/v1/workspaces/${w.projectId}/config/changes`, { files: [], removes: [], base: fx.headOf(w), message: 'synthetic: a write', ...body });
+  const pushWrite = await change({ files: [{ path, content: 'synthetic push\n' }] });
+  const pushRemove = await change({ removes: [path] });
+  return {
+    'tree save': answer(treeSave),
+    'tree delete': answer(treeDelete),
+    'tree move': answer(treeMove),
+    'files/content': answer(fileSave),
+    'config push': answer(pushWrite),
+    'config remove': answer(pushRemove),
+  };
+}
+
+/** A request with a raw text body (the Files tree's save) or none, as `token`: status and JSON body. */
+async function fetchRaw(token: string, method: string, path: string, body?: string) {
+  const { app } = await import('../index');
+  const res = await app.request(path, { method, headers: { Authorization: `Bearer ${token}` }, ...(body === undefined ? {} : { body }) });
+  const text = await res.text();
+  let json: Record<string, unknown> = {};
+  try {
+    json = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    json = { text };
+  }
+  return { status: res.status, body: json };
+}
+
+describe('view mode: a write follows the read rule: a path no level opens is written by no surface, and never held', () => {
+  test('a member with a writer grant on /Config: docs/open.md and an absent docs/new.md answer every write as the read of the same surface; the harness file saves; the owner writes docs/open.md', async () => {
+    await setMetadata(VIEW);
+    await configGrant(true, 'folder-writer');
+    try {
+      const { driveId } = await classVersion(9);
+      const head = fx.headOf(w);
+      const requests = await requestCount();
+      const readOf = async (path: string, tree: string) => {
+        const as = fx.as(w, member.token);
+        const [treeRead, content] = await Promise.all([
+          call(as, 'GET', `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(tree)}`),
+          call(as, 'GET', `/v1/projects/${w.projectId}/files/content?path=${encodeURIComponent(path)}`),
+        ]);
+        return { tree: answer(treeRead), file: answer(content) };
+      };
+      for (const [path, tree] of [[DOC, TREE_OF[DOC]!], [NEW_DOC, '/Config/docs/new.md']] as const) {
+        const read = await readOf(path, tree);
+        // The reads: the Files tree 404 (no code), files/content 403 project_role_insufficient.
+        expect([path, read]).toEqual([path, { tree: [404, null], file: [403, 'project_role_insufficient'] }]);
+        // Every write: the Files tree answers as its read, every raw route and the config push as files/content's read.
+        expect([path, await writesOf(member.token, driveId, path, tree)]).toEqual([
+          path,
+          {
+            'tree save': read.tree,
+            'tree delete': read.tree,
+            'tree move': read.tree,
+            'files/content': read.file,
+            'config push': read.file,
+            'config remove': read.file,
+          },
+        ]);
+      }
+      // A rename of a file the member writes to a path no level opens: the tree's 404, nothing moved.
+      const intoDocs = await call(fx.as(w, member.token), 'POST', `/v1/drives/${driveId}/files/move`, { from: TREE_OF[HARNESS], to: '/Config/docs/x.json' });
+      expect(answer(intoDocs)).toEqual([404, null]);
+      // A delete of the folder that holds only such files: the 404 of an absent folder.
+      const folder = await fetchRaw(member.token, 'DELETE', `/v1/drives/${driveId}/files?path=${encodeURIComponent('/Config/docs')}&recursive=true`);
+      expect(answer(folder)).toEqual([404, null]);
+      // Nothing saved, nothing held.
+      expect([fx.headOf(w), await requestCount()]).toEqual([head, requests]);
+
+      // A config path the grant opens saves, from the config push and the Files tree.
+      const saved = await call(fx.as(w, member.token), 'POST', `/v1/workspaces/${w.projectId}/config/changes`, {
+        files: [{ path: HARNESS, content: '{"member": 9}\n' }], removes: [], base: fx.headOf(w), message: 'synthetic: the member saves',
+      });
+      expect(saved.status).toBe(200);
+      const treeSaved = await fetchRaw(member.token, 'PUT', `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(TREE_OF[HARNESS]!)}`, '{"member": 10}\n');
+      expect(treeSaved.status).toBe(200);
+
+      // The owner (project.file.read) writes docs/open.md as today.
+      const owner = await call(w, 'POST', `/v1/workspaces/${w.projectId}/config/changes`, {
+        files: [{ path: DOC, content: 'owner v9\n' }], removes: [], base: fx.headOf(w), message: 'synthetic: the owner saves',
+      });
+      expect(owner.status).toBe(200);
+      const ownerTree = await fetchRaw(w.token, 'PUT', `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(TREE_OF[DOC]!)}`, 'owner tree v9\n');
+      expect(ownerTree.status).toBe(200);
+    } finally {
+      await configGrant(false);
+    }
+  });
+
+  test('a member with a reader grant on /Config: a write of docs/open.md is refused as its read, never held as a suggestion; the harness file is held', async () => {
+    await setMetadata(VIEW);
+    await configGrant(true);
+    try {
+      const { driveId } = await classVersion(10);
+      const head = fx.headOf(w);
+      const requests = await requestCount();
+      const writes = await writesOf(member.token, driveId, DOC, TREE_OF[DOC]!);
+      expect(writes).toEqual({
+        'tree save': [404, null],
+        'tree delete': [404, null],
+        'tree move': [404, null],
+        'files/content': [403, 'project_role_insufficient'],
+        'config push': [403, 'project_role_insufficient'],
+        'config remove': [403, 'project_role_insufficient'],
+      });
+      expect([fx.headOf(w), await requestCount()]).toEqual([head, requests]);
+      // A config path the reader grant reads: the write is held as the member's suggestion (202), as before.
+      const held = await call(fx.as(w, member.token), 'POST', `/v1/workspaces/${w.projectId}/config/changes`, {
+        files: [{ path: HARNESS, content: '{"suggested": 10}\n' }], removes: [], base: fx.headOf(w), message: 'synthetic: the member suggests',
+      });
+      expect(held.status).toBe(202);
+      expect(fx.headOf(w)).toBe(head);
+    } finally {
+      await configGrant(false);
+    }
+  });
+});
+
+describe('view mode: a role that writes agents without project.file.read accepts a held change to an agent file it reads', () => {
+  test('project.agent.write, no project.file.read: the merge of a held change to agents/b.yaml answers 200 and saves it', async () => {
+    await setMetadata(VIEW);
+    await classVersion(11);
+    const agentWriter = await fx.personWithout(w, ['project.file.read', 'project.file.write', 'project.skill.write']);
+    const { upsertResourceGrant } = await import('../iam');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'b', principalType: 'member', principalId: agentWriter.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const cr = await hold(w, w.owner, { [AGENT_B]: agentB(12) });
+    const [row] = await db.update(changeRequests).set({ createdBy: agentWriter.userId }).where(eq(changeRequests.crId, cr)).returning({ sessionId: changeRequests.originSessionId, metadata: changeRequests.metadata });
+    await db.update(projectSessions).set({ createdBy: agentWriter.userId }).where(eq(projectSessions.sessionId, row!.sessionId!));
+    const head = fx.headOf(w);
+    // Its diff names the agent file: the role reads /Agents.
+    const diff = await call(fx.as(w, agentWriter.bearer.token), 'GET', fx.changeRequestsPath(w, `/${cr}/diff`));
+    expect([diff.status, ((diff.body.files ?? []) as Array<{ path: string }>).map((f) => f.path)]).toEqual([200, [AGENT_B]]);
+    const expected_revision = (row!.metadata as { held_change: { revision: number } }).held_change.revision;
+    const merged = await call(fx.as(w, agentWriter.bearer.token), 'POST', fx.changeRequestsPath(w, `/${cr}/merge`), { expected_revision });
+    expect([merged.status, merged.body.code ?? null]).toEqual([200, null]);
+    expect(fx.headOf(w)).not.toBe(head);
   });
 });

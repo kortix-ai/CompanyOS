@@ -285,6 +285,7 @@ const WRITE_ANSWERS =
   'or when a check a person decides refuses it (a path right, a section, a grant escalation, a secret); a person merges the named change request, and one open held change per session takes a later change, restore or revert of that session. ' +
   'A path that is no config path, a change past its bounds and a manifest that does not validate still refuse an agent. ' +
   '403 without `project.file.read` (the body below); 403 for a person without `project.gitops.push` (a refusal with `action`); 403 `config_hold_needs_session` for an agent credential that names no session to hold the change for. ' +
+  'With `path_access` on, a caller without `project.file.read` writes only a path a level opens (a path `kortix.yaml` names, an agent or skill file, a fixed config folder): any other path, existing or not (`docs/open.md`), answers 403 with the code its read gets (`project_role_insufficient`) and `action` `project.file.read`, before any other check of the path; nothing saved, never held. ' +
   '404 `config_file_not_found`, naming no path: the write touches a file the caller\'s agent and skill scope hides; nothing was saved. ' +
   `503 \`config_busy\` with \`retryable: true\`, nothing saved: other writes moved the head on each of ${MAX_SAVES} saves, or a merge kept it busy; a retry reads the head again. ` +
   'A request that answered 503 `request_deadline` saves nothing after it: every read before a save stops at the deadline, and each save checks it first. ' +

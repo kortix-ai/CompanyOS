@@ -1886,7 +1886,8 @@ const catalog = {
       "revertTitle": "Revert change request #{number}?",
       "revertDescription": "A new commit on {branch} takes back what this change request merged. Later commits stay.",
       "revertedToast": "Change request #{number} reverted",
-      "revertFailed": "Could not revert the change request."
+      "revertFailed": "Could not revert the change request.",
+      "suggestionChanged": "This suggestion changed: review it again before you accept it."
     }
   },
   "agents": {

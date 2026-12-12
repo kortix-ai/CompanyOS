@@ -2473,7 +2473,8 @@
       "revertTitle": "Annullare la richiesta di modifica #{number}?",
       "revertDescription": "Un nuovo commit su {branch} annulla ciò che questa richiesta di modifica ha unito. I commit successivi restano.",
       "revertedToast": "Richiesta di modifica #{number} annullata",
-      "revertFailed": "Impossibile annullare la richiesta di modifica."
+      "revertFailed": "Impossibile annullare la richiesta di modifica.",
+      "suggestionChanged": "Questo suggerimento è cambiato: rivedilo prima di accettarlo."
     }
   },
   "agents": {

@@ -2473,7 +2473,8 @@
       "revertTitle": "Reverter a solicitação de alteração #{number}?",
       "revertDescription": "Um novo commit em {branch} desfaz o que esta solicitação de alteração mesclou. Os commits posteriores permanecem.",
       "revertedToast": "Solicitação de alteração #{number} revertida",
-      "revertFailed": "Não foi possível reverter a solicitação de alteração."
+      "revertFailed": "Não foi possível reverter a solicitação de alteração.",
+      "suggestionChanged": "Esta sugestão mudou: revise-a de novo antes de aceitá-la."
     }
   },
   "agents": {

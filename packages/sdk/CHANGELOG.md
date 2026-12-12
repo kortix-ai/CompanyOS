@@ -5,6 +5,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (stored general access of the config tree; flag `path_access`)
+- `FolderAccessView.general` (`FolderGeneralAccessRow[]`): a config path's stored general access,
+  one row for everyone in the workspace (`principalType: 'workspace'`) and one per role that gets
+  more (`principalType: 'role'`, `principalId` the role id), each with `grantId`, `path`, `level`,
+  `inherited` and `source` (`seed` | `manual`). `unshareFolder(driveId, grantId)` removes a row.
+- `shareFolder` takes `FolderShareInput`: `principalType` also `workspace` (no `principalId`) or
+  `role` (`principalId` a role id or key). New types `FolderGeneralAudience`,
+  `FolderGeneralAccessRow` and `FolderShareInput`.
+- `DRIVE_ACCESS_REFUSAL_CODES` gains `general_access_not_stored` (409) and
+  `general_role_top_folder_only` (400).
+- `FolderAccessView.generalAccess` is deprecated: with general access stored, the API derives it
+  from `general`. `useShareFolder` takes `FolderShareInput & { driveId }`.
+
+### Added (Drive-style access A6.9: accept the revision the reviewer read; flag `path_access`)
+- `getChangeRequestDiffWithRevision(workspaceId, crId, { change_request, head_ref })`, on the client
+  `kortix.workspace(id).changeRequests.diffWithRevision(crId)`, with the type
+  `ChangeRequestDiffWithRevision` (`{ diff, revision? }`): a change request's diff and the revision
+  to accept it at. It reads the change request before the diff (or takes the record the caller read
+  before), so the revision is never newer than the diff. Merge with `{ expected_revision: revision }`
+  only when `revision` is set: a git change request has none, and its merge body stays `{}`.
+- `isSuggestionReviewStale(err)`: true for a merge refused with 409 `suggestion_changed` or 400
+  `expected_revision_required`. Nothing merged: read the change request and its diff again.
+- React: `useChangeRequests(...).merge` reads the change requests again when a merge is refused that
+  way, so `useConfigSuggestions` serves the revision the suggestion is at now.
+
 ### Changed (types widened: an agent's own rule set inline, and its accounts; flag `path_access`)
 - `AgentConfigBlock.policy_sets` values are a set name or the agent's own set written inline,
   `AgentConfigInlinePolicySet` (`{ description?, policies }`; the server grants it as `@<agent>`).

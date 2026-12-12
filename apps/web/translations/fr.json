@@ -2473,7 +2473,8 @@
       "revertTitle": "Annuler la demande de modification #{number} ?",
       "revertDescription": "Un nouveau commit sur {branch} retire ce que cette demande de modification a fusionné. Les commits suivants restent.",
       "revertedToast": "Demande de modification #{number} annulée",
-      "revertFailed": "Impossible d’annuler la demande de modification."
+      "revertFailed": "Impossible d’annuler la demande de modification.",
+      "suggestionChanged": "Cette suggestion a changé : relisez-la avant de l’accepter."
     }
   },
   "agents": {

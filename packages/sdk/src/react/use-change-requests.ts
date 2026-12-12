@@ -5,6 +5,7 @@ import { invalidateWorkspace } from './invalidate-project';
 import { qk } from './query-keys';
 import {
   closeChangeRequest,
+  isSuggestionReviewStale,
   listChangeRequests,
   listConfigSuggestions,
   mergeChangeRequest,
@@ -60,6 +61,11 @@ export function useChangeRequests(
       if (projectId) await invalidateWorkspace(queryClient, projectId);
       await queryClient.invalidateQueries({ queryKey: qk.drives.scope() });
     },
+    // 409 `suggestion_changed` / 400 `expected_revision_required`: nothing merged, and the cached
+    // revision is not the one the suggestion is at. Read it again, so the person reviews what it is now.
+    onError: async (error: unknown) => {
+      if (isSuggestionReviewStale(error)) await invalidate();
+    },
   });
 
   const close = useMutation({
@@ -80,7 +86,8 @@ export function useChangeRequests(
  * One page of the workspace's suggestions (held config changes), open ones by
  * default: `listConfigSuggestions`. Keyed under `changeRequestsKey`, so every
  * `useChangeRequests` mutation refreshes it: an accept (`merge` with
- * `expected_revision`), a reject (`close`). A Files write that was held
+ * `expected_revision`), a reject (`close`), and an accept refused because the
+ * suggestion changed since that revision (`isSuggestionReviewStale`). A Files write that was held
  * (`driveWriteHeld`) adds one: invalidate `changeRequestsKey` after it.
  */
 export function useConfigSuggestions(workspaceId: string | null | undefined, options?: ListConfigSuggestionsOptions) {

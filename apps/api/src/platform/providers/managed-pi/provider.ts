@@ -137,8 +137,15 @@ export class ManagedPiProvider implements SandboxProvider {
     // No App supervisor: a Managed PI session hosts no Kortix App.
   }
 
-  async start(): Promise<void> {
-    // Platinum wakes the session's sandbox on its next message.
+  async start(externalId: string): Promise<void> {
+    // The wake (resume-stopped-sandbox.ts) waits for getStatus() to say running.
+    // Platinum would wake a stopped session only on its next message, so start
+    // it now: a restart builds its sandbox again on the same volumes (history
+    // kept). A session that is not stopped is left alone.
+    const id = encodeURIComponent(externalId);
+    const s = await managedPiJson<ManagedPiSession>(`/v1/sessions/${id}`);
+    if (s.worker_status !== 'stopped') return;
+    await managedPiJson(`/v1/sessions/${id}/restart`, { method: 'POST', body: '{}' });
   }
 
   async renewLifecycle(): Promise<void> {

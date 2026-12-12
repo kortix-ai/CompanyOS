@@ -79,7 +79,8 @@ export function registerManagedPiRoutes(): void {
       harness: {
         id: 'pi',
         version: 'managed-pi',
-        state: ready ? 'ok' : failed ? 'error' : 'starting',
+        // `down` + boot_error is how a daemon names a failed start (finishedBootError).
+        state: ready ? 'ok' : failed ? 'down' : 'starting',
         ready,
         error: failed ? s.error ?? 'the managed session failed' : null,
         session: { id, required: true, root_thread_id: ready ? id : null },

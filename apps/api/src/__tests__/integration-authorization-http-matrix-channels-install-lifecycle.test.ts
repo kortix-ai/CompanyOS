@@ -12,7 +12,7 @@ import { createLocalGitUpstream } from './helpers/local-git-upstream';
 const upstream = createLocalGitUpstream('matrix-channel-install-lifecycle');
 afterAll(() => upstream.remove());
 
-async function checkOperation(cell: AuthorizationMatrixCell, operation: string, allowed: boolean, checkOutput: (body: unknown) => void, checkStored?: (ran: boolean) => Promise<void>) {
+async function checkOperation(cell: AuthorizationMatrixCell, operation: string, allowed: boolean, checkOutput: (body: unknown) => void, checkStored?: (ran: boolean) => Promise<void>, checkReplay = checkOutput) {
   const response = await cell.request(operation);
   let ran = false;
   if (cell.sessionCaller && cell.policy === 'deny') {
@@ -28,7 +28,13 @@ async function checkOperation(cell: AuthorizationMatrixCell, operation: string, 
       if (cell.decision === 'deny') expect(await cell.held(id)).toMatchObject({ state: 'cancelled' });
       else if (!allowed) expect(await cell.held(id)).toMatchObject({ state: 'error', outcome: { message: expect.stringContaining('answered HTTP 403') } });
       else {
-        expect(await cell.held(id)).toMatchObject({ state: 'ok', outcome: { output_preview: expect.stringContaining('"status":200') } });
+        const result = await cell.held(id);
+        expect(result).toMatchObject({ state: 'ok' });
+        const outcome = result?.outcome;
+        if (!outcome || typeof outcome !== 'object' || !('output_preview' in outcome) || typeof outcome.output_preview !== 'string') throw new Error('Missing replay output');
+        const replay = JSON.parse(outcome.output_preview);
+        expect(replay.status).toBe(200);
+        checkReplay(replay.data);
         ran = true;
       }
     }
@@ -73,6 +79,9 @@ registerAuthorizationMatrix('channels-install-lifecycle', {
         id: appId, manifestVersion: '1.16', webApplicationInfo: { id: appId },
         bots: [expect.objectContaining({ botId: appId, scopes: ['personal', 'team', 'groupchat'] })],
       });
+    }, undefined, body => {
+      // Held previews collapse nested bot scopes; the public app ID remains observable.
+      expect(body).toMatchObject({ id: appId });
     });
   },
   'channels.teams.disconnect': cell => verifyDisconnect(cell, 'teams'),

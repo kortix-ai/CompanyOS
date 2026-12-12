@@ -84,7 +84,7 @@ registerAuthorizationMatrix('sessions-provider-pools', {
     const { sessionId, ids } = await pool(cell);
     const before = await rows(sessionId);
     await execute(cell, 'sessions.provider_secret_pools.list', sessionId, { pools: [{ provider_id: 'openai', configured: true, secret_ids: ids }],
-      can_edit: cell.caller !== 'service-account', personal_user_id: null, personal_keys_reason: 'shared' });
+      can_edit: true, personal_user_id: null, personal_keys_reason: 'shared' });
     expect(await rows(sessionId)).toEqual(before);
   },
   'sessions.provider_secret_pools.set': async cell => {

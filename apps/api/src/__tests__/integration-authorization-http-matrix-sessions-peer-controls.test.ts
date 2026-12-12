@@ -1,8 +1,13 @@
-import { expect } from 'bun:test';
-import { projectSessions, serviceAccounts, sessionPeerMessages } from '@kortix/db';
+import { expect, mock } from 'bun:test';
+import { projectSessions, serviceAccounts, sessionLifecycleCommands, sessionPeerMessages } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { db } from '../shared/db';
-import { registerAuthorizationMatrix, type AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
+import type { AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
+
+// Approval queues a local continuation, never a cloud runtime delivery.
+// eslint-disable-next-line kortix-api/projects-surface -- Disable external delivery only.
+mock.module('../projects/session-lifecycle/drain', () => ({ drainSessionLifecycleQueue: async () => ({ claimed: 0, succeeded: 0, failed: 0, queued: 0, released: 0 }) }));
+const { registerAuthorizationMatrix } = await import('./helpers/authorization-http-matrix');
 
 async function target(cell: AuthorizationMatrixCell) {
   const sessionId = cell.sessionId ?? crypto.randomUUID();
@@ -32,6 +37,31 @@ async function control(cell: AuthorizationMatrixCell, operation: string, session
 }
 
 registerAuthorizationMatrix('sessions-peer-controls', {
+  'sessions.peer_messages.approve': async cell => {
+    const sessionId = await target(cell);
+    const [receiver] = await db.select({ owner: projectSessions.createdBy }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId));
+    if (!receiver?.owner) throw new Error('Missing local receiver owner');
+    const senderId = crypto.randomUUID();
+    await db.insert(projectSessions).values({ sessionId: senderId, accountId: cell.accountId, projectId: cell.projectId,
+      branchName: senderId, createdBy: receiver.owner, status: 'stopped', visibility: 'project', agentName: 'local-sender' });
+    const id = `m_${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`;
+    await db.insert(sessionPeerMessages).values({ id, projectId: cell.projectId, fromSessionId: senderId, fromHandle: 'local-sender',
+      toSessionId: sessionId, toHandle: 'local-receiver', type: 'message', message: 'Synthetic approved message', status: 'held',
+      actorUserId: receiver.owner, expiresAt: new Date(Date.now() + 86_400_000) });
+    const before = await db.select().from(sessionPeerMessages).where(eq(sessionPeerMessages.id, id));
+    const allowed = await control(cell, 'sessions.peer_messages.approve', sessionId, { params: { messageId: id } }, {
+      id, status: 'delivered', message: 'Synthetic approved message', decided_at: expect.any(String),
+    });
+    const after = await db.select().from(sessionPeerMessages).where(eq(sessionPeerMessages.id, id));
+    const commands = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, `peer:${id}`));
+    expect(commands).toHaveLength(allowed ? 1 : 0);
+    if (allowed) {
+      expect(after[0]).toMatchObject({ id, status: 'delivered' });
+      expect(after[0]?.decidedAt).toBeInstanceOf(Date);
+      expect(commands[0]).toMatchObject({ sessionId, actorUserId: receiver.owner, commandType: 'continue_session', status: 'queued' });
+      expect(commands[0]?.payload.text).toContain('Synthetic approved message');
+    } else expect(after).toEqual(before);
+  },
   'sessions.inbound.set': async cell => {
     const sessionId = await target(cell);
     const [before] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId));

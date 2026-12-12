@@ -1679,7 +1679,7 @@ describe('pi harness', () => {
     })
   })
 
-  test('an older content filter stop stays on its own turn while the next turn runs, and after a restart', async () => {
+  test('an older content filter stop stays on its own turn while the next turn runs, after a restart and in a fresh box restored from the log', async () => {
     const r = await boot({
       script: [{ text: '', finish: 'content_filter' }, { tool: 'bash', args: { command: 'sleep 0.6' } }, { text: 'Second answer.' }],
     })
@@ -1716,6 +1716,19 @@ describe('pi harness', () => {
     const restored = (await restarted.bearer(`/kortix/runtime/messages/${root}`).then((res) => res.json())) as WirePage
     expect(errorsByParent(restored)).toEqual([[first, 'content_filter'], [second, null], [second, null]])
     expect(restored.messages.find((m) => m.info.error)!.info.error.data.message).toContain('content filter')
+
+    // A fresh box restored from the exported log keeps the classification in its export and its messages.
+    const { log } = piSessionLog(restarted.service.runtime()!.sessionLogSnapshot()!)
+    const exported = log.threads[0]!.messages.find((m) => m.error)!
+    expect(exported.error!.code).toBe('content_filter')
+    const workspace = mkdtempSync(join(tmpdir(), 'pi-harness-'))
+    await restorePiSessionLog(log, { stateDir: join(workspace, '.state'), sessionId: log.session_id, cwd: workspace })
+    const fresh = await boot({ script: [], workspace })
+    const again = piSessionLog(fresh.service.runtime()!.sessionLogSnapshot()!).log
+    expect(again.threads[0]!.messages.find((m) => m.message_id === exported.message_id)!.error).toEqual(exported.error)
+    const page = (await fresh.bearer(`/kortix/runtime/messages/${root}`).then((res) => res.json())) as WirePage
+    expect(errorsByParent(page)).toEqual([[first, 'content_filter'], [second, null], [second, null]])
+    expect(page.messages.find((m) => m.info.error)!.info.error.name).toBe('ContentFilterError')
   })
 
   test('a model reply cut off by the length limit ends the turn as failed', async () => {

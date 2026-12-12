@@ -44,7 +44,7 @@ const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-
 
 const fake = fakePlatinum();
 const fx = heldChangeFixtures(fake, { prefix: 'kortix-view-names-' });
-const { workspace, push } = viewModeFixtures(fake, fx);
+const { workspace, push, get } = viewModeFixtures(fake, fx);
 const saved = { localDev: process.env.KORTIX_LOCAL_DEV, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
 const work = mkdtempSync(join(tmpdir(), 'kortix-view-names-'));
 // The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
@@ -93,11 +93,16 @@ describe('view mode: the hold sentence of a shared prompt file names the other a
   };
 
   test.each([
-    [[], false],
-    [['/Agents'], true],
-  ] as const)('worker (read grants %p) writes the shared prompt: held, the sentence names agent "secret": %p', async (reads, named) => {
+    [[], false, false],
+    [['/Agents'], false, true],
+    [['/Agents'], true, true],
+  ] as const)('worker (read grants %p; IAM closes agent secret to people: %p) writes the shared prompt: held; the sentence names agent "secret" exactly when the session reads its file: %p', async (reads, closed, named) => {
     const w = await workspace(true, { files, reads: [...reads] });
-    const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
+    // An agent's reads are its levels: IAM's agent grants close an agent to people, never to an agent principal.
+    if (closed) await closeAgent(w, 'secret');
+    const launcher = (await fx.personWithout(w, [])).userId;
+    const s = await fx.agentSession(w, launcher, LIST, 'worker', VIEW_SESSION);
+    expect((await get(w, s.bearer.token, 'files/content?path=agents/secret.yaml')).status).toBe(named ? 200 : 404);
     const held = heldReason(await push(w, s.bearer.token, 'agents/b.md', 'You are b. An edited synthetic prompt.\n'));
     expect(held.code).toBe('config_level_insufficient');
     expect(held.text).toContain('Agent "worker" does not hold every grant of');

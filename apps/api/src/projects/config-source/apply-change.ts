@@ -220,6 +220,7 @@ import {
   loadConfigPrincipal,
   loadConfigWriteFacts,
   pathAccessReconcilePending,
+  pathAccessGeneralOf,
   pathAccessSeedOf,
   pathLevel,
   pathLevelAtLeast,
@@ -508,14 +509,18 @@ async function pathAccessState(project: ConfigStoreProject): Promise<PathAccessS
   if (metadata === undefined) return null;
   const on = resolveFeatureFlag(metadata, 'path_access');
   const seeded = pathAccessSeedOf(metadata) !== null;
-  return on || seeded ? { on, seeded, reconcile: pathAccessReconcilePending(metadata) } : null;
+  return on || seeded ? { on, seeded, reconcile: pathAccessReconcilePending(metadata), general: on && pathAccessGeneralOf(metadata) } : null;
 }
 
-/** `path_access` of a workspace a save writes ({@link pathAccessState}); `reconcile`: an earlier save's grant upkeep failed. */
+/**
+ * `path_access` of a workspace a save writes ({@link pathAccessState}); `reconcile`: an earlier save's grant upkeep
+ * failed; `general`: stored general access decides a person's rule (A2.12, iam/path-access.ts `generalAccessOn`).
+ */
 interface PathAccessState {
   on: boolean;
   seeded: boolean;
   reconcile: boolean;
+  general: boolean;
 }
 
 /** The principal and its config grants with `path_access` on, read at most once per request; null: the flag is off. */
@@ -837,7 +842,9 @@ async function applyToVolume(
   // config grants that reach it are read once per request, by the first check with a path to decide.
   let loading: ReturnType<NonNullable<ConfigPrincipalLoader>> | undefined;
   const access = await pathAccessState(project);
-  const loadPrincipal = access ? () => (loading ??= loadConfigPrincipal(actor, project.projectId).then((p) => ({ ...p, seeded: access.seeded }))) : null;
+  const loadPrincipal = access
+    ? () => (loading ??= loadConfigPrincipal(actor, project.projectId, access.general ? { general: true } : {}).then((p) => ({ ...p, seeded: access.seeded })))
+    : null;
   const principal: ConfigPrincipalLoader = access?.on ? loadPrincipal : null;
   let on: VersionView = base;
   let mergeWaitLeft = MERGE_WAIT_MS;
@@ -1397,6 +1404,8 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
     // A seeded workspace (A2.3): an agent's grants decide its paths, not its list. A key's scope caps every grant.
     seeded: principal.seeded === true,
     keyScopes: principal.keyScopes ?? null,
+    // Stored general access (A2.12): a person's general rows are their rule.
+    ...(principal.general ? { general: principal.general } : {}),
   };
   if (principal.kind === 'agent' && agentGrant) facts.holds = await agentsHeld(input, facts, agentGrant, grantsBefore, needs, asked);
   else if (principal.kind === 'agent' && needs.some(({ path }) => fileAgents(path, levelTreePath(path, root), facts).length > 0)) {
@@ -1431,10 +1440,19 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
 async function skillReadRefusal(input: AccessInput, root: string, verdictOf: (action: string) => Promise<boolean>): Promise<ConfigChangeRefused | null> {
   const added = skillsAdded(input.before.manifest?.content ?? null, input.after.manifest?.content ?? null);
   if (added.length === 0) return null;
-  const { kind, grants, seeded, keyScopes } = input.principal;
+  const { kind, grants, seeded, keyScopes, general } = input.principal;
   const unread = await unreadSkill(
     added.map((a) => a.tree),
-    { kind, root, grants, ...(seeded ? { seeded } : {}), keyScopes: keyScopes ?? null, may: verdictOf, closed: skillClosedFor(input.actor, input.project.projectId) },
+    {
+      kind,
+      root,
+      grants,
+      ...(seeded ? { seeded } : {}),
+      ...(general ? { general } : {}),
+      keyScopes: keyScopes ?? null,
+      may: verdictOf,
+      closed: skillClosedFor(input.actor, input.project.projectId),
+    },
   );
   if (!unread) return null;
   const skill = added.find((a) => a.tree === unread.tree)!;

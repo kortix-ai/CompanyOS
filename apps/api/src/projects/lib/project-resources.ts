@@ -18,6 +18,9 @@ import {
   CONFIG_TREE,
   type ConfigAccessFacts,
   configPrincipalKind,
+  generalAccessOf,
+  generalAccessOn,
+  generalReadsEveryTop,
   grantLevel,
   levelTreePath,
   loadConfigPrincipal,
@@ -349,6 +352,10 @@ async function scopeRules(ctx: ResourceAccessContext): Promise<ScopeRules | null
  *   reads take those grants only, as the Files tree does
  *   (projects/config-tree.ts), whatever its `kortix_permissions` add since
  *   the seed (T10).
+ * - With stored general access (A2.12, `generalAccessOn`: the row, no
+ *   query), a person or a borrowed session whose general access leaves a
+ *   top folder below read (`generalReadsEveryTop`: a manager whose role row
+ *   a person who manages the path lowered): its reads take its levels.
  * An owner, an admin or a manager reads every top folder by the rule, so no
  * scope applies to them today. A write keeps today's scope: the write
  * decision of `applyConfigChange` asks the levels. Null with no query while
@@ -357,6 +364,10 @@ async function scopeRules(ctx: ResourceAccessContext): Promise<ScopeRules | null
 async function levelScope(ctx: ResourceAccessContext, agent: ObjectRule, skill: ObjectRule): Promise<ScopeRules | null> {
   const need = ctx.need ?? 'read';
   if (need === 'write' || !resolveFeatureFlag(ctx.row.metadata, 'path_access')) return null;
+  if (generalAccessOn(ctx.row.metadata) && configPrincipalKind(ctx.actor.credential, null) !== 'agent') {
+    const access = ctx.access ?? (await readAccessOf(ctx));
+    if (access && generalAccessOf(access)) return generalReadsEveryTop(access) ? null : { agent, skill, access, need };
+  }
   if (!roleRuleReadsEveryTop(ctx.fileRead ?? ctx.access?.fileRead ?? true, ctx.row.manifestPath ?? MANIFEST_FILENAME)) {
     const access = ctx.access ?? (await readAccessOf(ctx));
     return access ? { agent, skill, access, need } : null;
@@ -379,6 +390,16 @@ function seededGrantsDecide(access: ConfigAccessFacts | null | undefined): acces
 }
 
 /**
+ * Whether `access` is a person's or a borrowed session's with stored general
+ * access (A2.12) that leaves a top folder of the config tree below read
+ * (`generalReadsEveryTop`): its reads take its levels, as a seeded agent's
+ * do, whatever IAM's `project.file.read` let it open.
+ */
+function generalDecides(access: ConfigAccessFacts | null | undefined): access is ConfigAccessFacts {
+  return !!access && generalAccessOf(access) !== undefined && !generalReadsEveryTop(access);
+}
+
+/**
  * The caller's Drive-style config facts for a read (Drive-style Access Plan
  * A4.1), asked only when the scope applies and `path_access` is on (the
  * request's row, no query; {@link scopeRules} asks it): with the config
@@ -396,7 +417,8 @@ async function readAccessOf(ctx: ResourceAccessContext): Promise<ConfigAccessFac
   const levelOpened = ctx.fileRead === false;
   if (!levelOpened && !(await servedConfigVolumeHead(ctx.row))) return null;
   return {
-    ...(await loadConfigPrincipal(ctx.actor, ctx.projectId)),
+    // Stored general access (A2.12): a person's general rows stand for the rule (the row, no query).
+    ...(await loadConfigPrincipal(ctx.actor, ctx.projectId, { general: generalAccessOn(ctx.row.metadata) })),
     root: ctx.row.manifestPath ?? MANIFEST_FILENAME,
     seeded: pathAccessSeedOf(ctx.row.metadata) !== null,
     ...(levelOpened ? { fileRead: false } : {}),
@@ -503,12 +525,18 @@ export function buildResourceDenier(
   // The levels deny what they leave at none, whatever IAM closes: a seeded agent's read (Q5, {@link levelScope}), and a
   // read the level opened (A2.11, `fileRead: false`: `/Skills` and `/Config` only through a grant).
   const levelOpened = need !== 'write' && access?.fileRead === false;
-  const levelsDecide = levelOpened || (need !== 'write' && seededGrantsDecide(access));
+  const levelsDecide = levelOpened || (need !== 'write' && (seededGrantsDecide(access) || generalDecides(access)));
   if (!levelsDecide && deniedExact.size === 0 && deniedPrefixes.length === 0 && !agentFileClosed) return null;
   const scoped = scopeTest(hides, { access, need, levelPath });
   // Workspace content (`memory/`, `apps/<name>/`) is `/Project`'s: a config grant never opens it, or a folder that
-  // holds only content, to a read the level opened.
-  const isDenied = levelOpened ? (path: string) => holdsOnlyContent(trimPath(path)) || scoped(path) : scoped;
+  // holds only content, to a read the level opened. Stored general access never closes it either: a read IAM opened
+  // reads it, as `/Project` follows repository access (A2.12).
+  const general = !!access && generalAccessOf(access) !== undefined;
+  const isDenied = levelOpened
+    ? (path: string) => holdsOnlyContent(trimPath(path)) || scoped(path)
+    : general
+      ? (path: string) => !holdsOnlyContent(trimPath(path)) && scoped(path)
+      : scoped;
   // A denied file, or skill folder, that a config grant opens is denied no more.
   const exact = access ? [...deniedExact].filter((file) => isDenied(file)) : [...deniedExact];
   const prefixes = access ? deniedPrefixes.filter((pre) => isDenied(pre.slice(0, -1))) : deniedPrefixes;

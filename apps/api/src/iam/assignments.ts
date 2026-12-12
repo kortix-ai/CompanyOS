@@ -139,6 +139,24 @@ export const SYSTEM_ACTOR = Symbol('kortix.iam.system-actor');
 /** The system roles a `folder` object grant carries (the project's Files). Like
  *  `agent-user`, they hold no permissions; the level is the role. */
 export const FOLDER_ROLE_KEYS: ReadonlySet<string> = new Set(['folder-reader', 'folder-writer', 'folder-manager']);
+
+/**
+ * Decision AD40 (Drive-style general access, PR6f): the system roles a `role`
+ * config grant may name as its audience, besides every custom role of the
+ * account. Only the project `manager` role: the project `member` role is the
+ * workspace's general access itself (the `project` row), and an account role
+ * (owner, admin) manages every config path anyway (AD43). Fail closed: any
+ * other system role answers 404 as an unknown principal.
+ */
+export const CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS: ReadonlySet<string> = new Set(['manager']);
+
+/**
+ * Whether `row` is a stored general access row (AD40): a config grant to the
+ * whole workspace (`project`) or to the holders of a role (`role`).
+ */
+export function isConfigGeneralRow(row: { principalType?: string; objectType: string | null }): boolean {
+  return row.objectType === 'config' && (row.principalType === 'project' || row.principalType === 'role');
+}
 export type Writer = Actor | typeof SYSTEM_ACTOR;
 
 // ─── Reads ──────────────────────────────────────────────────────────────────
@@ -350,7 +368,7 @@ export async function assignRole(writer: Writer, accountId: string, input: Assig
   // A grant that replaced a role, or a role bound to a service account (the
   // first one makes bound roles its agent's ceiling, iam/actor.ts), can take
   // a right away. Any other grant only adds.
-  if (replaced > 0 || row.principalType === 'service_account') await followAssignment(row);
+  if (replaced > 0 || row.principalType === 'service_account' || isConfigGeneralRow(row)) await followAssignment(row);
 
   return row;
 }
@@ -616,7 +634,10 @@ export async function followAssignment(row: {
  * moves no view (AD12).
  */
 export function configViewProjectOf(row: { scopeType: string; scopeId: string | null; objectType: string | null; principalType?: string }): string | null {
-  if (row.principalType !== 'service_account' || row.scopeType !== 'project' || !row.scopeId) return null;
+  if (row.scopeType !== 'project' || !row.scopeId) return null;
+  // A general access row (AD40) moves the view of a session that acts as its person (`view:*`): it stands in their rule.
+  if (isConfigGeneralRow(row)) return row.scopeId;
+  if (row.principalType !== 'service_account') return null;
   return row.objectType === null || row.objectType === 'config' ? row.scopeId : null;
 }
 
@@ -761,6 +782,19 @@ async function assertPrincipalExists(accountId: string, principal: PrincipalRef)
   // already proved; `assertProjectPrincipalShape` proved the ids are equal.
   if (principal.type === 'project') return;
 
+  // `role`: a custom role of this account, or a system role a general access
+  // row may name (`CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS`, AD40).
+  if (principal.type === 'role') {
+    const [row] = await db
+      .select({ accountId: iamRoles.accountId, key: iamRoles.key, scopeType: iamRoles.scopeType })
+      .from(iamRoles)
+      .where(and(eq(iamRoles.roleId, principal.id), or(isNull(iamRoles.accountId), eq(iamRoles.accountId, accountId))))
+      .limit(1);
+    const audience = !!row && (row.accountId === accountId || (row.scopeType === 'project' && CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS.has(row.key)));
+    if (!audience) throw new HTTPException(404, { message: 'principal_id is not a role this account may share with' });
+    return;
+  }
+
   if (principal.type === 'group') {
     const [row] = await db
       .select({ id: accountGroups.groupId })
@@ -821,12 +855,20 @@ function assertProjectPrincipalShape(
   role: ResolvedRole,
   scopeId: string | null,
 ): void {
+  // A config grant at a folder role (Drive-style general access, AD40).
+  const configRole = input.object?.type === 'config' && FOLDER_ROLE_KEYS.has(role.key);
+  if (input.principal.type === 'role') {
+    if (!input.object || !scopeId || !configRole) {
+      throw new HTTPException(400, { message: "a 'role' principal is valid only as a config grant on a project: object type config, a folder role" });
+    }
+    return;
+  }
   if (input.principal.type !== 'project') return;
-  const objectRole = role.key === 'agent-user' || (input.object?.type === 'folder' && FOLDER_ROLE_KEYS.has(role.key));
+  const objectRole = role.key === 'agent-user' || (input.object?.type === 'folder' && FOLDER_ROLE_KEYS.has(role.key)) || configRole;
   if (!input.object || !scopeId || input.principal.id !== scopeId || !objectRole) {
     throw new HTTPException(400, {
       message:
-        "a 'project' principal is valid only as an object grant on its own project: object required, principal_id = scope_id, role agent-user (or a folder role on a folder)",
+        "a 'project' principal is valid only as an object grant on its own project: object required, principal_id = scope_id, role agent-user (or a folder role on a folder or a config path)",
     });
   }
 }
@@ -1218,8 +1260,8 @@ export async function listAssignmentsByIds(assignmentIds: string[]): Promise<Ass
  */
 async function bustCachesFor(principal: PrincipalRef, scopeId: string | null): Promise<void> {
   if (principal.type === 'group') await invalidateIamCacheForGroup(principal.id);
-  // A `project` grant names no user; the project-resource bust below is its whole effect.
-  else if (principal.type !== 'project') invalidateIamCacheForUser(principal.id);
+  // A `project` or a `role` grant names no user; the project-resource bust below is its whole effect.
+  else if (principal.type !== 'project' && principal.type !== 'role') invalidateIamCacheForUser(principal.id);
   if (scopeId) invalidateIamCacheForProjectResources(scopeId);
 }
 

@@ -36,13 +36,14 @@ const { setConfigGrant, withConfigGrantLock } = await import('../iam/path-access
 const { upsertResourceGrant } = await import('../iam');
 
 const world = pathAccessSeedWorld('kortix-config-share-');
-const { fx, operatorPut, workspaceAt, configRows } = world;
+const { fx, operatorPut, workspaceAt, configRows, generalRows } = world;
 
 beforeAll(() => world.setup('integration-config-share-routes'));
 afterAll(() => world.teardown());
 
 type Grant = { grantId: string; path: string; inherited: boolean; system: boolean; principalType: string; principalId: string; label: string; level: string };
-type Access = { path: string; access: string; grantable: boolean; grants: Grant[]; generalAccess?: { action: string; level: string; others: string } };
+type General = { grantId: string; path: string; inherited: boolean; principalType: 'workspace' | 'role'; principalId: string | null; label: string; level: string; source: string };
+type Access = { path: string; access: string; grantable: boolean; grants: Grant[]; generalAccess?: { action: string; level: string; others: string }; general?: General[] };
 
 /** A person of `w`'s account with a system project role, a custom one of `actions`, or none; their id and bearer. */
 async function person(w: Workspace, role: { projectRole: 'manager' | 'member' } | { actions: string[] } | 'none', accountRole: 'member' | 'admin' = 'member') {
@@ -65,8 +66,8 @@ async function person(w: Workspace, role: { projectRole: 'manager' | 'member' } 
   return { userId, w: { ...w, token } as Workspace };
 }
 
-/** A seeded workspace and its Drive. */
-async function sharing(state: 'seeded' | 'unseeded' | 'off' = 'seeded', files: Record<string, string> = CONFIG) {
+/** A seeded workspace (general access stored, A2.12; `seeded-live`: seeded before it) and its Drive. */
+async function sharing(state: 'seeded' | 'seeded-live' | 'unseeded' | 'off' = 'seeded', files: Record<string, string> = CONFIG) {
   const w = await workspaceAt(state, files);
   const drive = await ensureProjectDrive(w.accountId, w.projectId);
   const access = `/v1/drives/${drive.driveId}/access`;
@@ -117,10 +118,11 @@ describe('sharing a config path', () => {
 
     // A team of the account; /Config's general access is project.file.write at write. A plain member (no
     // project.file.read) reads nothing in /Config and /Skills by the role rule: `others` says none there (A2.11).
+    // The owner manages /Config: stored general access gives owners and admins manage on every config path (AD43).
     const [team] = await db.insert(accountGroups).values({ accountId: w.accountId, name: 'Synthetic team' }).returning({ groupId: accountGroups.groupId });
     await db.insert(accountGroupMembers).values({ groupId: team!.groupId, userId: member.userId });
     expect((await put(w, { path: '/Config', principalType: 'group', principalId: team!.groupId, level: 'write' })).status).toBe(200);
-    expect((await get(w, '/Config')).body).toMatchObject({ access: 'write', generalAccess: { action: 'project.file.write', level: 'write', others: 'none' } });
+    expect((await get(w, '/Config')).body).toMatchObject({ access: 'manage', generalAccess: { action: 'project.file.write', level: 'write', others: 'none' } });
     expect((await get(w, '/Skills')).body).toMatchObject({ generalAccess: { action: 'project.skill.write', level: 'write', others: 'none' } });
     expect((await get(w, '/Agents')).body).toMatchObject({ generalAccess: { action: 'project.agent.write', level: 'manage', others: 'read' } });
   });
@@ -310,7 +312,8 @@ describe('/Project and the flag (A2.7)', () => {
 
 describe('the read scope decides the share routes too (Q4): a path the caller cannot see is 404, and /Agents is never theirs to share', () => {
   test('a member with project.agent.write, to whom IAM closes `reader`: 404 on its file for list, share and remove; /Agents writes, never manages', async () => {
-    const { w, put, get, del } = await sharing();
+    // The live role rule (seeded before general access): the member's role, made after the switch, writes agents.
+    const { w, put, get, del } = await sharing('seeded-live');
     // `reader` is granted to the owner only: IAM closes it to every other member.
     await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'reader', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
     clearAuthorizeCaches();
@@ -427,14 +430,15 @@ describe("a prompt in the agents folder takes its agent file's access (item 2)",
   });
 });
 
+// The route's answer before config shares: the zod 400 of a schema whose principal is an agent only.
+const BEFORE = {
+  error: true,
+  message: 'Validation failed',
+  status: 400,
+  issues: [{ code: 'invalid_value', values: ['agent'], path: ['principalType'], message: 'Invalid input: expected "agent"' }],
+};
+
 describe('path_access off: a share with a person answers as before config shares (item 7)', () => {
-  // The route's answer before config shares: the zod 400 of a schema whose principal is an agent only.
-  const BEFORE = {
-    error: true,
-    message: 'Validation failed',
-    status: 400,
-    issues: [{ code: 'invalid_value', values: ['agent'], path: ['principalType'], message: 'Invalid input: expected "agent"' }],
-  };
 
   test('a Files folder: the same 400 body, with no caller loaded (a Drive that does not exist answers it too)', async () => {
     const { w, put } = await sharing('off');
@@ -487,5 +491,126 @@ describe('removing a person while the flag is off takes their config grants too 
     expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
     clearAuthorizeCaches();
     expect((await get(member.w, '/Agents')).body).toMatchObject({ access: 'read' });
+  });
+});
+
+describe('stored general access on the share routes (A2.12, AD40)', () => {
+  /** The general rows of an access view as `audience path level source inherited`, sorted. */
+  const rowsOf = (access: Access) =>
+    (access.general ?? []).map((r) => `${r.principalType === 'role' ? `role:${r.label}` : 'workspace'} ${r.path} ${r.level} ${r.source}${r.inherited ? ' inherited' : ''}`).sort();
+
+  test('GET lists the general rows on the path and above it, each with its id, label and source; the deprecated generalAccess is derived from them', async () => {
+    const { w, get } = await sharing();
+    const agents = (await get(w, '/Agents')).body as unknown as Access;
+    expect(rowsOf(agents)).toEqual(['role:Manager /Agents manage seed', 'workspace /Agents read seed']);
+    expect(agents.general!.find((r) => r.principalType === 'workspace')).toMatchObject({ principalId: null, label: 'Everyone in the workspace' });
+    expect(agents.generalAccess).toEqual({ action: 'project.agent.write', level: 'manage', others: 'read' });
+    // Below a top folder: the same rows, inherited.
+    expect(rowsOf((await get(w, '/Agents/writer.yaml')).body as unknown as Access)).toEqual(['role:Manager /Agents manage seed inherited', 'workspace /Agents read seed inherited']);
+    // /Config: no workspace row (a plain member opens nothing there), `others` none.
+    const cfg = (await get(w, '/Config')).body as unknown as Access;
+    expect(rowsOf(cfg)).toEqual(['role:Manager /Config write seed']);
+    expect(cfg.generalAccess).toMatchObject({ others: 'none' });
+    // Seeded before general access: no `general`, the role rule as before.
+    const live = await sharing('seeded-live');
+    expect('general' in ((await live.get(live.w, '/Agents')).body as Record<string, unknown>)).toBe(false);
+  });
+
+  test('the owner sets everyone to write on /Agents (no principal id): 200, a manual row in place of the seed one; a plain member then writes there; DELETE takes it, and the member no longer opens /Agents', async () => {
+    const { w, put, get, del } = await sharing();
+    // IAM's agent scope closes each agent file to a plain member (no agent grant): the member reads the folder.
+    const member = await person(w, { projectRole: 'member' });
+    expect((await get(member.w, '/Agents')).body).toMatchObject({ access: 'read' });
+    const set = await put(w, { path: '/Agents', principalType: 'workspace', level: 'write' });
+    expect(set.status).toBe(200);
+    const { grantId } = set.body as { grantId: string };
+    expect(rowsOf((await get(w, '/Agents')).body as unknown as Access)).toEqual(['role:Manager /Agents manage seed', 'workspace /Agents write manual']);
+    expect((await get(member.w, '/Agents')).body).toMatchObject({ access: 'write' });
+    // A workspace row below a top folder: any config path takes one (make one agent workspace-wide).
+    expect((await put(w, { path: '/Skills/triage', principalType: 'workspace', level: 'read' })).status).toBe(200);
+    expect((await get(member.w, '/Skills/triage')).body).toMatchObject({ access: 'read' });
+    expect((await get(member.w, '/Skills')).status).toBe(404);
+    expect((await del(w, grantId)).status).toBe(204);
+    expect((await get(member.w, '/Agents')).status).toBe(404);
+    expect(rowsOf((await get(w, '/Agents')).body as unknown as Access)).toEqual(['role:Manager /Agents manage seed']);
+  });
+
+  test("a role row by key or id on a top folder: 200, the role's holders get it at once; below a top folder → 400 general_role_top_folder_only; an unknown role → 404; a system role other than manager → 404", async () => {
+    const { w, put, get } = await sharing();
+    const reader = await person(w, { actions: READS_FILES });
+    const [custom] = await db.execute<{ role_id: string; key: string }>(sql`
+      select r.role_id, r.key from kortix.role_assignments ra join kortix.roles r on r.role_id = ra.role_id
+       where ra.principal_type = 'user' and ra.principal_id = ${reader.userId} and r.account_id is not null`);
+    // A role made after the switch gets the workspace's general access (none in /Skills) until a row of its own: by its key.
+    expect((await get(reader.w, '/Skills/triage')).status).toBe(404);
+    expect((await put(w, { path: '/Skills', principalType: 'role', principalId: custom!.key, level: 'write' })).status).toBe(200);
+    expect((await get(reader.w, '/Skills/triage')).body).toMatchObject({ access: 'write' });
+    // By id: the system Manager role to read on /Config.
+    const [manager] = await db.execute<{ role_id: string }>(sql`select role_id from kortix.roles where account_id is null and scope_type = 'project' and key = 'manager'`);
+    expect((await put(w, { path: '/Config', principalType: 'role', principalId: manager!.role_id, level: 'read' })).status).toBe(200);
+    expect((await generalRows(w)).filter((r) => r.path === '/Config')).toEqual([{ who: 'role:manager', path: '/Config', level: 'read', source: 'manual' }]);
+    // The refusals: below a top folder; an unknown key; a system role a row may not name; nothing written.
+    const before = await generalRows(w);
+    expect(await put(w, { path: '/Skills/triage', principalType: 'role', principalId: custom!.key, level: 'write' })).toMatchObject({ status: 400, body: { code: 'general_role_top_folder_only' } });
+    expect((await put(w, { path: '/Skills', principalType: 'role', principalId: 'no-such-role', level: 'write' })).status).toBe(404);
+    const [member] = await db.execute<{ role_id: string }>(sql`select role_id from kortix.roles where account_id is null and scope_type = 'project' and key = 'member'`);
+    expect((await put(w, { path: '/Skills', principalType: 'role', principalId: member!.role_id, level: 'write' })).status).toBe(404);
+    expect((await put(w, { path: '/Skills', principalType: 'role', principalId: 'member', level: 'write' })).status).toBe(404);
+    // A role of another account.
+    const other = await sharing();
+    const outsider = await person(other.w, { actions: READS_FILES });
+    const [foreign] = await db.execute<{ role_id: string }>(sql`
+      select ra.role_id from kortix.role_assignments ra join kortix.roles r on r.role_id = ra.role_id
+       where ra.principal_type = 'user' and ra.principal_id = ${outsider.userId} and r.account_id is not null`);
+    expect((await put(w, { path: '/Skills', principalType: 'role', principalId: foreign!.role_id, level: 'write' })).status).toBe(404);
+    expect(await generalRows(w)).toEqual(before);
+  });
+
+  test('who may set it: manage there or an owner or admin; write → 403 share_needs_manage; a session → 403; a key outside its scope → 403; seeded before general access → 409', async () => {
+    const { w, put } = await sharing();
+    const body = { path: '/Agents', principalType: 'workspace', level: 'write' };
+    const before = await generalRows(w);
+    // A plain member reads /Agents; a person with a write grant on /Skills writes it, never manages it.
+    expect(await put((await person(w, { projectRole: 'member' })).w, body)).toMatchObject({ status: 403, body: { code: 'share_needs_manage' } });
+    const writer = await person(w, { projectRole: 'member' });
+    await grant(w, '/Skills', { type: 'user', id: writer.userId }, 'write');
+    expect(await put(writer.w, { ...body, path: '/Skills' })).toMatchObject({ status: 403, body: { code: 'share_needs_manage' } });
+    // A session never sets it, the owner's own included.
+    const { bearer } = await fx.agentSession(w, w.owner, LISTS.writer!, 'writer');
+    expect(await put(bearer, body)).toMatchObject({ status: 403, body: { code: 'session_cannot_share' } });
+    expect(await put((await fx.myKortixSession(w, w.owner)).bearer, body)).toMatchObject({ status: 403, body: { code: 'session_cannot_share' } });
+    // The owner's workspace key whose scope lacks the path's write action (it writes files, not agents).
+    const scoped = { ...w, token: (await createAccountToken({ accountId: w.accountId, userId: w.owner, projectId: w.projectId, name: 'synthetic-scoped', scopes: { permissions: ['project.read', 'project.file.read', 'project.file.write'] } })).secretKey } as Workspace;
+    expect(await put(scoped, body)).toMatchObject({ status: 403, body: { code: 'key_scope_insufficient' } });
+    expect(await generalRows(w)).toEqual(before);
+    // An account admin with no project role and a project manager on /Agents (the Manager row): 200.
+    expect((await put((await person(w, 'none', 'admin')).w, body)).status).toBe(200);
+    expect((await put((await person(w, { projectRole: 'manager' })).w, { ...body, level: 'read' })).status).toBe(200);
+    // Seeded before general access: nothing stored to edit.
+    const live = await sharing('seeded-live');
+    expect(await live.put(live.w, body)).toMatchObject({ status: 409, body: { code: 'general_access_not_stored' } });
+    expect(await generalRows(live.w)).toEqual([]);
+  });
+
+  test('a workspace or role body on a Files folder, or with the flag off: the 400 of the agent-only schema (principalType; principalId when absent), nothing written', async () => {
+    const { w, put } = await sharing();
+    // No principalId: the agent-only schema also names it (as it did before config shares).
+    const issuesOf = (r: { status: number; body: Record<string, unknown> }) => [r.status, (r.body.issues as Array<{ path: string[]; values?: string[] }>).map((i) => [i.path[0], i.values ?? null])];
+    const agentOnly = [400, [['principalType', ['agent']], ['principalId', null]]];
+    expect(issuesOf(await put(w, { path: '/Sales', principalType: 'workspace', level: 'read' }))).toEqual(agentOnly);
+    const off = await sharing('off');
+    expect(issuesOf(await off.put(off.w, { path: '/Agents', principalType: 'workspace', level: 'read' }))).toEqual(agentOnly);
+    expect(await off.put(off.w, { path: '/Agents', principalType: 'role', principalId: 'manager', level: 'read' })).toMatchObject({ status: 400, body: BEFORE });
+    expect(await generalRows(off.w)).toEqual([]);
+  });
+
+  test('the account IAM listing names no role row: a general access row is no principal there', async () => {
+    const { w } = await sharing();
+    expect((await generalRows(w)).some((r) => r.who.startsWith('role:'))).toBe(true);
+    const listed = await call(w, 'GET', `/v1/accounts/${w.accountId}/iam/assignments`);
+    expect(listed.status).toBe(200);
+    const assignments = (listed.body.assignments ?? []) as Array<{ principal_type: string }>;
+    expect(assignments.length).toBeGreaterThan(0);
+    expect(assignments.some((a) => a.principal_type === 'role')).toBe(false);
   });
 });

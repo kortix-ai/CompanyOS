@@ -208,7 +208,10 @@ export function registerIamAssignmentsRoutes(): void {
         liveOnly: c.req.query('include_expired') !== 'true',
       });
       const { soleProjectId } = await workspaceFactsOf(accountId);
-      return c.json({ assignments: rows.map((row) => serialize(row, soleProjectId)) });
+      // A `role` row is a config path's general access (Drive-style Access Plan AD40): the Drive access routes list it
+      // (`GET /drives/{driveId}/access`, `general`). It is no principal this listing names.
+      const listed = rows.filter((row) => row.principalType !== 'role');
+      return c.json({ assignments: listed.map((row) => serialize(row, soleProjectId)) });
     },
   );
 

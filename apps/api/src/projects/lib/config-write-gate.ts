@@ -26,6 +26,8 @@ import { authorize } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import {
   configRouteGateActions,
+  generalAccessOf,
+  generalAccessOn,
   loadConfigPrincipal,
   pathLevelAtLeast,
   routeReadLevel,
@@ -64,10 +66,17 @@ function suggests(actor: Actor): boolean {
   return kind === 'agent_session' && !actor.credential.serviceAccountKey;
 }
 
-/** Whether `actor` reads every tree path of `targets` in `project` (`routeReadLevel`). No target: false. */
-async function readsEveryTarget(actor: Actor, projectId: string, targets: readonly string[]): Promise<boolean> {
+/**
+ * Whether `actor` reads every tree path of `targets` in `row`'s workspace (`routeReadLevel`). No target: false. With
+ * stored general access (A2.12, `generalAccessOn`: the row, no query) a person's general rows stand for the rule.
+ */
+async function readsEveryTarget(actor: Actor, row: ProjectRow, targets: readonly string[]): Promise<boolean> {
   if (targets.length === 0) return false;
-  const { grants } = await loadConfigPrincipal(actor, projectId);
+  const projectId = row.projectId;
+  const access = await loadConfigPrincipal(actor, projectId, { general: generalAccessOn(row.metadata) });
+  const { grants } = access;
+  const general = generalAccessOf(access);
+  if (general) return targets.every((tree) => pathLevelAtLeast(routeReadLevel(tree, false, grants, general), 'read'));
   const needsFiles = targets.some((tree) => !pathLevelAtLeast(routeReadLevel(tree, false, grants), 'read'));
   const readsFiles = needsFiles ? (await authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, { type: 'project', id: projectId })).allowed : false;
   return targets.every((tree) => pathLevelAtLeast(routeReadLevel(tree, readsFiles, grants), 'read'));
@@ -113,7 +122,7 @@ async function levelOpensGate(
   const trees = await targets();
   if (!trees || trees.length === 0) return false;
   if (actions.some(isRepositoryProjectAction)) await assertAgentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId);
-  if (!(await readsEveryTarget(actor, row.projectId, trees))) return false;
+  if (!(await readsEveryTarget(actor, row, trees))) return false;
   for (const action of actions) {
     const verdict = await authorize(actor, action, { type: 'project', id: row.projectId });
     // A refusal no level lifts stands (a token's scope, a closing workspace): the save never sees the write.

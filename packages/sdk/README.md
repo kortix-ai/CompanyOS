@@ -1632,7 +1632,10 @@ const view = await getFolderAccess(driveId, "/Agents/writer.yaml");
 // view.grants: principalType "user" | "group" | "agent", principalId, label, level
 // grantId: what unshareFolder takes; null for a grant Kortix derives (your level on /Project
 // follows repository access): no stored row, nothing to unshare
-// view.generalAccess: the role rule of a config path ({ action, level, others: "read" }); undefined on a Files folder
+// view.general: a config path's stored general access, once the workspace has it (path_access on):
+//   principalType "workspace" (everyone in the workspace) or "role" (principalId: the role's id),
+//   level, path (the top folder it is set on), inherited, source "seed" | "manual", grantId
+// view.generalAccess: deprecated, derived from view.general (or the role rule before general access is stored)
 
 try {
   await shareFolder(driveId, { path: "/Agents/writer.yaml", principalType: "user", principalId: userId, level: "write" });
@@ -1642,6 +1645,10 @@ try {
     // a person or a team on any path while path_access is off
   }
 }
+
+// General access of a top folder: everyone in the workspace, or the holders of one role.
+await shareFolder(driveId, { path: "/Agents", principalType: "workspace", level: "read" });
+await shareFolder(driveId, { path: "/Skills", principalType: "role", principalId: "manager", level: "write" });
 
 try {
   await uploadDriveFile(driveId, "/Agents/writer.yaml", file);
@@ -1672,7 +1679,12 @@ try {
   - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
     the API now removes an agent's config grant, and the agent's running
     sessions take their narrower view;
-  - `config_tree_folder_needs_file`, `config_tree_block_upload` (400).
+  - `config_tree_folder_needs_file`, `config_tree_block_upload` (400);
+  - `general_access_not_stored` (409): a `workspace` or `role` share on a
+    workspace whose general access is not stored yet (it is stored when
+    `path_access` turns on);
+  - `general_role_top_folder_only` (400): a `role` row below a top folder.
+    A role's general access is set on `/Agents`, `/Skills` or `/Config`.
 
   `shareFolder` and `unshareFolder` raise no app-wide error. The caller
   shows the refusal.

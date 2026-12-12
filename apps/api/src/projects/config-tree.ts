@@ -59,6 +59,7 @@ import {
   configPathOf,
   configTreeSource,
   configTreeTopLevel,
+  generalAccessOn,
   loadConfigPrincipal,
   loadConfigTreeWrites,
   NO_CONFIG_WRITES,
@@ -159,7 +160,7 @@ export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller):
   const cv = await configTreeVolume(row);
   if (!cv?.head) return null;
   const projectId = row.projectId;
-  const [fileRead, repository, principal] = await Promise.all([caller.fileRead(), caller.repository(), loadConfigPrincipal(caller.actor, projectId)]);
+  const [fileRead, repository, principal] = await Promise.all([caller.fileRead(), caller.repository(), loadConfigPrincipal(caller.actor, projectId, { general: generalAccessOn(row.metadata) })]);
   // Every raw config write asks `project.file.read` first (`POST /config/changes`), and `/Skills` and `/Config` read
   // only with it: without it, no write action counts (a config grant still opens its path).
   const writes = fileRead ? await loadConfigTreeWrites(caller.may) : NO_CONFIG_WRITES;

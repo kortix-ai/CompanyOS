@@ -4,7 +4,6 @@ import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, pa
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
-import type { ShownStep } from './bot-task-steps';
 
 /**
  * The Bot chat as a conversation: what the person typed and what the Bot
@@ -56,7 +55,9 @@ export type ConversationItem =
       prompt?: string;
     }
   | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport; subagents?: number }
-  | { kind: 'reminder'; key: string; at: string; text: string; recurring: boolean };
+  | { kind: 'reminder'; key: string; at: string; text: string; recurring: boolean }
+  /** A reminder the Bot set on this chat (`kortix board remind`): what it says then, and its id in the Scheduled list. */
+  | { kind: 'remind'; key: string; at: string; text: string; reminderId: string };
 
 /**
  * What a finished task reported back (the platform's subagent notice in the
@@ -181,6 +182,73 @@ export function messageTime(...candidates: ReadonlyArray<string | number | null 
   return new Date().toISOString();
 }
 
+const REMIND_COMMAND = /\bkortix\s+board\s+remind\b/;
+/** The `kortix board remind` options that take a value. */
+const REMIND_VALUE_FLAGS = new Set(['--in', '--at', '--every', '--cron', '--timezone', '--project', '--workspace', '--host']);
+
+/** The words of one shell command, quotes and backslashes read, up to its end (`;`, `|`, `&`, a redirect or a new line). Pure. */
+function shellWords(source: string): string[] {
+  const words: string[] = [];
+  let word: string | null = null;
+  let quote: string | null = null;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (ch === '\\' && quote === '"' && i + 1 < source.length) word = (word ?? '') + source[++i];
+      else word = (word ?? '') + ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      word ??= '';
+    } else if (ch === '\\' && i + 1 < source.length) word = (word ?? '') + source[++i];
+    else if (ch === '\n' || ';|&<>'.includes(ch)) break;
+    else if (/\s/.test(ch)) {
+      if (word !== null) words.push(word);
+      word = null;
+    } else word = (word ?? '') + ch;
+  }
+  if (word !== null) words.push(word);
+  return words;
+}
+
+/**
+ * A reminder the Bot set on its chat: a finished shell call of
+ * `kortix board remind "<text>" --in …` whose answer names the new reminder
+ * ("Reminder set (<id>)", or the `--json` reminder). Its `text` is the
+ * command's text argument ('' when the command is not readable). Null for
+ * any other call: `remind ls`, `remind cancel`, a refused or paused one. Pure.
+ */
+export function reminderSet(block: ToolCallBlock): { id: string; text: string } | null {
+  if (block.status !== 'complete' || !block.result || block.result.is_error) return null;
+  const input = block.input as { command?: unknown } | string | null | undefined;
+  const command = typeof input === 'string' ? input : typeof input?.command === 'string' ? input.command : '';
+  const at = command.search(REMIND_COMMAND);
+  if (at < 0) return null;
+  const said = block.result.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
+  let id = /Reminder set \(([^)\s]+)\)/.exec(said)?.[1];
+  let text = '';
+  if (!id) {
+    try {
+      const reminder = JSON.parse(said.trim()) as { id?: unknown; prompt?: unknown };
+      if (typeof reminder.id === 'string') id = reminder.id;
+      if (typeof reminder.prompt === 'string') text = reminder.prompt;
+    } catch {
+      // Not the --json answer: no reminder was set.
+    }
+  }
+  if (!id) return null;
+  const words = shellWords(command.slice(at).replace(REMIND_COMMAND, ''));
+  for (let i = 0; i < words.length && !text; i++) {
+    const word = words[i]!;
+    if (word === '--') text = words[i + 1] ?? '';
+    else if (REMIND_VALUE_FLAGS.has(word)) i++;
+    else if (!word.startsWith('--')) text = word;
+  }
+  return { id, text: text.replace(/\s+/g, ' ').trim() };
+}
+
 /** A finished turn shorter than this reads as one quick task: only its outcome shows. */
 export const QUICK_TURN_MS = 60_000;
 
@@ -205,7 +273,7 @@ export function quickPreambleEnd(message: SessionLogMessage): number {
 
 /**
  * The conversation a session log thread reads as. Hidden: tool calls and
- * their results, reasoning, step and harness blocks, compactions, context and
+ * their results (a reminder the Bot set is one chip, `reminderSet`), reasoning, step and harness blocks, compactions, context and
  * system messages, retracted or failed attempts, and every prompt
  * `personText` refuses. Consecutive `show` calls of one message are one
  * result. Pure.
@@ -259,6 +327,14 @@ export function conversationItems(messages: readonly SessionLogMessage[]): Conve
       streaming: boolean;
     } | null = null;
     message.blocks.forEach((block, index) => {
+      const reminder = block.type === 'tool_call' ? reminderSet(block) : null;
+      if (block.type === 'tool_call' && reminder) {
+        // The chip stands where the call ran: above the line the Bot says after it.
+        items.push({ kind: 'remind', key: `${message.message_id}:${block.id}`, at: messageTime(block.started_at, message.created_at), text: reminder.text, reminderId: reminder.id });
+        shown = null;
+        reply = null;
+        return;
+      }
       if (block.type === 'tool_call' && toolKind(block.name) === 'show' && block.status !== 'error') {
         if (!shown) {
           shown = [];
@@ -358,8 +434,8 @@ const dayOf = (iso: string) => new Date(messageTime(iso)).toDateString();
  * The items as runs of one side (`sideOf` for `viewerId`), with a centred
  * time line at the start, after a quiet run of `GROUP_GAP_MS` or more, and
  * where the day changes. A run of one side is one group until another side
- * speaks, another person speaks (a shared Bot chat), a reminder fires (a
- * group of its own), or a time line splits it. Pure.
+ * speaks, another person speaks (a shared Bot chat), a reminder fires (it
+ * starts a group, and the Bot's answer joins it), or a time line splits it. Pure.
  */
 export function conversationRows(items: readonly ConversationItem[], viewerId?: string | null, shared = false): ConversationRow[] {
   const rows: ConversationRow[] = [];
@@ -372,8 +448,8 @@ export function conversationRows(items: readonly ConversationItem[], viewerId?: 
     const side = sideOf(item, viewerId, shared);
     const last = rows[rows.length - 1];
     const lastItem = last?.type === 'group' ? last.items[last.items.length - 1] : undefined;
-    // A reminder is a row of its own: it never joins the Bot's bubbles above or below it.
-    const joins = last?.type === 'group' && last.side === side && item.kind !== 'reminder' && lastItem?.kind !== 'reminder';
+    // A reminder that fired starts a run: the Bot's answer to it joins it, so the caption sits tight above that line.
+    const joins = last?.type === 'group' && last.side === side && item.kind !== 'reminder';
     if (joins && senderId(lastItem) === senderId(item)) last.items.push(item);
     else rows.push({ type: 'group', key: item.key, side, items: [item] });
     prev = item;
@@ -600,18 +676,45 @@ export function bubbleCorners(index: number, count: number): string {
   return 'rounded-md';
 }
 
+/** The kinds a Bot run draws as chips and captions, not bubbles or cards: they end a run of joined corners. */
+const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', 'reminder', 'remind']);
+
+/**
+ * The corners of every item of one Bot run (`bubbleCorners`), counted per
+ * stretch of touching bubbles and cards: a task chip, a reminder chip and a
+ * reminder caption join nothing, so the bubble above one keeps its round
+ * bottom and the bubble below its round top. Those items get ''. Pure.
+ */
+export function runCorners(items: readonly ConversationItem[]): string[] {
+  const shapes: string[] = [];
+  let start = 0;
+  for (let i = 0; i <= items.length; i++) {
+    const item = items[i];
+    if (item && !UNJOINED_KINDS.has(item.kind)) continue;
+    for (let k = start; k < i; k++) shapes.push(bubbleCorners(k - start, i - start));
+    if (item) shapes.push('');
+    start = i + 1;
+  }
+  return shapes;
+}
+
 
 // ── Tasks ───────────────────────────────────────────────────────────────────
 //
 // Real work goes to a background session (a `child` run). The Bot's own turn
 // ends when it hands the work off, so without these the chat goes quiet while
-// the work runs. A task joins the chat at the end of the reply that started it.
+// the work runs. A task joins the chat in the reply that started it, above the
+// line that reply ends with.
+
+/** A run's time is the API's, a reply's can be the box's: a line this much older than the run still follows it. */
+const TASK_CLOCK_SLACK_MS = 2_000;
 
 /**
  * `items` with a task for each `child` run started from `sessionId` (or from
  * any session of a set: a DM spans the chat's sessions), oldest
  * first: each goes before the first person message sent after the run started
- * (the end of the Bot's reply to the request), or last. Pure.
+ * (the end of the Bot's reply to the request), or last, and then above the
+ * line the Bot wrote after it started the run. Pure.
  */
 export function withTasks(
   items: readonly ConversationItem[],
@@ -632,30 +735,13 @@ export function withTasks(
     // Sessions the task started itself show on its step in progress, never as tasks of their own.
     const subagents = runs.filter((other) => other.parent_session_id === run.session_id && other.status === 'running').length;
     const task: ConversationItem = { kind: 'task', key: `task:${run.run_id}`, at: run.created_at, run, ...(report ? { report } : {}), ...(subagents ? { subagents } : {}) };
-    if (before < 0) out.push(task);
-    else out.splice(before, 0, task);
+    let at = before < 0 ? out.length : before;
+    // The chip stands above the line the Bot said after it started the task, as the turn ran.
+    const line = out[at - 1];
+    if (line?.kind === 'bot' && Date.parse(messageTime(line.at)) >= started - TASK_CLOCK_SLACK_MS) at -= 1;
+    out.splice(at, 0, task);
   }
   return out;
-}
-
-/** How long a run has run (or ran), in the locale's narrow units: "12s", "4m", "2h". Pure; `now` in ms. */
-export function runDuration(run: Pick<BotRun, 'created_at' | 'finished_at'>, now: number, locale = 'en'): string {
-  const start = Date.parse(run.created_at);
-  if (!Number.isFinite(start)) return '';
-  const end = run.finished_at ? Date.parse(run.finished_at) : now;
-  const seconds = Math.max(0, Math.floor(((Number.isFinite(end) ? end : now) - start) / 1000));
-  const unit = (value: number, name: 'second' | 'minute' | 'hour') => new Intl.NumberFormat(locale, { style: 'unit', unit: name, unitDisplay: 'narrow' }).format(value);
-  if (seconds < 60) return unit(seconds, 'second');
-  if (seconds < 3_600) return unit(Math.floor(seconds / 60), 'minute');
-  return unit(Math.floor(seconds / 3_600), 'hour');
-}
-
-/** The step a run is on, from 1, of its plan's length: the first step not completed, or the last when all are. Null without a plan. */
-export function runStepOf(run: Pick<BotRun, 'steps'>): { current: number; total: number } | null {
-  const steps = run.steps ?? [];
-  if (steps.length === 0) return null;
-  const open = steps.findIndex((step) => step.status !== 'completed');
-  return { current: open < 0 ? steps.length : open + 1, total: steps.length };
 }
 
 /**
@@ -673,17 +759,6 @@ export function taskTitle(brief: string): string {
 
 /** `/drives/…` file paths in a report, each once, a page or document first (`@kortix/shared`, shared with the API). */
 export { reportFiles };
-
-/**
- * A task's plan folded to the step it is on, as the chat's task card shows
- * it under the task's header: the step in progress (or where it stopped),
- * else the next step to do, else nothing (every step done; the header's
- * status says so). The Tasks panel shows the whole plan. Pure.
- */
-export function foldedSteps(steps: readonly ShownStep[]): ShownStep[] {
-  const current = steps.find((step) => step.state === 'now' || step.state === 'stopped') ?? steps.find((step) => step.state === 'todo');
-  return current ? [current] : [];
-}
 
 /** The box daemon's port: never an app the task built. */
 const DAEMON_PORT = 8000;

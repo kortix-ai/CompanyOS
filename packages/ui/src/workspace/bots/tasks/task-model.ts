@@ -154,8 +154,13 @@ export function walkableIds(tasks: readonly Pick<BotTask, 'kind' | 'task_id'>[])
   return tasks.filter((task) => task.kind === 'task').map((task) => task.task_id);
 }
 
-/** A tab of the list pane. `all`: the open tasks and the folded Done group. */
-export type TasksTab = 'all' | 'scheduled';
+/**
+ * A tab of the list pane. `all`: the open tasks and the folded Done group.
+ * `suggested`: what the Bot proposes and the person has not started or dismissed.
+ */
+export type TasksTab = 'all' | 'suggested' | 'scheduled';
+
+const VIEW_TABS: ReadonlySet<string> = new Set(['suggested', 'scheduled']);
 
 export interface TasksUrlState {
   /** The selected task, or null. */
@@ -172,7 +177,7 @@ export function readTasksUrl(params: { get(name: string): string | null }): Task
   const view = params.get('view');
   const task = params.get('task')?.trim() || null;
   const bot = params.get('bot')?.trim() || null;
-  return { taskId: task, tab: view === 'scheduled' ? 'scheduled' : 'all', doneOpen: view === 'done', botId: bot };
+  return { taskId: task, tab: view && VIEW_TABS.has(view) ? (view as TasksTab) : 'all', doneOpen: view === 'done', botId: bot };
 }
 
 /**
@@ -185,7 +190,7 @@ export function tasksUrl(base: string, state: Partial<TasksUrlState>): string {
   const params = new URLSearchParams(query);
   for (const key of ['task', 'view', 'bot']) params.delete(key);
   if (state.taskId) params.set('task', state.taskId);
-  if (state.tab === 'scheduled') params.set('view', 'scheduled');
+  if (state.tab && state.tab !== 'all') params.set('view', state.tab);
   else if (state.doneOpen) params.set('view', 'done');
   if (state.botId) params.set('bot', state.botId);
   const out = params.toString();
@@ -323,4 +328,69 @@ export function taskThread<T extends ThreadItem, B extends { message_id: string 
   const showReport = !!said && !(lastBot?.text && lastBot.text.trim() === said);
   const held = new Set(items.filter((item) => item.kind === 'person').map((item) => item.key));
   return { replies, showReport, pending: bubbles.filter((bubble) => !held.has(bubble.message_id)) };
+}
+
+/** `text`, unless it only repeats `title` (case, spacing and a closing full stop aside). */
+export function differentFrom(title: string, text: string | null | undefined): string | null {
+  const flat = (value: string) => value.replace(/\s+/g, ' ').trim().replace(/[.!?]$/, '').toLowerCase();
+  return text && flat(text) !== flat(title) ? text : null;
+}
+
+/** Why a Bot suggests a task: the first line of its brief, when it says more than the title. */
+export function suggestionReason(task: Pick<BotTask, 'title' | 'brief'>): string | null {
+  const line = (task.brief ?? '').split('\n').find((part) => part.trim())?.replace(/\s+/g, ' ').trim();
+  return differentFrom(task.title, line);
+}
+
+/** No new suggestion for this long after the first one: the Bot is done looking. */
+export const SUGGESTION_QUIET_MS = 20_000;
+
+/** After the Bot answered in the chat, the list is read once more (it re-reads every 5 s): then the wait is over. */
+export const SUGGESTION_ANSWER_SETTLE_MS = 6_000;
+
+/**
+ * The wait for a Bot's suggestions is over at `now`:
+ * `SUGGESTION_ANSWER_SETTLE_MS` after the Bot answered the request in its
+ * chat (`answeredAt`, 0 when it has not, or when the chat is not on screen),
+ * else `SUGGESTION_QUIET_MS` after the list last grew (`grewAt`, 0 when it
+ * has not since the request), or `waitMs` after the request with nothing new.
+ */
+export function suggestionWaitOver(requestedAt: number, grewAt: number, now: number, waitMs: number, answeredAt = 0): boolean {
+  if (answeredAt >= requestedAt && answeredAt > 0) return now - answeredAt > SUGGESTION_ANSWER_SETTLE_MS;
+  return grewAt > requestedAt ? now - grewAt > SUGGESTION_QUIET_MS : now - requestedAt > waitMs;
+}
+
+/** The Bot's newest post in its chat: its place in the chat and when the server stored it. */
+export interface BotPostMark {
+  seq: number;
+  at: number;
+}
+
+/** The newest post a Bot wrote in its chat, or null when it wrote none. */
+export function newestBotPost(messages: readonly { author: string; seq: number; created_at: string }[]): BotPostMark | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.author === 'agent') return { seq: message.seq, at: Date.parse(message.created_at) };
+  }
+  return null;
+}
+
+/** A post this much older than the request is history that loaded late, never the answer (the two clocks differ by less). */
+const ANSWER_CLOCK_SLACK_MS = 60_000;
+
+/**
+ * The Bot answered the request: it posted after `baseSeq` (its newest post
+ * when the page asked), and the post is from the time of the request.
+ */
+export function botAnsweredSince(post: BotPostMark | null, baseSeq: number, requestedAt: number): boolean {
+  return !!post && post.seq > baseSeq && post.at > requestedAt - ANSWER_CLOCK_SLACK_MS;
+}
+
+/** How many connected apps the "looking" line names. */
+const LOOKING_APPS_MAX = 3;
+
+/** The connected apps a Bot looks through, for one line: the first three names, then how many more. */
+export function suggestionAppList(apps: readonly string[]): string {
+  const named = apps.slice(0, LOOKING_APPS_MAX).join(', ');
+  return apps.length > LOOKING_APPS_MAX ? `${named} +${apps.length - LOOKING_APPS_MAX}` : named;
 }

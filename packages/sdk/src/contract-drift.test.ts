@@ -122,6 +122,7 @@ import type {
   BotUpdateInput,
   BotCapability,
   BotLastMessage,
+  BotSuggestionsRequestResponse,
   BotTask,
   BotTaskCounts,
   BotTaskCreateInput,
@@ -311,6 +312,9 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<BotTaskCreateInput, C.BotTaskCreateInput>>();
   fits<C.BotTaskUpdateInput>(wire<BotTaskUpdateInput>());
   noPhantom<NoPhantom<BotTaskUpdateInput, C.BotTaskUpdateInput>>();
+  fits<BotSuggestionsRequestResponse>(wire<C.BotSuggestionsRequestResponse>());
+  noPhantom<NoPhantom<BotSuggestionsRequestResponse, C.BotSuggestionsRequestResponse>>();
+  noPhantom<NoPhantom<C.BotSuggestionsRequestResponse, BotSuggestionsRequestResponse>>();
   // iMessage (flag `kortix_bot`, with a configured provider).
   fits<BotImessagePairing>(wire<C.BotImessagePairing>());
   noPhantom<NoPhantom<BotImessagePairing, C.BotImessagePairing>>();

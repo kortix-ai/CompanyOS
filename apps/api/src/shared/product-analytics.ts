@@ -119,7 +119,7 @@ export type ProductEvent =
   | 'feature_flag_toggled'
   // Bot tasks (flag `kortix_bot`, projects/lib/agent-bots/tasks.ts). Ids and kinds only: never a title, a step,
   // reply text or a Bot slug. Every one carries `task_id` and `bot_kind`: my_kortix | custom.
-  /** A task was created. `origin`: person (quick add) | bot (a background child the Bot started from its chat). */
+  /** A task was created. `origin`: person (quick add) | bot (a background child the Bot started from its chat) | suggestion (the person started a suggested task). */
   | 'bot_task_created'
   /** A task's session was created and its first turn queued. `path`: new, `wait_ms` (task created → session created). */
   | 'bot_task_started'

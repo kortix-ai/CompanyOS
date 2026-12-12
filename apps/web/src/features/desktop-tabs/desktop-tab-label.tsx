@@ -16,7 +16,7 @@ import { sessionDisplayStatus, sessionSource, type SessionDisplayStatus } from '
 import { SessionStatusMark } from '@kortix/ui/session/list/session-status-mark';
 import { SpaceIconBare } from '@kortix/ui/workspace/session-spaces/space-icon';
 import { SessionBriefContent } from '@kortix/ui/workspace/sidebar/session-brief-hover-card';
-import { AppWindowIcon, BooksIcon, BrainIcon, BrowserIcon, CardsThreeIcon, ChartBarIcon, ChatsCircleIcon, CheckCircleIcon, ClockCounterClockwiseIcon, CpuIcon, CreditCardIcon, CubeIcon, FileTextIcon, FoldersIcon, GearSixIcon, GitBranchIcon, GitDiffIcon, HardDrivesIcon, LightningIcon, HashIcon, IdentificationBadgeIcon, KeyIcon, ListBulletsIcon, NavigationArrowIcon, PaletteIcon, PlugsConnectedIcon, QuestionIcon, RepeatIcon, RobotIcon, ShieldCheckIcon, SquaresFourIcon, StackIcon, TargetIcon, TimerIcon, TrayIcon, UsersIcon, UsersThreeIcon, type Icon } from '@phosphor-icons/react';
+import { AppWindowIcon, BooksIcon, BrainIcon, BrowserIcon, CardsThreeIcon, ChartBarIcon, ChatsCircleIcon, CheckCircleIcon, ClockCounterClockwiseIcon, CpuIcon, CreditCardIcon, CubeIcon, FileTextIcon, FoldersIcon, GearSixIcon, GitBranchIcon, GitDiffIcon, HardDrivesIcon, LightningIcon, HashIcon, IdentificationBadgeIcon, KeyIcon, ListBulletsIcon, ListChecksIcon, NavigationArrowIcon, PaletteIcon, PlugsConnectedIcon, QuestionIcon, RepeatIcon, RobotIcon, ShieldCheckIcon, SquaresFourIcon, StackIcon, TargetIcon, TimerIcon, TrayIcon, UsersIcon, UsersThreeIcon, type Icon } from '@phosphor-icons/react';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { createContext, useContext, type ReactNode } from 'react';
 import { useTranslations } from '@/i18n/use-translations';
@@ -73,6 +73,7 @@ function TabLabelBody({
   // The Project admin rail's own names, so a tab reads exactly like its row.
   const tSections = useTranslations('workspaces.settings.sections');
   const tApps = useTranslations('appsList');
+  const tSidebar = useTranslations('sidebar');
   const library = useFeatureFlag(projectId, 'library').enabled === true;
   if (route?.kind === 'session') {
     return <SessionLabel projectId={projectId} sessionId={route.sessionId} pinned={pinned} t={t} />;
@@ -106,7 +107,7 @@ function TabLabelBody({
       />
     );
   }
-  const { icon: IconComponent, title } = staticLabel(route, t, tSections, library ? tApps('library') : null);
+  const { icon: IconComponent, title } = staticLabel(route, t, tSections, library ? tApps('library') : null, tSidebar('tasks'));
   return (
     <Label
       pinned={pinned}
@@ -517,6 +518,8 @@ function staticLabel(
   tSections: Translate,
   /** The `library` flag's page name, or null with the flag off (Apps and Artifacts apart). */
   library: string | null,
+  /** The sidebar's Tasks row name, so the tab reads exactly like that row. */
+  tasks: string,
 ): { icon: Icon | typeof NewSessionIcon | 'customize'; title: string } {
   if (!route) return { icon: BrowserIcon, title: t('page') };
   switch (route.kind) {
@@ -563,8 +566,10 @@ function staticLabel(
         members: UsersIcon,
         review: GitDiffIcon,
         setup: CheckCircleIcon,
+        tasks: ListChecksIcon,
       };
-      // `/apps` is the Library with the `library` flag on, named like the sidebar row.
+      // Tasks and `/apps` with the `library` flag on are named like their sidebar rows.
+      if (route.page === 'tasks') return { icon: icons.tasks, title: tasks };
       return { icon: icons[route.page], title: route.page === 'apps' && library ? library : t(`pages.${route.page}`) };
     }
     case 'section':

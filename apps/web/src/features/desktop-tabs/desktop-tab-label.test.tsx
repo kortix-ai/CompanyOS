@@ -3,6 +3,7 @@
 // Spaces while it loads and Unavailable once it loaded without that Space.
 import type { App, ProjectSessionGroup } from '@kortix/sdk';
 import { qk, workspaceAppsKey } from '@kortix/sdk/react';
+import { ListChecksIcon } from '@phosphor-icons/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
 import { NextIntlClientProvider, useTranslations } from 'next-intl';
@@ -62,6 +63,20 @@ describe('Space tab label', () => {
   test('reads Unavailable once the list loaded without the Space', () => {
     expect(text(render(`/workspaces/${P}/space/g%201`, []))).toBe('Unavailable');
   });
+});
+
+// The Tasks tab reads like the sidebar's Tasks row (KRTX-5709): its localized
+// `sidebar.tasks` name and its list-with-checkmarks glyph, on every view.
+describe('Tasks tab label', () => {
+  const glyph = renderToStaticMarkup(<ListChecksIcon className="size-3.5 shrink-0" />);
+
+  for (const path of ['tasks', 'tasks?view=done', 'tasks?task=t1']) {
+    test(`/${path} reads Tasks with the sidebar's glyph`, () => {
+      const html = render(`/workspaces/${P}/${path}`);
+      expect(text(html)).toBe(messages.sidebar.tasks);
+      expect(html).toContain(glyph);
+    });
+  }
 });
 
 describe('App tab label', () => {

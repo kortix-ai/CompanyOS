@@ -506,6 +506,14 @@ describe('tabRoute', () => {
     expect(group('change-requests/12?tab=files')).toBe(group('review?id=cr:c1'));
   });
 
+  test('every Tasks view and one open task stay in the one Tasks tab', () => {
+    const group = (rest: string) => pathGroup(`/workspaces/${P}/${rest}`, P);
+    expect(tabRoute(`/workspaces/${P}/tasks`, P)).toEqual({ kind: 'page', page: 'tasks' });
+    expect(group('tasks?view=done')).toBe('tasks');
+    expect(group('tasks?task=t1&bot=helper')).toBe('tasks');
+    expect(group('tasks')).not.toBe(group('bots'));
+  });
+
   test('one Space (session group) is its own tab, apart from a kortix.yaml space', () => {
     const group = (rest: string) => pathGroup(`/workspaces/${P}/${rest}`, P);
     expect(tabRoute(`/workspaces/${P}/space/g%201`, P)).toEqual({

@@ -218,6 +218,12 @@ describe('action lookup', () => {
     });
   });
 
+  test('agent connector access sync has a distinct audit title', () => {
+    expect(auditLabelForAction('connector.agent_access.sync')?.title).toBe(
+      'Synced agent connector access',
+    );
+  });
+
   test('an open-ended event resolves by its longest family, and an exact line wins', () => {
     expect(auditLabelForAction('opencode.message.part.reasoning.updated')?.title).toBe(
       must(AUDIT_EVENT_LABELS['opencode.message.part.*'], 'opencode.message.part.*'),

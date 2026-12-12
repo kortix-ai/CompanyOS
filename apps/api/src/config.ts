@@ -2059,10 +2059,29 @@ export const config = {
     return (this.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(name);
   },
 
-  /** Managed PI can run here: a Platinum key to call it with, and the kill switch not off. */
+  /**
+   * Managed PI can be reached: a Platinum URL and key for it (MANAGED_PI_API_URL /
+   * MANAGED_PI_API_KEY, each falling back to PLATINUM_API_URL / PLATINUM_API_KEY).
+   * Enough to remove, stop and read existing Managed PI sessions, whatever the switch says.
+   */
+  isManagedPiConfigured(): boolean {
+    return !!(this.MANAGED_PI_API_KEY || this.PLATINUM_API_KEY) && !!(this.MANAGED_PI_API_URL || this.PLATINUM_API_URL);
+  },
+
+  /** Managed PI can be used for sessions here: configured, and the kill switch (KORTIX_MANAGED_PI=off) not off. */
   isManagedPiAvailable(): boolean {
     if ((this.KORTIX_MANAGED_PI ?? '').trim().toLowerCase() === 'off') return false;
-    return !!(this.MANAGED_PI_API_KEY || this.PLATINUM_API_KEY) && !!(this.MANAGED_PI_API_URL || this.PLATINUM_API_URL);
+    return this.isManagedPiConfigured();
+  },
+
+  /**
+   * A box on this provider can be removed from here: a provider this deployment
+   * runs, or `managed_pi` while Managed PI is configured (also with the kill
+   * switch off, so a deleted session still cleans up on Platinum).
+   */
+  canRemoveOnProvider(name: string): boolean {
+    if (name === 'managed_pi') return this.isManagedPiConfigured();
+    return (this.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(name);
   },
 
   isPlatinumEnabled(): boolean {

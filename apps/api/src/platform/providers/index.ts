@@ -12,7 +12,11 @@ const providers = new Map<ProviderName, SandboxProvider>();
  * `e2b`) to a live provider name. A row on a removed provider returns false.
  */
 export function isProviderName(name: string): name is ProviderName {
-  return name === 'managed_pi' || (KNOWN_PROVIDERS as readonly string[]).includes(name);
+  // `managed_pi` counts while Managed PI is configured (kill switch or not): its
+  // sessions can be read, stopped and removed. Unconfigured, a row on it is like
+  // a removed provider's: settled locally, with no provider to ask.
+  if (name === 'managed_pi') return config.isManagedPiConfigured();
+  return (KNOWN_PROVIDERS as readonly string[]).includes(name);
 }
 
 export function getProvider(name: ProviderName): SandboxProvider {
@@ -29,8 +33,10 @@ export function getProvider(name: ProviderName): SandboxProvider {
       provider = new PlatinumProvider();
       break;
     case 'managed_pi':
-      if (!config.isManagedPiAvailable()) {
-        throw new Error('Managed PI is off here: it needs a Platinum key (MANAGED_PI_API_KEY or PLATINUM_API_KEY) and KORTIX_MANAGED_PI not off.');
+      // Constructed whenever Managed PI is configured, the kill switch included:
+      // the switch stops new use (selection, runsProvider), not cleanup.
+      if (!config.isManagedPiConfigured()) {
+        throw new Error('Managed PI is not configured here: it needs MANAGED_PI_API_URL/KEY or PLATINUM_API_URL/KEY.');
       }
       provider = new ManagedPiProvider();
       break;

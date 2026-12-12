@@ -114,7 +114,7 @@ export async function deleteSession(input: {
   if (sandbox) {
     const removable =
       !!sandbox.externalId &&
-      config.runsProvider(sandbox.provider);
+      config.canRemoveOnProvider(sandbox.provider);
     // One statement, merged in SQL, from the row the UPDATE locks:
     //   - strip every lifecycle fence (restart, wake, recovery, turn
     //     authority), so a detached restart or recovery that is still running

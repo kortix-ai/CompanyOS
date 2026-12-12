@@ -29,6 +29,9 @@
  *   `constructor`, `prototype`) as an agent or an `@<agent>` set: the routes
  *   answer 4xx (an invalid set name 400, an agent 404), the services answer
  *   404 `agent_not_found`, and Object.prototype gains no key. Both flags.
+ *   A declared agent named `constructor` or `prototype`: with the flag off
+ *   the access route writes its row as before (200); with the flag on the
+ *   YAML path refuses the name (404, its `@<agent>` set 400).
  * - `path_access` off: the access route writes the database as before, and
  *   `@<agent>` names answer 400 as before.
  *
@@ -101,8 +104,8 @@ const CONNECTOR_PERSON = ['project.read', 'project.file.read', 'project.connecto
  * synced, a shared account, and `writer`: a person with write on
  * `/Agents/alpha.yaml` who owns the private account. The account ids.
  */
-async function world(pathAccess = true) {
-  const w = await fx.workspace('on', { main: CONFIG, volume: CONFIG });
+async function world(pathAccess = true, files: Record<string, string> = CONFIG) {
+  const w = await fx.workspace('on', { main: files, volume: files });
   await db
     .update(projects)
     .set({ metadata: { experimental: { config_volume: true, change_request_automerge: true, ...(pathAccess ? { path_access: true } : {}) } } })
@@ -453,6 +456,42 @@ describe('a name of Object.prototype never reaches it: the routes', () => {
       expect(alphaFile(w)).toBe(ALPHA);
     });
   }
+});
+
+describe('a declared agent named as a key of Object.prototype', () => {
+  const block = (name: string) => `  ${name}:\n    description: Synthetic.\n    tools: "*"\n    kortix_permissions: []\n    connectors: [${CRM}]\n    secrets: []\n`;
+  // One root file, no `imports:`: with imports, a `constructor` agent makes the manifest unreadable on dev too (the
+  // import merge reads `origins.agents.constructor`, the inherited Object function, as a second file).
+  const root = `${ROOT.replace('imports:\n  - agents/\n', '')}agents:\n${block('alpha')}${block('constructor')}${block('prototype')}`;
+  const files = { 'kortix.yaml': root };
+  const accessOf = (w: Workspace, name: string, shared: string) =>
+    call(w, 'PUT', `/v1/connectors/projects/${w.projectId}/agents/${name}/access/${CRM}`, { accounts: [{ connection_id: shared, policy_set: 'read-only' }] });
+
+  test('path_access off: the access route writes its row as before (200); the prototype stays clean', async () => {
+    const { w, shared } = await world(false, files);
+    for (const name of ['constructor', 'prototype']) {
+      const answer = await accessOf(w, name, shared);
+      prototypeUntouched();
+      expect([name, answer.status, answer.body.accounts]).toEqual([name, 200, [{ slug: CRM, connectionId: shared, policySet: 'read-only', isDefault: true }]]);
+    }
+    expect(await accessRows(w)).toEqual(['constructor Shared inbox read-only default', 'prototype Shared inbox read-only default']);
+    expect(fx.fileAtHead(w, 'kortix.yaml')).toBe(root);
+  });
+
+  test('path_access on: the YAML path refuses the name (access 404, its own set 400); the file stays; the prototype stays clean', async () => {
+    const { w, shared } = await world(true, files);
+    const head = fx.headOf(w);
+    for (const name of ['constructor', 'prototype']) {
+      const answer = await accessOf(w, name, shared);
+      prototypeUntouched();
+      expect([name, answer.status, answer.body]).toEqual([name, 404, { error: `No agent "${name}" in kortix.yaml.`, code: 'agent_not_found' }]);
+      const own = await call(w, 'PUT', `/v1/connectors/projects/${w.projectId}/connectors/${CRM}/policy-sets/@${name}`, { description: 'Synthetic' });
+      prototypeUntouched();
+      expect([name, own.status, own.body.code]).toEqual([name, 400, 'invalid_policy_set_name']);
+    }
+    expect(fx.headOf(w)).toBe(head);
+    expect(fx.fileAtHead(w, 'kortix.yaml')).toBe(root);
+  });
 });
 
 describe('a name of Object.prototype never reaches it: the services (an own key of `agents` only)', () => {

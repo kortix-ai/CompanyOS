@@ -137,9 +137,6 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
-      // A name no agent can have (the manifest's agent name rule, or a key of Object.prototype such as `__proto__`):
-      // the answer of an agent that does not exist, before any lookup by it.
-      if (!isRequestAgentName(agentName)) return c.json({ error: `No agent "${agentName}" in kortix.yaml.`, code: 'agent_not_found' }, 404);
       // The agent's permission lines (AD13, M4): manage on its file `/Agents/<name>.yaml`. `project.agent.write`
       // gives it; with `path_access` on, the person's level on the file decides (A2.11, A7.4).
       const gate = await assertAgentFileManager(c, projectId, agentName);
@@ -152,6 +149,9 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       if (!read?.grants?.has(agentName)) return c.json({ error: `No agent "${agentName}" in kortix.yaml.`, code: 'agent_not_found' }, 404);
       // With path_access on, the agent's file holds its access (A1.5): the write is a change of it (A7.4).
       if (resolveFeatureFlag(read.metadata, 'path_access')) {
+        // The YAML path writes `agents[agentName]`: a key of Object.prototype (`constructor`, `prototype`) is no agent
+        // it writes, the answer of an agent that does not exist. The flag-off database path answers as before.
+        if (!isRequestAgentName(agentName)) return c.json({ error: `No agent "${agentName}" in kortix.yaml.`, code: 'agent_not_found' }, 404);
         const writer = requestConfigWriter(c, admin.accountId);
         const who = await writer();
         if (!who) return c.json({ error: 'forbidden' }, 403);

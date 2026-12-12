@@ -23,8 +23,10 @@ registerAuthorizationMatrix('runtime-projection-wire', {
       expect(rows).toEqual([]);
       return;
     }
+    const { sessionId } = cell;
+    if (!sessionId) throw new Error('Expected the synthetic runtime session');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true, stored: 'stored', etag });
-    expect(rows).toEqual([{ sessionId: cell.sessionId, source: 'daemon_push', projection, projectionEtag: etag }]);
+    expect(rows).toEqual([{ sessionId, source: 'daemon_push', projection, projectionEtag: etag }]);
   },
 });

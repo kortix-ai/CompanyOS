@@ -566,6 +566,55 @@ describe('stored general access on the share routes (A2.12, AD40)', () => {
     expect(await generalRows(w)).toEqual(before);
   });
 
+  test("a role audience is the system Manager role or a custom role of this account: every other system role, by id or key → 404; another account's custom role → 404 by id, whatever its key (this account's, or manager), and a shared key names this account's role", async () => {
+    const { w, put } = await sharing();
+    /** The role a manual role row on `path` names. */
+    const roleRow = (path: string) =>
+      db.execute<{ principal_id: string }>(sql`
+        select principal_id::text from kortix.role_assignments
+         where principal_type = 'role' and object_type = 'config' and scope_id::text = ${w.projectId} and object_id = ${path} and source = 'manual'`);
+    const before = await generalRows(w);
+    // Every system role but the project Manager role: by id, and by key (the account owner, admin and member roles, the
+    // project member, agent-user and folder roles).
+    const system = await db.execute<{ role_id: string; key: string; scope_type: string }>(sql`
+      select role_id::text, key, scope_type from kortix.roles where account_id is null order by scope_type, key`);
+    const others = system.filter((r) => !(r.scope_type === 'project' && r.key === 'manager'));
+    expect(others.map((r) => `${r.scope_type}:${r.key}`)).toContain('project:member');
+    for (const r of others) {
+      const byId = (await put(w, { path: '/Skills', principalType: 'role', principalId: r.role_id, level: 'write' })).status;
+      const byKey = r.key === 'manager' ? 404 : (await put(w, { path: '/Skills', principalType: 'role', principalId: r.key, level: 'write' })).status;
+      expect(`${r.scope_type}:${r.key} ${byId} ${byKey}`).toBe(`${r.scope_type}:${r.key} 404 404`);
+    }
+    // A custom role of this account, and one of another account with the same key; and one only the other account has.
+    const mine = await person(w, { actions: READS_FILES });
+    const [own] = await db.execute<{ role_id: string; key: string }>(sql`
+      select r.role_id::text, r.key from kortix.role_assignments ra join kortix.roles r on r.role_id = ra.role_id
+       where ra.principal_type = 'user' and ra.principal_id = ${mine.userId} and r.account_id is not null`);
+    const other = await sharing();
+    const twin = crypto.randomUUID();
+    const alone = crypto.randomUUID();
+    const foreignManager = crypto.randomUUID();
+    await db.insert(iamRoles).values([
+      { roleId: twin, accountId: other.w.accountId, key: own!.key, name: 'Synthetic twin role', scopeType: 'project' },
+      { roleId: alone, accountId: other.w.accountId, key: `other-${alone.slice(0, 8)}`, name: 'Synthetic foreign role', scopeType: 'project' },
+      // A custom role of another account whose key is the system Manager role's: still another account's role.
+      { roleId: foreignManager, accountId: other.w.accountId, key: 'manager', name: 'Synthetic foreign manager', scopeType: 'project' },
+    ]);
+    expect((await put(w, { path: '/Skills', principalType: 'role', principalId: twin, level: 'write' })).status).toBe(404);
+    expect((await put(w, { path: '/Skills', principalType: 'role', principalId: foreignManager, level: 'write' })).status).toBe(404);
+    expect((await put(w, { path: '/Skills', principalType: 'role', principalId: alone, level: 'write' })).status).toBe(404);
+    expect((await put(w, { path: '/Skills', principalType: 'role', principalId: `other-${alone.slice(0, 8)}`, level: 'write' })).status).toBe(404);
+    expect(await generalRows(w)).toEqual(before);
+    // The shared key names this account's role only.
+    expect((await put(w, { path: '/Skills', principalType: 'role', principalId: own!.key, level: 'write' })).status).toBe(200);
+    expect((await roleRow('/Skills')).map((r) => r.principal_id)).toEqual([own!.role_id]);
+    // The system Manager role, by key and by id.
+    const manager = system.find((r) => r.scope_type === 'project' && r.key === 'manager')!;
+    expect((await put(w, { path: '/Config', principalType: 'role', principalId: 'manager', level: 'read' })).status).toBe(200);
+    expect((await put(w, { path: '/Agents', principalType: 'role', principalId: manager.role_id, level: 'write' })).status).toBe(200);
+    expect((await roleRow('/Config')).map((r) => r.principal_id)).toEqual([manager.role_id]);
+  });
+
   test('who may set it: manage there or an owner or admin; write → 403 share_needs_manage; a session → 403; a key outside its scope → 403; seeded before general access → 409', async () => {
     const { w, put } = await sharing();
     const body = { path: '/Agents', principalType: 'workspace', level: 'write' };

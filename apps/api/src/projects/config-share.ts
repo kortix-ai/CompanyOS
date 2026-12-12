@@ -40,7 +40,7 @@ import type { Actor } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { authorize, objectRuleFor, workspaceRoleFor } from '../iam/authorize';
 import { loadSystemRoles } from '../iam/catalog';
-import { CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS } from '../iam/assignments';
+import { isConfigRoleAudience } from '../iam/assignments';
 import { accountCustomRoles } from '../iam/role-read';
 import { groupRows } from '../iam/group-read';
 import { keyScopeAllows } from '../iam/key-scope';
@@ -298,18 +298,18 @@ export async function setGeneralAccess(input: {
 
 /**
  * The role id a role's general access names, from what the caller sent
- * (A2.12): a role id as is, or a role key: a custom role of the account, or a
- * system role a general access row may name (`manager`,
- * iam/assignments.ts `CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS`). Null when no role
- * has the key, or when it names a custom role and a system role at once:
- * fail closed, the caller passes the id. The write still proves the id is a
- * role the account may name (404 otherwise).
+ * (A2.12): a role id as is, or a role key among the roles a general access
+ * row may name (iam/assignments.ts `isConfigRoleAudience`: the project
+ * Manager role, a custom role of the account; never another account's role).
+ * Null when no such role has the key, or when it names a custom role and the
+ * Manager role at once: fail closed, the caller passes the id. The write
+ * still proves an id is such a role (404 otherwise).
  */
 export async function generalRoleIdOf(accountId: string, value: string): Promise<string | null> {
   if (isUuid(value)) return value;
   const [system, custom] = await Promise.all([loadSystemRoles(), accountCustomRoles(accountId)]);
-  const builtIn = CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS.has(value) ? system.byKey.get(`project:${value}`)?.roleId : undefined;
-  const matches = [...custom.filter((r) => r.key === value).map((r) => r.roleId), ...(builtIn ? [builtIn] : [])];
+  const roles = [...custom, ...[...system.byId.values()].map((r) => ({ ...r, accountId: null }))];
+  const matches = roles.filter((r) => r.key === value && isConfigRoleAudience(r, accountId)).map((r) => r.roleId);
   return matches.length === 1 ? matches[0]! : null;
 }
 

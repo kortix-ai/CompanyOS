@@ -151,6 +151,22 @@ export const FOLDER_ROLE_KEYS: ReadonlySet<string> = new Set(['folder-reader', '
 export const CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS: ReadonlySet<string> = new Set(['manager']);
 
 /**
+ * Whether `role` may be the audience of a `role` general access row of
+ * account `accountId` (AD40). Exactly two kinds: a system role (no account)
+ * of project scope whose key is in {@link CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS}
+ * (the project Manager role), or a custom role of this account. Every other
+ * role is not: another system role, and a custom role of another account
+ * whatever its key (`manager` included). The one rule for a write
+ * (`assertPrincipalExists`: 404), a key's resolution
+ * (projects/config-share.ts `generalRoleIdOf`) and the prune of a deleted
+ * role's rows (projects/path-access-seed.ts `staleGeneralRows`).
+ */
+export function isConfigRoleAudience(role: { accountId: string | null; key: string; scopeType: string }, accountId: string): boolean {
+  if (role.accountId === null) return role.scopeType === 'project' && CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS.has(role.key);
+  return role.accountId === accountId;
+}
+
+/**
  * Whether `row` is a stored general access row (AD40): a config grant to the
  * whole workspace (`project`) or to the holders of a role (`role`).
  */
@@ -782,16 +798,15 @@ async function assertPrincipalExists(accountId: string, principal: PrincipalRef)
   // already proved; `assertProjectPrincipalShape` proved the ids are equal.
   if (principal.type === 'project') return;
 
-  // `role`: a custom role of this account, or a system role a general access
-  // row may name (`CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS`, AD40).
+  // `role`: the role by its id, whichever account holds it; then the one
+  // audience rule decides (`isConfigRoleAudience`, AD40). Anything else: 404.
   if (principal.type === 'role') {
     const [row] = await db
       .select({ accountId: iamRoles.accountId, key: iamRoles.key, scopeType: iamRoles.scopeType })
       .from(iamRoles)
-      .where(and(eq(iamRoles.roleId, principal.id), or(isNull(iamRoles.accountId), eq(iamRoles.accountId, accountId))))
+      .where(eq(iamRoles.roleId, principal.id))
       .limit(1);
-    const audience = !!row && (row.accountId === accountId || (row.scopeType === 'project' && CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS.has(row.key)));
-    if (!audience) throw new HTTPException(404, { message: 'principal_id is not a role this account may share with' });
+    if (!row || !isConfigRoleAudience(row, accountId)) throw new HTTPException(404, { message: 'principal_id is not a role this account may share with' });
     return;
   }
 

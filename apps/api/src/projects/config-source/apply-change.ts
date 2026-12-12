@@ -233,6 +233,7 @@ import {
   joinRequirements,
   listConfigGrants,
   ownLevelTreePath,
+  GENERAL_ROW_REMOVAL_NEEDS_MANAGE,
   REMOVAL_OF_SHARED_NEEDS_MANAGE,
   SKILL_NOT_READABLE,
   skillClosedFor,
@@ -1675,8 +1676,9 @@ async function agentsHeld(
  * tree path the change clears (`clearedTreePaths`: a removed file, a folder
  * whose last file goes) that holds a config grant of a principal other than
  * the remover, on it or below it (G1: a folder's grants go with its last
- * file, so the folder asks manage, not the file). A removed agent's own
- * grants go with it and count for no one. A person or a service account
+ * file, so the folder asks manage, not the file), or a stored general
+ * access row there ({@link GENERAL_ROW_REMOVAL_NEEDS_MANAGE}). A removed
+ * agent's own grants go with it and count for no one. A person or a service account
  * that is a workspace owner or admin removes it at write, as they share at
  * write (AD18). Reads the project's config grants (the principal's load holds
  * them) only when the change removes a path; reads a path of the version
@@ -1688,7 +1690,9 @@ async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: 
   const all = input.principal.projectGrants ?? (await listConfigGrants(project.projectId));
   const me = actingPrincipal(actor);
   const others = all.filter((g) => !(g.principalId === me.id && (g.principalType === 'user' ? me.type === 'user' : g.principalType === 'agent' && me.type === 'service_account')));
-  if (others.length === 0) return needs;
+  const general = GENERAL_ROW_REMOVAL_NEEDS_MANAGE ? (input.principal.projectGeneral ?? []) : [];
+  const generalAt = (tree: string) => general.some((r) => pathWithinFolder(r.path, tree));
+  if (others.length === 0 && general.length === 0) return needs;
   // A removed agent's own grants name the agent removed (its service account, looked up only where an agent grant sits).
   const ownAccounts = new Map<string, string | null>();
   const accountOf = async (name: string) => {
@@ -1705,9 +1709,9 @@ async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: 
     const at = others.filter((g) => pathWithinFolder(g.path, tree));
     const agent = agentOfTree(tree);
     const own = agent !== null && at.some((g) => g.principalType === 'agent') ? await accountOf(agent) : null;
-    sharedAt.set(tree, at.some((g) => !(g.principalType === 'agent' && own !== null && g.principalId === own)));
+    sharedAt.set(tree, at.some((g) => !(g.principalType === 'agent' && own !== null && g.principalId === own)) || generalAt(tree));
   }
-  const carries = (tree: string) => sharedAt.get(tree) ?? others.some((g) => pathWithinFolder(g.path, tree));
+  const carries = (tree: string) => sharedAt.get(tree) ?? (others.some((g) => pathWithinFolder(g.path, tree)) || generalAt(tree));
   const cleared = await clearedTreePaths({ removed: planned.removes, root, exists: input.remains }, carries);
   if (cleared.length === 0) return needs;
   if ((input.principal.kind === 'person' || input.principal.kind === 'service_account') && ['owner', 'admin'].includes((await workspaceRoleFor(actor, project.projectId)) ?? '')) {
@@ -1777,7 +1781,7 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
           : lines && short.need === 'manage'
             ? ` The change edits the permission lines of agent "${target}".`
             : needs.some((n) => n.path === short.path && n.shared)
-              ? ' The change removes what another person, team or agent holds a grant on: that needs manage there (AD37).'
+              ? ' The change removes what another person, team or agent holds a grant on, or what general access names: that needs manage there (AD37).'
             : outside
               ? ' The change edits the file outside the sections it changes (a comment, a quote or the formatting).'
               : '';

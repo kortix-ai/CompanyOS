@@ -556,6 +556,13 @@ export interface ConfigAccessFacts {
   /** Every config grant of the project, to whomever (AD28 reads another agent's). Absent: the caller read none. */
   projectGrants?: readonly FolderGrant[];
   /**
+   * Every stored general access row of the project (A2.12), read with the
+   * grants while stored general access is on, for any principal kind: a
+   * removal that clears one needs manage ({@link GENERAL_ROW_REMOVAL_NEEDS_MANAGE}).
+   * Absent: stored general access is off, or the caller read none.
+   */
+  projectGeneral?: readonly GeneralAccessRow[];
+  /**
    * The workspace was seeded (A2.3, {@link pathAccessSeedOf}): an agent's
    * level is its grants only, never its live rule. Absent or false: the live
    * agent rule still decides (T12: `KORTIX_PATH_ACCESS=on` seeds nothing).
@@ -609,7 +616,7 @@ export function grantWithinScope(granted: PathLevel, tree: string, action: strin
 }
 
 /** What {@link configAccessLevel} reads of {@link ConfigAccessFacts}: a grant's path and level only. */
-export type LevelAccessFacts = Omit<ConfigAccessFacts, 'grants' | 'projectGrants'> & { grants: readonly Pick<FolderGrant, 'path' | 'level'>[] };
+export type LevelAccessFacts = Omit<ConfigAccessFacts, 'grants' | 'projectGrants' | 'projectGeneral'> & { grants: readonly Pick<FolderGrant, 'path' | 'level'>[] };
 
 /**
  * The level at config path `path` with `path_access` on: the best of the
@@ -837,8 +844,11 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
   if (opts.general && GENERAL_ACCESS_KINDS.has(kind)) return withGeneralAccess(actor, projectId, kind, agentId, scoped);
   // A session that acts for its person (`borrowed`) and is no activated agent: the live rule only.
   if (kind === 'borrowed' && agentId === null) return { kind, grants: [] };
-  const grants = await listConfigGrants(projectId);
-  if (grants.length === 0) return { kind, grants, projectGrants: grants, ...scoped };
+  const rows = await listConfigRows(projectId);
+  const grants = rows.grants;
+  // An agent or a service account keeps its live rule (AD43), but its removal of a path a general row names still needs manage.
+  const projectGeneral = opts.general ? { projectGeneral: rows.general } : {};
+  if (grants.length === 0) return { kind, grants, projectGrants: grants, ...projectGeneral, ...scoped };
   let subject: FolderSubject;
   if (agentId !== null) {
     subject = { agentId, projectFolderMade: false };
@@ -846,7 +856,7 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string, opts:
     const teams = grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
     subject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };
   }
-  return { kind, grants: grants.filter((g) => grantReaches(g, subject)), projectGrants: grants, ...scoped };
+  return { kind, grants: grants.filter((g) => grantReaches(g, subject)), projectGrants: grants, ...projectGeneral, ...scoped };
 }
 
 /**
@@ -864,10 +874,10 @@ async function withGeneralAccess(
 ): Promise<Omit<ConfigAccessFacts, 'root'>> {
   const [rows, audience] = await Promise.all([listConfigRows(projectId), configAudienceOf(actor, projectId)]);
   const general = generalAccessFor(audience, rows.general);
-  if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, ...scoped };
+  if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, projectGeneral: rows.general, ...scoped };
   const teams = rows.grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
   const subject: FolderSubject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };
-  return { kind, grants: rows.grants.filter((g) => grantReaches(g, subject)), projectGrants: rows.grants, general, ...scoped };
+  return { kind, grants: rows.grants.filter((g) => grantReaches(g, subject)), projectGrants: rows.grants, general, projectGeneral: rows.general, ...scoped };
 }
 
 // ─── Read gates with path_access on (Drive-style Access Plan A2.11) ─────────
@@ -1470,6 +1480,19 @@ export const SUGGESTION_ACCEPT_LEVEL: 'write' | 'manage' = 'write';
  * only when the removal lands. False: a removal needs write.
  */
 export const REMOVAL_OF_SHARED_NEEDS_MANAGE = true;
+
+/**
+ * Design question (Drive-style Access Plan A2.12, AD37, AD40): whether a
+ * stored general access row counts for AD37 as a grant of another
+ * principal. A row below a top folder goes when its path goes, as a grant
+ * there does (config-source/config-grant-upkeep.ts), and it reaches other
+ * people: everyone in the workspace, or a role's holders. True (fail
+ * closed): a removal that clears such a row needs manage there, as for
+ * another person's grant; from write the change is held. A top folder's row
+ * never goes, so it never asks. False: a writer through the row removes the
+ * path, and the row goes with it.
+ */
+export const GENERAL_ROW_REMOVAL_NEEDS_MANAGE = true;
 
 /**
  * Decision AD17: whether a caller may accept a person's suggestion: a person

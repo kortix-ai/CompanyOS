@@ -54,7 +54,7 @@ import { resolveFeatureFlag } from '../feature-flags/registry';
 import { actorForUser } from '../iam/actor';
 import { agentPrincipalMay, authorize, configAudienceOf } from '../iam/authorize';
 import { PROJECT_ACTIONS } from '../iam/actions';
-import { CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS } from '../iam/assignments';
+import { CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS, isConfigRoleAudience } from '../iam/assignments';
 import { loadSystemRoles } from '../iam/catalog';
 import { accountCustomRoles, roleActionRows } from '../iam/role-read';
 import {
@@ -117,7 +117,7 @@ export interface PathAccessSeedResult {
   /**
    * Grants of any source deleted as stale ({@link pruneStaleConfigGrants}):
    * on a path the config no longer holds, or to an agent it no longer
-   * declares.
+   * declares; and general access rows on such a path, or of a deleted role.
    */
   pruned: number;
   /** When the workspace was first seeded: this seed's time, or the first seed's for a later one. */
@@ -401,17 +401,21 @@ export interface ConfigPruneGround {
  *   (iam/membership-read.ts `workspaceMembersAmong`: an account owner or
  *   admin, any account member of the account's one workspace, a project
  *   role, a project group grant), or to a team the account no longer has.
+ * A stored general access row (A2.12, AD40) is stale on the same path test
+ * as a grant (a top folder's never is), and when its role is gone
+ * ({@link staleGeneralRows}).
  * Throws {@link ConfigGrantPruneUnavailableError} when it cannot check a path
  * (no config volume, or a stat that fails): it never keeps a grant it could
  * not check.
  */
 export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, at: ConfigPruneGround): Promise<Array<Pick<FolderGrant, 'grantId' | 'path'>>> {
   const { grants, general } = await listConfigRows(project.projectId);
-  const staleGeneral = general.length > 0 ? await staleGeneralRows(project, general) : [];
-  if (grants.length === 0) return staleGeneral;
+  const goneRoles = general.length > 0 ? await staleGeneralRows(project, general) : [];
   const tops = new Set<string>(Object.values(CONFIG_TREE));
+  const generalBelow = general.filter((r) => !tops.has(r.path));
+  if (grants.length === 0 && generalBelow.length === 0) return goneRoles;
   const held = new Map<string, boolean>();
-  const paths = [...new Set(grants.map((g) => g.path))].filter((path) => !tops.has(path));
+  const paths = [...new Set([...grants, ...generalBelow].map((g) => g.path))].filter((path) => !tops.has(path));
   const cv = paths.length > 0 ? await findConfigVolume(project.projectId) : null;
   if (paths.length > 0 && !cv) throw new ConfigGrantPruneUnavailableError(new Error('no config volume'));
   // A grant stands on a level tree path: it names a file while any config path of it holds one (`levelTreeSources`:
@@ -430,6 +434,10 @@ export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 
       throw new ConfigGrantPruneUnavailableError(err);
     }
   }
+  const pathGone = (path: string) => !tops.has(path) && !held.get(path);
+  // A general row goes on the grants' path test, or with its role; once.
+  const staleGeneral = [...new Map([...goneRoles, ...generalBelow.filter((r) => pathGone(r.path))].map((r) => [r.grantId, r])).values()];
+  if (grants.length === 0) return staleGeneral;
   const ids = (type: FolderGrant['principalType']) => [...new Set(grants.filter((g) => g.principalType === type).map((g) => g.principalId))];
   const [accounts, people, teams] = await Promise.all([
     serviceAccountsAmong(project.accountId, ids('agent')),
@@ -446,28 +454,28 @@ export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 
     if (account.agentName === null) return false;
     return account.projectId !== project.projectId || (!at.agents.has(account.agentName) && !isMyKortixAgentName(account.agentName));
   };
-  return [...grants.filter((g) => !!g.grantId && ((!tops.has(g.path) && !held.get(g.path)) || gonePrincipal(g))), ...staleGeneral];
+  return [...grants.filter((g) => !!g.grantId && (pathGone(g.path) || gonePrincipal(g))), ...staleGeneral];
 }
 
 /**
  * The general access rows of `project` that reach no one any more (A2.12):
- * a `role` row whose role is no longer a custom role of the account nor a
- * role a general row may name (iam/assignments.ts
- * `CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS`): the role was deleted. A general row
- * stands on a top folder or a path a person who manages it chose; its path
- * is pruned with the config grants only on a top folder's absence, which
- * never happens, so a row on a path the config no longer holds stays: it
- * opens nothing until the path exists again.
+ * a `role` row whose role is no longer one a general row may name
+ * (iam/assignments.ts `isConfigRoleAudience`: the project Manager role, or
+ * a custom role of the account): the role was deleted. The path test
+ * is {@link staleConfigGrants}'s, the same as a grant's: a row on a path the
+ * config no longer holds goes, so a file made again at that path starts
+ * with no row (T16); a top folder's row never goes on its path. The grant
+ * upkeep of a save removes such a row at once (config-source/
+ * config-grant-upkeep.ts); this prune catches the rest (a removal while the
+ * flag was off, a cleanup that failed).
  */
 async function staleGeneralRows(project: Pick<ProjectRow, 'accountId'>, general: readonly GeneralAccessRow[]): Promise<GeneralAccessRow[]> {
   const roles = general.filter((r) => r.audience === 'role');
   if (roles.length === 0) return [];
   const [system, custom] = await Promise.all([loadSystemRoles(), accountCustomRoles(project.accountId)]);
-  const live = new Set<string>(custom.map((r) => r.roleId));
-  for (const key of CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS) {
-    const role = system.byKey.get(`project:${key}`);
-    if (role) live.add(role.roleId);
-  }
+  const live = new Set<string>(
+    [...custom, ...[...system.byId.values()].map((r) => ({ ...r, accountId: null }))].filter((r) => isConfigRoleAudience(r, project.accountId)).map((r) => r.roleId),
+  );
   return roles.filter((r) => !live.has(r.roleId!));
 }
 

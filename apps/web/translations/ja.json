@@ -3732,6 +3732,17 @@
       "notStarted": "開始されませんでした",
       "notStartedSentence": "Kortix はこの同僚を開始できませんでした。何も実行されていません。",
       "policyBlocked": "このワークスペースのポリシーでブロックされています。ワークスペース管理者に許可を依頼してください。"
+    },
+    "web": {
+      "searched": "ウェブを検索しました",
+      "searching": "ウェブを検索中",
+      "read": "読み込みました",
+      "reading": "読み込み中",
+      "fetched": "取得しました",
+      "fetching": "取得中",
+      "results": "結果",
+      "searches": "{count, plural, other {# 件の検索}}",
+      "pages": "{count, plural, other {# ページ}}"
     }
   },
   "agentRunLimit": {
@@ -28700,7 +28711,13 @@
     "artifactSlides": "スライド",
     "artifactPdf": "PDF",
     "artifactCanvas": "キャンバス",
-    "artifactUpdated": "更新日: {date}"
+    "artifactUpdated": "更新日: {date}",
+    "cardPullRequest": "プルリクエスト",
+    "cardIssue": "Issue",
+    "cardCommit": "コミット",
+    "cardLinearIssue": "Linear の課題",
+    "cardGithubUser": "GitHub アカウント",
+    "cardGithubRepo": "リポジトリ"
   },
   "subscriptionUsage": {
     "fiveHour": "5時間",

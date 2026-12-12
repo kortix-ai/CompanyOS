@@ -191,7 +191,7 @@ export async function recordBotSuggestion(
   // brief, steps and report this session did not write.
   const shown: BotTask = written.created
     ? task
-    : { ...task, brief: '', steps: [], current_step: null, summary: null, session_id: null, run_id: null, next_at: null };
+    : { ...task, brief: '', steps: [], current_step: null, summary: null, session_id: null, run_id: null, next_at: null, status: task.state === 'suggested' ? 'suggested' : 'working', started_at: null, done_at: null };
   return { task: shown, created: written.created, agentName: chat.agentName };
 }
 

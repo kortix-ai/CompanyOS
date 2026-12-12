@@ -840,3 +840,79 @@ describe('view mode: a role that writes agents without project.file.read accepts
     expect(fx.headOf(w)).not.toBe(head);
   });
 });
+
+/** An agent file the member holds no grant of: `/Agents/c.yaml`, agent `c`. */
+const AGENT_C = 'agents/c.yaml';
+const agentC = (n: number) => `agents:\n  c:\n    description: Synthetic c v${n}.\n    tools: "*"\n    kortix_permissions: []\n    connectors: []\n    secrets: []\n`;
+
+/** What a held change's record names: `requires` (tree paths, agents, skills, reads) and `detail`. */
+const heldRecordOf = (body: Record<string, unknown>) => {
+  const record = ((body.metadata ?? {}) as Record<string, unknown>).held_change as
+    | { requires?: { paths?: Array<{ tree: string }>; agents?: string[]; skills?: string[]; reads?: string[] }; detail?: string | null }
+    | undefined;
+  return {
+    paths: (record?.requires?.paths ?? []).map((p) => p.tree).sort(),
+    agents: [...(record?.requires?.agents ?? [])].sort(),
+    skills: [...(record?.requires?.skills ?? [])].sort(),
+    reads: [...(record?.requires?.reads ?? [])].sort(),
+    detail: record?.detail ?? null,
+  };
+};
+
+describe('view mode: every change request answer names no path, agent or skill its reader may not read', () => {
+  test('PATCH, request-changes, close and reopen as a person without project.file.read: no docs/open.md, agent c or skill notes, and no detail', async () => {
+    await setMetadata(VIEW);
+    await skillsGrant(false);
+    await classVersion(13);
+    // A person who manages change requests (`project.gitops.push`, `project.review.act`) and reads no file, with a
+    // grant of agent b alone. The built-in Member holds neither action.
+    const reviewer = await fx.personWithout(w, ['project.file.read']);
+    const { upsertResourceGrant } = await import('../iam');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'b', principalType: 'member', principalId: reviewer.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    // A person who reads every file and writes none suggests docs/open.md (first: the detail names it), a new agent
+    // file c, the notes skill and agent b. The reviewer reads it as their own.
+    const suggester = await fx.personWithout(w, ['project.file.write']);
+    const files = { [DOC]: 'open v13\n', [AGENT_C]: agentC(13), [SKILL]: skill(13), [AGENT_B]: agentB(13) };
+    const res = await call(suggester.bearer, 'POST', `/v1/workspaces/${w.projectId}/config/changes`, {
+      files: Object.entries(files).map(([path, content]) => ({ path, content })), removes: [], base: fx.headOf(w), message: 'synthetic: a suggestion',
+    });
+    expect(res.status).toBe(202);
+    const crId = (res.body.change_request as { cr_id: string }).cr_id;
+    await db.update(changeRequests).set({ createdBy: reviewer.userId }).where(eq(changeRequests.crId, crId));
+
+    // The stored record names each: the owner reads it whole. The skill by its path: the manifest declares no skill.
+    const whole = await call(w, 'GET', fx.changeRequestsPath(w, `/${crId}`));
+    expect(heldRecordOf(whole.body.change_request as Record<string, unknown>)).toEqual({
+      paths: ['/Agents/b.yaml', '/Agents/c.yaml', '/Config/docs/open.md', '/Skills/notes/SKILL.md'],
+      agents: ['b', 'c'],
+      skills: [],
+      reads: [],
+      detail: 'Saving this change needs write on /Config/docs/open.md; the writer has read there.',
+    });
+
+    const as = reviewer.bearer;
+    const path = (suffix = '') => fx.changeRequestsPath(w, `/${crId}${suffix}`);
+    const patched = await call(as, 'PATCH', path(), { title: 'Synthetic edited title' });
+    const requested = await call(as, 'POST', path('/request-changes'), { feedback: 'Synthetic feedback.' });
+    const closed = await call(as, 'POST', path('/close'));
+    // A held change never reopens (its held files were deleted at close): a request on a branch with the same record does.
+    const reopenRefused = await call(as, 'POST', path('/reopen'));
+    await db.update(changeRequests).set({ headRef: 'change' }).where(eq(changeRequests.crId, crId));
+    const reopened = await call(as, 'POST', path('/reopen'));
+    const answers = {
+      patch: [patched.status, patched.body],
+      'request-changes': [requested.status, requested.body.change_request as Record<string, unknown>],
+      close: [closed.status, closed.body],
+      reopen: [reopened.status, reopened.body],
+    } as const;
+    expect([reopenRefused.status, reopenRefused.body.code]).toEqual([409, 'CR_HELD_REOPEN_REFUSED']);
+    for (const [route, [status, body]] of Object.entries(answers)) {
+      const record = heldRecordOf(body);
+      const text = JSON.stringify(body.metadata ?? {});
+      // Agent b stays (the reviewer reads it); docs/open.md, agent c and skill notes are absent, and the detail with them.
+      expect([route, status, record]).toEqual([route, 200, { paths: ['/Agents/b.yaml'], agents: ['b'], skills: [], reads: [], detail: null }]);
+      expect([route, ['docs/open.md', 'c.yaml', 'notes'].filter((name) => text.includes(name))]).toEqual([route, []]);
+    }
+  });
+});

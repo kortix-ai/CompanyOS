@@ -21,17 +21,20 @@ import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import { HTTPException } from 'hono/http-exception';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
-import { authorize } from '../../iam/authorize';
+import { authorize, objectRuleFor } from '../../iam/authorize';
 import {
+  agentOfTree,
   configReadWrites,
   configTreeSource,
   GIT_NEEDS_MANAGE_CODE,
   GIT_NEEDS_MANAGE_MESSAGE,
+  levelTreePath,
   loadConfigPrincipal,
   loadRootAccessFacts,
   mayUseWorkspaceGit,
   pathAccessSeedOf,
   pathLevel,
+  skillSlugOfTree,
   type ConfigAccessFacts,
 } from '../../iam/path-access';
 import { levelOpensPath } from '../config-source/config-paths';
@@ -100,35 +103,65 @@ export async function assertWorkspaceGitAllowed(actor: Actor, project: ViewedPro
  * Null, with no query outside view mode: the read is today's. Null also for
  * a caller with `project.file.read` (an owner, an admin, a manager): its
  * rule reads every path, workspace content included.
+ *
+ * `byName`: also the file of an agent or a skill IAM closes to `actor`, by
+ * the name its path takes ({@link closedByName}), unless a config grant
+ * opens it: for a record that names agents and skills with no file to scope
+ * by (a held change's, {@link viewHeldRecordHides}).
  */
-export async function viewHistoryHides(actor: Actor, project: ProjectRow): Promise<((path: string) => boolean) | null> {
+export async function viewHistoryHides(actor: Actor, project: ProjectRow, byName = false): Promise<((path: string) => boolean) | null> {
   if (!(await repositoryAccessDecidedByView(project))) return null;
   const may = async (action: string) => (await authorize(actor, action, { type: 'project', id: project.projectId })).allowed;
   if (await may(PROJECT_ACTIONS.PROJECT_FILE_READ)) return null;
   // Here `project.file.read` is refused: no write action counts, and no query asks one.
   // Loaded on use: the config store modules must not load with the git proxy's modules.
   const { levelReadRules } = await import('./config-volume-head');
-  const [principal, writes, opens] = await Promise.all([loadConfigPrincipal(actor, project.projectId), configReadWrites(false, may), levelReadRules(project)]);
+  const root = project.manifestPath ?? MANIFEST_FILENAME;
+  const [principal, writes, opens, hidden] = await Promise.all([
+    loadConfigPrincipal(actor, project.projectId),
+    configReadWrites(false, may),
+    levelReadRules(project),
+    byName ? closedByName(actor, project.projectId, root) : null,
+  ]);
   const access: ConfigAccessFacts = {
     ...principal,
-    root: project.manifestPath ?? MANIFEST_FILENAME,
+    root,
     fileRead: false,
     seeded: pathAccessSeedOf(project.metadata) !== null,
   };
-  return (path) => !levelOpensPath(path, opens) || pathLevel({ config: { writes, hidden: null, access } }, 'config', path) === 'none';
+  return (path) => !levelOpensPath(path, opens) || pathLevel({ config: { writes, hidden, access } }, 'config', path) === 'none';
+}
+
+/**
+ * The files of an agent or a skill IAM closes to `actor` in `projectId`
+ * (`objectRuleFor`, the rule of the agent and skill scope), by the name the
+ * path takes: an agent's file or prompt (`/Agents/<name>.yaml`), a file of
+ * skill folder `/Skills/<slug>`. Null when IAM closes none (two IAM answers).
+ */
+async function closedByName(actor: Actor, projectId: string, root: string): Promise<((path: string) => boolean) | null> {
+  const [agent, skill] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), objectRuleFor(actor, projectId, 'skill')]);
+  if (agent.everyUsable && skill.everyUsable) return null;
+  return (path) => {
+    const tree = levelTreePath(path, root);
+    const name = agentOfTree(tree);
+    if (name !== null) return !agent.usable(name);
+    const slug = skillSlugOfTree(tree)?.split('/')[0];
+    return slug ? !skill.usable(slug) : false;
+  };
 }
 
 /**
  * {@link viewHistoryHides} on Files tree paths (`/Agents/<name>.yaml`,
- * `/Skills/<slug>`, `/Config/<path>`): what a held change's record
- * (`metadata.held_change`) leaves out for `actor` (projects/change-requests.ts
- * `heldRecordFor`), and the held changes a list filtered by a hidden path
- * names (none). A tree path that maps to no config path is hidden. Null,
- * with no query outside view mode, and for a caller with
- * `project.file.read`: the record is served whole.
+ * `/Skills/<slug>`, `/Config/<path>`), an agent or a skill IAM closes to
+ * `actor` included (`byName`), as the request's diff leaves its file out:
+ * what a held change's record (`metadata.held_change`) leaves out for
+ * `actor` (projects/change-requests.ts `heldRecordFor`), and the held
+ * changes a list filtered by a hidden path names (none). A tree path that
+ * maps to no config path is hidden. Null, with no query outside view mode,
+ * and for a caller with `project.file.read`: the record is served whole.
  */
 export async function viewHeldRecordHides(actor: Actor, project: ProjectRow): Promise<((tree: string) => boolean) | null> {
-  const hides = await viewHistoryHides(actor, project);
+  const hides = await viewHistoryHides(actor, project, true);
   if (!hides) return null;
   const root = project.manifestPath ?? MANIFEST_FILENAME;
   return (tree) => {

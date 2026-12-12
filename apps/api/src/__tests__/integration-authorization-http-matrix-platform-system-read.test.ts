@@ -1,11 +1,17 @@
-import { afterAll, beforeAll, expect } from 'bun:test';
+import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
 // eslint-disable-next-line kortix-api/layers -- Integration fixture sets only the assembled app's readiness signals.
 import { markSchemaReady, markServicesBooted, markServingPathProven } from '../bootstrap';
 import { config } from '../config';
+import { operationRequest } from '../connectors/kortix-agent/kortix';
 import { db } from '../shared/db';
+import { operationById } from '../shared/operation-registry';
 import { registerAuthorizationMatrix } from './helpers/authorization-http-matrix';
 import { localTestDatabaseUrl } from './helpers/integration-fixtures';
+
+// Use the same assembled router as the matrix, which installs its local Git fixture first.
+// eslint-disable-next-line kortix-api/layers -- Integration test drives the assembled application over HTTP.
+const { app } = await import('../app');
 
 const originalToken = config.SALES_RECONCILIATION_TOKEN;
 const token = crypto.randomUUID();
@@ -30,6 +36,22 @@ afterAll(async () => {
   localTestDatabaseUrl();
   await db.execute(sql`delete from kortix.sales_event_outbox where event_id = ${`account.signup:${userId}`}`);
   await db.execute(sql`delete from auth.users where id = ${userId}::uuid`);
+});
+
+test('readiness and signup reconciliation with no Authorization header', async () => {
+  const readiness = operationById('system.health.ready');
+  const signups = operationById('system.confirmed_signups.list');
+  if (!readiness || !signups) throw new Error('Missing system read operations');
+  const readyRequest = operationRequest(readiness, {});
+  const signupRequest = operationRequest(signups, window);
+  expect(readyRequest.headers.has('authorization')).toBe(false);
+  expect(signupRequest.headers.has('authorization')).toBe(false);
+  const ready = await app.request(readyRequest);
+  expect(ready.status).toBe(200);
+  expect(await ready.json()).toEqual({ status: 'ok' });
+  const denied = await app.request(signupRequest);
+  expect(denied.status).toBe(401);
+  expect(await denied.json()).toEqual({ error: 'Unauthorized' });
 });
 
 registerAuthorizationMatrix('platform-system-read', {

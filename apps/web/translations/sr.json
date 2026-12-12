@@ -2473,7 +2473,8 @@
       "revertTitle": "Поништити захтев за измену #{number}?",
       "revertDescription": "Нови комит на {branch} враћа оно што је овај захтев за измену спојио. Каснији комитови остају.",
       "revertedToast": "Захтев за измену #{number} је поништен",
-      "revertFailed": "Захтев за измену није могуће поништити."
+      "revertFailed": "Захтев за измену није могуће поништити.",
+      "suggestionChanged": "Овај предлог се променио: прегледај га поново пре него што га прихватиш."
     }
   },
   "agents": {
@@ -23239,7 +23240,8 @@
     "toolsAgentSharedSet": "{agent} користи скуп правила \"{set}\". Измене важе за сваког агента на њему.",
     "toolsSummaryOutsideRole": "{count} ван његове улоге",
     "toolsGroupOutsideRole": "{count} ван његове улоге",
-    "toolsNotInRoleShort": "Ван улоге"
+    "toolsNotInRoleShort": "Ван улоге",
+    "toolsAgentRulesInYaml": "Правила агента {agent} овде су подешена у {file}. Измени ту датотеку да би их променио."
   },
   "connectMcp": {
     "title": "Povežite Kortix preko MCP-a",
@@ -30800,7 +30802,11 @@
     "giveAccess": "Дај приступ",
     "connectorAccessDescription": "Ко може да користи сваки {connector} налог и шта сваки агент сме да ради с њим.",
     "accountNoAgents": "Ниједан агент још не користи овај налог",
-    "giveAgentNoneAccount": "Сваки агент већ користи {account}."
+    "giveAgentNoneAccount": "Сваки агент већ користи {account}.",
+    "accessInYaml": "Приступ је подешен у {file}. Измени ту датотеку да би га променио.",
+    "connectorAccessInYaml": "Приступ сваког агента подешен је у његовој датотеци у agents/. Измени га тамо.",
+    "declaredTitle": "Подешено у {file}",
+    "declaredOwnRules": "{count, plural, one {Сопствена правила · # правило} few {Сопствена правила · # правила} other {Сопствена правила · # правила}}"
   },
   "agentChannels": {
     "title": "Kanali",

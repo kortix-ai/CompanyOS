@@ -2473,7 +2473,8 @@
       "revertTitle": "Änderungsanfrage #{number} rückgängig machen?",
       "revertDescription": "Ein neuer Commit auf {branch} nimmt zurück, was diese Änderungsanfrage zusammengeführt hat. Spätere Commits bleiben.",
       "revertedToast": "Änderungsanfrage #{number} rückgängig gemacht",
-      "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden."
+      "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden.",
+      "suggestionChanged": "Dieser Vorschlag hat sich geändert: Prüfe ihn erneut, bevor du ihn annimmst."
     }
   },
   "agents": {
@@ -23239,7 +23240,8 @@
     "toolsAgentSharedSet": "{agent} nutzt das Regelset \"{set}\". Änderungen gelten für jeden Agenten darauf.",
     "toolsSummaryOutsideRole": "{count} außerhalb seiner Rolle",
     "toolsGroupOutsideRole": "{count} außerhalb seiner Rolle",
-    "toolsNotInRoleShort": "Nicht in der Rolle"
+    "toolsNotInRoleShort": "Nicht in der Rolle",
+    "toolsAgentRulesInYaml": "Die Regeln von {agent} hier sind in {file} festgelegt. Ändere sie in dieser Datei."
   },
   "connectMcp": {
     "title": "Kortix über MCP verbinden",
@@ -30800,7 +30802,11 @@
     "giveAccess": "Zugriff geben",
     "connectorAccessDescription": "Wer jedes {connector}-Konto nutzen darf und was jeder Agent damit tun darf.",
     "accountNoAgents": "Noch kein Agent nutzt dieses Konto",
-    "giveAgentNoneAccount": "Jeder Agent nutzt {account} bereits."
+    "giveAgentNoneAccount": "Jeder Agent nutzt {account} bereits.",
+    "accessInYaml": "Der Zugriff ist in {file} festgelegt. Ändere ihn in dieser Datei.",
+    "connectorAccessInYaml": "Der Zugriff jedes Agenten ist in seiner eigenen Datei in agents/ festgelegt. Ändere ihn dort.",
+    "declaredTitle": "Festgelegt in {file}",
+    "declaredOwnRules": "{count, plural, one {Eigene Regeln · # Regel} other {Eigene Regeln · # Regeln}}"
   },
   "agentChannels": {
     "title": "Kanäle",

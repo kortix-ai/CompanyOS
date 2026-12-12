@@ -27,7 +27,7 @@ import { changeRequests } from '@kortix/db';
 import { and, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { PROJECT_ACTIONS } from '../../iam/actions';
-import { loadSuggestionAccepter, requirementShortfall, type SuggestionAccepter, type SuggestionRequirements } from '../../iam/path-access';
+import { generalAccessOn, loadSuggestionAccepter, requirementShortfall, type SuggestionAccepter, type SuggestionRequirements } from '../../iam/path-access';
 import { isProjectSessionPrincipal } from '../../middleware/agent-scope';
 import { changeRequestRowsVisible, getCrById } from '../change-requests';
 import { actsAsPerson, heldChangeOf, isPersonSuggestion, openSuggestionRequirements, PERSON_HELD_HEAD_REF, personSuggests, type HeldScope } from '../held-changes';
@@ -112,7 +112,7 @@ function acceptingOf(c: Context, loaded: Loaded): Promise<Accepting> {
   let facts = accepting.get(c);
   if (!facts) {
     facts = (async () => ({
-      accepter: await loadSuggestionAccepter(loaded.actor, loaded.row.projectId),
+      accepter: await loadSuggestionAccepter(loaded.actor, loaded.row.projectId, { general: generalAccessOn(loaded.row.metadata) }),
       // PR5's read scope (`path_access` on: a config grant that reaches the caller opens a name IAM closes).
       hidden: await hiddenResourcesForRequest({ actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row }),
     }))();

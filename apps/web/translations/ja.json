@@ -2473,7 +2473,8 @@
       "revertTitle": "変更リクエスト #{number} を取り消しますか？",
       "revertDescription": "{branch} に新しいコミットを追加し、この変更リクエストでマージした内容を取り消します。後のコミットは残ります。",
       "revertedToast": "変更リクエスト #{number} を取り消しました",
-      "revertFailed": "変更リクエストを取り消せませんでした。"
+      "revertFailed": "変更リクエストを取り消せませんでした。",
+      "suggestionChanged": "この提案は変更されました。承認する前にもう一度確認してください。"
     }
   },
   "agents": {
@@ -23239,7 +23240,8 @@
     "toolsAgentSharedSet": "{agent} はルールセット「{set}」を使っています。変更はそれを使うすべてのエージェントに適用されます。",
     "toolsSummaryOutsideRole": "ロール外 {count}",
     "toolsGroupOutsideRole": "ロール外 {count}",
-    "toolsNotInRoleShort": "ロール外"
+    "toolsNotInRoleShort": "ロール外",
+    "toolsAgentRulesInYaml": "ここでの {agent} のルールは {file} で設定されています。変更するにはそのファイルを編集してください。"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -30800,7 +30802,11 @@
     "giveAccess": "アクセスを付与",
     "connectorAccessDescription": "{connector} の各アカウントを使える人と、各エージェントがそのアカウントでできること。",
     "accountNoAgents": "このアカウントを使うエージェントはまだいません",
-    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。"
+    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。",
+    "accessInYaml": "アクセスは {file} で設定されています。変更するにはそのファイルを編集してください。",
+    "connectorAccessInYaml": "各エージェントのアクセスは agents/ 内のそれぞれのファイルで設定されています。そこで編集してください。",
+    "declaredTitle": "{file} で設定",
+    "declaredOwnRules": "{count, plural, other {独自ルール · # 件}}"
   },
   "agentChannels": {
     "title": "チャネル",

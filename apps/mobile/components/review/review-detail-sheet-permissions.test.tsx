@@ -19,7 +19,10 @@ type Can = { allowed: boolean; reason: string | null; isLoading: boolean; isErro
 const can = (allowed: boolean, isLoading = false): Can => ({ allowed, reason: null, isLoading, isError: false });
 let cans: Record<string, Can> = {};
 const probes: Array<{ target: unknown; actions: readonly string[] }> = [];
-let sendCalls: Array<{ itemId: string; verdict: string }> = [];
+let sendCalls: Array<{ itemId: string; verdict: string; plan?: Record<string, unknown> }> = [];
+// The revision of the diff on screen (A6.9): what `useReviewedAccept` reads
+// when the person decides. A test moves it inside the confirm window.
+let revisionOnScreen: number | undefined;
 // The Merge/dismiss confirm (`AlertDialog`): its `open` and the footer's
 // two buttons, captured so a test can drive the dialog like the real one.
 let alertOpen: boolean | null = null;
@@ -89,7 +92,11 @@ const fakes: Record<string, Record<string, unknown>> = {
     reviewDetailRows: () => [],
     splitFilePath: (path: string) => ({ name: path }),
   },
-  '@/lib/review/use-review': { useReviewVerdict: () => ({ mutate: (args: any) => sendCalls.push(args) }) },
+  '@/lib/review/use-review': {
+    useReviewVerdict: () => ({ mutate: (args: any) => sendCalls.push(args) }),
+    useReviewedAccept: () => (itemId: string, verdict: string) =>
+      itemId.startsWith('cr:') && verdict === 'approve' ? { expectedRevision: revisionOnScreen } : undefined,
+  },
   '@/components/ui/alert-dialog': {
     AlertDialog: ({ open, onOpenChange, children }: any) => {
       alertOpen = open;
@@ -176,6 +183,7 @@ afterEach(() => {
   nativeRequests = [];
   probes.length = 0;
   previewData = undefined;
+  revisionOnScreen = undefined;
 });
 
 /** The pinned footer's verdict labels, left to right in source order. */
@@ -425,6 +433,45 @@ describe('review sheet verdicts', () => {
     act(() => nativeRequests[0].onConfirm());
     expect(sendCalls).toHaveLength(1);
     expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', kind: 'change', number: 7 });
+  });
+
+  // Drive-style Access Plan A6.9: the Merge tap captures the revision of the
+  // diff on screen; the confirm sends that one, whatever is read meanwhile.
+  test('a re-read inside the Merge confirm window does not change the revision sent', () => {
+    revisionOnScreen = 2;
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    // The sheet closed; the diff is read again while the dialog is up.
+    revisionOnScreen = 3;
+    const dialog = tree.root.findByType('alert-dialog');
+    const confirm = dialog.findAllByType('Button').find((b: any) =>
+      b.findAllByType('Text').some((t: any) => String(t.props.children) === 'Merge'));
+    act(() => confirm.props.onPress());
+    expect(sendCalls).toHaveLength(1);
+    expect(sendCalls[0].plan).toEqual({ call: 'merge', changeRequestId: '42', expectedRevision: 2 });
+  });
+
+  test('iOS: a re-read inside the native confirm does not change the revision sent', () => {
+    nativeConfirm = true;
+    revisionOnScreen = 2;
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    revisionOnScreen = 3;
+    act(() => nativeRequests[0].onConfirm());
+    expect(sendCalls[0].plan).toEqual({ call: 'merge', changeRequestId: '42', expectedRevision: 2 });
+  });
+
+  test('a git change request (no revision on screen) merges with no revision key', () => {
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    const dialog = tree.root.findByType('alert-dialog');
+    const confirm = dialog.findAllByType('Button').find((b: any) =>
+      b.findAllByType('Text').some((t: any) => String(t.props.children) === 'Merge'));
+    act(() => confirm.props.onPress());
+    expect(sendCalls[0].plan).toEqual({ call: 'merge', changeRequestId: '42' });
   });
 
   test('iOS: Cancel in the native alert sends nothing', () => {

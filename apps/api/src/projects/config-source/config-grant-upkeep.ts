@@ -31,6 +31,12 @@
  *   with the flag on and stays with it off (G2). The new agent's service
  *   account first loses every config grant it still holds (T16), and AD19
  *   runs for it as for a new agent; AD27 does not.
+ * - A stored general access row (A2.12, AD40: everyone in the workspace, or
+ *   a role's holders) stands on its path as a grant does, and goes when and
+ *   as a grant there goes: on a removed path with the flag on, on a path the
+ *   change adds that held no file (T16), and with the old file of a rename
+ *   unless it moves to the new file. A top folder's row never goes: the
+ *   top folders are never cleared.
  *
  * Runs while `path_access` is on, and on a seeded workspace while it is off
  * (apply-change.ts `pathAccessState`): the grants stay in line for the day
@@ -42,10 +48,13 @@ import type { AgentGrantMap } from '../../iam/agent-grant-map';
 import {
   agentSeedGrants,
   CONFIG_TREE,
+  type ConfigGeneralPrincipalType,
   type ConfigGrantRow,
   configGrantsOf,
+  type GeneralAccessRow,
   levelTreeSources,
   listConfigGrants,
+  listConfigRows,
   ownLevelTreePath,
   pathLevelAtLeast,
   removeConfigGrant,
@@ -54,7 +63,7 @@ import {
   withConfigGrantLock,
 } from '../../iam/path-access';
 import { activeAgentServiceAccountId, ensureAgentServiceAccount } from '../../repositories/service-accounts';
-import type { FolderPrincipalType } from '../../drives/folders';
+import { type FolderPrincipalType, pathWithinFolder } from '../../drives/folders';
 import { agentFilesFolder } from '../agent-files';
 import type { ProjectRow } from '../lib/serializers';
 
@@ -96,7 +105,11 @@ export interface ConfigGrantUpkeepInput {
   mayShare: ((trees: readonly string[]) => Promise<ReadonlySet<string>>) | null;
 }
 
-const sourceOf = (g: ConfigGrantRow): 'manual' | 'system' | 'seed' => (g.source === 'seed' || g.source === 'system' ? g.source : 'manual');
+const sourceOf = (g: { source: string }): 'manual' | 'system' | 'seed' => (g.source === 'seed' || g.source === 'system' ? g.source : 'manual');
+
+/** The principal a general access row names in the grant store (AD40): the workspace (`project`, its id the project's) or a role. */
+const generalPrincipal = (r: GeneralAccessRow, projectId: string): { type: ConfigGeneralPrincipalType; id: string } =>
+  r.audience === 'workspace' ? { type: 'project', id: projectId } : { type: 'role', id: r.roleId! };
 
 /** Keep the config grants in line with a saved change (module doc). */
 export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Promise<void> {
@@ -165,14 +178,24 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
       : fresh.map(() => null);
 
   await withConfigGrantLock(project.projectId, async () => {
-    const set = (path: string, principal: { type: FolderPrincipalType; id: string }, level: 'read' | 'write' | 'manage', source: 'manual' | 'system' | 'seed', grantedBy: string | null = null) =>
+    const set = (
+      path: string,
+      principal: { type: FolderPrincipalType | ConfigGeneralPrincipalType; id: string },
+      level: 'read' | 'write' | 'manage',
+      source: 'manual' | 'system' | 'seed',
+      grantedBy: string | null = null,
+    ) =>
       setConfigGrant({ accountId: project.accountId, projectId: project.projectId, path, principal, level, source, grantedBy });
     const remove = (g: ConfigGrantRow) => removeConfigGrant(project.accountId, g.grantId);
     // T16: what the change removed takes its grants with it; with the flag off, only the removed agents' own (G2).
     for (const g of await configGrantsOf(project.projectId, { paths: input.on ? gone : [], principals: goneAccounts })) await remove(g);
-    for (const g of (await listConfigGrants(project.projectId)).filter((g): g is ConfigGrantRow => !!g.grantId && !!g.source && leftovers.has(g.path))) {
-      await remove(g);
-    }
+    const rows = await listConfigRows(project.projectId);
+    for (const g of rows.grants.filter((g): g is ConfigGrantRow => !!g.grantId && !!g.source && leftovers.has(g.path))) await remove(g);
+    // A general access row goes as a grant on its path goes (module doc): a leftover, or on a removed path with the flag on.
+    const tops = new Set<string>(Object.values(CONFIG_TREE));
+    const stale = (r: GeneralAccessRow) => !tops.has(r.path) && (leftovers.has(r.path) || (input.on && gone.some((p) => pathWithinFolder(r.path, p))));
+    for (const r of rows.general.filter(stale)) await removeConfigGrant(project.accountId, r.grantId);
+    const general = rows.general.filter((r) => !stale(r));
     if (rename) {
       const { fromTree: from, toTree: to } = rename;
       // T16: the new name's service account (kept for the name) may still hold grants from an earlier use of it. The
@@ -186,6 +209,12 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
         const own = g.principalType === 'agent' && g.principalId === renamed?.from;
         if (moves(g.path)) await set(`${to}${g.path.slice(from.length)}`, { type: g.principalType, id: g.principalId }, g.level, sourceOf(g));
         if (moves(g.path) || own || input.on) await remove(g);
+      }
+      // A general access row on its file: as another principal's grant there, it moves where the writer may share, and
+      // goes with the flag on.
+      for (const r of general.filter((r) => pathWithinFolder(r.path, from))) {
+        if (moves(r.path)) await set(`${to}${r.path.slice(from.length)}`, generalPrincipal(r, project.projectId), r.level, sourceOf(r));
+        if (moves(r.path) || input.on) await removeConfigGrant(project.accountId, r.grantId);
       }
       // Its own grants: those on a path the writer may share move to the new agent; the others go.
       if (renamed?.from && renamed.from !== renamed.to) {

@@ -86,7 +86,12 @@
  *    or to the `default` session (`default_agent`), and leaves no governed
  *    manifest ungoverned (`assertNoGrantEscalationBy`). A side that does not
  *    compile is governed, its default session denied. 403
- *    `agent_grant_escalation`.
+ *    `agent_grant_escalation`. Before it, with `path_access` on: a private
+ *    account an agent's `accounts` gains, or whose rules or default change,
+ *    needs its owner, acting with their full identity (account-owner.ts);
+ *    else 403 `account_owner_only`. An agent session's change is held for a
+ *    person, and the person who merges it must be the owner. A removal, a
+ *    shared account and a system write (the switch's split) need no owner.
  * 5. Secret scan of the lines each file adds over its text at `base`, once,
  *    each file on its own (the per-file check below proves the changed paths
  *    hold the same bytes and mode at every head a retry saves on). 422 `config_secret_detected`;
@@ -224,6 +229,7 @@ import {
   loadConfigPrincipal,
   loadConfigWriteFacts,
   pathAccessReconcilePending,
+  pathAccessGeneralOf,
   pathAccessSeedOf,
   pathLevel,
   pathLevelAtLeast,
@@ -236,6 +242,7 @@ import {
   joinRequirements,
   listConfigGrants,
   ownLevelTreePath,
+  GENERAL_ROW_REMOVAL_NEEDS_MANAGE,
   REMOVAL_OF_SHARED_NEEDS_MANAGE,
   SKILL_NOT_READABLE,
   skillClosedFor,
@@ -279,6 +286,7 @@ import { withProjectGitAuth } from '../lib/git';
 import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
+import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
 import { configReferences, isConfigPath, isContentPath, levelOpensPath, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { pathWithinFolder } from '../../drives/folders';
@@ -512,14 +520,18 @@ async function pathAccessState(project: ConfigStoreProject): Promise<PathAccessS
   if (metadata === undefined) return null;
   const on = resolveFeatureFlag(metadata, 'path_access');
   const seeded = pathAccessSeedOf(metadata) !== null;
-  return on || seeded ? { on, seeded, reconcile: pathAccessReconcilePending(metadata) } : null;
+  return on || seeded ? { on, seeded, reconcile: pathAccessReconcilePending(metadata), general: on && pathAccessGeneralOf(metadata) } : null;
 }
 
-/** `path_access` of a workspace a save writes ({@link pathAccessState}); `reconcile`: an earlier save's grant upkeep failed. */
+/**
+ * `path_access` of a workspace a save writes ({@link pathAccessState}); `reconcile`: an earlier save's grant upkeep
+ * failed; `general`: stored general access decides a person's rule (A2.12, iam/path-access.ts `generalAccessOn`).
+ */
 interface PathAccessState {
   on: boolean;
   seeded: boolean;
   reconcile: boolean;
+  general: boolean;
 }
 
 /** The principal and its config grants with `path_access` on, read at most once per request; null: the flag is off. */
@@ -664,7 +676,7 @@ async function checkAt(
     }
   };
   const personRefusal = async (): Promise<PersonRefusal | null> => {
-    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains);
+    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains, ownerCaller(actor, opts));
     if (access && !(personHold && access.holdable)) return access;
     return (await otherRefusal()) ?? access;
   };
@@ -870,7 +882,9 @@ async function applyToVolume(
   // `path_access` on (the volume serves the workspace): check 2 asks the Drive-style resolver. The principal and the
   // config grants that reach it are read once per request, by the first check with a path to decide.
   let loading: ReturnType<NonNullable<ConfigPrincipalLoader>> | undefined;
-  const loadPrincipal = access ? () => (loading ??= loadConfigPrincipal(actor, project.projectId).then((p) => ({ ...p, seeded: access.seeded }))) : null;
+  const loadPrincipal = access
+    ? () => (loading ??= loadConfigPrincipal(actor, project.projectId, access.general ? { general: true } : {}).then((p) => ({ ...p, seeded: access.seeded })))
+    : null;
   const principal: ConfigPrincipalLoader = access?.on ? loadPrincipal : null;
   let on: VersionView = base;
   let mergeWaitLeft = MERGE_WAIT_MS;
@@ -1272,6 +1286,7 @@ async function checkChange(
   atBase: Map<string, FileState | null>,
   accept: boolean,
   remains: (folder: string) => Promise<boolean>,
+  owner: OwnerCaller,
 ): Promise<PersonRefusal | null> {
   const projectId = project.projectId;
   const grantsBefore = grantsOf(before);
@@ -1281,6 +1296,12 @@ async function checkChange(
     ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains }, grantsBefore, grantsAfter)
     : await todaysAccessRefusal(before, after, planned, ask, grantsBefore, grantsAfter, manifestPath);
   if (access) return access;
+  // Check 4, `path_access` on: a private account an agent's `accounts` gains needs its owner (account-owner.ts).
+  // Before the ceiling, which refuses every agent's change of `accounts`: a held change names who must accept it.
+  if (principal && owner !== 'system') {
+    const ungivable = ungivablePrivateAccounts(parsedManifest(before), parsedManifest(after), owner);
+    if (ungivable.length > 0) return { refused: accountOwnerRefusal(ungivable), access: false, holdable: false };
+  }
   const credential = actor.credential;
   const governed = credential.kind === 'agent_session' && credential.agentPrincipal === true && credential.agentGrant ? { actor, grant: credential.agentGrant } : null;
   try {
@@ -1293,6 +1314,35 @@ async function checkChange(
     throw err;
   }
   return null;
+}
+
+/**
+ * Who gives a private account in a change (check 4): `system` (Kortix
+ * itself: the switch's split writes the rows the access route already
+ * checked), the person acting with their full identity, or null (an agent
+ * session, an automerge, a credential that is not the person's own).
+ */
+type OwnerCaller = 'system' | { userId: string } | null;
+
+function ownerCaller(actor: Actor, opts: ApplyConfigChangeOptions): OwnerCaller {
+  if (opts.system) return 'system';
+  return !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor) ? { userId: actor.userId } : null;
+}
+
+/** The merged manifest of `compiled`, parsed; null when it does not read (every private entry after it then counts as added). */
+function parsedManifest(compiled: CompiledVersion): Record<string, unknown> | null {
+  try {
+    return compiled.manifest ? parseManifestText(compiled.manifest.content) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 403 `account_owner_only`: the private accounts the change gives that are not the caller's to give. */
+function accountOwnerRefusal(ungivable: readonly PrivateAccountEntry[]): ConfigChangeRefused {
+  const [first] = ungivable;
+  const what = ungivable.length === 1 ? `"${first!.account}" on ${first!.connector} to agent ${first!.agent}` : `${ungivable.length} private accounts to agents`;
+  return refused(403, 'account_owner_only', `Only the person who owns a private account can give it to an agent, or change its rules; this change gives ${what}. Nothing was saved.`);
 }
 
 const deny = (action: string, verdict: Verdict): ConfigChangeRefused => refused(403, verdict.reason ?? 'forbidden', buildDenialError(action, verdict.reason).message, { action });
@@ -1431,6 +1481,8 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
     // A seeded workspace (A2.3): an agent's grants decide its paths, not its list. A key's scope caps every grant.
     seeded: principal.seeded === true,
     keyScopes: principal.keyScopes ?? null,
+    // Stored general access (A2.12): a person's general rows are their rule.
+    ...(principal.general ? { general: principal.general } : {}),
   };
   if (principal.kind === 'agent' && agentGrant) facts.holds = await agentsHeld(input, facts, agentGrant, grantsBefore, needs, asked);
   else if (principal.kind === 'agent' && needs.some(({ path }) => fileAgents(path, levelTreePath(path, root), facts).length > 0)) {
@@ -1465,10 +1517,19 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
 async function skillReadRefusal(input: AccessInput, root: string, verdictOf: (action: string) => Promise<boolean>): Promise<ConfigChangeRefused | null> {
   const added = skillsAdded(input.before.manifest?.content ?? null, input.after.manifest?.content ?? null);
   if (added.length === 0) return null;
-  const { kind, grants, seeded, keyScopes } = input.principal;
+  const { kind, grants, seeded, keyScopes, general } = input.principal;
   const unread = await unreadSkill(
     added.map((a) => a.tree),
-    { kind, root, grants, ...(seeded ? { seeded } : {}), keyScopes: keyScopes ?? null, may: verdictOf, closed: skillClosedFor(input.actor, input.project.projectId) },
+    {
+      kind,
+      root,
+      grants,
+      ...(seeded ? { seeded } : {}),
+      ...(general ? { general } : {}),
+      keyScopes: keyScopes ?? null,
+      may: verdictOf,
+      closed: skillClosedFor(input.actor, input.project.projectId),
+    },
   );
   if (!unread) return null;
   const skill = added.find((a) => a.tree === unread.tree)!;
@@ -1592,7 +1653,8 @@ function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: str
  * remove needs (`configWriteTargets`) at write, and a written or removed
  * agent file manage when the permission lines of an agent it declares change
  * (AD13; its own text at the base against the change's, compared per agent;
- * a file never read fails closed). The skills list is no permission line
+ * a file never read fails closed). A new agent file needs manage (decision
+ * AD44: with write, creating an agent is a suggestion a manager accepts). The skills list is no permission line
  * (M4): write changes it, and a skill it adds asks read on that skill
  * (AD39, {@link skillReadRefusal}).
  */
@@ -1690,8 +1752,9 @@ async function agentsHeld(
  * tree path the change clears (`clearedTreePaths`: a removed file, a folder
  * whose last file goes) that holds a config grant of a principal other than
  * the remover, on it or below it (G1: a folder's grants go with its last
- * file, so the folder asks manage, not the file). A removed agent's own
- * grants go with it and count for no one. A person or a service account
+ * file, so the folder asks manage, not the file), or a stored general
+ * access row there ({@link GENERAL_ROW_REMOVAL_NEEDS_MANAGE}). A removed
+ * agent's own grants go with it and count for no one. A person or a service account
  * that is a workspace owner or admin removes it at write, as they share at
  * write (AD18). Reads the project's config grants (the principal's load holds
  * them) only when the change removes a path; reads a path of the version
@@ -1703,7 +1766,9 @@ async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: 
   const all = input.principal.projectGrants ?? (await listConfigGrants(project.projectId));
   const me = actingPrincipal(actor);
   const others = all.filter((g) => !(g.principalId === me.id && (g.principalType === 'user' ? me.type === 'user' : g.principalType === 'agent' && me.type === 'service_account')));
-  if (others.length === 0) return needs;
+  const general = GENERAL_ROW_REMOVAL_NEEDS_MANAGE ? (input.principal.projectGeneral ?? []) : [];
+  const generalAt = (tree: string) => general.some((r) => pathWithinFolder(r.path, tree));
+  if (others.length === 0 && general.length === 0) return needs;
   // A removed agent's own grants name the agent removed (its service account, looked up only where an agent grant sits).
   const ownAccounts = new Map<string, string | null>();
   const accountOf = async (name: string) => {
@@ -1720,9 +1785,9 @@ async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: 
     const at = others.filter((g) => pathWithinFolder(g.path, tree));
     const agent = agentOfTree(tree);
     const own = agent !== null && at.some((g) => g.principalType === 'agent') ? await accountOf(agent) : null;
-    sharedAt.set(tree, at.some((g) => !(g.principalType === 'agent' && own !== null && g.principalId === own)));
+    sharedAt.set(tree, at.some((g) => !(g.principalType === 'agent' && own !== null && g.principalId === own)) || generalAt(tree));
   }
-  const carries = (tree: string) => sharedAt.get(tree) ?? others.some((g) => pathWithinFolder(g.path, tree));
+  const carries = (tree: string) => sharedAt.get(tree) ?? (others.some((g) => pathWithinFolder(g.path, tree)) || generalAt(tree));
   const cleared = await clearedTreePaths({ removed: planned.removes, root, exists: input.remains }, carries);
   if (cleared.length === 0) return needs;
   if ((input.principal.kind === 'person' || input.principal.kind === 'service_account') && ['owner', 'admin'].includes((await workspaceRoleFor(actor, project.projectId)) ?? '')) {
@@ -1792,7 +1857,7 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
           : lines && short.need === 'manage'
             ? ` The change edits the permission lines of agent "${target}".`
             : needs.some((n) => n.path === short.path && n.shared)
-              ? ' The change removes what another person, team or agent holds a grant on: that needs manage there (AD37).'
+              ? ' The change removes what another person, team or agent holds a grant on, or what general access names: that needs manage there (AD37).'
             : outside
               ? ' The change edits the file outside the sections it changes (a comment, a quote or the formatting).'
               : '';

@@ -8,7 +8,7 @@ import { authorize, PROJECT_ACTIONS } from '../iam';
 import { assertAuthorized } from '../iam/authorize';
 import { actorOf, type Actor } from '../iam/actor';
 import { buildDenialError } from '../iam/denial-message';
-import { AGENT_FILE_MANAGE_ACTION, pathLevelAtLeast, personAgentFileLevel } from '../iam/path-access';
+import { AGENT_FILE_MANAGE_ACTION, generalAccessOn, pathLevelAtLeast, personAgentFileLevel } from '../iam/path-access';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { loadProjectForUser } from '../projects/lib/access';
 import { loadProjectRow, loadVisibleSession, servedConfigVolumeHead } from '../projects/surface';
@@ -313,11 +313,14 @@ export async function assertAgentFileManager(
   throw buildDenialError(AGENT_FILE_MANAGE_ACTION, verdict.reason);
 }
 
-/** Whether `path_access` is on, the config volume serves the workspace, and a config grant gives the person manage on the agent's file. */
+/**
+ * Whether `path_access` is on, the config volume serves the workspace, and a config grant gives the person manage on
+ * the agent's file. With stored general access (A2.12, the row) their general rows count too.
+ */
 async function managesAgentFileByGrant(actor: Actor, projectId: string, agentName: string): Promise<boolean> {
   const row = await loadProjectRow(projectId);
   if (!row || !resolveFeatureFlag(row.metadata, 'path_access') || (await servedConfigVolumeHead(row)) === null) return false;
-  return pathLevelAtLeast(await personAgentFileLevel(actor, projectId, agentName), 'manage');
+  return pathLevelAtLeast(await personAgentFileLevel(actor, projectId, agentName, { general: generalAccessOn(row.metadata) }), 'manage');
 }
 
 // Connector administration (create/delete connectors, write shared credentials,

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
+import { discoverDbSuites, selectDbSuiteShard } from '../src/core/db-suites';
 import { buildLocalTestPlan } from '../src/core/local-runner';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -18,17 +19,14 @@ const laneStep = (name: string): string => {
 };
 
 describe('native test-lane workflow', () => {
-  test('runs seven contract lanes natively on the runner at the pull request head SHA', () => {
+  test('runs the contract lanes natively on the runner at the pull request head SHA', () => {
     // Since 2026-08-26 the lanes run on the runner itself. The old
     // sandbox-worker path failed on ~every third lane the day before.
     expect(testWorkflow).toContain(
       'TEST_SHA: ${{ github.event.pull_request.head.sha || github.sha }}',
     );
     expect(testWorkflow).toContain("runs-on: ${{ vars.CI_RUNNER_L || 'ubuntu-24.04' }}");
-    // The core run in two halves on two runners since 2026-10-16: flows and
-    // DB suites shared 4 vCPU for 11-12 min (run 38932470058).
     expect(testWorkflow).toMatch(/- lane: core-flows\n\s+mode: core\n\s+args: --core-group=flows\n/);
-    expect(testWorkflow).toMatch(/- lane: core-db\n\s+mode: core\n\s+args: --core-group=db\n/);
     expect(testWorkflow).not.toContain('- lane: core\n');
     // Package quality in five slices on five runners: the API, CLI and kortixd
     // suites shared 4 vCPU on one runner (run 38777589705), and the npm package
@@ -59,17 +57,39 @@ describe('native test-lane workflow', () => {
 
   test('the matrix lanes together run exactly the lanes of `pnpm test -- --full`', () => {
     const matrixArgs = [...testWorkflow.matchAll(/^ {12}args: (.+)$/gm)].map((m) => m[1]!.split(' '));
-    expect(matrixArgs).toHaveLength(7);
+    expect(matrixArgs).toHaveLength(18);
     const ran = matrixArgs.flatMap((args) => buildLocalTestPlan(args).lanes.map((lane) => lane.name));
     // Everything `--full` runs except the browser journeys, which run against
     // deployed staging in the release suite.
     const full = buildLocalTestPlan(['--full']).lanes.map((lane) => lane.name).filter((name) => name !== 'browser');
     expect(new Set(ran)).toEqual(new Set(full));
-    // Sliced lanes (browser shards, package groups) repeat by design; every
-    // other lane runs on exactly one runner.
-    const sliced = new Set(['browser', 'package-quality']);
+    // DB shards and package groups repeat by design; all other lanes run once.
+    const sliced = new Set(['db-suites', 'package-quality']);
     const once = ran.filter((name) => !sliced.has(name));
     expect(once.sort()).toEqual(full.filter((name) => !sliced.has(name)).sort());
+  });
+
+  test('partitions every discovered database file across twelve bounded runners', () => {
+    const dbRows = [
+      ...testWorkflow.matchAll(
+        /^ {10}- lane: (core-db(?:-\d+)?)\n {12}mode: core\n {12}args: (.+)\n {12}db_shard: '(\d+\/\d+)'$/gm,
+      ),
+    ];
+    const partitions = dbRows.map((m) => m[3]);
+    expect(partitions).toEqual(Array.from({ length: 12 }, (_, i) => `${i + 1}/12`));
+    expect(dbRows.map((row) => row[2])).toEqual(['--core-group=db', ...Array(11).fill('--db-only')]);
+    expect(dbRows.map((row) => row[1])).toEqual([
+      'core-db',
+      ...Array.from({ length: 11 }, (_, i) => `core-db-${i + 2}`),
+    ]);
+    expect(testWorkflow).toContain('TEST_DB_SHARD: ${{ matrix.db_shard }}');
+    expect(laneStep('Run the root test lane')).toContain('export KORTIX_DB_SUITE_SHARD="$TEST_DB_SHARD"');
+    expect(laneStep('Run the root test lane')).toContain('export KORTIX_DB_SUITE_WORKERS=2');
+    const suites = discoverDbSuites(root);
+    const shards = partitions.map((partition) => selectDbSuiteShard(suites, partition));
+    const shardLimit = Math.ceil(suites.length / partitions.length);
+    expect(shards.every((shard) => shard.length > 0 && shard.length <= shardLimit)).toBe(true);
+    expect(shards.flat().map((suite) => suite.file).sort()).toEqual(suites.map((suite) => suite.file).sort());
   });
 
   test('gives packages-rest (apps/web layout test) and core-db (runner unit tests) Chromium, and no lane a browser prestart', () => {

@@ -233,6 +233,10 @@ const ignoredPathParts = [
   // instructions are a prompt the person edits before creating the Bot (see the
   // file's header). The picker chrome around them goes through `botPage`.
   '/packages/ui/src/workspace/bots/bot-templates.ts',
+  // Canvas insert templates (#14183) are English document content by design: the
+  // markup a person edits after inserting it, not UI chrome. Nothing ships them
+  // yet; the insert menu that does gets its labels through i18n keys.
+  '/src/features/artifacts/canvas/html/html-source.ts',
   // English-only copy of the design-system guidance rebuild (#12031): demo
   // fixtures and section titles of the /design-system catalog. Exact files, so
   // the rest of the tree stays audited. Move the copy into design-system keys

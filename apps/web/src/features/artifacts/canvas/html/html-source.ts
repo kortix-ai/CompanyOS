@@ -232,6 +232,34 @@ export function wrap(src: HtmlSource, tid: number, as: 'row' | 'column' | 'grid'
   return tidOf(src.doc, box);
 }
 
+export const INSERTS = {
+  heading: '<h2 style="margin: 0; font-size: 32px; line-height: 1.2">Heading</h2>',
+  text: '<p style="margin: 0">Body text goes here.</p>',
+  button: '<a href="#" style="display: inline-block; padding: 12px 20px; border-radius: 10px; background: #1d1d1b; color: #ffffff; text-decoration: none; font-weight: 600">Button</a>',
+  image: '<img src="https://placehold.co/600x400/eeeeec/9a9a95?text=Image" alt="" style="display: block; width: 100%; height: auto; border-radius: 12px">',
+  box: '<div style="padding: 24px; border-radius: 12px; background: #f3f3f1; min-height: 80px"></div>',
+  row: '<div style="display: flex; flex-direction: row; gap: 16px"></div>',
+  grid: '<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px"></div>',
+} as const;
+export type InsertKind = keyof typeof INSERTS;
+
+/**
+ * Insert a new element: inside the selected element when it can hold children
+ * (as its last child), else right after it; with nothing selected, at the end
+ * of `<body>`.
+ */
+export function insert(src: HtmlSource, tid: number | null, kind: InsertKind): number {
+  const scratch = src.doc.createElement('div');
+  scratch.innerHTML = INSERTS[kind];
+  const node = scratch.firstElementChild!;
+  const target = tid === null ? null : byTid(src.doc, tid);
+  const container = target && editable(target) && kindOf(target) === 'shape' ? target : null;
+  if (container) container.appendChild(node);
+  else if (target && editable(target)) target.after(node);
+  else (src.doc.body ?? src.doc.documentElement).appendChild(node);
+  return tidOf(src.doc, node);
+}
+
 /** The `:root` custom properties the page declares in its `<style>`s: the page's levers (Tweaks). */
 export function rootVariables(src: HtmlSource): Array<{ name: string; value: string }> {
   const out = new Map<string, string>();

@@ -871,9 +871,10 @@ describe('view mode: every change request answer names no path, agent or skill i
     await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'b', principalType: 'member', principalId: reviewer.userId, grantedBy: w.owner });
     clearAuthorizeCaches();
     // A person who reads every file and writes none suggests docs/open.md (first: the detail names it), a new agent
-    // file c, the notes skill and agent b. The reviewer reads it as their own.
+    // file c, the notes skill and agent b, each with bytes the head does not hold (a file the change leaves as it is
+    // is in no diff). The reviewer reads it as their own.
     const suggester = await fx.personWithout(w, ['project.file.write']);
-    const files = { [DOC]: 'open v13\n', [AGENT_C]: agentC(13), [SKILL]: skill(13), [AGENT_B]: agentB(13) };
+    const files = { [DOC]: 'open v14\n', [AGENT_C]: agentC(14), [SKILL]: skill(14), [AGENT_B]: agentB(14) };
     const res = await call(suggester.bearer, 'POST', `/v1/workspaces/${w.projectId}/config/changes`, {
       files: Object.entries(files).map(([path, content]) => ({ path, content })), removes: [], base: fx.headOf(w), message: 'synthetic: a suggestion',
     });
@@ -893,6 +894,21 @@ describe('view mode: every change request answer names no path, agent or skill i
 
     const as = reviewer.bearer;
     const path = (suffix = '') => fx.changeRequestsPath(w, `/${crId}${suffix}`);
+    const diffNames = async (cr: string) => {
+      const diff = await call(as, 'GET', fx.changeRequestsPath(w, `/${cr}/diff`));
+      return [diff.status, ((diff.body.files ?? []) as Array<{ path: string }>).map((f) => f.path)];
+    };
+    // The reviewer's diff names what the answers below name: agent b alone.
+    expect(await diffNames(crId)).toEqual([200, [AGENT_B]]);
+    // A suggestion of agent b alone, from a person who writes no agent: the reviewer's diff names it.
+    const agentSuggester = await fx.personWithout(w, ['project.file.write', 'project.agent.write']);
+    const own = await call(agentSuggester.bearer, 'POST', `/v1/workspaces/${w.projectId}/config/changes`, {
+      files: [{ path: AGENT_B, content: agentB(15) }], removes: [], base: fx.headOf(w), message: 'synthetic: an agent suggestion',
+    });
+    expect(own.status).toBe(202);
+    const ownCr = (own.body.change_request as { cr_id: string }).cr_id;
+    await db.update(changeRequests).set({ createdBy: reviewer.userId }).where(eq(changeRequests.crId, ownCr));
+    expect(await diffNames(ownCr)).toEqual([200, [AGENT_B]]);
     const patched = await call(as, 'PATCH', path(), { title: 'Synthetic edited title' });
     const requested = await call(as, 'POST', path('/request-changes'), { feedback: 'Synthetic feedback.' });
     const closed = await call(as, 'POST', path('/close'));

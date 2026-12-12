@@ -54,8 +54,8 @@ registerAuthorizationMatrix('sessions-retention', {
     }
     if (allowed) {
       const saved = await row();
-      expect(saved).toMatchObject({ status: 'stopped', updatedAt: before?.updatedAt, metadata: { local_preserved: true, deletedBy: actor, deletedAt: expect.any(String) } });
       expect(restoreUntil).toBe(new Date(Date.parse(String(saved?.metadata?.deletedAt)) + 30 * 86_400_000).toISOString());
+      expect(structuredClone(saved)).toMatchObject({ status: 'stopped', updatedAt: before?.updatedAt, metadata: { local_preserved: true, deletedBy: actor, deletedAt: expect.any(String) } });
       expect((await tokens()).every(token => token.status === 'revoked')).toBe(true);
       if (cell.sessionCaller) {
         expect(tokensBefore.length).toBeGreaterThan(0);

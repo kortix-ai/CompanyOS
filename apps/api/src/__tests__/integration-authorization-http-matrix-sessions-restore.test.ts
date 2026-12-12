@@ -46,7 +46,7 @@ registerAuthorizationMatrix('sessions-restore', {
     }
     if (allowed) {
       const saved = await row();
-      expect(saved).toMatchObject({ status: 'stopped', metadata: { local_preserved: true, restoredAt: expect.any(String) } });
+      expect(structuredClone(saved)).toMatchObject({ status: 'stopped', metadata: { local_preserved: true, restoredAt: expect.any(String) } });
       expect(saved?.metadata).not.toHaveProperty('deletedAt');
       expect(saved?.metadata).not.toHaveProperty('deletedBy');
       const replay = await cell.request(operation, { params: { sessionId },

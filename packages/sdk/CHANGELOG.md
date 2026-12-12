@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (turn errors: a provider content filter)
+- `TURN_ERROR_CODES` and `TurnErrorCode` gain `content_filter`. The daemon writes it with a
+  `ContentFilterError` when the model provider's content filter stopped the reply. Such a turn is
+  never retried automatically. A `switch` over `TurnErrorCode` with an exhaustive check needs the
+  new case. A transcript served from the session log names it `ContentFilterError` too.
+
 ### Changed (breaking, types only: a derived Files grant has no id)
 - `FolderGrant.grantId` is `string | null`. `null` marks a grant Kortix derives on each request
   and stores no row for: the caller's own level on `/Project` (it follows repository access), on

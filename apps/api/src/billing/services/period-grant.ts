@@ -16,7 +16,7 @@ import { allowanceForSubscription, canonicalTier, paidMonthlyUsd, planCreditsUsd
  */
 export async function grantPaidPeriod(
   accountId: string,
-  subscription: Parameters<typeof planForSubscription>[0] & Pick<Stripe.Subscription, 'current_period_end'>,
+  subscription: Stripe.Subscription,
   invoice: Pick<Stripe.Invoice, 'id'>,
   periodStart: number,
   conversionItems?: Parameters<typeof planForSubscription>[0]['items']['data'],

@@ -44,7 +44,7 @@ registerAuthorizationMatrix('connections-account-resource-metadata', {
       else if (cell.decision === 'deny') expect(await cell.held(id)).toMatchObject({ state: 'cancelled' });
       else {
         replayResponse = null;
-      await cell.runHeldCall(id);
+        await cell.runHeldCall(id);
         const final = await cell.held(id);
         expect(final).toMatchObject({ state: 'ok', outcome: { upstream_status: 200 } });
         const text = final?.outcome?.output_preview;

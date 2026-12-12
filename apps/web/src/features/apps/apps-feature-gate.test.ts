@@ -236,22 +236,23 @@ for (const [name, experimental] of [
   });
 }
 
-test('Apps sits with Customize in the sidebar, not in the bottom alert group', () => {
+test('Apps sits with Customize in the sidebar, not in the bottom alert group', async () => {
   const sidebar = readFileSync(
     uiSourcePath('workspace/sidebar/project-sidebar.tsx'),
     'utf8',
   );
-  const navItems = readFileSync(uiSourcePath('workspace/sidebar/project-nav-items.tsx'), 'utf8');
+  // The default row order of the customizable sidebar (#14105).
+  const { SIDEBAR_NAV_ITEM_IDS } = await import('@kortix/ui/internal/stores/sidebar-nav-store');
+  const rows: readonly string[] = SIDEBAR_NAV_ITEM_IDS;
 
   // It is a project surface you configure and operate, so it belongs with the
   // Customize row in the top nav group — not among the bottom-anchored alerts,
   // which shift as late-arriving billing and sandbox state lands. This pins the
   // order and the group they render in: Customize, then Files/Drive (#10258),
   // then Apps.
-  const rows = navItems.slice(navItems.indexOf('NAV_ROWS'));
-  const customizeAt = rows.indexOf("'customize'");
-  const appsAt = rows.indexOf("'apps'");
-  const filesAt = rows.indexOf("'files'");
+  const customizeAt = rows.indexOf('customize');
+  const appsAt = rows.indexOf('apps');
+  const filesAt = rows.indexOf('files');
   expect(customizeAt).toBeGreaterThan(-1);
   expect(filesAt).toBeGreaterThan(customizeAt);
   expect(appsAt).toBeGreaterThan(filesAt);

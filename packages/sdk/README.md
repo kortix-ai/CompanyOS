@@ -436,6 +436,30 @@ const feed = await kortix.workspace(workspaceId).needsYou({ bot: 'release-helper
 
 React: `useBots`, `useBot`, `useBotChat`, `useBotRuns`, `useAllBotRuns(workspaceId)` (re-reads every 5 s while a run runs, else every 60 s), `useNeedsYou(workspaceId, { bot })` (re-reads every 15 s), `useMarkBotRead(workspaceId)` (optimistic, rolls back on a refusal), `useCreateBot` and `useUpdateBot`.
 
+**Messages.** The chat is a stored DM, apart from the sessions that do the work. Every prompt a person sends is a `person` message. A Bot posts an `agent` message with `kortix board post` (`source: 'cli'`), and the platform posts a chat session turn's last visible text when the turn ends (`source: 'auto'`), unless the Bot already posted that text since the turn's prompt. `seq` orders the chat from 1, across all its sessions.
+
+```ts
+const page = await bots.messages('release-helper'); // { messages, has_more }: the newest 50, oldest first
+const older = await bots.messages('release-helper', { before: page.messages[0].seq, limit: 50 });
+const found = await bots.messages('release-helper', { q: 'weekly update' }); // text contains, case-insensitive
+```
+
+The REST function is `listBotMessages(workspaceId, botId, { before, limit, q })`, and it rejects with 404 `bot_not_found` while `kortix_bot` is off. React: `useBotMessages(workspaceId, botId, { sessionId, live })` reads the pages newest first and serves `{ messages, hasOlder, loadOlder, refetch }`, every message once, oldest first. With `sessionId` (the chat's current session), it reads the DM again when that session's log says a prompt landed, a tool call finished or a turn settled; a streamed word never re-reads it. `live: true` adds a read every 5 s (a task's post is not in the chat's log). `botLiveReply(messages, thread, { sessionId, busy })` is the reply the turn writes now, from the session's root thread: its `text`, `streaming`, the turn's `activity` ("Reading files..."), and `postedAs`, the stored message that carries it once one does. Draw the live reply until `postedAs` is set, then draw that message instead.
+
+**Tasks.** A task is one unit of Bot work the caller sees, opens, replies to and closes. Each belongs to the caller's chat with one Bot and is private to the caller. The quick-add field starts one (`origin: 'person'`), and every background session the Bot starts from its chat is one too (`origin: 'bot'`). The server derives `status` on every read: `needs_you`, `working`, `scheduled` (`next_at`), `failed`, `ready_for_review`, `done`, `archived`. The task's `session_id` is also its reply thread.
+
+```ts
+const tasks = kortix.workspace(workspaceId).bots.tasks;
+const { tasks: open, counts } = await tasks.list({ view: 'open' }); // counts: { needs_you, ready, working, scheduled }
+const task = await tasks.create('release-helper', { task_id: generateSessionId(), title: 'Draft the weekly update' }); // status 'working'; idempotent on task_id
+const detail = await tasks.get(task.task_id); // + report, outputs, reminders, open_ask_ids; never boots the box
+await tasks.update(task.task_id, { state: 'done' }); // or 'archived', 'started' (re-open), or { title }
+```
+
+The REST functions are `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`. Refusals: 404 `bot_task_not_found`, 409 `bot_task_limit` (with `retry_at`), 409 `bot_task_exists`, 400 `bot_invalid`. A task that is ready for review is also a `task_ready` item in Needs you.
+
+React: `useBotTasks(workspaceId, { view, botId })` (re-reads every 5 s while a task works or needs you, else every 60 s; paused in a background tab), `useBotTaskCounts(workspaceId)` (the same cache, counts only), `useBotTask(workspaceId, taskId)` (never calls `/start`), `usePrefetchBotTask(workspaceId)` / `prefetchBotTask(queryClient, workspaceId, taskId)` (hover intent), `useCreateBotTask(workspaceId, botId)`, `useUpdateBotTask(workspaceId)`, `useBotTaskReply(workspaceId, taskId)` with `useBotTaskReplies(workspaceId, taskId)` (the reply bubbles), and `useCreateSessionReminder(workspaceId, sessionId)`. Every write is optimistic and rolls back on a refusal.
+
 **Retired in v1.** Archive, unarchive, the inbox, channels, members and iMessage answer `410 bot_route_retired`. Their functions and hooks stay exported, unchanged, and carry `@deprecated`.
 
 Refusals reject with an `ApiError`: 404 `bot_not_found`, 403 `bot_forbidden`, 400 `bot_invalid`, 409 `bot_exists`, 410 `bot_route_retired`.
@@ -1280,7 +1304,7 @@ Native.
 
 ```ts
 import {
-  TERMINAL_RESUME_CAPABILITY, attachTerminal, createKortixPty, getKortixPtyWebSocketUrl,
+  TERMINAL_RESUME_CAPABILITY, attachTerminal, createKortixPty, getKortixPtyWebSocket,
 } from '@kortix/sdk';
 
 const session = kortix.session(projectId, sessionId);
@@ -1290,11 +1314,12 @@ const pty = await createKortixPty(runtimeUrl, { title: 'Session terminal' });
 
 const terminal = attachTerminal({
   ptyId: pty.id,
+  // The URL carries no credential: a single-use ticket rides the subprotocols.
   connectUrl: async ({ query, wake }) => {
-    const url = await getKortixPtyWebSocketUrl(pty.id, runtimeUrl, { wake });
-    return query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url;
+    const { url, protocols } = await getKortixPtyWebSocket(pty.id, runtimeUrl, { wake });
+    return { url: query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url, protocols };
   },
-  openSocket: (url) => new WebSocket(url),
+  openSocket: (url, protocols) => new WebSocket(url, protocols),
   size: () => ({ cols: 120, rows: 40 }),
   write: (bytes) => screen.write(bytes),        // output for your terminal emulator
   resume: health?.capabilities?.includes(TERMINAL_RESUME_CAPABILITY) ?? false,
@@ -1564,6 +1589,148 @@ write that takes a folder sessions mount past the folder-mount cap),
 refused block again by itself) and `quota_exceeded` (403, the storage behind
 Kortix is at capacity). React: `useDriveUsage(driveId)` and
 `useAccountStorageUsage(accountId)` from `@kortix/sdk/react`.
+
+### Files sharing and suggestions
+
+A Files path has three levels: read, write and manage. To change who has
+access, you need manage on the path.
+
+- A Files folder can be shared with agents (`shared_drives` on). A person
+  reaches it through an agent they may use.
+- With `path_access` on, Files also shows the workspace config (`/Agents`,
+  `/Skills`, `/Config`). Any path, a config path or a Files folder, can be
+  shared with a person (`user`), a team (`group`) or an `agent`. A share
+  with a person or a team counts for them, never for a session of theirs.
+  `/Project` is the exception: people reach it at their repository level,
+  so only an agent is shared there.
+- With `path_access` off, no path takes a person or a team.
+- The `project` principal is deprecated. The API has not returned or
+  accepted it since 2026-11-03.
+
+```ts
+import {
+  getFolderAccess, shareFolder, unshareFolder, uploadDriveFile,
+  driveAccessRefusal, driveWriteHeld,
+} from "@kortix/sdk";
+
+const view = await getFolderAccess(driveId, "/Agents/writer.yaml");
+// view.grants: principalType "user" | "group" | "agent", principalId, label, level
+// grantId: what unshareFolder takes; null for a grant Kortix derives (your level on /Project
+// follows repository access): no stored row, nothing to unshare
+// view.generalAccess: the role rule of a config path ({ action, level, others: "read" }); undefined on a Files folder
+
+try {
+  await shareFolder(driveId, { path: "/Agents/writer.yaml", principalType: "user", principalId: userId, level: "write" });
+} catch (err) {
+  const refusal = driveAccessRefusal(err); // null when it is not a sharing refusal
+  if (refusal?.code === "principal_not_accepted") {
+    // a person or a team on any path while path_access is off
+  }
+}
+
+try {
+  await uploadDriveFile(driveId, "/Agents/writer.yaml", file);
+} catch (err) {
+  const held = driveWriteHeld(err); // the write became a suggestion: nothing was saved
+  if (held) console.log(held.message, held.change_request.number, held.reason?.code);
+}
+```
+
+- `DRIVE_ACCESS_REFUSAL_CODES` lists every code. The SDK names the
+  refusals an API sends without a code:
+  - `level_insufficient` (403): the caller has less than write to write.
+    The API sends this code from 2026-12-11. An earlier API sends no code
+    for it, nor for a manage refusal.
+  - `principal_not_accepted` (400): see the example above.
+
+  The other codes come from the API:
+  - `share_needs_manage` (403): sharing, stopping a share, or moving or
+    deleting a shared folder needs manage there;
+  - `session_cannot_share`, `key_scope_insufficient` (403);
+  - `grantee_not_in_workspace`, `config_path_follows_agent` (400);
+  - `project_folder_not_shareable` (400, or 409 on a move);
+  - `project_folder_follows_repository` (409): a person or a team named in
+    `/Project` while `path_access` is on. Their access there is their
+    repository access; share the folder with an agent instead;
+  - `files_reserved_name_taken` (409; its `folders` names them),
+    `files_move_crosses_config` (409);
+  - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
+    the API now removes an agent's config grant, and the agent's running
+    sessions take their narrower view;
+  - `config_tree_folder_needs_file`, `config_tree_block_upload` (400).
+
+  `shareFolder` and `unshareFolder` raise no app-wide error. The caller
+  shows the refusal.
+- **A held write is a suggestion, not a save.** Sometimes a save, a move
+  or a delete in the config tree needs a level the writer does not have.
+  The API then holds it as a change request (HTTP 202). `uploadDriveFile`,
+  `moveDriveFile` and `deleteDriveFile` reject that answer with an
+  `ApiError` (`status` 202, `code` `drive_write_held`). Read it with
+  `driveWriteHeld(err)`, which returns a `ConfigChangeHeld` (`change_request`,
+  `message`, `reason`). Never show a held write as saved.
+- **Suggestions** are the held config changes. There are two kinds:
+  - a person's suggestion (`path_access` on, one open per person);
+  - an agent session's held change.
+
+  Each is a change request, read with `heldConfigChangeOf(cr)`:
+  - `from`: `person` or `session`;
+  - `author`, `reason`, `detail`;
+  - `revision`: a person's suggestion only;
+  - `requires`: the level each changed path needs.
+
+```ts
+import { configSuggestionRefusal } from "@kortix/sdk";
+
+const changeRequests = kortix.workspace(workspaceId).changeRequests;
+const { suggestions, next_cursor } = await changeRequests.suggestions(); // open ones; { status, from, path, limit, cursor }
+const { change_request, held } = suggestions[0];
+const files = await changeRequests.diff(change_request.cr_id); // its files and patch
+try {
+  await changeRequests.merge(change_request.cr_id, { expected_revision: held.revision }); // accept
+} catch (err) {
+  const refusal = configSuggestionRefusal(err);
+  if (refusal?.code === "config_level_insufficient") {
+    // accepting needs write (manage where its change needs manage) on every path it changes
+  }
+}
+await changeRequests.close(change_request.cr_id); // reject
+```
+
+- `listConfigSuggestions(workspaceId, { status, from, path, limit, cursor })`
+  reads one page of suggestions. The API filters them before it cuts the
+  page: `from` is `person` or `session` (default: both), and `path` is a
+  Files tree path (`/Agents/writer.yaml`, `/Skills/triage`, `/Config`). A
+  `path` matches only open suggestions, because a merged or closed one
+  keeps no held files. `listChangeRequests` takes the same filters as
+  `held` (`person`, `session`, `any`) and `path`.
+- A suggestion's `held.reason` and a held write's `reason.code`
+  (`CONFIG_HOLD_REASON_CODES`): `config_level_insufficient` (a level below
+  the change's need), `removal_needs_manage` (the change removes what
+  another person, team or agent holds a grant on: AD37),
+  `skill_not_readable` (the change adds a skill to an agent's list, and
+  the writer does not read that skill: AD39), `automerge` (an agent may
+  not save it alone), or another check's code.
+- `held.requires.reads` lists the skill folders an accepter must read
+  (`/Skills/<name>`, or `/Skills` for a list that gives an agent every
+  skill). It is absent when the suggestion adds no skill to an agent.
+- `CONFIG_SUGGESTION_REFUSAL_CODES` lists every code:
+  - `config_level_insufficient`, `removal_needs_manage` (403; `action`
+    names the workspace action the caller is missing);
+  - `skill_not_readable` (403, `action` `project.file.read`: the
+    accepter does not read a skill the suggestion adds to an agent);
+  - `CR_HELD_NEEDS_PERSON` (403: a session, a service account or a bot key
+    never accepts one);
+  - `suggestion_changed` (409, `revision`: read it again);
+  - `expected_revision_required` (400, `revision`: with `path_access` on,
+    an accept of a person's suggestion names the revision the caller
+    read);
+  - `MERGE_CONFLICT` (409, `conflicts`);
+  - `CR_HELD_MERGE_BUSY`, `CR_HELD_FILES_GONE`, `CR_HELD_BASE_UNAVAILABLE`
+    (409).
+- React: `useConfigSuggestions(workspaceId, options)` sits under
+  `changeRequestsKey`. Every `useChangeRequests` mutation refreshes it.
+  An accept (`merge`) also refreshes every read of the workspace and the
+  Files queries. After `driveWriteHeld`, invalidate `changeRequestsKey`.
 
 ## Entry points
 
@@ -1842,7 +2009,8 @@ await session.set(s, user);
 const asUser = createKortix({ backendUrl, getToken: session.getToken });
 ```
 
-Also `signUp`, `sendMagicLink` + `verifyOtp`, `signInWithProvider` +
+Also `signUp`, `sendMagicLink` + `verifyOtp({ token_hash, type })` (the token
+hash of the emailed link: auth emails carry no code), `signInWithProvider` +
 `exchangeCode` (PKCE), `resetPassword`, `updatePassword`, `user`, `signOut` —
 all `/v1/auth/*`, no Supabase in the client. Guide: <https://kortix.com/docs/#sdk-authentication>.
 
@@ -2106,7 +2274,8 @@ await config.revert(versions[0].id, { message: 'Undo the rename' });
   nothing, a held change the change requests only. A failed write
   refreshes every read too (a 503 may have landed) and is never retried;
   a write without a workspace id rejects and sends nothing. A merge in
-  `useChangeRequests` refreshes every read of the workspace.
+  `useChangeRequests` refreshes every read of the workspace and Files.
+  Suggestions: see Files sharing and suggestions.
   `useConfigVersion(workspaceId, versionId)` reads one version.
 - The git export: every version becomes a commit in the workspace's
   repository. `getConfigExport` (or `config.export()`) reads what it did

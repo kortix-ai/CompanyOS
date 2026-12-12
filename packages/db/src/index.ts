@@ -125,6 +125,8 @@ export {
   agentProfiles,
   agentChats,
   agentChatRuns,
+  agentChatTasks,
+  agentChatMessages,
   projectSpaceWatchers,
   projectSpaceEvents,
   projectGoals,
@@ -350,6 +352,7 @@ export {
   accountSsoGroupMappings,
   // Session policy
   accountSessionActivity,
+  passwordChanges,
   // Service accounts
   serviceAccounts,
   // Connector (connectors)

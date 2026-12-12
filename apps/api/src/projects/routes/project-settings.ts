@@ -9,6 +9,8 @@ import { releaseProjectEventSubscriptions } from '../trigger-events/subscription
 import { releaseProjectChannels } from '../../channels/install-store';
 import { ACCOUNT_ACTIONS, PROJECT_ACTIONS, assertAuthorized, authorize } from '../../iam';
 import { actorFor, actorOf } from '../../iam/actor';
+import { approvedOperationPerson } from '../../iam/approved-operation-person';
+import { PERSON_APPROVED_OPERATION } from '../../iam/kortix-rules';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { isUuid } from '../../shared/validate';
 import { auth, errors, json, lenientBody } from '../../openapi';
@@ -47,6 +49,7 @@ import { FEATURE_OPERATOR_ONLY_CODE } from '../../feature-flags/gate';
 import type { AppEnv } from '../../types';
 import { FeatureFlagRequiresError, writeProjectFeatureFlag } from '../../feature-flags/write';
 import { agentSplitHttpAnswer } from '../agent-split';
+import { filesReservedNameHttpAnswer } from '../../drives/reserved-names';
 import { adminMfaRequiredError, platformAdminStanding } from '../../middleware/require-admin';
 import { deleteManagedProjectRepo, purgeProjectConnectors } from '../lib/project-deletion';
 import { assertGitHostingSourceDeletable } from '../../shared/git-hosting-dependency';
@@ -219,8 +222,9 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
   } catch (err) {
     // A flag that builds on another is refused while that one is off (registry `requires`).
     if (err instanceof FeatureFlagRequiresError) return c.json({ error: err.message, code: err.code, feature: err.feature, requires: err.requires }, 409);
-    // `path_access` to on first moves every agent into its own file: its refusal is the answer, and the flag stays as it was.
-    const split = agentSplitHttpAnswer(err);
+    // `path_access` to on first refuses a Drive that holds a reserved top-level name, then moves every agent into its
+    // own file: either refusal is the answer, and the flag stays as it was.
+    const split = filesReservedNameHttpAnswer(err) ?? agentSplitHttpAnswer(err);
     if (!split) throw err;
     return c.json(split.body, split.status);
   }
@@ -380,7 +384,7 @@ export function registerProjectSettingsRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}',
-      operationId: 'workspaces.delete',
+      operationId: PERSON_APPROVED_OPERATION.CLOSE_WORKSPACE,
       'x-kortix-action': ACCOUNT_ACTIONS.ACCOUNT_DELETE,
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
@@ -402,22 +406,33 @@ export function registerProjectSettingsRoutes(): void {
             }),
             'Deleted',
           ),
-          ...errors(404, 500, 502),
+          ...errors(403, 404, 409, 500, 502),
       },
     }),
     async (c) => {
     const projectId = workspaceIdParam(c);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    // project.delete is the gate; the load above only proves membership.
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_DELETE);
+    const session = isProjectSessionPrincipal(c);
+    // Only the reversible workspace-close path supports agent approval. The
+    // split-pending branch below may delete a managed repository immediately.
+    if (session && loaded.row.splitPending) return c.json({ error: 'Close a legacy shared-account workspace yourself.' }, 409);
+    if (!session) await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_DELETE);
 
     if (!loaded.row.splitPending) {
-      // Deleting a workspace closes its account: billing, members, keys. That is
-      // the owner's alone (account.delete), like Slack; an admin or a manager
-      // holds project.delete but not this.
-      await assertAuthorized(await actorOf(c, loaded.row.accountId), ACCOUNT_ACTIONS.ACCOUNT_DELETE);
-      const closed = await closeWorkspace({ workspaceId: asWorkspaceId(projectId), actorUserId: loaded.userId });
+      const actor = await actorOf(c, loaded.row.accountId);
+      // A manager can approve the card, but only a person holding both
+      // permissions can close the workspace. Recheck under the close lock.
+      if (!session) await assertAuthorized(actor, ACCOUNT_ACTIONS.ACCOUNT_DELETE);
+      const closed = await closeWorkspace({ workspaceId: asWorkspaceId(projectId), actorUserId: loaded.userId },
+        session ? async (workspace) => {
+          if (workspace.accountId !== actor.accountId) throw new HTTPException(403, { message: 'The workspace changed accounts.' });
+          const { person } = await approvedOperationPerson(actor, projectId, PERSON_APPROVED_OPERATION.CLOSE_WORKSPACE);
+          await assertAuthorized(person, PROJECT_ACTIONS.PROJECT_DELETE, { type: 'project', id: projectId });
+          await assertAuthorized(person, ACCOUNT_ACTIONS.ACCOUNT_DELETE);
+          return person.userId;
+        } : undefined,
+      );
       return c.json({
         ok: true,
         deleted: true,
@@ -712,6 +727,7 @@ export function registerProjectSettingsRoutes(): void {
         responses: {
           200: json(AnyObject, 'Updated project (with feature-flag state)'),
           // 409: `us_region` writes the workspace region, which is fixed once the workspace has Files or sessions.
+          // 409 `files_reserved_name_taken`: `path_access` to on while Files holds a top-level `Agents`, `Skills` or `Config` (any case).
           // 409, 413, 422, 500, 503: `path_access` to on first moves every agent into its own file; its refusal (`agent_split_*`, a save refusal).
           ...errors(400, 401, 403, 404, 409, 413, 422, 500, 503),
         },

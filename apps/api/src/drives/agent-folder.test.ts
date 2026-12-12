@@ -71,7 +71,8 @@ describe('agentFolderOwner: which agent folder a session mounts (kortix_bot on)'
 });
 
 describe('the agent folder in the mount plan', () => {
-  const own: FolderGrant = { path: '/Users/ana', level: 'manage', principalType: 'user', principalId: 'ana' };
+  // The person's own folder grant is a platform grant (`source: 'system'`): only that one reaches their sessions.
+  const own: FolderGrant = { path: '/Users/ana', level: 'manage', principalType: 'user', principalId: 'ana', source: 'system' };
   const plan = (agentFolderPath: string | null, extra: FolderGrant[] = [], opts: { channelFolder?: string | null; slots?: number } = {}) =>
     planFolderMounts(
       sessionMountCandidates([own, ...extra], {

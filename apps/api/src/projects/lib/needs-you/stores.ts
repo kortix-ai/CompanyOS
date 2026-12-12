@@ -32,6 +32,7 @@ import { and, desc, eq, getTableColumns, gte, inArray, isNotNull, isNull, ne, or
 import type { Actor } from '../../../iam/actor';
 import { db } from '../../../shared/db';
 import { hiddenSpaceIds } from '../../../shared/space-access';
+import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { changeRequestRowsVisible } from '../../change-requests';
 import { changeRequestToReviewItem } from '../../review-adapters';
 import { REVIEW_PAGE_MAX_LIMIT, listInboxItems, serializeReviewItem, statusesForSegment } from '../../review-items';
@@ -72,6 +73,8 @@ export interface NeedsYouCaller {
   visibility: AskVisibilityCaller;
   /** The session a session-bound credential carries; null for a person's own credential. */
   boundSessionId: string | null;
+  /** The credential holds `project.session.read`: Bot task titles and reports are listed. Absent: they are. */
+  readsTaskContent?: boolean;
   /** The approval caller (`approvalCallerOf`); memoized by the route. */
   approvalCaller: () => Promise<ApprovalCaller>;
   /** The caller's review read view; null without `project.review.read` (no review items). */
@@ -208,13 +211,14 @@ async function decidableAskSessions(caller: NeedsYouCaller): Promise<AskLike[]> 
 export async function readOpenAsks(caller: NeedsYouCaller): Promise<SourceItem[]> {
   const toItem = (ask: SessionAsk) => openAskItem(ask, caller.reviewView !== null);
   const read = (asks: readonly SessionAsk[]) => decidableAsks(caller, asks);
-  const first = await listOpenAsks({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT });
+  const projectMetadata = caller.loaded.row.metadata;
+  const first = await listOpenAsks({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT, projectMetadata });
   const decided = await read(first);
   if (first.length < OPEN_ASKS_READ_LIMIT) return decided.map(toItem);
   const sessions = await decidableAskSessions(caller);
   const sessionIds = [...new Set(sessions.map((row) => row.session_id))];
   if (sessionIds.length === 0) return decided.map(toItem);
-  const second = await read(await listOpenAsks({ projectId: caller.projectId, sessionIds, limit: OPEN_ASKS_READ_LIMIT }));
+  const second = await read(await listOpenAsks({ projectId: caller.projectId, sessionIds, limit: OPEN_ASKS_READ_LIMIT, projectMetadata }));
   const seen = new Set(decided.map((ask) => ask.id));
   return [...decided, ...second.filter((ask) => !seen.has(ask.id))].map(toItem);
 }
@@ -441,7 +445,7 @@ export async function readOpenGoals(caller: NeedsYouCaller): Promise<SourceItem[
       ownerSessionId: projectGoals.ownerSessionId,
       updatedAt: projectGoals.updatedAt,
       // When it started to wait: its newest move into waiting_on_user.
-      waitingSince: sql<string | null>`(select max(e.at) from ${projectGoalEvents} e where e.goal_id = ${projectGoals.goalId} and e.to_state = 'waiting_on_user')`,
+      waitingSince: sql<string | null>`(select max(e.at) from ${projectGoalEvents} e where e.goal_id = ${qualifiedColumn(projectGoals.goalId)} and e.to_state = 'waiting_on_user')`,
     })
     .from(projectGoals)
     .where(
@@ -477,7 +481,7 @@ export async function readResolvedGoals(caller: NeedsYouCaller, since: Date): Pr
       ownerSessionId: projectGoals.ownerSessionId,
       message: projectGoalEvents.message,
       at: projectGoalEvents.at,
-      waitingSince: sql<string | null>`(select max(w.at) from ${projectGoalEvents} w where w.goal_id = ${projectGoals.goalId} and w.to_state = 'waiting_on_user' and w.at <= ${projectGoalEvents.at})`,
+      waitingSince: sql<string | null>`(select max(w.at) from ${projectGoalEvents} w where w.goal_id = ${qualifiedColumn(projectGoals.goalId)} and w.to_state = 'waiting_on_user' and w.at <= ${qualifiedColumn(projectGoalEvents.at)})`,
     })
     .from(projectGoalEvents)
     .innerJoin(projectGoals, eq(projectGoals.goalId, projectGoalEvents.goalId))

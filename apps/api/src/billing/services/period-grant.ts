@@ -9,27 +9,30 @@ import { allowanceForSubscription, canonicalTier, paidMonthlyUsd, planCreditsUsd
 /**
  * Grant the credits of a paid period that opens at `periodStart` (Unix
  * seconds): a monthly renewal, or a trial ended early by a plan pick
- * (`setPlan`). Keyed on the invoice, and skipped once `periodStart` is
- * recorded, so the webhook and `setPlan` grant it once between them.
+ * (`setPlan`). `billed` is what the invoice paid for: the subscription, or
+ * for a trial conversion its invoice's own plan lines. Keyed on the invoice,
+ * so the webhook and `setPlan` grant it once between them.
  */
 export async function grantPaidPeriod(
   accountId: string,
-  subscription: Stripe.Subscription,
+  billed: Parameters<typeof planForSubscription>[0] & Pick<Stripe.Subscription, 'current_period_end'>,
   invoice: Pick<Stripe.Invoice, 'id'>,
   periodStart: number,
 ): Promise<void> {
   const account = await getCreditAccount(accountId);
   if (!account || isClosedBillingAccount(account)) return;
 
-  if (account.lastRenewalPeriodStart && account.lastRenewalPeriodStart >= periodStart) {
+  // Not the period start alone: a trial's activation records its unpaid
+  // start, and a conversion in that same second opens the paid period there.
+  if (account.lastProcessedInvoiceId === invoice.id || (account.lastRenewalPeriodStart ?? 0) > periodStart) {
     logger.info(`[Webhook] Renewal already processed for period ${periodStart}`);
     return;
   }
 
-  // The allowance comes from the subscription that was billed, not from the
-  // stored row: a quantity change since the last renewal takes effect here.
-  const tierName = planForSubscription(subscription) ?? canonicalTier(account.tier ?? 'free');
-  const allowance = allowanceForSubscription(tierName, subscription, account);
+  // The allowance comes from what was billed, not from the stored row: a
+  // quantity change since the last renewal takes effect here.
+  const tierName = planForSubscription(billed) ?? canonicalTier(account.tier ?? 'free');
+  const allowance = allowanceForSubscription(tierName, billed, account);
   // Rollover (paid plan only): the unused part of LAST month's allowance
   // carries one month. It is capped at last month's allowance (its credits,
   // bonus included), so a carry never compounds. Free resets to its $5.
@@ -49,12 +52,12 @@ export async function grantPaidPeriod(
   const planType = account.planType ?? 'monthly';
   const nextCreditGrant = planType === 'yearly'
     ? calculateNextCreditGrant(new Date()).toISOString()
-    : new Date(subscription.current_period_end * 1000).toISOString();
+    : new Date(billed.current_period_end * 1000).toISOString();
 
   await applyStripeSync(
     accountId,
     {
-      ...(tierName === 'credits' ? { planMonthlyUsd: String(paidMonthlyUsd(subscription, account)) } : {}),
+      ...(tierName === 'credits' ? { planMonthlyUsd: String(paidMonthlyUsd(billed, account)) } : {}),
       // A scheduled cut takes effect with this renewal.
       scheduledMonthlyUsd: null,
       scheduledTierChangeDate: null,

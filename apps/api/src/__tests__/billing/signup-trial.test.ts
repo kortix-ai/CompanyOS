@@ -318,13 +318,13 @@ describe('converting the trial to the paid plan before it ends (KRTX-5730)', () 
   });
 
   /** The trialing account as activation left it; it records every write, so a retry reads what the first call wrote. */
-  function trialingAccount() {
+  function trialingAccount(activatedAt = NOW - 86400) {
     let row = createMockCreditAccount({
       tier: 'credits',
       planMonthlyUsd: '50',
       stripeSubscriptionId: 'sub_trial_1',
       stripeSubscriptionStatus: 'trialing',
-      lastRenewalPeriodStart: NOW - 86400,
+      lastRenewalPeriodStart: activatedAt,
     });
     const writes: Array<Record<string, unknown>> = [];
     mockRegistry.getCreditAccount = async () => row;
@@ -371,7 +371,10 @@ describe('converting the trial to the paid plan before it ends (KRTX-5730)', () 
     amount_paid: amount,
     period_start: NOW,
     period_end: NOW,
-    lines: { data: [{ type: 'subscription', proration: false, amount, period: { start: NOW, end: PERIOD_END } }], has_more: false },
+    lines: {
+      data: [{ type: 'subscription', proration: false, amount, period: { start: NOW, end: PERIOD_END }, price: { id: resolveCreditsPriceId(), unit_amount: 1 }, quantity: amount }],
+      has_more: false,
+    },
   });
 
   test('picking the current $50 plan during the trial ends the trial now, charges $50 and grants 5,000 credits', async () => {
@@ -442,6 +445,46 @@ describe('converting the trial to the paid plan before it ends (KRTX-5730)', () 
 
     await deliver('invoice.paid', conversionInvoice());
     await deliver('invoice.paid', conversionInvoice());
+
+    expect(fakeWallet.calls.reset.map((row) => [row.amount, row.key.event])).toEqual([[50, 'in_convert_1']]);
+  });
+
+  test('a $0 update invoice while the trial still runs grants nothing: only the end of the trial opens a paid period', async () => {
+    trialingAccount();
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => trialOnCreditsPrice();
+
+    await deliver('invoice.paid', createMockStripeInvoice({
+      id: 'in_trial_update_0',
+      subscription: 'sub_trial_1',
+      billing_reason: 'subscription_update',
+      amount_total: 0,
+      amount_paid: 0,
+      lines: {
+        data: [{ type: 'subscription', proration: false, amount: 0, period: { start: NOW + 60, end: TRIAL_END }, price: { id: resolveCreditsPriceId(), unit_amount: 1 }, quantity: 5000 }],
+        has_more: false,
+      },
+    }));
+
+    expect(fakeWallet.calls.reset).toHaveLength(0);
+    expect(fakeWallet.calls.grant).toHaveLength(0);
+  });
+
+  test('a conversion in the second the trial activated still grants the paid period, once', async () => {
+    trialingAccount(NOW);
+    recordConversion(paidConversion);
+
+    const result = await setPlan(planInput(50));
+    await deliver('invoice.paid', conversionInvoice());
+
+    expect(result).toMatchObject({ change: 'converted', credits_added: 5000 });
+    expect(fakeWallet.calls.reset.map((row) => [row.amount, row.key.event])).toEqual([[50, 'in_convert_1']]);
+  });
+
+  test('a $50 conversion invoice delivered after a raise to $100 grants the $50 it billed', async () => {
+    trialingAccount();
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => convertedSubscription(10000);
+
+    await deliver('invoice.paid', conversionInvoice(5000));
 
     expect(fakeWallet.calls.reset.map((row) => [row.amount, row.key.event])).toEqual([[50, 'in_convert_1']]);
   });

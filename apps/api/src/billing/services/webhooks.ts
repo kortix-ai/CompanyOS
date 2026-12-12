@@ -585,9 +585,13 @@ async function handleInvoicePaid(invoice: Stripe.Invoice) {
   }
 
   if (billingReason === 'subscription_update') {
-    const trialEnded = trialEndPeriodStart(invoice, subscription);
-    if (trialEnded === null) await grantForPaidProrationInvoice(accountId, invoice);
-    else await grantPaidPeriod(accountId, subscription, invoice, trialEnded);
+    const billed = trialConversionLines(invoice, subscription);
+    if (!billed) await grantForPaidProrationInvoice(accountId, invoice);
+    else await grantPaidPeriod(accountId, {
+      metadata: subscription.metadata,
+      current_period_end: subscription.current_period_end,
+      items: { data: billed.map((line) => ({ price: line.price, quantity: line.quantity ?? 1 })) },
+    }, invoice, billed[0].period.start);
     return;
   }
 
@@ -599,14 +603,16 @@ async function handleInvoicePaid(invoice: Stripe.Invoice) {
 }
 
 /**
- * The start of the period an update invoice bills in full because it ended a
- * trial (`setPlan` during a trial: `trial_end: 'now'`), or null. A mid-period
- * raise bills only proration lines.
+ * The plan lines an update invoice bills in full because it ended a trial
+ * (`setPlan` during a trial: `trial_end: 'now'`), or null. Such a line starts
+ * when the trial ended; a $0 update inside a running trial starts before its
+ * end, and a mid-period raise bills only proration lines.
  */
-function trialEndPeriodStart(invoice: Stripe.Invoice, subscription: Stripe.Subscription): number | null {
-  if (!subscription.trial_end) return null;
-  const opened = invoice.lines?.data.find((line) => line.type === 'subscription' && !line.proration);
-  return opened?.period.start ?? null;
+function trialConversionLines(invoice: Stripe.Invoice, subscription: Stripe.Subscription): Stripe.InvoiceLineItem[] | null {
+  const trialEnd = subscription.trial_end;
+  if (!trialEnd) return null;
+  const lines = (invoice.lines?.data ?? []).filter((line) => line.type === 'subscription' && !line.proration && line.period.start >= trialEnd);
+  return lines.length > 0 ? lines : null;
 }
 
 async function activateOnFirstInvoicePaid(

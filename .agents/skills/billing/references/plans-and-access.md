@@ -201,10 +201,14 @@ runs and new workspaces stay on Free.
   trial now (`trial_end: 'now'`, `pending_if_incomplete`, idempotency key
   `trial-convert:<sub>:<amount>`). Stripe charges that amount in full and
   starts the monthly cycle today; a declined card leaves the trial as it
-  was (`payment_pending`). The paid invoice (`subscription_update`, one
-  full-period line) grants like a renewal (`grantPaidPeriod`, keyed on the
-  invoice and the period start), so `setPlan` and `invoice.paid` grant once
-  between them. No plan pick stays inside the trial, so a trial never gets
+  was (`payment_pending`). The paid invoice (`subscription_update`, a
+  full-period line that starts at or after the trial's end; a $0 update
+  inside a running trial starts before it and grants nothing) grants like
+  a renewal (`grantPaidPeriod`), from the plan lines that invoice billed,
+  not the live subscription, keyed on the invoice (a later period already
+  granted also skips it; the period start alone does not, since activation
+  records the trial's unpaid start), so `setPlan` and `invoice.paid` grant
+  once between them. No plan pick stays inside the trial, so a trial never gets
   a larger tier for $0. `POST /v1/billing/plan/preview` answers `change:
   "converted"` with the full amount due now. The Plan card reads "500 trial
   credits, then 5,000 credits / month" and offers "Upgrade now · pay $50"

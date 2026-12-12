@@ -2731,7 +2731,8 @@
       "scheduledFrom": "→ {amount}/mês a partir de {date}",
       "compedUntil": "Sem custo até {date}, depois Free",
       "compedNote": "Este espaço de trabalho mantém sem custo o plano do espaço de trabalho do qual foi separado até {date}. Depois, passa para o Free com créditos gratuitos mensais.",
-      "trialEnds": "Teste grátis · primeira cobrança em {date}"
+      "trialEnds": "Teste grátis · primeira cobrança em {date}",
+      "trialCredits": "{trial} créditos de teste, depois {credits} créditos / mês"
     },
     "topup": {
       "minimum": "A recarga mínima é de {amount}.",
@@ -2825,7 +2826,9 @@
         "raiseAction": "Pagar {due} e fazer upgrade",
         "cutSummary": "Sem cobrança nem reembolso. O seu plano e os seus créditos ficam até {date}; a partir daí você paga {amount} / mês.",
         "cutAction": "Fazer downgrade em {date}",
-        "subscribeSummary": "Pague {amount} hoje. {credits} créditos são adicionados na hora e depois todo mês."
+        "subscribeSummary": "Pague {amount} hoje. {credits} créditos são adicionados na hora e depois todo mês.",
+        "convertAction": "Fazer upgrade agora · pagar {amount}",
+        "convertSummary": "Encerra seu teste grátis agora. Pague {amount} hoje e {credits} créditos são adicionados na hora; depois {amount} / mês a partir de hoje."
       },
       "modal": {
         "title": "Escolha seu nível de créditos",
@@ -2850,6 +2853,7 @@
         "addLine": "Adicione créditos para manter seus agentes funcionando.",
         "raiseLine": "Aumente seu plano para manter seus agentes funcionando.",
         "subscribeLine": "Assine para manter seus agentes funcionando.",
+        "convertLine": "Faça upgrade agora para manter seus agentes funcionando.",
         "switchToMonthly": "Prefere créditos mensais? Trocar de plano",
         "autoTopupRetired": "A recarga automática não se aplica mais a este plano."
       },

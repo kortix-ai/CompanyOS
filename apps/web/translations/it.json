@@ -2731,7 +2731,8 @@
       "scheduledFrom": "→ {amount}/mese dal {date}",
       "compedUntil": "Gratuito fino al {date}, poi Free",
       "compedNote": "Questo workspace mantiene gratuitamente il piano del workspace da cui è stato separato fino al {date}. Poi passa a Free con crediti gratuiti mensili.",
-      "trialEnds": "Prova gratuita · primo addebito il {date}"
+      "trialEnds": "Prova gratuita · primo addebito il {date}",
+      "trialCredits": "{trial} crediti di prova, poi {credits} crediti / mese"
     },
     "topup": {
       "minimum": "La ricarica minima è {amount}.",
@@ -2825,7 +2826,9 @@
         "raiseAction": "Paga {due} ed effettua l’upgrade",
         "cutSummary": "Nessun addebito e nessun rimborso. Piano e crediti restano fino al {date}; da allora paghi {amount} / mese.",
         "cutAction": "Downgrade il {date}",
-        "subscribeSummary": "Paghi {amount} oggi. {credits} crediti vengono aggiunti subito, poi ogni mese."
+        "subscribeSummary": "Paghi {amount} oggi. {credits} crediti vengono aggiunti subito, poi ogni mese.",
+        "convertAction": "Effettua l’upgrade ora · paga {amount}",
+        "convertSummary": "Termina subito la prova gratuita. Paghi {amount} oggi e {credits} crediti vengono aggiunti subito, poi {amount} / mese da oggi."
       },
       "modal": {
         "title": "Scegli il tuo livello di crediti",
@@ -2850,6 +2853,7 @@
         "addLine": "Aggiungi crediti per far continuare i tuoi agenti.",
         "raiseLine": "Aumenta il piano per far continuare i tuoi agenti.",
         "subscribeLine": "Abbonati per far continuare i tuoi agenti.",
+        "convertLine": "Effettua l’upgrade ora per far continuare i tuoi agenti.",
         "switchToMonthly": "Preferisci crediti mensili? Cambia piano",
         "autoTopupRetired": "La ricarica automatica non vale più per questo piano."
       },

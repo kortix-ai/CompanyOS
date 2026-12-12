@@ -2731,7 +2731,8 @@
       "scheduledFrom": "→ 自 {date} 起 {amount}/月",
       "compedUntil": "{date} 前不收费，之后转为免费版",
       "compedNote": "此工作区在 {date} 前免费沿用其拆分来源工作区的套餐，之后转为含每月免费积分的免费版。",
-      "trialEnds": "免费试用 · 首次扣款 {date}"
+      "trialEnds": "免费试用 · 首次扣款 {date}",
+      "trialCredits": "试用 {trial} 积分，之后每月 {credits} 个积分"
     },
     "topup": {
       "minimum": "最低充值金额为 {amount}。",
@@ -2825,7 +2826,9 @@
         "raiseAction": "支付 {due} 并升级",
         "cutSummary": "不收费也不退款。您的套餐和积分保留到 {date}；之后每月支付 {amount}。",
         "cutAction": "于 {date} 降级",
-        "subscribeSummary": "今天支付 {amount}。立即增加 {credits} 积分，之后每月增加。"
+        "subscribeSummary": "今天支付 {amount}。立即增加 {credits} 积分，之后每月增加。",
+        "convertAction": "立即升级 · 支付 {amount}",
+        "convertSummary": "立即结束免费试用。今天支付 {amount}，立即增加 {credits} 积分，之后从今天起每月 {amount}。"
       },
       "modal": {
         "title": "选择你的积分档位",
@@ -2850,6 +2853,7 @@
         "addLine": "添加积分，让你的智能体继续运行。",
         "raiseLine": "升级你的套餐，让你的智能体继续运行。",
         "subscribeLine": "订阅即可让你的智能体继续运行。",
+        "convertLine": "立即升级，让你的智能体继续运行。",
         "switchToMonthly": "更想要每月积分？切换套餐",
         "autoTopupRetired": "此套餐不再适用自动充值。"
       },

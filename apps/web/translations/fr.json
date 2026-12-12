@@ -2731,7 +2731,8 @@
       "scheduledFrom": "→ {amount}/mois à partir du {date}",
       "compedUntil": "Gratuit jusqu’au {date}, puis Free",
       "compedNote": "Cet espace de travail garde gratuitement le forfait de l’espace de travail dont il a été séparé jusqu’au {date}. Il passe ensuite à Free avec des crédits gratuits mensuels.",
-      "trialEnds": "Essai gratuit · premier prélèvement le {date}"
+      "trialEnds": "Essai gratuit · premier prélèvement le {date}",
+      "trialCredits": "{trial} crédits d’essai, puis {credits} crédits / mois"
     },
     "topup": {
       "minimum": "Le rechargement minimum est de {amount}.",
@@ -2825,7 +2826,9 @@
         "raiseAction": "Payer {due} et passer au niveau supérieur",
         "cutSummary": "Aucun paiement ni remboursement. Votre plan et vos crédits restent jusqu’au {date} ; ensuite vous payez {amount} / mois.",
         "cutAction": "Rétrograder le {date}",
-        "subscribeSummary": "Payez {amount} aujourd’hui. {credits} crédits sont ajoutés tout de suite, puis chaque mois."
+        "subscribeSummary": "Payez {amount} aujourd’hui. {credits} crédits sont ajoutés tout de suite, puis chaque mois.",
+        "convertAction": "Mettre à niveau maintenant · payer {amount}",
+        "convertSummary": "Met fin à votre essai gratuit maintenant. Payez {amount} aujourd’hui : {credits} crédits sont ajoutés tout de suite, puis {amount} / mois à partir d’aujourd’hui."
       },
       "modal": {
         "title": "Choisissez votre palier de crédits",
@@ -2850,6 +2853,7 @@
         "addLine": "Ajoutez des crédits pour que vos agents continuent de tourner.",
         "raiseLine": "Augmentez votre forfait pour que vos agents continuent de tourner.",
         "subscribeLine": "Abonnez-vous pour que vos agents continuent de tourner.",
+        "convertLine": "Passez à l’abonnement maintenant pour que vos agents continuent de tourner.",
         "switchToMonthly": "Vous préférez des crédits mensuels ? Changer de forfait",
         "autoTopupRetired": "La recharge automatique ne s’applique plus à ce forfait."
       },

@@ -616,7 +616,10 @@ export type LevelAccessFacts = Omit<ConfigAccessFacts, 'grants' | 'projectGrants
  * principal's rule (an agent's live rule, else its role's; a borrowed
  * session's is its person's) and its config grants. A path the read scope
  * hides (`hidden`: a file of an agent or a skill IAM closes to the
- * principal) takes no rule; a grant still opens it.
+ * principal) takes no rule; a grant still opens it. Stored general access is
+ * a rule too (decision AD45): general access on `/Agents` reaches only the
+ * agents the person may use, and an agent IAM closes stays hidden until it is
+ * shared with them.
  */
 export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'writes' | 'hidden'>, access: LevelAccessFacts): PathLevel {
   const tree = levelTreePath(path, access.root);
@@ -684,7 +687,9 @@ export const GENERAL_ACCESS_KINDS: ReadonlySet<ConfigPrincipalKind> = new Set(['
  * AD38): manage for a workspace owner or admin (AD43: no stored setting
  * lowers it), else the best general row that reaches them there. It stands
  * where {@link roleRule} stood; the caller caps it by the key scope
- * ({@link grantWithinScope}) and the borrowed cap (AD26), as before.
+ * ({@link grantWithinScope}) and the borrowed cap (AD26), as before. As a
+ * rule, the agent read scope still narrows it (decision AD45: an agent IAM
+ * closes stays hidden until shared), and a grant still opens such a path.
  */
 export function personRule(tree: string, general: GeneralAccess): PathLevel {
   return general.ownerOrAdmin ? 'manage' : grantLevel(general.rows, tree);
@@ -1001,7 +1006,8 @@ export function isConfigTreePath(path: string): boolean {
  *
  * The agent and skill read scope (`scope`): a path of an agent or a skill
  * IAM closes to the principal takes no rule, as on a read
- * ({@link configAccessLevel} `hidden`); a grant still opens it. A folder
+ * ({@link configAccessLevel} `hidden`), stored general access included
+ * (decision AD45); a grant still opens it. A folder
  * that holds such a path (`/Agents` while IAM closes an agent) gives write
  * by the rule, never manage: a share of it would open what the principal
  * cannot see. The key scope caps the grants ({@link grantWithinScope}).
@@ -1579,9 +1585,11 @@ function agentBlocksOf(text: string | null, read: (text: string) => unknown = pa
  * do not count), both as the runtime reads them (deprecated shapes
  * rewritten: `env` is `secrets`) and as written (a deprecated key the
  * runtime drops, such as `subagents`, still counts). An agent the change adds
- * changes them (its omitted lines are defaults, such as every secret); an
- * agent it removes changes none (a removal narrows). A side that does not
- * parse changes them (fail closed).
+ * changes them (its omitted lines are defaults, such as every secret), so
+ * creating an agent needs manage and from write it is a suggestion (decision
+ * AD44: the author of a new agent gets manage on it, so write must not
+ * create); an agent it removes changes none (a removal narrows). A side that
+ * does not parse changes them (fail closed).
  */
 export function agentPermissionLinesChanged(before: string | null, after: string | null): boolean {
   return linesChanged(before, after, parseManifestText) || linesChanged(before, after, parseYaml);

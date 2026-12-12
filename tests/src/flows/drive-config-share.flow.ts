@@ -10,8 +10,9 @@
  * DRIVE-10 (A2.12): the switch stores general access per top folder; the
  * owner sets everyone in the workspace to write on `/Agents` with the real
  * CLI, a member saves an edit with `kortix config push`, a new agent from
- * them is a suggestion until everyone manages `/Agents`, and then it saves and
- * pulls back. Every fixture is synthetic.
+ * them is a suggestion until everyone manages `/Agents` (decided: AD44), and
+ * then it saves and pulls back. General access reaches only the agents the
+ * member may use (decided: AD45). Every fixture is synthetic.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -156,8 +157,8 @@ flow(
   async (ctx) => {
     const { team, project, world } = await openWorld(ctx);
     const owner = ctx.client.as(ctx.P.OWNER);
-    // An agent is closed to a member until an IAM grant names them (object policy `agent`: closed). General access
-    // stays in the rule slot (Design B), so that use scope still narrows it: the member uses `scout` through a grant.
+    // Decided behavior (AD45): general access on /Agents reaches only the agents a person may use. An agent is closed
+    // to a member until an IAM grant names them (object policy `agent`: closed), so the member uses `scout` through one.
     const useAgent = async (userId: string, agent: string) =>
       (
         await owner.post(
@@ -178,7 +179,7 @@ flow(
       const member = await team.addMember('member');
       await team.grantProjectRole(project.id, member.userId!, 'member');
 
-      await ctx.step('the split config is committed and imported; config_volume on, then path_access on (the switch stores general access) → 200 each; OWNER gives the member the agent scout (IAM agent-user grant) → 201', async () => {
+      await ctx.step('the split config is committed and imported; config_volume on, then path_access on (the switch stores general access) → 200 each; OWNER gives the member the agent scout (IAM agent-user grant: decided, AD45, general access reaches only the agents a person may use) → 201', async () => {
         await world.commitToMain(SHARE_START, 'ke2e: a split config for general access');
         (await operator.post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has('$.status', 'imported');
         await setFeatureAsOperator(ctx, project.id, 'config_volume', true);
@@ -239,7 +240,7 @@ flow(
         if (saved === before) fail('the head moved', saved);
       });
 
-      await ctx.step("the member adds agents/helper.yaml and runs kortix config push → exit 3: a new agent's permission lines need manage, so it is a suggestion; the head is unchanged", async () => {
+      await ctx.step("the member adds agents/helper.yaml and runs kortix config push → exit 3: decided (AD44), creating an agent needs manage, so with write it is a suggestion a manager accepts; the head is unchanged", async () => {
         writeFileSync(join(memberCli.cwd, 'cfg', 'agents', 'helper.yaml'), newAgent('helper'));
         const r = await memberCli.run(['config', 'push', 'cfg', ...at]);
         if (r.exitCode !== 3 || !r.stdout.includes('Nothing was saved yet')) fail('held as a suggestion', r.all);
@@ -255,7 +256,7 @@ flow(
         if (pushed.exitCode !== 0 || !pushed.stdout.includes('Saved version')) fail('the new agent saves', pushed.all);
       });
 
-      await ctx.step("the member's kortix config pull into a fresh folder → exit 0: agents/maker.yaml is the member's file (the save gave its author a manage grant on it, which opens the agent IAM closes to a member)", async () => {
+      await ctx.step("the member's kortix config pull into a fresh folder → exit 0: agents/maker.yaml is the member's file (the save gave its author a manage grant on it, which opens the agent IAM closes to a member: AD45)", async () => {
         const pulled = await memberCli.run(['config', 'pull', 'back', ...at]);
         if (pulled.exitCode !== 0) fail('the member pulls', pulled.all);
         const file = join(memberCli.cwd, 'back', 'agents', 'maker.yaml');

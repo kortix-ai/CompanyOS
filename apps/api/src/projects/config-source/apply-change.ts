@@ -1576,7 +1576,8 @@ function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: str
  * remove needs (`configWriteTargets`) at write, and a written or removed
  * agent file manage when the permission lines of an agent it declares change
  * (AD13; its own text at the base against the change's, compared per agent;
- * a file never read fails closed). The skills list is no permission line
+ * a file never read fails closed). A new agent file needs manage (decision
+ * AD44: with write, creating an agent is a suggestion a manager accepts). The skills list is no permission line
  * (M4): write changes it, and a skill it adds asks read on that skill
  * (AD39, {@link skillReadRefusal}).
  */

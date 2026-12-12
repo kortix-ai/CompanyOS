@@ -35,7 +35,8 @@ registerAuthorizationMatrix('apps-capture-decisions', Object.fromEntries(operati
   const readDevice = () => db.select({ revokedAt: captureDevices.revokedAt, revokedBy: captureDevices.revokedBy, marker: captureDevices.tokenHash }).from(captureDevices).where(eq(captureDevices.deviceId, deviceId));
   const readToken = () => db.select({ revokedAt: captureEnrollmentTokens.revokedAt, revokedBy: captureEnrollmentTokens.revokedBy }).from(captureEnrollmentTokens).where(eq(captureEnrollmentTokens.tokenId, tokenId));
   const readEnrollment = () => db.select({ status: captureEnrollments.status, decidedBy: captureEnrollments.decidedBy, userId: captureEnrollments.userId, deviceId: captureEnrollments.deviceId }).from(captureEnrollments).where(eq(captureEnrollments.enrollmentId, enrollmentId));
-  const read = async () => ({ device: await readDevice(), token: await readToken(), enrollment: await readEnrollment() });
+  const readAccountDevices = () => db.select().from(captureDevices).where(eq(captureDevices.accountId, accountId)).orderBy(captureDevices.deviceId);
+  const read = async () => ({ device: await readDevice(), token: await readToken(), enrollment: await readEnrollment(), accountDevices: await readAccountDevices() });
   const before = await read();
   const input: Parameters<typeof cell.request>[1] = isDevice ? { params: { deviceId } } : isToken ? { params: { tokenId } }
     : isApprove ? { params: { enrollmentId }, body: { user_id: userId } } : { params: { enrollmentId } };
@@ -81,6 +82,8 @@ registerAuthorizationMatrix('apps-capture-decisions', Object.fromEntries(operati
   }
   if (!changed) expect(await read()).toEqual(before);
   else {
+    // Approval records a decision; no new device or credential may appear under any ID.
+    if (isApprove) expect(await readAccountDevices()).toEqual(before.accountDevices);
     expect(await readDevice()).toEqual(isDevice || !isToken && !isApprove ? [{ revokedAt: expect.any(Date), revokedBy: userId, marker: null }] : before.device);
     expect(await readToken()).toEqual(isToken ? [{ revokedAt: expect.any(Date), revokedBy: userId }] : before.token);
     expect(await readEnrollment()).toEqual(isDevice || isToken ? before.enrollment

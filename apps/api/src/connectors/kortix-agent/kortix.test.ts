@@ -190,9 +190,11 @@ describe('a text/event-stream answer', () => {
         controller.enqueue(encoder.encode('id: 9.2\ndata: {}\n\n'));
       },
     })));
-    const { data, stream } = (await call.result) as { data: string; stream: { last_event_id: string } };
-    expect(data).toBe(frame);
-    expect(stream.last_event_id).toBe('9.1');
+    expect(await call.result).toEqual({
+      status: 200,
+      data: frame,
+      stream: { complete: false, last_event_id: '9.1', note: expect.any(String) },
+    });
   });
 
   const oversized = eventFrame('9.1', MAX_EVENT_TEXT + 1);

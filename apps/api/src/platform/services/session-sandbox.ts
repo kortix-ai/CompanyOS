@@ -1516,6 +1516,10 @@ async function runProvisionAttempt(
  */
 async function managedPiAttempt(ctx: SessionProvisionContext, state: SessionProvisionState): Promise<'done' | 'retry'> {
   const { opts, tl } = ctx;
+  // Managed PI enforces no network policy: a restricted environment or a residential IP
+  // is refused here (fail closed), as on any provider that cannot serve it.
+  await resolveSessionNetwork(opts.network, state.providerName);
+  await resolveSessionResidentialProxy(parseResidentialProxy(opts.network?.residential_proxy, ctx.slug), state.providerName);
   const branch = opts.baseRef || opts.gitProject.defaultBranch;
   const image: EnsureSandboxImageResult = {
     snapshotName: 'managed-pi',

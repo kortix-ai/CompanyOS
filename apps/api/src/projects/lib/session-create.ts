@@ -1324,9 +1324,12 @@ async function resolveSessionSandboxPlacement(params: {
   // Managed PI (flag `managed_pi`, experimental): the session's runtime is a
   // Platinum Managed PI session. Chosen here once per session, locked (it has
   // no box to fail over), for every agent of the workspace; never for an
-  // explicit provider or an account under the EU data boundary.
+  // explicit provider, an account under the EU data boundary, or an agent whose
+  // environment declares a network policy (Managed PI cannot enforce one: that
+  // session takes the normal path, which enforces it or refuses).
   if (
     !euBoundary &&
+    !network &&
     !normalizeString(body.provider) &&
     resolveFeatureFlag(project.metadata, 'managed_pi') &&
     config.isManagedPiAvailable()

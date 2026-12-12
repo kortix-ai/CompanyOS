@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { afterAll, expect } from 'bun:test';
 import { projectGoals, projectGoalEvents, projectSessions, serviceAccounts } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
@@ -40,13 +41,15 @@ async function goal(cell: AuthorizationMatrixCell, state: 'draft' | 'active' | '
   let userId: string = cell.userId;
   if (cell.caller === 'service-account') {
     const [sa] = await db.select().from(serviceAccounts).where(and(eq(serviceAccounts.accountId, cell.accountId), eq(serviceAccounts.name, 'fixture-service')));
-    userId = sa!.serviceAccountId;
+    assert(sa, 'Synthetic sa was inserted');
+    userId = sa.serviceAccountId;
   }
   const sessionId = cell.sessionId ?? crypto.randomUUID();
   if (!cell.sessionId) await db.insert(projectSessions).values({ sessionId, accountId: cell.accountId, projectId: cell.projectId, branchName: sessionId, createdBy: cell.userId });
   const goalId = crypto.randomUUID();
   const [row] = await db.insert(projectGoals).values({ goalId, projectId: cell.projectId, accountId: cell.accountId, title: 'Synthetic goal', createdByUserId: userId, driveId: drive.driveId, folder: `/Goals/${goalId}`, boxFolder: `/drives/project/Goals/${goalId}`, slug: goalId, ownerSessionId: sessionId, sessions: [{ id: sessionId, role: 'owner', since: '2035-01-01T00:00:00Z' }], state, pausedAt: paused ? new Date() : null, criteria: [{ id: 'c1', text: 'Publish the synthetic ledger.', reported_met: false, verified: false, evidence: null }] }).returning();
-  return row!;
+  assert(row, 'Synthetic row was inserted');
+  return row;
 }
 
 type Input = NonNullable<Parameters<AuthorizationMatrixCell['request']>[1]>;
@@ -84,7 +87,8 @@ async function mutation(cell: AuthorizationMatrixCell, operation: string, body: 
   const row = await goal(cell, state, paused);
   await execute(cell, operation, { params: { goalId: row.goalId }, body: { revision: 1, ...body } }, permitted, { goal: { goal_id: row.goalId, revision: 2 } }, async ran => {
     const [stored] = await db.select().from(projectGoals).where(eq(projectGoals.goalId, row.goalId));
-    expect(stored!.revision).toBe(ran ? 2 : 1);
+    assert(stored, 'Synthetic stored was inserted');
+    expect(stored.revision).toBe(ran ? 2 : 1);
     if (ran) expect(stored).toMatchObject(patch);
     const events = await db.select().from(projectGoalEvents).where(eq(projectGoalEvents.goalId, row.goalId));
     expect(events).toHaveLength(ran ? 1 : 0);
@@ -103,7 +107,8 @@ registerAuthorizationMatrix('automations-goals', {
   'goals.events.list': async cell => {
     const row = await goal(cell);
     const [event] = await db.insert(projectGoalEvents).values({ goalId: row.goalId, projectId: cell.projectId, kind: 'created', actorKind: 'user', actorId: cell.userId, message: 'Synthetic goal created.' }).returning();
-    await execute(cell, 'goals.events.list', { params: { goalId: row.goalId } }, true, { events: [expect.objectContaining({ id: event!.id, kind: 'created', message: 'Synthetic goal created.' })], next_cursor: null }, unchanged);
+    assert(event, 'Synthetic event was inserted');
+    await execute(cell, 'goals.events.list', { params: { goalId: row.goalId } }, true, { events: [expect.objectContaining({ id: event.id, kind: 'created', message: 'Synthetic goal created.' })], next_cursor: null }, unchanged);
   },
   'goals.update': async cell => mutation(cell, 'goals.update', { title: 'Renamed synthetic goal' }, !cell.sessionCaller, { title: 'Renamed synthetic goal' }),
   'goals.criteria.set': async cell => mutation(cell, 'goals.criteria.set', { criteria: ['Check the synthetic ledger.'] }, true, { criteriaRevision: 1, criteria: [{ id: 'c1', text: 'Check the synthetic ledger.', reported_met: false, evidence: null, verified: false }] }),
@@ -124,9 +129,10 @@ registerAuthorizationMatrix('automations-goals', {
     const row = await goal(cell, 'active');
     await execute(cell, 'goals.handover', { params: { goalId: row.goalId }, body: { revision: 1, note: 'Continue the synthetic ledger.' } }, cell.sessionCaller, { goal: { goal_id: row.goalId, revision: 2 } }, async ran => {
       const [stored] = await db.select().from(projectGoals).where(eq(projectGoals.goalId, row.goalId));
-      expect(stored!.revision).toBe(ran ? 2 : 1);
-      expect(stored!.ownerSessionId === row.ownerSessionId).toBe(!ran);
-      expect(stored!.sessions).toHaveLength(ran ? 2 : 1);
+      assert(stored, 'Synthetic stored was inserted');
+      expect(stored.revision).toBe(ran ? 2 : 1);
+      expect(stored.ownerSessionId === row.ownerSessionId).toBe(!ran);
+      expect(stored.sessions).toHaveLength(ran ? 2 : 1);
       expect(prompts.some(p => p.key.startsWith(`goal-handover:${row.goalId}:`))).toBe(ran);
     });
   },
@@ -136,20 +142,23 @@ registerAuthorizationMatrix('automations-goals', {
     await db.update(projectGoals).set({ criteria: [{ id: 'c1', text: 'Publish the synthetic ledger.', reported_met: true, verified: false, evidence: 'evidence/ledger.txt' }] }).where(eq(projectGoals.goalId, row.goalId));
     await execute(cell, 'goals.request_verification', { params: { goalId: row.goalId }, body: { revision: 1 } }, cell.sessionCaller, { goal: { goal_id: row.goalId, state: 'verifying', revision: 2 } }, async ran => {
       const [stored] = await db.select().from(projectGoals).where(eq(projectGoals.goalId, row.goalId));
-      expect(stored!.revision).toBe(ran ? 2 : 1);
-      expect(stored!.verifierSessionId !== null).toBe(ran);
-      expect(stored!.sessions).toHaveLength(ran ? 2 : 1);
+      assert(stored, 'Synthetic stored was inserted');
+      expect(stored.revision).toBe(ran ? 2 : 1);
+      expect(stored.verifierSessionId !== null).toBe(ran);
+      expect(stored.sessions).toHaveLength(ran ? 2 : 1);
     });
   },
   'goals.verdict': async cell => {
     const row = await goal(cell, 'active');
     // The calling session is an independent verifier, never a prior owner.
+    assert(row.ownerSessionId, 'Synthetic goal has an owner session');
     const owner = crypto.randomUUID();
-    await db.update(projectGoals).set({ state: 'verifying', ownerSessionId: owner, verifierSessionId: row.ownerSessionId, sessions: [{ id: owner, role: 'owner', since: '2035-01-01T00:00:00Z' }, { id: row.ownerSessionId!, role: 'verifier', since: '2035-01-01T00:00:00Z' }], verification: { attempt: 1, verifier_session_id: row.ownerSessionId!, criteria_revision: row.criteriaRevision, started_at: '2035-01-01T00:00:00Z', decided_at: null, outcome: 'pending', results: [], evidence_hashes: {} } }).where(eq(projectGoals.goalId, row.goalId));
+    await db.update(projectGoals).set({ state: 'verifying', ownerSessionId: owner, verifierSessionId: row.ownerSessionId, sessions: [{ id: owner, role: 'owner', since: '2035-01-01T00:00:00Z' }, { id: row.ownerSessionId, role: 'verifier', since: '2035-01-01T00:00:00Z' }], verification: { attempt: 1, verifier_session_id: row.ownerSessionId, criteria_revision: row.criteriaRevision, started_at: '2035-01-01T00:00:00Z', decided_at: null, outcome: 'pending', results: [], evidence_hashes: {} } }).where(eq(projectGoals.goalId, row.goalId));
     await execute(cell, 'goals.verdict', { params: { goalId: row.goalId }, body: { revision: 1, results: [{ criterion_id: 'c1', result: 'fail', note: 'Synthetic ledger still needs a review.' }] } }, cell.sessionCaller, { goal: { goal_id: row.goalId, state: 'active', revision: 2 } }, async ran => {
       const [stored] = await db.select().from(projectGoals).where(eq(projectGoals.goalId, row.goalId));
-      expect(stored!.revision).toBe(ran ? 2 : 1);
-      expect(stored!.verification?.outcome).toBe(ran ? 'fail' : 'pending');
+      assert(stored, 'Synthetic stored was inserted');
+      expect(stored.revision).toBe(ran ? 2 : 1);
+      expect(stored.verification?.outcome).toBe(ran ? 'fail' : 'pending');
       expect(prompts.some(p => p.key === `goal-verdict:${row.goalId}:1`)).toBe(ran);
     });
   },

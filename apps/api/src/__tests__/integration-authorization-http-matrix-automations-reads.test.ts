@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { afterAll, expect } from 'bun:test';
 import { projectSessions, projectTriggerExecutions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -125,11 +126,13 @@ registerAuthorizationMatrix('automations-reads', {
   'triggers.runs.list': async cell => {
     const row = await runtime(cell);
     const [run] = await db.insert(projectTriggerExecutions).values({ projectId: cell.projectId, slug: row.slug, scheduleRevision: 'synthetic', scheduledFor: new Date(), status: 'failed', source: 'manual', spec: {}, payload: {}, lastError: 'Synthetic failure' }).returning();
-    await readContract(cell, 'triggers.runs.list', { params: { slug: row.slug } }, { runs: expect.arrayContaining([expect.objectContaining({ run_id: run!.executionId, slug: row.slug })]) });
+    assert(run, 'Synthetic run was inserted');
+    await readContract(cell, 'triggers.runs.list', { params: { slug: row.slug } }, { runs: expect.arrayContaining([expect.objectContaining({ run_id: run.executionId, slug: row.slug })]) });
   },
   'trigger_runs.list': async cell => {
     const [run] = await db.insert(projectTriggerExecutions).values({ projectId: cell.projectId, slug: 'synthetic-history', scheduleRevision: 'synthetic', scheduledFor: new Date(), status: 'failed', source: 'manual', spec: {}, payload: {}, lastError: 'Synthetic failure' }).returning();
-    await readContract(cell, 'trigger_runs.list', {}, { runs: expect.arrayContaining([expect.objectContaining({ run_id: run!.executionId, slug: 'synthetic-history' })]) });
+    assert(run, 'Synthetic run was inserted');
+    await readContract(cell, 'trigger_runs.list', {}, { runs: expect.arrayContaining([expect.objectContaining({ run_id: run.executionId, slug: 'synthetic-history' })]) });
   },
   'agent_directory.list': async cell => readContract(cell, 'agent_directory.list', {}, { agents: expect.arrayContaining([expect.objectContaining({ name: 'fixture-agent', status: 'active', is_default: true })]) }),
   'agent_identities.list': async cell => {

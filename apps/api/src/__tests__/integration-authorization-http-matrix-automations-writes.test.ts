@@ -87,7 +87,7 @@ registerAuthorizationMatrix('automations-writes', {
   },
   'triggers.runtime.update': async cell => {
     const row = await runtime(cell);
-    const changed = async () => !(await db.select().from(projectTriggerRuntime).where(and(eq(projectTriggerRuntime.projectId, cell.projectId), eq(projectTriggerRuntime.slug, row.slug))))[0]!.enabled;
+    const changed = async () => !(await db.select().from(projectTriggerRuntime).where(and(eq(projectTriggerRuntime.projectId, cell.projectId), eq(projectTriggerRuntime.slug, row.slug))))[0]?.enabled;
     await writeContract(cell, 'triggers.runtime.update', { params: { id: row.slug }, body: { enabled: false } }, manager(cell), changed, { id: row.slug, enabled: false, state: 'paused', next_fire_at: null });
   },
   'triggers.runtime.delete': async cell => {

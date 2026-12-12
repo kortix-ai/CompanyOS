@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { afterAll, expect } from 'bun:test';
 import { agentChats, agentChatRuns, agentChatTasks, agentChatMessages, agentProfiles, projectSessions, serviceAccounts } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
@@ -60,15 +61,20 @@ async function contract(cell: AuthorizationMatrixCell, operation: string, input:
 
 async function ownChat(cell: AuthorizationMatrixCell) {
   let userId: string = cell.userId;
-  if (cell.caller === 'service-account') userId = (await db.select().from(serviceAccounts).where(and(eq(serviceAccounts.accountId, cell.accountId), eq(serviceAccounts.name, 'fixture-service'))))[0]!.serviceAccountId;
+  if (cell.caller === 'service-account') {
+    const [service] = await db.select().from(serviceAccounts).where(and(eq(serviceAccounts.accountId, cell.accountId), eq(serviceAccounts.name, 'fixture-service')));
+    assert(service, 'Synthetic service account exists');
+    userId = service.serviceAccountId;
+  }
   const sessionId = cell.sessionId ?? crypto.randomUUID();
   if (!cell.sessionId) await db.insert(projectSessions).values({ sessionId, accountId: cell.accountId, projectId: cell.projectId, branchName: sessionId, createdBy: cell.userId, agentName: 'fixture-agent', status: 'running' });
   const [chat] = await db.insert(agentChats).values({ projectId: cell.projectId, agentName: 'fixture-agent', userId, currentSessionId: sessionId, generation: 1 }).onConflictDoUpdate({ target: [agentChats.projectId, agentChats.agentName, agentChats.userId], set: { currentSessionId: sessionId } }).returning();
-  return chat!;
+  assert(chat, 'Synthetic chat was inserted');
+  return chat;
 }
 
 const bot = { bot_id: 'fixture-agent', agent_name: 'fixture-agent', name: 'Synthetic Ledger', instructions: 'Maintain the synthetic ledger.', status: 'idle' };
-const params = { botId: 'fixture-agent', itemId: 'synthetic-item', spaceId: 'synthetic-space', principalType: 'member', principalId: 'synthetic-member', handle: 'synthetic-handle' };
+const params: Record<string, string> = { botId: 'fixture-agent', itemId: 'synthetic-item', spaceId: 'synthetic-space', principalType: 'member', principalId: 'synthetic-member', handle: 'synthetic-handle' };
 const retired = (operation: string) => async (cell: AuthorizationMatrixCell) => {
   // Use only parameters the exact registry entry declares.
   const keys: Record<string, string[]> = {
@@ -78,7 +84,9 @@ const retired = (operation: string) => async (cell: AuthorizationMatrixCell) => 
     'bots.members.list': ['botId'], 'bots.members.set': ['botId', 'principalType', 'principalId'], 'bots.members.remove': ['botId', 'principalType', 'principalId'],
     'bots.imessage.pairing.create': ['botId'], 'bots.imessage.handles.list': ['botId'], 'bots.imessage.handles.remove': ['botId', 'handle'],
   };
-  const input = Object.fromEntries(keys[operation]!.map(key => [key, params[key as keyof typeof params]]));
+  const declared = keys[operation];
+  assert(declared, 'Retired route has exact path parameters');
+  const input = Object.fromEntries(declared.map(key => [key, params[key]]));
   await contract(cell, operation, { params: input }, { code: 'bot_route_retired', error: 'This Bot route is retired: a Bot is an agent now.' }, 410, true);
 };
 
@@ -86,17 +94,18 @@ registerAuthorizationMatrix('automations-bots', {
   'bots.chat.open': async cell => {
     const chat = await ownChat(cell);
     await contract(cell, 'bots.chat.open', { params: { botId: 'fixture-agent' } }, { bot_id: 'fixture-agent', session_id: chat.currentSessionId, generation: 1 }, 200, false, true);
-    expect((await db.select().from(agentChats).where(eq(agentChats.chatId, chat.chatId)))[0]!.currentSessionId).toBe(chat.currentSessionId);
+    expect((await db.select().from(agentChats).where(eq(agentChats.chatId, chat.chatId)))[0]?.currentSessionId).toBe(chat.currentSessionId);
   },
   'bots.messages.list': async cell => {
     const chat = await ownChat(cell);
     const [message] = await db.insert(agentChatMessages).values({ chatId: chat.chatId, seq: 1, author: 'person', source: 'person', text: 'Synthetic ledger message.', userId: cell.userId }).returning();
-    await contract(cell, 'bots.messages.list', { params: { botId: 'fixture-agent' } }, { messages: [expect.objectContaining({ message_id: message!.messageId, text: 'Synthetic ledger message.' })], has_more: false }, 200, false, true);
+    assert(message, 'Synthetic message was inserted');
+    await contract(cell, 'bots.messages.list', { params: { botId: 'fixture-agent' } }, { messages: [expect.objectContaining({ message_id: message.messageId, text: 'Synthetic ledger message.' })], has_more: false }, 200, false, true);
   },
   'bots.chat.read': async cell => {
     const chat = await ownChat(cell);
     await contract(cell, 'bots.chat.read', { params: { botId: 'fixture-agent' } }, {}, 204, true);
-    expect((await db.select().from(agentChats).where(eq(agentChats.chatId, chat.chatId)))[0]!.lastReadAt !== null).toBe(!cell.sessionCaller && (cell.role !== 'none' || cell.caller === 'service-account'));
+    expect((await db.select().from(agentChats).where(eq(agentChats.chatId, chat.chatId)))[0]?.lastReadAt !== null).toBe(!cell.sessionCaller && (cell.role !== 'none' || cell.caller === 'service-account'));
   },
   'bots.update': async cell => {
     // Profile-only capability change: no Drive attach/detach or live session work.
@@ -111,18 +120,21 @@ registerAuthorizationMatrix('automations-bots', {
   'bots.tasks.list': async cell => {
     const chat = await ownChat(cell);
     const [task] = await db.insert(agentChatTasks).values({ taskId: crypto.randomUUID(), chatId: chat.chatId, title: 'Synthetic pending task', state: 'started', origin: 'suggestion' }).returning();
-    await contract(cell, 'bots.tasks.list', {}, { tasks: expect.arrayContaining([expect.objectContaining({ task_id: task!.taskId, title: 'Synthetic pending task' })]) });
+    assert(task, 'Synthetic task was inserted');
+    await contract(cell, 'bots.tasks.list', {}, { tasks: expect.arrayContaining([expect.objectContaining({ task_id: task.taskId, title: 'Synthetic pending task' })]) });
   },
   'bots.tasks.get': async cell => {
     const chat = await ownChat(cell);
     const [task] = await db.insert(agentChatTasks).values({ taskId: crypto.randomUUID(), chatId: chat.chatId, title: 'Synthetic detailed task', state: 'suggested', origin: 'suggestion' }).returning();
-    await contract(cell, 'bots.tasks.get', { params: { taskId: task!.taskId } }, { task_id: task!.taskId, title: 'Synthetic detailed task', report: null, outputs: [], reminders: [], open_ask_ids: [] });
+    assert(task, 'Synthetic task was inserted');
+    await contract(cell, 'bots.tasks.get', { params: { taskId: task.taskId } }, { task_id: task.taskId, title: 'Synthetic detailed task', report: null, outputs: [], reminders: [], open_ask_ids: [] });
   },
   'bots.tasks.update': async cell => {
     const chat = await ownChat(cell);
     const [task] = await db.insert(agentChatTasks).values({ taskId: crypto.randomUUID(), chatId: chat.chatId, title: 'Original synthetic task', state: 'suggested', origin: 'suggestion' }).returning();
-    await contract(cell, 'bots.tasks.update', { params: { taskId: task!.taskId }, body: { title: 'Renamed synthetic task' } }, { task_id: task!.taskId, title: 'Renamed synthetic task' }, 200, true);
-    expect((await db.select().from(agentChatTasks).where(eq(agentChatTasks.taskId, task!.taskId)))[0]!.title).toBe(!cell.sessionCaller && (cell.role !== 'none' || cell.caller === 'service-account') ? 'Renamed synthetic task' : 'Original synthetic task');
+    assert(task, 'Synthetic task was inserted');
+    await contract(cell, 'bots.tasks.update', { params: { taskId: task.taskId }, body: { title: 'Renamed synthetic task' } }, { task_id: task.taskId, title: 'Renamed synthetic task' }, 200, true);
+    expect((await db.select().from(agentChatTasks).where(eq(agentChatTasks.taskId, task.taskId)))[0]?.title).toBe(!cell.sessionCaller && (cell.role !== 'none' || cell.caller === 'service-account') ? 'Renamed synthetic task' : 'Original synthetic task');
   },
   'bots.list': async cell => contract(cell, 'bots.list', {}, { bots: expect.arrayContaining([expect.objectContaining(bot)]) }),
   'bots.get': async cell => contract(cell, 'bots.get', { params: { botId: 'fixture-agent' } }, bot),
@@ -133,8 +145,9 @@ registerAuthorizationMatrix('automations-bots', {
     const sessionId = cell.sessionId ?? crypto.randomUUID();
     if (!cell.sessionId) await db.insert(projectSessions).values({ sessionId, accountId: cell.accountId, projectId: cell.projectId, branchName: sessionId, createdBy: cell.userId, agentName: 'fixture-agent' });
     const chat = await ownChat(cell);
-    const [run] = await db.insert(agentChatRuns).values({ chatId: chat!.chatId, sessionId, trigger: 'child', title: 'Synthetic task' }).returning();
-    const steps = [{ title: 'Check the synthetic ledger', status: 'completed' as const }];
+    const [run] = await db.insert(agentChatRuns).values({ chatId: chat.chatId, sessionId, trigger: 'child', title: 'Synthetic task' }).returning();
+    assert(run, 'Synthetic run was inserted');
+    const steps: Array<{ title: string; status: 'completed' }> = [{ title: 'Check the synthetic ledger', status: 'completed' }];
     const response = await cell.request('bots.runs.plan.set', { params: { sessionId }, body: { steps } });
     let ran = false;
     if (cell.sessionCaller && cell.policy === 'deny') {
@@ -153,7 +166,7 @@ registerAuthorizationMatrix('automations-bots', {
       expect(response.status).toBe(ran ? 200 : 403);
       if (ran) expect(await response.json()).toMatchObject({ session_id: sessionId, steps });
     }
-    expect((await db.select().from(agentChatRuns).where(eq(agentChatRuns.runId, run!.runId)))[0]!.steps).toEqual(ran ? steps : []);
+    expect((await db.select().from(agentChatRuns).where(eq(agentChatRuns.runId, run.runId)))[0]?.steps).toEqual(ran ? steps : []);
   },
   'bots.archive': retired('bots.archive'),
   'bots.unarchive': retired('bots.unarchive'),

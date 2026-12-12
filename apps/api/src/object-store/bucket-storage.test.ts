@@ -317,6 +317,8 @@ describe('Supabase answer shapes', () => {
     await bucket.upload('p/s/a', new Uint8Array([1]), { upsert: true, cacheControl: '3600' });
     expect(sent[1]!.input.IfNoneMatch).toBeUndefined();
     expect(sent[1]!.input.CacheControl).toBe('max-age=3600');
+    await bucket.upload('p/s/a', new Uint8Array([2]), { upsert: true, cacheControl: '0' });
+    expect(sent[2]!.input.CacheControl).toBe('no-store');
   });
 
   test('an endpoint that ignores If-None-Match is read first, and an existing object answers 409', async () => {

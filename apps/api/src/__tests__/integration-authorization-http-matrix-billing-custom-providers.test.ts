@@ -13,12 +13,16 @@ const sync = await import('../projects/lib/sandbox-env-sync');
 mock.module('../projects/lib/sandbox-env-sync', () => ({ ...sync, propagateProjectSecretsToActiveSandboxes: async () => ({ ok: true }) }));
 const { registerAuthorizationMatrix } = await import('./helpers/authorization-http-matrix');
 
-const provider = { id: 'matrix', name: 'Matrix', base_url: 'https://example.test/v1', models: [{ id: 'local-model', name: 'Local model' }] };
+const original = { id: 'matrix', name: 'Original provider', base_url: 'https://example.test/v1', models: [{ id: 'local-model', name: 'Local model' }] };
+const updated = { ...original, name: 'Updated provider' };
 registerAuthorizationMatrix('billing-custom-providers', Object.fromEntries(['custom_providers.set', 'custom_providers.delete'].map(operation => [
   operation, async (cell: AuthorizationMatrixCell) => {
     const stored = async () => (await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, cell.projectId)))[0]?.metadata?.custom_llm_providers;
-    const initial = await stored();
-    const response = await cell.request(operation, { params: { providerId: 'matrix' }, ...(operation.endsWith('.set') ? { body: provider } : {}) });
+    const initial = [original];
+    expect(await stored()).toEqual(initial);
+    const isSet = operation === 'custom_providers.set';
+    const changed = isSet ? [updated] : [];
+    const response = await cell.request(operation, { params: { providerId: original.id }, ...(isSet ? { body: updated } : {}) });
     if (cell.sessionCaller && cell.policy === 'deny') {
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: 'policy_block', operation });
@@ -37,10 +41,10 @@ registerAuthorizationMatrix('billing-custom-providers', Object.fromEntries(['cus
           ? { state: 'ok', outcome: { upstream_status: 200 } }
           : { state: 'error', outcome: { message: expect.stringContaining('answered HTTP 403') } });
       }
-      expect(await stored()).toEqual(cell.role !== 'none' && cell.decision === 'approve' && authorized ? operation.endsWith('.set') ? [provider] : [] : initial);
+      expect(await stored()).toEqual(cell.role !== 'none' && cell.decision === 'approve' && authorized ? changed : initial);
     } else {
-      expect(response.status).toBe(authorized ? operation.endsWith('.set') ? 200 : 204 : 403);
-      expect(await stored()).toEqual(authorized ? operation.endsWith('.set') ? [provider] : [] : initial);
+      expect(response.status).toBe(authorized ? isSet ? 200 : 204 : 403);
+      expect(await stored()).toEqual(authorized ? changed : initial);
     }
   },
-])), { metadata: { custom_llm_providers: [provider] } });
+])), { metadata: { custom_llm_providers: [original] } });

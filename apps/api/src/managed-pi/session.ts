@@ -17,21 +17,35 @@ export const managedPiMessageId = (seq: number) => `msg_${String(seq).padStart(1
 
 // replica-local: Kortix message ids by Managed PI message id, per session, as this
 // replica admitted them. A miss shows the Managed PI id: correct, only not the
-// id the sender's optimistic message carried.
+// id the sender's optimistic message carried. Bounded: sessions, ids per session
+// (oldest dropped first) and the id's shape.
 const kortixIds = new Map<string, Map<string, string>>();
 const KORTIX_IDS_MAX_SESSIONS = 2_000;
+const KORTIX_IDS_MAX_PER_SESSION = 500;
 // replica-local: prompt message ids already admitted, per session (a retried delivery answers deduplicated).
 const admitted = new Map<string, Set<string>>();
 
+/** A Kortix message id as the prompt route mints it (`msg_` + up to 64 id characters). */
+export const isKortixMessageId = (id: unknown): id is string => typeof id === 'string' && /^msg_[A-Za-z0-9_-]{1,64}$/.test(id);
+
 export function rememberId(session: string, managedPiId: string, kortixId: string) {
+  if (!isKortixMessageId(kortixId)) return;
   if (kortixIds.size >= KORTIX_IDS_MAX_SESSIONS && !kortixIds.has(session)) kortixIds.delete(kortixIds.keys().next().value!);
   let m = kortixIds.get(session);
   if (!m) kortixIds.set(session, (m = new Map()));
   m.set(managedPiId, kortixId);
+  if (m.size > KORTIX_IDS_MAX_PER_SESSION) m.delete(m.keys().next().value!);
   let a = admitted.get(session);
   if (!a) admitted.set(session, (a = new Set()));
   a.add(kortixId);
+  if (a.size > KORTIX_IDS_MAX_PER_SESSION) a.delete(a.values().next().value!);
   if (admitted.size > KORTIX_IDS_MAX_SESSIONS) admitted.delete(admitted.keys().next().value!);
+}
+
+/** A removed session's ids leave this replica. */
+export function forgetSession(session: string) {
+  kortixIds.delete(session);
+  admitted.delete(session);
 }
 
 /** The session's map, created on first use: a stream holds it and sees ids remembered later. */

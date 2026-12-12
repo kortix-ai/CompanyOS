@@ -19,6 +19,7 @@
  * so start() and renewLifecycle() have nothing to do.
  */
 import { config } from '../../../config';
+import { forgetSession } from '../../../managed-pi/session';
 import { logger } from '../../../lib/logger';
 import { platformDefaultModelId } from '../../../llm-gateway/models/served-managed-models';
 import { and, eq } from 'drizzle-orm';
@@ -188,6 +189,7 @@ export class ManagedPiProvider implements SandboxProvider {
     }
     // The session itself was not removed: the caller's removal lane retries.
     if (sessionError) throw sessionError;
+    forgetSession(externalId);
   }
 
   async getStatus(externalId: string): Promise<SandboxStatus> {
@@ -214,8 +216,10 @@ export class ManagedPiProvider implements SandboxProvider {
   }
 
   async resolveIngress(externalId: string, request: SandboxIngressRequest): Promise<ResolvedSandboxIngress> {
-    // Only the daemon port exists. The caller adds the session's service key
-    // (Authorization), which the adapter checks.
+    // Only the daemon port exists, so the proxy's daemon-port checks apply to every
+    // request. The caller adds the session's service key (Authorization), which the
+    // adapter checks.
+    if (request.port !== 8000) throw new Error(`[managed_pi] a Managed PI session serves only port 8000 (asked ${request.port})`);
     return { url: managedPiIngressUrl(externalId), headers: {}, effectivePort: request.port };
   }
 

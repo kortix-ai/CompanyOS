@@ -24,8 +24,9 @@ import {
   RUNTIME_TURNS_CAPABILITY,
 } from '@kortix/api-contract/runtime-relay';
 import { logger } from '../lib/logger';
+import { KORTIX_SERVICE_CALL_HEADER } from '../shared/kortix-user-context';
 import { ManagedPiHttpError, managedPiFetch, managedPiJson, type ManagedPiSession } from '../platform/providers/managed-pi/client';
-import { admittedIds, idsOf, logPage, managedPiServiceKey, managedPiMessageId, PAGE_MAX, rememberId, sessionPath, upstreamError } from './session';
+import { admittedIds, idsOf, isKortixMessageId, logPage, managedPiServiceKey, managedPiMessageId, PAGE_MAX, rememberId, sessionPath, upstreamError } from './session';
 import { parseSse, sseFrame, StreamTranslator, toSessionLogMessage, type MpMessage } from './translate';
 
 /** The v2 stream's epoch: Managed PI keeps its numbering across sandboxes, so one epoch serves every connection. */
@@ -113,7 +114,8 @@ export function registerManagedPiRoutes(): void {
     const body = (await c.req.json().catch(() => null)) as { message_id?: unknown; parts?: unknown } | null;
     const parts = Array.isArray(body?.parts) ? (body!.parts as Array<Record<string, unknown>>) : null;
     if (!parts?.length) return c.json({ error: 'parts must be a non-empty array' }, 400);
-    const messageId = typeof body?.message_id === 'string' && body.message_id ? body.message_id : null;
+    if (body?.message_id != null && !isKortixMessageId(body.message_id)) return c.json({ error: 'message_id is not a message id', code: 'invalid_message_id' }, 400);
+    const messageId = isKortixMessageId(body?.message_id) ? body.message_id : null;
     if (messageId && admittedIds(id).has(messageId)) return c.json({ deduplicated: true }, 200);
     const text = parts
       .map((p) => (p.type === 'text' && typeof p.text === 'string' ? p.text : p.type === 'file' ? `[attachment: ${String(p.filename ?? p.url ?? 'file')}]` : ''))
@@ -163,8 +165,11 @@ export function registerManagedPiRoutes(): void {
     return Promise.race([call, pending]);
   };
 
-  // The daemon-wide abort (the pre-stop abort, `abortLiveTurnBeforeStop`).
+  // The daemon-wide abort (the pre-stop abort, `abortLiveTurnBeforeStop`). The API's own
+  // call only: the proxy strips the service-call header, so a user's stop goes through
+  // /kortix/runtime/sessions/:root/abort, where the proxy checks who may stop the turn.
   app.post('/:externalId/kortix/abort', async (c) => {
+    if (c.req.header(KORTIX_SERVICE_CALL_HEADER) !== '1') return c.json({ error: 'service calls only', code: 'forbidden' }, 403);
     const r = await interrupt(c.req.param('externalId'));
     return c.json(r.body as object, r.status as 200);
   });

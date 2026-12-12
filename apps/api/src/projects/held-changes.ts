@@ -919,8 +919,13 @@ function mergeConflict(cr: Pick<ChangeRequestRow, 'number'>, conflicts: string[]
   });
 }
 
-/** A refusal of `applyConfigChange` as the merge route answers it (`change-request-merge.ts`'s codes). */
-function mergeRefusal(cr: Pick<ChangeRequestRow, 'number'>, outcome: Exclude<ConfigChangeOutcome, { status: 'applied' }>): MergeRefusal {
+/**
+ * A refusal of `applyConfigChange` as the merge route answers it (`change-request-merge.ts`'s codes). Its
+ * sentences name the held paths, which the merging person reads (the scope's 404 and the view's 403 answer
+ * first). `names` false (view mode, M1): the validation issues, which can name any file or agent of the
+ * config, by count only.
+ */
+function mergeRefusal(cr: Pick<ChangeRequestRow, 'number'>, outcome: Exclude<ConfigChangeOutcome, { status: 'applied' }>, names = true): MergeRefusal {
   if (outcome.status === 'head_moved') return baseUnavailable(cr);
   const { code, error } = outcome;
   // A file another write moved since the base (the restore's guard), or a remove of a path the base no longer holds.
@@ -947,8 +952,8 @@ function mergeRefusal(cr: Pick<ChangeRequestRow, 'number'>, outcome: Exclude<Con
   if (code === 'MANIFEST_INVALID') {
     return refuse(422, 'MANIFEST_INVALID', {
       error: `The config change request #${cr.number} would save does not validate. Nothing was merged.`,
-      issues: outcome.issues ?? [],
-      ...(outcome.issue_count !== undefined ? { issue_count: outcome.issue_count } : {}),
+      issues: names ? (outcome.issues ?? []) : [],
+      ...(outcome.issue_count !== undefined || !names ? { issue_count: outcome.issue_count ?? outcome.issues?.length ?? 0 } : {}),
     });
   }
   if (outcome.http_status === 503) return refuse(503, code, { error, ...(outcome.retryable ? { retryable: true } : {}) });
@@ -975,7 +980,8 @@ function triggerAgentCheck(input: HeldMergeInput, files: HeldFile[]) {
     if (!next) return null;
     const refusal = await triggerAgentRefusal(input.actor, { row: input.project, userId: input.mergedBy }, triggersOf(before) ?? NO_TRIGGERS, next, PERSON_CALLER);
     if (!refusal) return null;
-    const named = refusalNamesTrigger(refusal, after, written);
+    // In view mode the root manifest names the trigger only to a person who reads it (M1); a written file they read.
+    const named = refusalNamesTrigger(refusal, after, written, !input.viewHides?.(after.manifest?.path ?? ''));
     return { status: 'refused', http_status: 403, code: 'agent_not_accessible', error: triggerRefusalMessage(input.cr, refusal, named), action: refusal.action };
   };
 }
@@ -1254,6 +1260,13 @@ export interface HeldMergeInput {
    */
   viewHides?: HiddenPaths;
   /**
+   * View mode (M1): the Files tree paths a held change's record leaves out
+   * for the merging person (`viewHeldRecordHides`, lib/workspace-git-access.ts).
+   * A refusal of a suggestion they may not accept names none of them. Null
+   * or absent: outside view mode, or a person with `project.file.read`.
+   */
+  recordHides?: ((tree: string) => boolean) | null;
+  /**
    * A person's suggestion: the revision the merging person read
    * (`metadata.held_change.revision`); another answers 409
    * `suggestion_changed`. With `path_access` on it is required (400
@@ -1411,7 +1424,7 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
   }
   if (outcome.status !== 'applied') {
     await release();
-    return mergeRefusal(cr, outcome);
+    return mergeRefusal(cr, outcome, !input.viewHides);
   }
   const versionId = outcome.version.id;
   const merged = await withDbTransaction(async () => {
@@ -1515,7 +1528,10 @@ async function acceptedSuggestion(
   if ('tree' in short) {
     // AD39: a skill the suggestion adds to an agent's list, which the merging person does not read.
     const read = short.need === 'read';
-    const error = `Accepting this suggestion needs ${short.need} on ${short.tree}; the merging person has ${short.level} there.${read ? ' It adds that skill to an agent.' : ''}`;
+    // In view mode the sentence names no path the record leaves out for the merging person (M1, `recordHides`).
+    const error = input.recordHides?.(short.tree)
+      ? `Accepting this suggestion needs ${short.need} on a file you cannot read here.${read ? ' It adds a skill to an agent.' : ''}`
+      : `Accepting this suggestion needs ${short.need} on ${short.tree}; the merging person has ${short.level} there.${read ? ' It adds that skill to an agent.' : ''}`;
     const action = read ? PROJECT_ACTIONS.PROJECT_FILE_READ : treeWriteAction(short.tree, root);
     const code = read ? SKILL_NOT_READABLE : 'config_level_insufficient';
     return { ok: false, refusal: { ok: false, status: 403, code, body: { error, code, action }, rethrow: buildDenialError(action, code, error) } };

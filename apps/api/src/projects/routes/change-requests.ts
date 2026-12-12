@@ -22,7 +22,6 @@ import {
   withLastActivity,
 } from '../change-requests';
 import {
-  type DiffHideAt,
   getBranchDiff,
   getDiffBetweenShas,
   invalidateProjectMirror,
@@ -49,13 +48,11 @@ import { requestDeadlineAt } from '../../middleware/request-deadline';
 import { sandboxTokenMayActOnSession } from '../lib/sandbox-token-session';
 import { ChangeRequestListSchema, ChangeRequestSchema, projectsApp } from '../lib/app';
 import { mayPromptSession } from '../lib/change-request-prompt';
-import { changeRequestVisibleTo, heldChangeScope, readableCr } from '../lib/change-request-read';
+import { changeRequestHideAt, changeRequestVisibleTo, heldChangeScope, readableCr } from '../lib/change-request-read';
 import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
-import { resourceDenierAtRef } from '../lib/project-resources';
-import { viewHeldRecordHides, viewHistoryHides, withViewHides } from '../lib/workspace-git-access';
-import { normalizeString, type ProjectRow } from '../lib/serializers';
-import type { Actor } from '../../iam/actor';
+import { viewHeldRecordHides, viewHistoryHides } from '../lib/workspace-git-access';
+import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
 import { deliverThroughQueue } from '../session-lifecycle';
@@ -80,18 +77,6 @@ import { workspaceIdParam } from '../../shared/route-params';
  * a 400. A branch the caller may not open gets exactly this answer.
  */
 const BRANCH_NOT_FOUND_ANSWER = { error: 'fatal: Needed a single revision' } as const;
-
-/**
- * What a history read of a git change request leaves out for the caller of
- * `loaded`: an agent or skill file outside its scope at the commits read
- * (both ends and their merge base, `resourceDenierAtRef`, the file routes'
- * rule), and in view mode a file below read at its level (`viewHides`,
- * `viewHistoryHides`). The diff and the merge preview ask it alike.
- */
-function crHideAt(loaded: { actor: Actor; row: ProjectRow }, viewHides: ((path: string) => boolean) | null): DiffHideAt {
-  return async ({ base, head, mergeBase }) =>
-    withViewHides(await resourceDenierAtRef({ actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row }, async () => [base, head, mergeBase]), viewHides);
-}
 
 /**
  * Refresh the CR's cached head/base SHAs against the live git tips. Used by
@@ -942,7 +927,7 @@ export function registerChangeRequestsRoutes(): void {
       // An agent or skill file outside the caller's scope is left out of `files`,
       // the counts and the patch, under its new or its old name, at the head's
       // paths and at those of both ends and their merge base (the file routes' rule).
-      const hideAt = crHideAt(loaded, viewHides);
+      const hideAt = changeRequestHideAt(loaded, viewHides);
 
       try {
         const useSnapshot = cr.status === 'merged' && cr.baseCommitSha && cr.headCommitSha;
@@ -967,7 +952,8 @@ export function registerChangeRequestsRoutes(): void {
         rethrowDatabaseError(error);
         return c.json(
           {
-            error: error instanceof Error ? error.message : 'Failed to compute diff',
+            // git's own text can name a path: in view mode a reader without `project.file.read` gets the fixed one (M1).
+            error: !viewHides && error instanceof Error ? error.message : 'Failed to compute diff',
           },
           400,
         );
@@ -1014,14 +1000,15 @@ export function registerChangeRequestsRoutes(): void {
           cr.headRef,
         );
         // A conflict on an agent or skill file outside the caller's scope is left out too, at both ends and their
-        // merge base: the diff's rule (`crHideAt`), so the two name the same files.
-        const hidden = await crHideAt(loaded, viewHides)({ base: preview.base_sha, head: preview.head_sha, mergeBase: preview.merge_base });
+        // merge base: the diff's rule (`changeRequestHideAt`), so the two name the same files.
+        const hidden = await changeRequestHideAt(loaded, viewHides)({ base: preview.base_sha, head: preview.head_sha, mergeBase: preview.merge_base });
         return c.json(hidden ? { ...preview, conflicts: preview.conflicts.filter((path) => !hidden.isDenied(path)) } : preview);
       } catch (error) {
         rethrowDatabaseError(error);
         return c.json(
           {
-            error: error instanceof Error ? error.message : 'Failed to preview merge',
+            // git's own text can name a path: in view mode a reader without `project.file.read` gets the fixed one (M1).
+            error: !viewHides && error instanceof Error ? error.message : 'Failed to preview merge',
           },
           400,
         );

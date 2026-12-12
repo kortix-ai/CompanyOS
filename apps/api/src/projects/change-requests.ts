@@ -177,28 +177,21 @@ export function withLastActivity(at: Date, metadata: SQL = sql`coalesce(${change
  */
 export type HiddenTreePath = (tree: string) => boolean;
 
-/** The Files tree paths a held change's `detail` names (`/Config/docs/open.md`, `/Skills/notes (its sections)`). */
-function treePathsIn(text: string): string[] {
-  return [...text.matchAll(/\/(?:Agents|Skills|Config)(?:\/[^\s;,"']*)?/g)].map((m) => m[0].replace(/[.)]+$/, ''));
-}
-
 /**
  * A held change's record (`held_change`) as a reader in view mode reads it:
  * what accepting it asks (`requires`) without a path, an agent or a skill
- * whose tree path `hidden` hides, as history leaves such a file out; and no
- * `detail` (the sentence of the check that held it, which names a path)
- * once anything was left out or it names a hidden path. An entry of a shape
- * this code does not read is left out too (fail closed).
+ * whose tree path `hidden` hides, as history leaves such a file out; an
+ * entry of a shape this code does not read is left out too (fail closed).
+ * No `detail`: the sentence of the check that held it names paths and
+ * quotes agents and skills by name (`agent "<name>"`), and only `requires`
+ * is read entry by entry.
  */
 function heldRecordFor(record: Record<string, unknown>, hidden: HiddenTreePath): Record<string, unknown> {
-  let dropped = false;
   const keep = <T>(items: unknown, treeOf: (item: unknown) => string | null): T[] | undefined => {
     if (!Array.isArray(items)) return undefined;
     return items.filter((item) => {
       const tree = treeOf(item);
-      const shown = tree !== null && !hidden(tree);
-      if (!shown) dropped = true;
-      return shown;
+      return tree !== null && !hidden(tree);
     }) as T[];
   };
   const out: Record<string, unknown> = { ...record };
@@ -212,21 +205,40 @@ function heldRecordFor(record: Record<string, unknown>, hidden: HiddenTreePath):
     const skills = keep(r.skills, (item) => (typeof item === 'string' ? `/Skills/${item}` : null));
     out.requires = { ...r, ...(paths ? { paths } : {}), ...(reads ? { reads } : {}), ...(agents ? { agents } : {}), ...(skills ? { skills } : {}) };
   }
-  if (typeof record.detail === 'string' && (dropped || treePathsIn(record.detail).some(hidden))) out.detail = null;
+  if ('detail' in record) out.detail = null;
   return out;
 }
+
+/** The key of a person's merge past the secret check (change-request-merge.ts `secretCheckRecord`). */
+const SECRET_OVERRIDE_KEY = 'secret_override';
 
 /**
  * `metadata` as clients read it: without the internal keys. With `hidden`
  * (a reader in view mode without `project.file.read`): the held change's
- * record names no path the reader may not read ({@link heldRecordFor}).
+ * record names no path the reader may not read ({@link heldRecordFor}), and
+ * a secret override names no file (its findings; `findings_total` stays).
  */
 function publicMetadata(metadata: unknown, hidden: HiddenTreePath | null = null): Record<string, unknown> {
   const all = (metadata as Record<string, unknown> | null) ?? {};
   const shown = INTERNAL_KEYS.some((key) => key in all) ? Object.fromEntries(Object.entries(all).filter(([key]) => !INTERNAL_KEYS.includes(key))) : all;
+  if (!hidden) return shown;
   const record = shown[HELD_CHANGE_KEY];
-  if (!hidden || !record || typeof record !== 'object') return shown;
-  return { ...shown, [HELD_CHANGE_KEY]: heldRecordFor(record as Record<string, unknown>, hidden) };
+  const override = shown[SECRET_OVERRIDE_KEY];
+  return {
+    ...shown,
+    ...(record && typeof record === 'object' ? { [HELD_CHANGE_KEY]: heldRecordFor(record as Record<string, unknown>, hidden) } : {}),
+    ...(override && typeof override === 'object' ? { [SECRET_OVERRIDE_KEY]: { ...(override as Record<string, unknown>), findings: [] } } : {}),
+  };
+}
+
+/**
+ * The auto-merge record as a reader in view mode reads it (`hidden`): no
+ * `reason` (a refusal's sentence, which can name paths and agents), and no
+ * `agent` whose file the reader may not read.
+ */
+function autoMergeFor(record: AutoMergeRecord, hidden: HiddenTreePath | null): AutoMergeRecord {
+  if (!hidden) return record;
+  return { ...record, reason: null, agent: record.agent !== null && hidden(`/Agents/${record.agent}.yaml`) ? null : record.agent };
 }
 
 export const CR_LATER_HEAD_NOT_MERGED = 'CR_LATER_HEAD_NOT_MERGED';
@@ -269,7 +281,8 @@ export function serializeChangeRequest(
   supersededBy: ChangeRequestRef | null = null,
   hidden: HiddenTreePath | null = null,
 ): ChangeRequest {
-  const autoMerge = autoMergeRecordOf(row);
+  const stored = autoMergeRecordOf(row);
+  const autoMerge = stored ? autoMergeFor(stored, hidden) : null;
   return {
     cr_id: row.crId,
     account_id: row.accountId,

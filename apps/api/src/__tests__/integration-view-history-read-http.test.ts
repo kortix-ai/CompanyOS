@@ -913,6 +913,10 @@ describe('view mode: every change request answer names no path, agent or skill i
     const ownCr = (own.body.change_request as { cr_id: string }).cr_id;
     await db.update(changeRequests).set({ createdBy: reviewer.userId }).where(eq(changeRequests.crId, ownCr));
     expect(await diffNames(ownCr)).toEqual([200, [AGENT_B]]);
+    // The reviewer may not accept the suggestion: the refusal names no requirement they may not read.
+    const revision = (whole.body.change_request as { metadata: { held_change: { revision: number } } }).metadata.held_change.revision;
+    const refusedMerge = await call(as, 'POST', path('/merge'), { expected_revision: revision });
+    expect([refusedMerge.status, ['docs/open.md', 'c.yaml', 'notes'].filter((name) => JSON.stringify(refusedMerge.body).includes(name))]).toEqual([403, []]);
     const patched = await call(as, 'PATCH', path(), { title: 'Synthetic edited title' });
     const requested = await call(as, 'POST', path('/request-changes'), { feedback: 'Synthetic feedback.' });
     const closed = await call(as, 'POST', path('/close'));
@@ -968,5 +972,98 @@ describe('a merge preview names no conflict on a file of an agent IAM closes to 
     await setMetadata(OFF);
     expect(await readsAs(member.token)).toEqual({ conflicts: [200, both], diff: [200, both] });
     expect(await readsAs(w.token)).toEqual({ conflicts: [200, both], diff: [200, both] });
+  });
+});
+
+/** A git change request of `headRef` into `baseRef` that `createdBy` opened. Its id. */
+async function gitRequest(baseRef: string, headRef: string, createdBy: string, title: string): Promise<string> {
+  const [{ next }] = (await db.execute(sql`select coalesce(max(number), 0) + 1 as next from kortix.change_requests where project_id = ${w.projectId}`)) as unknown as Array<{ next: number }>;
+  const [cr] = await db
+    .insert(changeRequests)
+    .values({ accountId: w.accountId, projectId: w.projectId, number: Number(next), title, baseRef, headRef, createdBy })
+    .returning({ crId: changeRequests.crId });
+  return cr!.crId;
+}
+
+describe('view mode: a merge refusal names no path its caller may not read', () => {
+  test('a conflict and a volume-served refusal name agents/b.yaml alone to a person with a grant on agent b, and count agents/c.yaml; the owner and the flag off get both', async () => {
+    // A person who merges change requests (`project.gitops.merge`) and reads no file, with a grant of agent b alone.
+    const merger = await fx.personWithout(w, ['project.file.read']);
+    const { upsertResourceGrant } = await import('../iam');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'b', principalType: 'member', principalId: merger.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    // `agentsOurs` into `agentsTheirs`: each adds agents/b.yaml and agents/c.yaml another way, so both conflict.
+    const conflicting = await gitRequest('agentsTheirs', 'agentsOurs', merger.userId, 'Synthetic conflicting agents');
+    // `agentsOurs` into `main`, the default branch the config volume serves: it refuses both config paths.
+    const served = await gitRequest('main', 'agentsOurs', merger.userId, 'Synthetic served agents');
+    /** The merge's answer as `bearer`: status, code, the paths it names (sorted), the count it hides, and the whole body. */
+    const mergeAs = async (bearer: Parameters<typeof call>[0], crId: string) => {
+      const res = await call(bearer, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {});
+      const named = (res.body.conflicts ?? res.body.paths ?? null) as string[] | null;
+      return { answer: [res.status, res.body.code, named ? [...named].sort() : null, res.body.hidden_count ?? null], text: JSON.stringify(res.body) };
+    };
+    const both = ['agents/b.yaml', 'agents/c.yaml'];
+
+    // View mode: IAM closes agent c to the merger, by name. Each refusal names agents/b.yaml and counts agents/c.yaml.
+    await setMetadata(VIEW);
+    for (const [crId, code] of [[conflicting, 'MERGE_CONFLICT'], [served, 'served_from_config_volume']] as const) {
+      const member = await mergeAs(merger.bearer, crId);
+      expect([code, member.answer, member.text.includes('agents/c.yaml')]).toEqual([code, [409, code, ['agents/b.yaml'], 1], false]);
+      expect([code, (await mergeAs(w, crId)).answer]).toEqual([code, [409, code, both, null]]);
+    }
+    // Flag off: the answers of today, for both.
+    await setMetadata(OFF);
+    for (const [crId, code] of [[conflicting, 'MERGE_CONFLICT'], [served, 'served_from_config_volume']] as const) {
+      expect([code, (await mergeAs(merger.bearer, crId)).answer]).toEqual([code, [409, code, both, null]]);
+      expect([code, (await mergeAs(w, crId)).answer]).toEqual([code, [409, code, both, null]]);
+    }
+  });
+});
+
+describe('view mode: a held change\'s detail is null for a reader without project.file.read', () => {
+  test('a session\'s held change of agents/b.yaml whose detail quotes agent c: null for a person with a grant on agent b, as stored for the owner', async () => {
+    await setMetadata(VIEW);
+    const reader = await fx.personWithout(w, ['project.file.read']);
+    const { upsertResourceGrant } = await import('../iam');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'b', principalType: 'member', principalId: reader.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const cr = await hold(w, w.owner, { [AGENT_B]: agentB(17) });
+    // The sentence the level check stores for a prompt file two agents share (config-source/apply-change.ts
+    // `levelRefusal`): it names a path the reader reads and quotes an agent they may not use. A session's held change
+    // stores no `requires`.
+    const detail = 'Saving this change needs write on /Agents/b.yaml; the writer has read there. Agent "worker" does not hold every grant of agent "c".';
+    const [row] = await db
+      .update(changeRequests)
+      .set({ createdBy: reader.userId, metadata: sql`jsonb_set(${changeRequests.metadata}, '{held_change,detail}', ${JSON.stringify(detail)}::jsonb)` })
+      .where(eq(changeRequests.crId, cr))
+      .returning({ sessionId: changeRequests.originSessionId });
+    await db.update(projectSessions).set({ createdBy: reader.userId }).where(eq(projectSessions.sessionId, row!.sessionId!));
+    const readAsBearer = async (bearer: Parameters<typeof call>[0]) => {
+      const res = await call(bearer, 'GET', fx.changeRequestsPath(w, `/${cr}`));
+      return [res.status, heldRecordOf(res.body.change_request as Record<string, unknown>).detail, JSON.stringify(res.body).includes('agent \\"c\\"')];
+    };
+    expect(await readAsBearer(reader.bearer)).toEqual([200, null, false]);
+    expect(await readAsBearer(w)).toEqual([200, detail, true]);
+  });
+});
+
+describe('view mode: a suggestion\'s merge refusal names no requirement its caller may not read', () => {
+  test('a suggestion of docs/open.md, merged by the project member who opened it: 403, and no path named', async () => {
+    await setMetadata(VIEW);
+    await skillsGrant(false);
+    const suggester = await fx.personWithout(w, ['project.file.write']);
+    const res = await call(suggester.bearer, 'POST', `/v1/workspaces/${w.projectId}/config/changes`, {
+      files: [{ path: DOC, content: 'open v18\n' }], removes: [], base: fx.headOf(w), message: 'synthetic: a suggestion of a file the member may not read',
+    });
+    expect(res.status).toBe(202);
+    const crId = (res.body.change_request as { cr_id: string }).cr_id;
+    const [row] = await db.update(changeRequests).set({ createdBy: member.userId }).where(eq(changeRequests.crId, crId)).returning({ metadata: changeRequests.metadata });
+    const revision = (row!.metadata as { held_change: { revision: number } }).held_change.revision;
+    // The built-in Member reads the request they opened, holds no write and may not read docs/open.md.
+    const merged = await call(fx.as(w, member.token), 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), { expected_revision: revision });
+    expect([merged.status, JSON.stringify(merged.body).includes('docs/open.md')]).toEqual([403, false]);
+    // The owner reads the same refusal's requirement by name when they lack it: no owner lacks one, so the merge saves.
+    const owner = await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), { expected_revision: revision });
+    expect(owner.status).toBe(200);
   });
 });

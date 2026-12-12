@@ -16,7 +16,7 @@ import { mayAcceptSuggestion } from '../../iam/path-access';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
-import { changeRequestReadFilter, heldChangeScope, readableCr } from '../lib/change-request-read';
+import { changeRequestHideAt, changeRequestReadFilter, heldChangeScope, readableCr } from '../lib/change-request-read';
 import { viewHeldRecordHides, viewHistoryHides } from '../lib/workspace-git-access';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
@@ -142,6 +142,10 @@ export function registerChangeRequestActionsRoutes(): void {
         );
       }
 
+      // In view mode, for a caller without `project.file.read` (M1, `viewHistoryHides`): no answer names a path, an
+      // agent or a skill the request's diff or record leaves out for them. Null, with no query, outside view mode.
+      const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
+      const recordHides = viewHides ? await viewHeldRecordHides(loaded.actor, loaded.row) : null;
       const merged = held
         ? // `applyConfigChange` with the held files and base, as this person, within their agent and skill scope:
           // a held path it hides answers 404, as the diff leaves it out (held-changes.ts). In view mode a held path
@@ -155,7 +159,8 @@ export function registerChangeRequestActionsRoutes(): void {
             allowSecrets: body.allow_secrets === true,
             mergedBy: loaded.userId,
             scope: heldChangeScope(loaded, 'write'),
-            viewHides: await viewHistoryHides(loaded.actor, loaded.row),
+            viewHides,
+            recordHides,
             ...(typeof body.expected_revision === 'number' ? { expectedRevision: body.expected_revision } : {}),
           })
         : await mergeChangeRequest({
@@ -176,6 +181,8 @@ export function registerChangeRequestActionsRoutes(): void {
             mayNotifySession: mergeNoticeFilterFor(c, loaded),
             // `also_merged` names only what the caller may read, as GET does.
             visibleTo: await changeRequestReadFilter(c, loaded),
+            // A conflict, a refused path or a finding names only what the caller's diff names.
+            ...(viewHides ? { hideAt: changeRequestHideAt(loaded, viewHides) } : {}),
           });
       if (!merged.ok) {
         if (merged.rethrow) throw merged.rethrow;
@@ -183,7 +190,8 @@ export function registerChangeRequestActionsRoutes(): void {
         // journal 429 (KRTX-2737): the deadline may have answered already.
         return c.json(merged.body, merged.status, merged.headers);
       }
-      return c.json(merged.body);
+      // The merged request as GET serves it to this caller.
+      return c.json(recordHides ? { ...merged.body, change_request: serializeChangeRequest(merged.row, null, recordHides) } : merged.body);
     },
   );
 
@@ -282,6 +290,8 @@ export function registerChangeRequestActionsRoutes(): void {
         );
       }
 
+      // In view mode, for a caller without `project.file.read`: no answer names a path its diff leaves out (M1).
+      const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
       const reverted = await revertChangeRequest({
         caller: {
           actor: await actorOf(c, loaded.row.accountId),
@@ -296,6 +306,7 @@ export function registerChangeRequestActionsRoutes(): void {
         revertedBy: loaded.userId,
         // `also_reverted` and the carrier of a refusal name only what the caller may read.
         visibleTo: await changeRequestReadFilter(c, loaded),
+        ...(viewHides ? { hideAt: changeRequestHideAt(loaded, viewHides) } : {}),
       });
       if (!reverted.ok) {
         if (reverted.rethrow) throw reverted.rethrow;
@@ -304,7 +315,9 @@ export function registerChangeRequestActionsRoutes(): void {
         return c.json(reverted.body, reverted.status, reverted.headers);
       }
       annotateAuditEvent({ metadata: reverted.audit });
-      return c.json(reverted.body);
+      // The reverted request as GET serves it to this caller.
+      const recordHides = viewHides ? await viewHeldRecordHides(loaded.actor, loaded.row) : null;
+      return c.json(recordHides ? { ...reverted.body, change_request: serializeChangeRequest(reverted.row, null, recordHides) } : reverted.body);
     },
   );
 

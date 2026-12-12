@@ -3,17 +3,19 @@
  * reads it (Drive-style Access Plan A4.5, projects/change-requests.ts
  * `serializeChangeRequest` with `hidden`): `requires` names no path, agent
  * or skill whose Files tree path the reader may not read, an entry of an
- * unknown shape is left out (fail closed), and `detail` is null once
- * anything was left out or it names a hidden tree path. Without `hidden`
- * the record is served whole. Every value is synthetic.
+ * unknown shape is left out (fail closed), and `detail` is always null: the
+ * sentence can quote an agent or a skill by name. The auto-merge record
+ * names no reason and no agent the reader may not read, and a secret
+ * override names no file. Without `hidden` the record is served whole.
+ * Every value is synthetic.
  */
 import { describe, expect, test } from 'bun:test';
 import { serializeChangeRequest } from '../projects/change-requests';
 
 const AT = new Date('2026-12-12T00:00:00.000Z');
 
-/** A held person's suggestion whose record is `record`. */
-const row = (record: Record<string, unknown>) =>
+/** A held person's suggestion whose record is `record`, with `metadata` added. */
+const row = (record: Record<string, unknown>, metadata: Record<string, unknown> = {}) =>
   ({
     crId: '00000000-0000-4000-8000-000000000001',
     accountId: '00000000-0000-4000-8000-000000000002',
@@ -36,7 +38,7 @@ const row = (record: Record<string, unknown>) =>
     revertCommitSha: null,
     revertedBy: null,
     revertedAt: null,
-    metadata: { held_change: { base: 'vc_1', author: { kind: 'user', id: null, label: 'Synthetic' }, reason: 'config_level_insufficient', revision: 1, ...record } },
+    metadata: { held_change: { base: 'vc_1', author: { kind: 'user', id: null, label: 'Synthetic' }, reason: 'config_level_insufficient', revision: 1, ...record }, ...metadata },
     createdAt: AT,
     updatedAt: AT,
   }) as never;
@@ -58,7 +60,7 @@ const REQUIRES = {
 const HIDDEN = ['/Config/docs/open.md', '/Agents/secret-agent.yaml', '/Skills/closed-skill'];
 
 describe('a held change record for a reader in view mode', () => {
-  test('requires leaves out each hidden path, agent and skill; the detail is null once anything is left out', () => {
+  test('requires leaves out each hidden path, agent and skill; the detail is null', () => {
     expect(served({ requires: REQUIRES, detail: 'Saving this change needs write on /Config/kortix.yaml.' }, HIDDEN)).toMatchObject({
       requires: {
         paths: [{ tree: '/Config/kortix.yaml', need: 'write' }],
@@ -71,13 +73,13 @@ describe('a held change record for a reader in view mode', () => {
     });
   });
 
-  test('a detail that names a hidden tree path is null, though requires names none', () => {
-    const requires = { paths: [{ tree: '/Config/kortix.yaml', need: 'write' }], actions: [], agents: [], skills: [] };
-    const record = served({ requires, detail: 'Saving this change needs write on /Config/docs/open.md; the writer has read there.' }, HIDDEN);
-    expect([record.requires, record.detail]).toEqual([requires, null]);
+  test('a detail that names only readable paths and quotes a hidden agent by name is null; a session\'s record stores no requires', () => {
+    const detail = 'Saving this change needs write on /Agents/b.yaml; the writer has read there. Agent "worker" does not hold every grant of agent "secret-agent".';
+    const record = served({ detail }, HIDDEN);
+    expect([record.requires, record.detail]).toEqual([undefined, null]);
   });
 
-  test('an entry of an unknown shape is left out, and the detail with it', () => {
+  test('an entry of an unknown shape is left out', () => {
     const requires = { paths: [{ path: 'kortix.yaml' }, { tree: '/Config/kortix.yaml', need: 'write' }], actions: [], agents: [7], skills: [] };
     expect(served({ requires, detail: 'Saving this change needs write on /Config/kortix.yaml.' }, [])).toMatchObject({
       requires: { paths: [{ tree: '/Config/kortix.yaml', need: 'write' }], agents: [] },
@@ -85,13 +87,45 @@ describe('a held change record for a reader in view mode', () => {
     });
   });
 
-  test('nothing hidden: the record is served as stored', () => {
-    const record = { requires: REQUIRES, detail: 'Saving this change needs write on /Config/docs/open.md; the writer has read there.' };
-    expect(served(record, [])).toMatchObject(record);
+  test('nothing hidden: requires is served as stored, and the detail is null', () => {
+    const record = served({ requires: REQUIRES, detail: 'Saving this change needs write on /Config/docs/open.md; the writer has read there.' }, []);
+    expect([record.requires, record.detail]).toEqual([REQUIRES, null]);
   });
 
   test('no reader filter (outside view mode, or a reader of every file): the record is served whole', () => {
     const record = { requires: REQUIRES, detail: 'Saving this change needs write on /Config/docs/open.md; the writer has read there.' };
     expect(served(record, null)).toMatchObject(record);
+  });
+});
+
+/** The auto-merge record and the secret override of a request, as a reader who may not read `hiddenTrees` reads them. */
+const records = (hiddenTrees: readonly string[] | null) => {
+  const metadata = {
+    auto_merge: { status: 'held', code: 'served_from_config_volume', reason: 'This workspace is served from its config volume (agents/secret-agent.yaml).', agent: 'secret-agent', head_commit_sha: 'a'.repeat(40), checked_at: AT.toISOString() },
+    secret_override: { by: 'synthetic', at: AT.toISOString(), findings: [{ commit: 'b'.repeat(12), file: 'agents/secret-agent.yaml', line: 3, rule: 'github-token' }], findings_total: 1 },
+  };
+  const out = serializeChangeRequest(row({}, metadata), null, hiddenTrees === null ? null : (tree) => hiddenTrees.includes(tree));
+  return { auto_merge: out.auto_merge, secret_override: out.metadata.secret_override };
+};
+
+describe('a request\'s auto-merge record and secret override for a reader in view mode', () => {
+  test('the reason is null, a hidden agent is null, and the override names no file; its count stays', () => {
+    expect(records(HIDDEN)).toMatchObject({
+      auto_merge: { status: 'held', code: 'served_from_config_volume', reason: null, agent: null },
+      secret_override: { findings: [], findings_total: 1 },
+    });
+  });
+
+  test('an agent the reader reads stays named; the reason and the files do not', () => {
+    expect(records([])).toMatchObject({ auto_merge: { reason: null, agent: 'secret-agent' }, secret_override: { findings: [], findings_total: 1 } });
+  });
+
+  test('no reader filter: both as stored', () => {
+    const { auto_merge, secret_override } = records(null);
+    expect([auto_merge?.reason, auto_merge?.agent, (secret_override as { findings: unknown[] }).findings.length]).toEqual([
+      'This workspace is served from its config volume (agents/secret-agent.yaml).',
+      'secret-agent',
+      1,
+    ]);
   });
 });

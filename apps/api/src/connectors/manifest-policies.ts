@@ -602,10 +602,15 @@ export async function rulesMatrixFromManifest(projectId: string): Promise<RulesM
 
 /** Every declared agent's grant from kortix.yaml, by name. Null: no project, or the manifest cannot be read. */
 export async function manifestAgentGrantsFor(projectId: string): Promise<Map<string, AgentGrant> | null> {
+  return (await manifestAgentGrantsOf(projectId))?.grants ?? null;
+}
+
+/** {@link manifestAgentGrantsFor} and the project's `metadata`, from the one project row it reads. Null: no project. */
+export async function manifestAgentGrantsOf(projectId: string): Promise<{ grants: Map<string, AgentGrant> | null; metadata: unknown } | null> {
   const row = await loadRow(projectId);
   if (!row) return null;
   const manifest = await loadManifestForEdit(row).catch(() => null);
-  return manifest ? grantsByAgent(extractAgents(manifest)) : null;
+  return { grants: manifest ? grantsByAgent(extractAgents(manifest)) : null, metadata: row.metadata };
 }
 
 function rulesMatrixOf(manifest: Awaited<ReturnType<typeof loadManifestForEdit>>): RulesMatrix {

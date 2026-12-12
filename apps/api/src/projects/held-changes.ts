@@ -91,6 +91,7 @@ import { PROJECT_ACTIONS } from '../iam/actions';
 import {
   isConfigTreePath,
   joinRequirements,
+  generalAccessOn,
   loadSuggestionAccepter,
   readRequirements,
   refusalActionOf,
@@ -1518,7 +1519,7 @@ async function acceptedSuggestion(
     return { ok: false, refusal: suggestionChanged(cr, input.expectedRevision, record.revision) };
   }
   const root = project.manifestPath ?? 'kortix.yaml';
-  const short = await requirementShortfall(record.requires ?? FAIL_CLOSED_REQUIREMENTS, await loadSuggestionAccepter(input.actor, project.projectId), root);
+  const short = await requirementShortfall(record.requires ?? FAIL_CLOSED_REQUIREMENTS, await loadSuggestionAccepter(input.actor, project.projectId, { general: generalAccessOn(project.metadata) }), root);
   if (!short) {
     if (input.expectedRevision === undefined && personSuggests(project)) {
       return { ok: false, refusal: revisionRequired(cr, record.revision) };

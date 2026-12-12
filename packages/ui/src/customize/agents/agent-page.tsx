@@ -879,7 +879,7 @@ function EditableAgentPage({
         if (view === 'connectors') {
           return (
             <AgentTabBody className={`${RAIL_COLUMN} space-y-5`}>
-              <AgentConnections projectId={projectId} agentName={agent.name} agentLabel={name} kortixHref={sectionLocationHref(pathname, 'actions')} onSaved={onConnectionsSaved} />
+              <AgentConnections projectId={projectId} agentName={agent.name} agentLabel={name} kortixHref={sectionLocationHref(pathname, 'actions')} onSaved={onConnectionsSaved} block={draft} />
             </AgentTabBody>
           );
         }

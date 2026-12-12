@@ -39,6 +39,14 @@ export type FolderAccess = 'none' | FolderLevel;
  */
 export type FolderPrincipalType = 'user' | 'group' | 'agent' | 'project';
 
+/**
+ * Who a config path's stored general access names (Drive-style Access Plan
+ * A2.12, the API from 2026-12-12): `workspace`, everyone with access to the
+ * workspace (no principal id); `role`, everyone who holds one workspace role
+ * (its role id), set on a top folder (`/Agents`, `/Skills`, `/Config`) only.
+ */
+export type FolderGeneralAudience = 'workspace' | 'role';
+
 export interface Drive {
   driveId: string;
   accountId: string;
@@ -226,6 +234,8 @@ export function driveLimitRefusal(error: unknown): DriveLimitRefusal | null {
  * - `files_move_crosses_config` (409): nothing moves between the config tree and the rest of Files.
  * - `config_tree_folder_needs_file` (400): a config folder exists through its files; save a file in it.
  * - `config_tree_block_upload` (400): a config file is saved whole, at most 64 MiB.
+ * - `general_access_not_stored` (409): general access is set (`workspace`, `role`) only once the workspace stores it; the operator's `path_access` switch stores it.
+ * - `general_role_top_folder_only` (400): a role's general access is set on `/Agents`, `/Skills` or `/Config`, never below.
  *
  * A config change the writer may only suggest is no refusal: see {@link driveWriteHeld}.
  */
@@ -244,6 +254,8 @@ export const DRIVE_ACCESS_REFUSAL_CODES = [
   'files_move_crosses_config',
   'config_tree_folder_needs_file',
   'config_tree_block_upload',
+  'general_access_not_stored',
+  'general_role_top_folder_only',
 ] as const;
 
 export type DriveAccessRefusalCode = (typeof DRIVE_ACCESS_REFUSAL_CODES)[number];
@@ -408,6 +420,29 @@ export interface FolderGeneralAccess {
   others: 'read' | 'none';
 }
 
+/**
+ * One row of a config path's stored general access (A2.12): what everyone in
+ * the workspace, or everyone who holds one role, has on the path and below
+ * it. A person's level is the best row that reaches them, plus their own
+ * grants. A workspace owner or admin manages every config path.
+ */
+export interface FolderGeneralAccessRow {
+  /** The stored row: change it with {@link shareFolder}, remove it with {@link unshareFolder}. */
+  grantId: string;
+  /** The path the row is set on: the path itself, or a folder above it. */
+  path: string;
+  /** True when the row is set on a folder above the path. */
+  inherited: boolean;
+  principalType: FolderGeneralAudience;
+  /** The role id of a `role` row; `null` for `workspace`. */
+  principalId: string | null;
+  /** `Everyone in the workspace`, or the role's name (`Deleted role` once the role is gone). */
+  label: string;
+  level: FolderLevel;
+  /** `seed`: Kortix set it from the workspace's roles when general access was first stored; `manual`: a person set it. */
+  source: 'seed' | 'manual';
+}
+
 export interface FolderAccessView {
   path: string;
   /** The caller's own access. A workspace owner or admin may share a config path at any level. */
@@ -415,8 +450,31 @@ export interface FolderAccessView {
   /** The path can be shared (not the top of Files, not /Users). Always true on a config path. */
   grantable: boolean;
   grants: FolderGrant[];
-  /** Only on a config path, with `path_access` on: the role rule. */
+  /**
+   * Only on a config path, with `path_access` on: the role rule.
+   * @deprecated Read `general`: once a workspace stores general access, a
+   * person's level follows those rows, not the role rule. Kept, derived from
+   * them, so existing code compiles.
+   */
   generalAccess?: FolderGeneralAccess;
+  /**
+   * Only on a config path of a workspace that stores general access (A2.12):
+   * the rows on the path and above it. Absent from an API before 2026-12-12
+   * and from a workspace that stores none yet.
+   */
+  general?: FolderGeneralAccessRow[];
+}
+
+/**
+ * What {@link shareFolder} takes: a grant to a person, a team or an agent
+ * (`principalId` required), or a config path's general access
+ * (`workspace`: no `principalId`; `role`: the role id).
+ */
+export interface FolderShareInput {
+  path: string;
+  principalType: FolderPrincipalType | FolderGeneralAudience;
+  principalId?: string;
+  level: FolderLevel;
 }
 
 /** One folder a new session of an agent mounts (`listAgentMounts`). */
@@ -604,14 +662,16 @@ export async function listProjectMounts(driveId: string): Promise<AgentMountPlan
  *   team is refused on every path (400). `project` is refused.
  * - Below manage: 403 `share_needs_manage`. A session never shares (403
  *   `session_cannot_share`).
+ * - General access of a config path (A2.12): `workspace` sets what everyone
+ *   in the workspace gets; `role` (a role id) what everyone who holds the
+ *   role gets, on `/Agents`, `/Skills` or `/Config` only (400
+ *   `general_role_top_folder_only`). Before the workspace stores general
+ *   access: 409 `general_access_not_stored`. It needs manage, as a share.
  *
  * A refusal reads as one typed value with {@link driveAccessRefusal}. It is
  * the caller's to show: it raises no app-wide error.
  */
-export async function shareFolder(
-  driveId: string,
-  input: { path: string; principalType: FolderPrincipalType; principalId?: string; level: FolderLevel },
-): Promise<{ grantId: string; pendingSessions?: number }> {
+export async function shareFolder(driveId: string, input: FolderShareInput): Promise<{ grantId: string; pendingSessions?: number }> {
   return unwrap(
     await backendApi.put<{ grantId: string; pendingSessions?: number }>(`${drivePath(driveId)}/access`, input, { showErrors: false }),
     'Failed to share folder',

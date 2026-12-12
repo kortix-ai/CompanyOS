@@ -381,7 +381,9 @@ allowance; there is no paid-seat denominator.
 The sidebar warns while an account can run when its USD wallet falls below
 the smaller of $5 and 10% of its positive recurring monthly grant. The
 account-state API exposes that grant in USD as `tier.monthly_credits`.
-Responses without a positive recurring grant use the existing lifetime-funded
+The grant counts at most the account's lifetime funding (grants plus
+purchases), so a signup trial's $5 sets the line, not the $50 plan it renews
+into. Responses without a positive recurring grant use the existing lifetime-funded
 threshold (20% of grants plus purchases, capped at $5); absent funding uses $5. Blocked wallets
 continue to use `billing_state`, independently of this soft warning.
 

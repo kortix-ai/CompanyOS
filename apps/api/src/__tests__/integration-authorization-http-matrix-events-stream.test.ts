@@ -61,17 +61,18 @@ async function readsOnPastLargeEvent(cell: AuthorizationMatrixCell) {
   const marker = crypto.randomUUID();
   const append = (data: Record<string, unknown>) => appendEvent(cell.projectId, { type: 'matrix.fixture.recorded', source: 'matrix', data });
   const anchor = await append({ marker: `${marker}-anchor` });
-  const large = await append({ marker, pad: 'x'.repeat(256_100) });
-  const next = await append({ marker: `${marker}-next` });
+  const pad = 'x'.repeat(256_100);
+  const large = await append({ marker, pad });
+  const next = await append({ marker: `${marker}-next`, pad });
   if (!anchor.event || !large.event || !next.event) throw new Error('The fixture events were deduped');
-  // A real window: the route's first page reaches the connector before it ends.
-  setKortixAgentClockForTests(null, () => Bun.sleep(500));
+  // Both reads hit the size cap after one whole event, without waiting for the clock.
+  setKortixAgentClockForTests(null);
   try {
     const first = await connectorWindow(cell, anchor.event.cursor);
     expect(first.stream.last_event_id).toBe(large.event.cursor);
     // The large frame is whole: all of its data, then the frame end.
     expect(first.data).toContain(`id: ${large.event.cursor}\ndata: `);
-    expect(first.data).toContain(`"pad":"${'x'.repeat(256_100)}"`);
+    expect(first.data).toContain(`"pad":"${pad}"`);
     expect(first.data).toEndWith('\n\n');
     const second = await connectorWindow(cell, first.stream.last_event_id ?? '');
     expect(second.stream.last_event_id).toBe(next.event.cursor);

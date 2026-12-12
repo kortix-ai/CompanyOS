@@ -46,6 +46,13 @@ export function bindProjectOperationsWorkspace(projectId: string) {
       update: (...a: DropFirst<Parameters<typeof P.updateChangeRequest>>) =>
         P.updateChangeRequest(projectId, ...a),
       diff: (crId: string) => P.getChangeRequestDiff(projectId, crId),
+      /**
+       * The diff and the revision a reviewer accepts it at: the change request
+       * is read first, so the revision is never newer than the diff. Accept
+       * with `merge(crId, { expected_revision: revision })`.
+       */
+      diffWithRevision: (...a: DropFirst<Parameters<typeof P.getChangeRequestDiffWithRevision>>) =>
+        P.getChangeRequestDiffWithRevision(projectId, ...a),
       mergePreview: (crId: string) => P.getChangeRequestMergePreview(projectId, crId),
       open: (...a: DropFirst<Parameters<typeof P.openChangeRequest>>) =>
         P.openChangeRequest(projectId, ...a),

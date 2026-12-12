@@ -34,6 +34,8 @@ import { buildDenialError } from '../../iam/denial-message';
 import {
   configPathOf,
   configRouteGateActions,
+  generalAccessOf,
+  generalAccessOn,
   loadConfigPrincipal,
   pathLevelAtLeast,
   routeReadLevel,
@@ -77,24 +79,31 @@ function suggests(actor: Actor): boolean {
  * Whether `actor` reads every tree path of `targets` in `row` (`routeReadLevel`), each a path a level opens or the
  * caller holding `project.file.read` ({@link assertConfigWriteGate}). No target: false. `project.file.read` is asked
  * at most once, only when a target needs it; the served manifest's rules only when a target is no config path by its
- * name alone.
+ * name alone. With stored general access (A2.12, `generalAccessOn`: the row, no query) the content rule decides first
+ * (a path no level opens needs `project.file.read`), then a person's general rows stand for the rule.
  */
 async function readsEveryTarget(actor: Actor, row: ProjectRow, targets: readonly string[]): Promise<boolean> {
   if (targets.length === 0) return false;
   const projectId = row.projectId;
-  const { grants } = await loadConfigPrincipal(actor, projectId);
+  const access = await loadConfigPrincipal(actor, projectId, { general: generalAccessOn(row.metadata) });
+  const { grants } = access;
+  const general = generalAccessOf(access);
   let fileRead: Promise<boolean> | undefined;
   const readsFiles = () => (fileRead ??= authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, { type: 'project', id: projectId }).then((v) => v.allowed));
-  const needsFiles = targets.some((tree) => !pathLevelAtLeast(routeReadLevel(tree, false, grants), 'read'));
-  const files = needsFiles ? await readsFiles() : false;
-  if (!targets.every((tree) => pathLevelAtLeast(routeReadLevel(tree, files, grants), 'read'))) return false;
   // A level reads only a path a level opens: any other target needs `project.file.read`.
   const root = row.manifestPath || 'kortix.yaml';
   const configPaths = targets.map((tree) => configPathOf(tree, root));
-  if (configPaths.every((path) => path !== null && levelOpensPath(path, { manifestPath: row.manifestPath }))) return true;
-  if (await readsFiles()) return true;
-  const rules = await levelReadRules(row);
-  return configPaths.every((path) => path !== null && levelOpensPath(path, rules));
+  const levelOpensEvery = async (): Promise<boolean> => {
+    if (configPaths.every((path) => path !== null && levelOpensPath(path, { manifestPath: row.manifestPath }))) return true;
+    if (await readsFiles()) return true;
+    const rules = await levelReadRules(row);
+    return configPaths.every((path) => path !== null && levelOpensPath(path, rules));
+  };
+  if (general) return (await levelOpensEvery()) && targets.every((tree) => pathLevelAtLeast(routeReadLevel(tree, false, grants, general), 'read'));
+  const needsFiles = targets.some((tree) => !pathLevelAtLeast(routeReadLevel(tree, false, grants), 'read'));
+  const files = needsFiles ? await readsFiles() : false;
+  if (!targets.every((tree) => pathLevelAtLeast(routeReadLevel(tree, files, grants), 'read'))) return false;
+  return levelOpensEvery();
 }
 
 /**

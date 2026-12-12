@@ -12,6 +12,8 @@
  * agent's file, or any grant with the flag off opens nothing. The project row
  * is read only after IAM refused `project.agent.write`: run with
  * `KORTIX_SQL_TRACE`, this suite shows the allowed path runs today's SQL.
+ * With the flag on, a write the gate lets through answers 409
+ * `agent_access_in_yaml`: the agent's file holds its access (A1.5).
  * Every fixture is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
@@ -104,8 +106,8 @@ describe('the agent access route gate: project.connector.write, then manage on t
       answers[flag]['no connector write'] = [(await setAccess(w, noConnectors.bearer)).status, null];
     }
     const refused: [number, unknown] = [403, 'project_role_insufficient'];
-    // Passed: the gate let the write through, and the connector is not synced (404).
-    const passed: [number, unknown] = [404, 'connector_not_found'];
+    // Passed: the gate let the write through. With path_access on the agent's file holds its access (A1.5): 409.
+    const passed: [number, unknown] = [409, 'agent_access_in_yaml'];
     expect(answers.off).toEqual({ manage: refused, folder: refused, write: refused, other: refused, 'no connector write': [403, null] });
     expect(answers.on).toEqual({ manage: passed, folder: passed, write: refused, other: refused, 'no connector write': [403, null] });
   });

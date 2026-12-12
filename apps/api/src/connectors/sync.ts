@@ -53,6 +53,9 @@ import { captureAccountProductEvent } from '../iam/account-analytics';
 import { gateTriggerSetup, reconcileEventSubscriptions } from '../projects/surface';
 import { recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
+import { resolveFeatureFlag } from '../feature-flags/registry';
+import { logger } from '../lib/logger';
+import { AGENT_ACCESS_SCOPE, auditAgentAccessSync, reconcileAgentConnectorAccess } from './agent-access';
 import { isUniqueViolation } from '../shared/postgres-errors';
 import { ensureChannelConnectorDeclared, removeChannelConnectorDeclared } from './channel-manifest';
 import { synthesizeChannelConnectors } from './channel-materialize';
@@ -502,6 +505,8 @@ export interface SyncOptions {
   /** The periodic sweep: reuse the last manifest read while the default
    *  branch has not moved (see `readManifest`). */
   reuseManifestAtTip?: boolean;
+  /** Called by the periodic sweep: an access reconcile that changes rows logs `[agent-access-sync] drift repaired`. */
+  sweep?: boolean;
 }
 
 /** Connectors whose catalogs load at once: a project with many MCP servers
@@ -873,6 +878,9 @@ async function syncProjectConnectorsFenced(
     });
   }
 
+  // With path_access on, the agents' YAML is the access rows (A1.5): after the connector rows above exist.
+  if (manifest && resolveFeatureFlag(row.metadata, 'path_access')) await reconcileAccessFromManifest(projectId, accountId, manifest, fence, opts);
+
   // After the connector rows above exist: an event trigger resolves its connector row.
   // The periodic sweep also retries `error` / `needs_connection` subscriptions here.
   if (triggerSpecs) await reconcileEventSubscriptions(projectId, accountId, triggerSpecs);
@@ -910,6 +918,26 @@ async function syncProjectConnectorsFenced(
   }
 
   return { synced, errors };
+}
+
+/**
+ * `reconcileAgentConnectorAccess` under the sync's fence (scope
+ * `agent-access`): only with a readable manifest, never on a read that only
+ * materializes. A change records one audit event; on the periodic sweep it
+ * also logs `[agent-access-sync] drift repaired` (a row changed outside YAML).
+ */
+async function reconcileAccessFromManifest(projectId: string, accountId: string, manifest: ParsedManifest, fence: ConnectorSyncFence, opts: SyncOptions): Promise<void> {
+  const agents = manifest.raw.agents;
+  const result = await withConnectorSyncWrite(fence, AGENT_ACCESS_SCOPE, (tx) =>
+    reconcileAgentConnectorAccess(tx, {
+      projectId,
+      agents: agents && typeof agents === 'object' && !Array.isArray(agents) ? (agents as Record<string, unknown>) : {},
+      connectors: manifest.raw.connectors,
+    }),
+  );
+  if (!result || result.changed.length === 0) return;
+  await auditAgentAccessSync(projectId, accountId, result);
+  if (opts.sweep) logger.warn('[agent-access-sync] drift repaired', { projectId, inserted: result.inserted, deleted: result.deleted, pairs: result.changed.length });
 }
 
 /**

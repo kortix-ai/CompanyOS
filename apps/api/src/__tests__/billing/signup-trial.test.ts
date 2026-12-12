@@ -480,13 +480,15 @@ describe('converting the trial to the paid plan before it ends (KRTX-5730)', () 
     expect(fakeWallet.calls.reset.map((row) => [row.amount, row.key.event])).toEqual([[50, 'in_convert_1']]);
   });
 
-  test('a $50 conversion invoice delivered after a raise to $100 grants the $50 it billed', async () => {
-    trialingAccount();
+  test('a $50 conversion invoice delivered after a raise to $100 grants the $50 it billed and leaves the $100 plan alone', async () => {
+    const writes = trialingAccount();
     mockRegistry.stripeClient.subscriptions.retrieve = async () => convertedSubscription(10000);
 
     await deliver('invoice.paid', conversionInvoice(5000));
 
     expect(fakeWallet.calls.reset.map((row) => [row.amount, row.key.event])).toEqual([[50, 'in_convert_1']]);
+    expect(writes).toContainEqual(expect.objectContaining({ lastProcessedInvoiceId: 'in_convert_1', lastRenewalPeriodStart: NOW }));
+    expect(writes.filter((write) => 'planMonthlyUsd' in write || 'scheduledMonthlyUsd' in write)).toEqual([]);
   });
 
   test('a later mid-period raise on the converted subscription stays a proration grant, never a second period grant', async () => {

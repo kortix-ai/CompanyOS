@@ -205,7 +205,8 @@ runs and new workspaces stay on Free.
   full-period line that starts at or after the trial's end; a $0 update
   inside a running trial starts before it and grants nothing) grants like
   a renewal (`grantPaidPeriod`), from the plan lines that invoice billed,
-  not the live subscription, keyed on the invoice (a later period already
+  not the live subscription (the plan amount stays with `setPlan` and the
+  subscription sync), keyed on the invoice (a later period already
   granted also skips it; the period start alone does not, since activation
   records the trial's unpaid start), so `setPlan` and `invoice.paid` grant
   once between them. No plan pick stays inside the trial, so a trial never gets

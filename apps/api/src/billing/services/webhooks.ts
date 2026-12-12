@@ -587,11 +587,8 @@ async function handleInvoicePaid(invoice: Stripe.Invoice) {
   if (billingReason === 'subscription_update') {
     const billed = trialConversionLines(invoice, subscription);
     if (!billed) await grantForPaidProrationInvoice(accountId, invoice);
-    else await grantPaidPeriod(accountId, {
-      metadata: subscription.metadata,
-      current_period_end: subscription.current_period_end,
-      items: { data: billed.map((line) => ({ price: line.price, quantity: line.quantity ?? 1 })) },
-    }, invoice, billed[0].period.start);
+    else await grantPaidPeriod(accountId, subscription, invoice, billed[0].period.start,
+      billed.map((line) => ({ price: line.price, quantity: line.quantity ?? 1 })));
     return;
   }
 

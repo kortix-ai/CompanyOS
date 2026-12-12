@@ -311,7 +311,7 @@ async function convertTrial(params: {
     },
     { mode: 'update', reason: 'set-plan:trial-converted' },
   );
-  await grantPaidPeriod(accountId, updated, invoice, updated.current_period_start);
+  await grantPaidPeriod(accountId, updated, invoice, updated.current_period_start, updated.items.data);
   return {
     status: 'updated' as const,
     change: 'converted' as const,

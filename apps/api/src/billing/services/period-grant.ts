@@ -9,15 +9,17 @@ import { allowanceForSubscription, canonicalTier, paidMonthlyUsd, planCreditsUsd
 /**
  * Grant the credits of a paid period that opens at `periodStart` (Unix
  * seconds): a monthly renewal, or a trial ended early by a plan pick
- * (`setPlan`). `billed` is what the invoice paid for: the subscription, or
- * for a trial conversion its invoice's own plan lines. Keyed on the invoice,
- * so the webhook and `setPlan` grant it once between them.
+ * (`setPlan`). Keyed on the invoice, so the webhook and `setPlan` grant it
+ * once between them. A conversion passes `conversionItems`, the plan lines
+ * its invoice billed: the credits come from them, and the plan amount stays
+ * with `setPlan` and the subscription sync, which see any change since.
  */
 export async function grantPaidPeriod(
   accountId: string,
-  billed: Parameters<typeof planForSubscription>[0] & Pick<Stripe.Subscription, 'current_period_end'>,
+  subscription: Parameters<typeof planForSubscription>[0] & Pick<Stripe.Subscription, 'current_period_end'>,
   invoice: Pick<Stripe.Invoice, 'id'>,
   periodStart: number,
+  conversionItems?: Parameters<typeof planForSubscription>[0]['items']['data'],
 ): Promise<void> {
   const account = await getCreditAccount(accountId);
   if (!account || isClosedBillingAccount(account)) return;
@@ -31,6 +33,7 @@ export async function grantPaidPeriod(
 
   // The allowance comes from what was billed, not from the stored row: a
   // quantity change since the last renewal takes effect here.
+  const billed = conversionItems ? { metadata: subscription.metadata, items: { data: conversionItems } } : subscription;
   const tierName = planForSubscription(billed) ?? canonicalTier(account.tier ?? 'free');
   const allowance = allowanceForSubscription(tierName, billed, account);
   // Rollover (paid plan only): the unused part of LAST month's allowance
@@ -52,15 +55,17 @@ export async function grantPaidPeriod(
   const planType = account.planType ?? 'monthly';
   const nextCreditGrant = planType === 'yearly'
     ? calculateNextCreditGrant(new Date()).toISOString()
-    : new Date(billed.current_period_end * 1000).toISOString();
+    : new Date(subscription.current_period_end * 1000).toISOString();
 
   await applyStripeSync(
     accountId,
     {
-      ...(tierName === 'credits' ? { planMonthlyUsd: String(paidMonthlyUsd(billed, account)) } : {}),
       // A scheduled cut takes effect with this renewal.
-      scheduledMonthlyUsd: null,
-      scheduledTierChangeDate: null,
+      ...(conversionItems ? {} : {
+        ...(tierName === 'credits' ? { planMonthlyUsd: String(paidMonthlyUsd(subscription, account)) } : {}),
+        scheduledMonthlyUsd: null,
+        scheduledTierChangeDate: null,
+      }),
       lastRenewalPeriodStart: periodStart,
       lastProcessedInvoiceId: invoice.id,
       lastGrantDate: new Date().toISOString(),

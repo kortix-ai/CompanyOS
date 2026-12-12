@@ -68,18 +68,19 @@ export async function assertIamOperation(
   expect(await response.json()).toMatchObject(expected.denialBody ?? (noMembership
     ? { error: 'You do not have access to this workspace', code: 'workspace_access_denied' }
     : { error: true, status: 403, action: expected.denialAction ?? action, code: expected.denial ?? 'account_role_insufficient' }));
-  // A standalone bot's account reads need their own delegated account leaf.
-  // Its creator's role and every agent-policy setting are deliberately inert.
+  // A standalone bot's reads need their own delegated leaf at its actual
+  // scope. Its creator's role and every agent-policy setting are inert.
   if (cell.caller === 'service-account' && operationById(operation)?.method === 'GET') {
     const [service] = await db.select({ id: serviceAccounts.serviceAccountId }).from(serviceAccounts)
       .where(and(eq(serviceAccounts.accountId, cell.accountId), eq(serviceAccounts.name, 'fixture-service')));
     expect(service).toBeDefined();
     if (!service || !action) throw new Error('Missing local service-account fixture');
     const roleId = crypto.randomUUID();
-    await db.insert(iamRoles).values({ roleId, accountId: cell.accountId, key: 'bot_read_control', name: 'Bot read control', scopeType: 'account' });
+    const scopeType = action.startsWith('project.') ? 'project' : 'account';
+    await db.insert(iamRoles).values({ roleId, accountId: cell.accountId, key: 'bot_read_control', name: 'Bot read control', scopeType });
     await db.insert(iamRoleActions).values({ roleId, action });
     await db.insert(roleAssignments).values({ accountId: cell.accountId, principalType: 'service_account',
-      principalId: service.id, roleId, scopeType: 'account', source: 'manual' });
+      principalId: service.id, roleId, scopeType, scopeId: scopeType === 'project' ? cell.projectId : null, source: 'manual' });
     invalidateIamCacheForUser(service.id);
     try {
       const granted = await cell.request(operation, input);

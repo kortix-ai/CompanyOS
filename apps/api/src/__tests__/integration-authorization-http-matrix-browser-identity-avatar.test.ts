@@ -8,6 +8,7 @@ import type { AuthorizationMatrixCell } from './helpers/authorization-http-matri
 const origin = 'https://storage.example.test';
 // replica-local: the offline bucket belongs to this test process and clears after each cell.
 const objects = new Map<string, Blob>();
+const uploads = new Map<string, Parameters<BucketStorage['upload']>[2]>();
 const bucket: Pick<BucketStorage, 'list' | 'remove' | 'upload' | 'getPublicUrl'> = {
   async list(prefix) {
     const names = [...objects.keys()].filter(key => key.startsWith(`${prefix}/`));
@@ -18,6 +19,7 @@ const bucket: Pick<BucketStorage, 'list' | 'remove' | 'upload' | 'getPublicUrl'>
     return { data: [], error: null };
   },
   async upload(path, bytes, options) {
+    uploads.set(path, options);
     objects.set(path, new Blob([Uint8Array.from(bytes)], { type: options?.contentType }));
     return { data: { path }, error: null };
   },
@@ -33,7 +35,10 @@ const raster = await sharp({ create: { width: 3, height: 2, channels: 3, backgro
 const rawImage = { rawBody: new Blob([Uint8Array.from(raster)]), headers: { 'content-type': 'application/octet-stream' } };
 const avatarPath = (userId: string) => `${userId}/profile.png`;
 const oldImage = new Blob(['synthetic old bytes']);
-afterEach(() => objects.clear());
+afterEach(() => {
+  objects.clear();
+  uploads.clear();
+});
 
 registerAuthorizationMatrix('browser-identity-avatar', {
   'auth.avatar.upload': async (cell: AuthorizationMatrixCell) => {
@@ -59,6 +64,8 @@ registerAuthorizationMatrix('browser-identity-avatar', {
     const saved = objects.get(path);
     if (!saved) throw new Error('Expected the signed-in person’s avatar');
     expect(saved.type).toBe('image/png');
+    // Deletion must invalidate a fresh browser load, not leave a cached avatar for an hour.
+    expect(uploads.get(path)).toMatchObject({ cacheControl: '0', upsert: true });
     const { format, width, height } = await sharp(Buffer.from(await saved.arrayBuffer())).metadata();
     expect({ format, width, height }).toEqual({ format: 'png', width: 3, height: 2 });
   },

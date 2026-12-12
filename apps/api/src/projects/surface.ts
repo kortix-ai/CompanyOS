@@ -166,6 +166,13 @@ export function loadPathAccessSeed(): Promise<typeof import('./path-access-seed'
   return import('./path-access-seed');
 }
 
+// Every open session held change gets revision 1 when path_access turns on, so a merge has one to name
+// (Strix review 3; consumed by feature-flags/write.ts).
+export async function stampHeldRevisions(projectId: string): Promise<number> {
+  const { stampHeldRevisions: stamp } = await import('./held-changes');
+  return stamp(projectId);
+}
+
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 
@@ -200,6 +207,7 @@ export type { CreateSessionCommand } from './session-lifecycle';
 export type { PromptPartWire } from './session-lifecycle/prompt-payload';
 export { promptWireModel } from './lib/effort-default';
 export { continuationOverrides } from './session-lifecycle/queued-continue-delivery';
+export { isUnattendedSession } from './session-lifecycle/unattended-runtime-recovery';
 export { sessionIsTombstoned } from './lib/session-visibility';
 // The session metadata keys only the server writes (a connector's own key is checked against it at compile time).
 export { SERVER_MANAGED_SESSION_METADATA_KEYS } from './lib/session-metadata-keys';

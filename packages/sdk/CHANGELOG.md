@@ -5,6 +5,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed (breaking, types only: a derived Files grant has no id)
+- `FolderGrant.grantId` is `string | null`. `null` marks a grant Kortix derives on each request
+  and stores no row for: the caller's own level on `/Project` (it follows repository access), on
+  a Space's folder, a Bot's folder or an agent's own folder. It cannot be unshared, so do not pass
+  it to `unshareFolder`. The API omitted the key for such a grant before; it now sends `null`.
+  Code that passes `grant.grantId` to `unshareFolder` unchecked stops compiling: check it first.
+
+### Added (Bot tasks; flag `kortix_bot`)
+- `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`, on the client
+  `kortix.workspace(id).bots.tasks.{list, get, create, update}`, with the types `BotTask`,
+  `BotTaskDetail`, `BotTaskStatus`, `BotTaskState`, `BotTaskOrigin`, `BotTaskView`,
+  `BotTaskOutput`, `BotTaskReminder`, `BotTaskCounts`, `BotTaskListResponse`,
+  `BotTaskListOptions`, `BotTaskCreateInput` and `BotTaskUpdateInput`.
+- `NeedsYouKind` gains `task_ready`; `NeedsYouResponse.failed_sources` can name `tasks`.
+- React: `useBotTasks`, `useBotTaskCounts`, `useBotTask`, `prefetchBotTask`, `usePrefetchBotTask`,
+  `useCreateBotTask`, `useUpdateBotTask`, `useBotTaskReply`, `useBotTaskReplies` and
+  `useCreateSessionReminder`, with the types `BotTaskDraft` and `BotTaskReplyBubble`.
+
+### Added (Drive-style access A7.5: an agent's skills list at write; flag `path_access`)
+- `CONFIG_HOLD_REASON_CODES` and `CONFIG_SUGGESTION_REFUSAL_CODES` gain `skill_not_readable`: a
+  change that adds a skill to an agent's list is held when the writer does not read that skill,
+  and an accept is refused (403, `action` `project.file.read`) when the accepter does not.
+- `HeldConfigChangeRequirements.reads` (optional): the skill folders an accepter must read
+  (`/Skills/<name>`, or `/Skills` for a list that gives an agent every skill).
+
 ### Added (Bots v1: Bots = Agents; flag `kortix_bot`)
 - `markBotRead`, `listAllBotRuns` and `getNeedsYou`, on the client
   `kortix.workspace(id).bots.{read, allRuns}` and `kortix.workspace(id).needsYou({ bot })`, with the

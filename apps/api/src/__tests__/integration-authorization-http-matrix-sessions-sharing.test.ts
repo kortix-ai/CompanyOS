@@ -37,7 +37,9 @@ registerAuthorizationMatrix('sessions-sharing', {
         expect(await cell.held(id)).toMatchObject(changed ? { state: 'ok', outcome: { upstream_status: 200 } } : { state: 'cancelled' });
         if (changed) {
           const held = await cell.held(id);
-          expect(JSON.parse(String(held?.outcome?.output_preview))).toMatchObject({ status: 200, data: { session_id: sessionId, visibility: 'private' } });
+          // The bounded approval preview drops later fields of wide session
+          // responses; persisted visibility below proves the actual mutation.
+          expect(JSON.parse(String(held?.outcome?.output_preview))).toMatchObject({ status: 200, data: { session_id: sessionId } });
         }
       }
     } else {

@@ -152,6 +152,7 @@ flow(
       `GET ${VERSIONS}`,
       'POST /v1/workspaces/:projectId/config/changes',
       'POST /v1/accounts/:accountId/iam/assignments',
+      'DELETE /v1/accounts/:accountId/iam/assignments/:assignmentId',
     ],
   },
   async (ctx) => {
@@ -178,6 +179,9 @@ flow(
     try {
       const member = await team.addMember('member');
       await team.grantProjectRole(project.id, member.userId!, 'member');
+      // A project Manager: project.members.manage, and write (not manage) on /Skills and /Config.
+      const manager = await team.addMember('member');
+      await team.grantProjectRole(project.id, manager.userId!, 'manager');
 
       await ctx.step('the split config is committed and imported; config_volume on, then path_access on (the switch stores general access) → 200 each; OWNER gives the member the agent scout (IAM agent-user grant: decided, AD45, general access reaches only the agents a person may use) → 201', async () => {
         await world.commitToMain(SHARE_START, 'ke2e: a split config for general access');
@@ -270,6 +274,23 @@ flow(
         if (manager?.level !== 'read' || manager.source !== 'manual' || manager.label !== 'Manager') fail('the Manager role reads /Skills', manager);
         // A role row is set on a top folder only.
         (await owner.put(ACCESS, { path: '/Agents/scout.yaml', principalType: 'role', principalId: 'manager', level: 'read' }, { params: { driveId } })).status(400).body().has('$.code', 'general_role_top_folder_only');
+      });
+
+      await ctx.step("a project Manager's DELETE /v1/accounts/:accountId/iam/assignments/:assignmentId of the Manager row on /Skills and of everyone's row on /Agents → 403 config_access_via_drive; OWNER's kortix access revoke of everyone's row → exit 1 naming the Drive route; both rows stay", async () => {
+        const skills = row(await accessOf(owner, '/Skills'), 'role', '/Skills') ?? fail('the Manager row on /Skills', 'none');
+        const everyone = row(await accessOf(owner, '/Agents'), 'workspace') ?? fail("everyone's row on /Agents", 'none');
+        for (const assignmentId of [skills.grantId, everyone.grantId]) {
+          (await ctx.client.as(manager).del('/v1/accounts/:accountId/iam/assignments/:assignmentId', { params: { accountId: team.id, assignmentId } }))
+            .status(403)
+            .body()
+            .has('$.code', 'config_access_via_drive');
+        }
+        const r = await ownerCli.run(['access', 'revoke', everyone.grantId, ...at]);
+        if (r.exitCode !== 1 || !r.all.includes('PUT or DELETE /v1/drives/:driveId/access')) fail("OWNER's kortix access revoke of a general row", r.all);
+        const skillsAfter = row(await accessOf(owner, '/Skills'), 'role', '/Skills');
+        const everyoneAfter = row(await accessOf(owner, '/Agents'), 'workspace');
+        if (skillsAfter?.grantId !== skills.grantId || skillsAfter.level !== 'read') fail('the Manager row on /Skills stays at read', skillsAfter);
+        if (everyoneAfter?.grantId !== everyone.grantId || everyoneAfter.level !== everyone.level) fail("everyone's row on /Agents stays", everyoneAfter);
       });
     } finally {
       ownerCli.dispose();

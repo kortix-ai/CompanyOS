@@ -143,11 +143,13 @@ describe('schedule', () => {
 
   test("a session that is no Bot chat is refused there: the tool sets the reminder on the session's general route", async () => {
     const paths: string[] = []
+    let blocked = false
     const server = Bun.serve({
       port: 0,
       async fetch(req) {
         const path = new URL(req.url).pathname
         paths.push(path)
+        if (path.endsWith('/chat-reminders') && blocked) return Response.json({ error: 'A workspace rule blocks this.', code: 'policy_block' }, { status: 403 })
         if (path.endsWith('/chat-reminders')) return Response.json({ error: 'This session is not an agent chat or one of its tasks.', code: 'bot_not_found' }, { status: 404 })
         return Response.json({ id: 'reminder.def', next_fire_at: '2026-12-11T16:04:00.000Z', every: null, cron: null }, { status: 201 })
       },
@@ -156,6 +158,11 @@ describe('schedule', () => {
       const plane = { apiUrl: `http://127.0.0.1:${server.port}/v1`, projectId: 'p1', token: 'tok', sessionId: 's-delegate' }
       expect(await scheduleReminder(plane, { note: 'Check the build', in: '10m' })).toMatchObject({ ok: true, card: { title: 'Reminder set' }, data: { reminder_id: 'reminder.def' } })
       expect(paths).toEqual(['/v1/workspaces/p1/sessions/s-delegate/chat-reminders', '/v1/workspaces/p1/sessions/s-delegate/reminders'])
+      // A refusal that is not "no Bot chat" is the answer: no second call.
+      blocked = true
+      paths.length = 0
+      expect(await scheduleReminder(plane, { note: 'Check the build', in: '10m' })).toMatchObject({ ok: false, error: { message: 'A workspace rule blocks this.' } })
+      expect(paths).toEqual(['/v1/workspaces/p1/sessions/s-delegate/chat-reminders'])
     } finally {
       server.stop(true)
     }

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, mock } from 'bun:test';
-import { captureDevices, captureTenants, sessionLifecycleCommands } from '@kortix/db';
+import { captureDevices, captureTenants, jobQueue, sessionLifecycleCommands } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { config } from '../config';
 import { db } from '../shared/db';
@@ -80,4 +80,6 @@ registerAuthorizationMatrix('browser-capture-workspace-mutators', Object.fromEnt
   const after = await read();
   expect(after.tenant).toEqual(changed && toggle ? [{ ...before.tenant[0], enabled: false, updatedAt: expect.any(Date), updatedBy: userId }] : before.tenant);
   expect(after.device).toEqual(changed && !toggle ? [{ ...before.device[0], userId: null, updatedAt: expect.any(Date) }] : before.device);
+  if (changed) expect((toggle ? after.tenant[0] : after.device[0]).updatedAt.getTime()).toBeGreaterThan(updateBefore.getTime());
+  expect(await db.select().from(jobQueue).where(eq(jobQueue.queue, 'capture.link'))).toEqual([]);
 }])), { browserAuth: true });

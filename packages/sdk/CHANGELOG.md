@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (turn errors: a provider content filter)
+- `TURN_ERROR_CODES` and `TurnErrorCode` gain `content_filter`. The daemon writes it with a
+  `ContentFilterError` when the model provider's content filter stopped the reply. Such a turn is
+  never retried automatically. A `switch` over `TurnErrorCode` with an exhaustive check needs the
+  new case. A transcript served from the session log names it `ContentFilterError` too.
+
 ### Added (stored general access of the config tree; flag `path_access`)
 - `FolderAccessView.general` (`FolderGeneralAccessRow[]`): a config path's stored general access,
   one row for everyone in the workspace (`principalType: 'workspace'`) and one per role that gets

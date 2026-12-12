@@ -2731,7 +2731,8 @@
       "scheduledFrom": "→ {amount}/mo from {date}",
       "compedUntil": "No charge until {date}, then Free",
       "compedNote": "This workspace keeps the plan of the workspace it was split from, at no charge, until {date}. Then it moves to Free with monthly free credits.",
-      "trialEnds": "Free trial · first charge {date}"
+      "trialEnds": "Free trial · first charge {date}",
+      "trialCredits": "{trial} trial credits, then {credits} credits / month"
     },
     "topup": {
       "minimum": "Minimum top-up is {amount}.",
@@ -2825,7 +2826,9 @@
         "raiseAction": "Pay {due} and upgrade",
         "cutSummary": "No charge and no refund. Your plan and credits stay until {date}; from then you pay {amount} / month.",
         "cutAction": "Downgrade on {date}",
-        "subscribeSummary": "Pay {amount} today. {credits} credits are added at once, then every month."
+        "subscribeSummary": "Pay {amount} today. {credits} credits are added at once, then every month.",
+        "convertAction": "Upgrade now · pay {amount}",
+        "convertSummary": "Ends your free trial now. Pay {amount} today and {credits} credits are added at once, then {amount} / month from today."
       },
       "modal": {
         "title": "Pick your credits tier",
@@ -2850,6 +2853,7 @@
         "addLine": "Add credits to keep your agents running.",
         "raiseLine": "Raise your plan to keep your agents running.",
         "subscribeLine": "Subscribe to keep your agents running.",
+        "convertLine": "Upgrade now to keep your agents running.",
         "switchToMonthly": "Prefer monthly credits? Switch plan",
         "autoTopupRetired": "Auto top-up no longer applies on this plan."
       },

@@ -2731,7 +2731,8 @@
       "scheduledFrom": "→ {amount}/мес од {date}",
       "compedUntil": "Без наплате до {date}, затим Free",
       "compedNote": "Овај радни простор задржава без наплате план радног простора из ког је издвојен до {date}. Затим прелази на Free са месечним бесплатним кредитима.",
-      "trialEnds": "Бесплатни пробни период · прва наплата {date}"
+      "trialEnds": "Бесплатни пробни период · прва наплата {date}",
+      "trialCredits": "{trial} пробних кредита, затим {credits} кредита / месец"
     },
     "topup": {
       "minimum": "Минимална допуна је {amount}.",
@@ -2825,7 +2826,9 @@
         "raiseAction": "Плати {due} и надогради",
         "cutSummary": "Без наплате и без повраћаја. План и кредити остају до {date}; од тада плаћате {amount} / месечно.",
         "cutAction": "Смањи план {date}",
-        "subscribeSummary": "Данас плаћате {amount}. {credits} кредита се додаје одмах, а затим сваког месеца."
+        "subscribeSummary": "Данас плаћате {amount}. {credits} кредита се додаје одмах, а затим сваког месеца.",
+        "convertAction": "Надогради сада · плати {amount}",
+        "convertSummary": "Бесплатни пробни период се завршава одмах. Данас плаћате {amount} и {credits} кредита се додаје одмах, а затим {amount} / месец од данас."
       },
       "modal": {
         "title": "Изаберите свој ниво кредита",
@@ -2850,6 +2853,7 @@
         "addLine": "Dodaj kredite da bi tvoji agenti nastavili da rade.",
         "raiseLine": "Povećaj plan da bi tvoji agenti nastavili da rade.",
         "subscribeLine": "Pretplati se da bi tvoji agenti nastavili da rade.",
+        "convertLine": "Надогради сада да би твоји агенти наставили да раде.",
         "switchToMonthly": "Više voliš mesečne kredite? Promeni plan",
         "autoTopupRetired": "Automatska dopuna više ne važi za ovaj plan."
       },

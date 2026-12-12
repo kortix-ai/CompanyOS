@@ -2731,7 +2731,8 @@
       "scheduledFrom": "→ {amount}/Monat ab {date}",
       "compedUntil": "Kostenlos bis {date}, danach Free",
       "compedNote": "Dieser Workspace behält bis {date} kostenlos den Plan des Workspace, aus dem er abgetrennt wurde. Danach wechselt er zu Free mit monatlichen kostenlosen Credits.",
-      "trialEnds": "Kostenlose Testphase · erste Abbuchung {date}"
+      "trialEnds": "Kostenlose Testphase · erste Abbuchung {date}",
+      "trialCredits": "{trial} Test-Credits, danach {credits} Credits / Monat"
     },
     "topup": {
       "minimum": "Der Mindestbetrag beträgt {amount}.",
@@ -2825,7 +2826,9 @@
         "raiseAction": "{due} zahlen und upgraden",
         "cutSummary": "Keine Zahlung und keine Erstattung. Plan und Credits bleiben bis {date}; danach zahlen Sie {amount} / Monat.",
         "cutAction": "Downgrade am {date}",
-        "subscribeSummary": "Heute {amount} zahlen. {credits} Credits kommen sofort dazu, dann jeden Monat."
+        "subscribeSummary": "Heute {amount} zahlen. {credits} Credits kommen sofort dazu, dann jeden Monat.",
+        "convertAction": "Jetzt upgraden · {amount} zahlen",
+        "convertSummary": "Beendet deine kostenlose Testphase sofort. Heute {amount} zahlen, {credits} Credits kommen sofort dazu, dann {amount} / Monat ab heute."
       },
       "modal": {
         "title": "Wähle deine Credit-Stufe",
@@ -2850,6 +2853,7 @@
         "addLine": "Füge Credits hinzu, damit deine Agents weiterlaufen.",
         "raiseLine": "Erhöhe deinen Plan, damit deine Agents weiterlaufen.",
         "subscribeLine": "Abonniere, damit deine Agents weiterlaufen.",
+        "convertLine": "Upgrade jetzt, damit deine Agents weiterlaufen.",
         "switchToMonthly": "Lieber monatliche Credits? Plan wechseln",
         "autoTopupRetired": "Automatisches Aufladen gilt für diesen Plan nicht mehr."
       },

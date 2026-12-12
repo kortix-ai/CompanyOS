@@ -18,7 +18,9 @@ registerAuthorizationMatrix('platform-computers', {
       const output = await response.json();
       if (cell.caller !== 'person') {
         expect(response.status).toBe(403);
-        expect(output.code ?? output.message ?? output.error).toMatch(/operation_not_for_agents|User credentials/i);
+        expect(output).toMatchObject(cell.sessionCaller
+          ? { code: 'operation_not_for_agents', operation: 'computers.create' }
+          : { message: 'User credentials are required for tunnel management' });
         expect(await connections()).toEqual([]);
       } else if (cell.role === 'none') {
         expect(response.status).toBe(403);

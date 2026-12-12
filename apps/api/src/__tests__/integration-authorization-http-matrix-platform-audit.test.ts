@@ -40,7 +40,11 @@ async function contract(cell: AuthorizationMatrixCell, operation: string) {
       } else if (owner && operation === 'audit.webhooks.deliveries.list') {
         expect(output).toEqual({ deliveries: [] });
       } else if (owner) expect(output).toEqual({ deleted: true });
-      else expect(output.error ?? output.message).toBeTruthy();
+      else if (cell.role === 'none' && (cell.caller === 'person' || cell.caller === 'my-kortix')) {
+        expect(output).toMatchObject({ code: 'workspace_access_denied' });
+      } else {
+        expect(output).toMatchObject({ code: 'account_role_insufficient', action: 'account.write' });
+      }
     }
     const deleted = operation === 'audit.webhooks.delete' && owner && (!cell.sessionCaller || ((cell.policy === 'allow' || cell.policy === 'ask-approve') && cell.role !== 'none'));
     expect(await stored()).toEqual(deleted ? [] : before);

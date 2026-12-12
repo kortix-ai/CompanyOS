@@ -8097,7 +8097,10 @@ export const roleAssignments = kortixSchema.table(
      *  'pending' (uuid5 of the lower-cased invitee email) |
      *  'project' (everyone with access to the project: `principal_id` =
      *  `scope_id`, object grants only — see
-     *  `role_assignments_project_principal_shape_check`). */
+     *  `role_assignments_project_principal_shape_check`) |
+     *  'role' (whoever holds the role `principal_id` names: a config grant
+     *  on a project, Drive-style general access — see
+     *  `role_assignments_role_principal_shape_check`). */
     principalType: varchar('principal_type', { length: 16 }).notNull(),
     /** Untyped uuid — polymorphic across the four principal kinds, same choice
      *  the legacy iam_policies.principal_id made. */

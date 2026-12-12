@@ -5,6 +5,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (stored general access of the config tree; flag `path_access`)
+- `FolderAccessView.general` (`FolderGeneralAccessRow[]`): a config path's stored general access,
+  one row for everyone in the workspace (`principalType: 'workspace'`) and one per role that gets
+  more (`principalType: 'role'`, `principalId` the role id), each with `grantId`, `path`, `level`,
+  `inherited` and `source` (`seed` | `manual`). `unshareFolder(driveId, grantId)` removes a row.
+- `shareFolder` takes `FolderShareInput`: `principalType` also `workspace` (no `principalId`) or
+  `role` (`principalId` a role id or key). New types `FolderGeneralAudience`,
+  `FolderGeneralAccessRow` and `FolderShareInput`.
+- `DRIVE_ACCESS_REFUSAL_CODES` gains `general_access_not_stored` (409) and
+  `general_role_top_folder_only` (400).
+- `FolderAccessView.generalAccess` is deprecated: with general access stored, the API derives it
+  from `general`. `useShareFolder` takes `FolderShareInput & { driveId }`.
+
 ### Added (Drive-style access A6.9: accept the revision the reviewer read; flag `path_access`)
 - `getChangeRequestDiffWithRevision(workspaceId, crId, { change_request, head_ref })`, on the client
   `kortix.workspace(id).changeRequests.diffWithRevision(crId)`, with the type

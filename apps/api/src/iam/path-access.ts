@@ -94,6 +94,18 @@
  * `hidden` test (the usable agents and skills) and the config grants. A path
  * is none, and answers 404 naming no path, where the scope hides it and no
  * grant opens it; with no grant stored, exactly where it hides it today.
+ *
+ * Stored general access (Drive-style Access Plan A2.12, decisions AD38, AD40,
+ * AD43). Once the switch has written it ({@link generalAccessOn}: `path_access`
+ * on and the seed marker's `general`), a person's rule is no longer their
+ * role's: it is {@link personRule}, the general access stored on the config
+ * paths ({@link GeneralAccessRow}: a config grant to the whole workspace, or
+ * to the holders of a role). A workspace owner or admin manages every config
+ * path. A borrowed session takes its person's general access, capped as
+ * before (AD26). An agent and a service account keep their live rule
+ * ({@link GENERAL_ACCESS_KINDS}). The general rows stand in the rule's slot:
+ * the read scope's `hidden` narrows them, and a config grant still opens a
+ * hidden path. Without the marker every answer is the live rule's, as above.
  */
 import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { iamRoles, roleAssignments, type AgentGrant } from '@kortix/db';
@@ -119,7 +131,8 @@ import { PROJECT_ACTIONS } from './actions';
 import { actingTokenBinding, type Actor, type Credential } from './actor';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
 import { assignRole, revokeAssignment, SYSTEM_ACTOR } from './assignments';
-import { authorize, objectRuleFor, resolvePrincipal, workspaceRoleFor, type ObjectRule, type Verdict } from './authorize';
+import { authorize, type ConfigAudience, configAudienceOf, objectRuleFor, resolvePrincipal, workspaceRoleFor, type ObjectRule, type Verdict } from './authorize';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { findGrantEscalation } from './grant-escalation';
 import { type KeyScopes, keyScopeAllows } from './key-scope';
 import { objectGrantScoped } from './workspace-scope';
@@ -550,6 +563,13 @@ export interface ConfigAccessFacts {
   /** Every config grant of the project, to whomever (AD28 reads another agent's). Absent: the caller read none. */
   projectGrants?: readonly FolderGrant[];
   /**
+   * Every stored general access row of the project (A2.12), read with the
+   * grants while stored general access is on, for any principal kind: a
+   * removal that clears one needs manage ({@link GENERAL_ROW_REMOVAL_NEEDS_MANAGE}).
+   * Absent: stored general access is off, or the caller read none.
+   */
+  projectGeneral?: readonly GeneralAccessRow[];
+  /**
    * The workspace was seeded (A2.3, {@link pathAccessSeedOf}): an agent's
    * level is its grants only, never its live rule. Absent or false: the live
    * agent rule still decides (T12: `KORTIX_PATH_ACCESS=on` seeds nothing).
@@ -573,6 +593,13 @@ export interface ConfigAccessFacts {
    * unscoped PAT, a session).
    */
   keyScopes?: KeyScopes | null;
+  /**
+   * Stored general access is on ({@link generalAccessOn}) and the principal
+   * is a person or a borrowed session ({@link GENERAL_ACCESS_KINDS}): its rule
+   * is {@link personRule} of these facts, not its role's. Absent: the live
+   * rule.
+   */
+  general?: GeneralAccess;
   /**
    * The workspace role of the principal is owner or admin
    * (`workspaceRoleFor`): manage at the root ({@link CONFIG_TREE_ROOT}).
@@ -603,14 +630,17 @@ export function grantWithinScope(granted: PathLevel, tree: string, action: strin
 }
 
 /** What {@link configAccessLevel} reads of {@link ConfigAccessFacts}: a grant's path and level only. */
-export type LevelAccessFacts = Omit<ConfigAccessFacts, 'grants' | 'projectGrants'> & { grants: readonly Pick<FolderGrant, 'path' | 'level'>[] };
+export type LevelAccessFacts = Omit<ConfigAccessFacts, 'grants' | 'projectGrants' | 'projectGeneral'> & { grants: readonly Pick<FolderGrant, 'path' | 'level'>[] };
 
 /**
  * The level at config path `path` with `path_access` on: the best of the
  * principal's rule (an agent's live rule, else its role's; a borrowed
  * session's is its person's) and its config grants. A path the read scope
  * hides (`hidden`: a file of an agent or a skill IAM closes to the
- * principal) takes no rule; a grant still opens it.
+ * principal) takes no rule; a grant still opens it. Stored general access is
+ * a rule too (decision AD45): general access on `/Agents` reaches only the
+ * agents the person may use, and an agent IAM closes stays hidden until it is
+ * shared with them.
  */
 export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'writes' | 'hidden'>, access: LevelAccessFacts): PathLevel {
   const tree = levelTreePath(path, access.root);
@@ -618,14 +648,117 @@ export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'wr
   const fileRead = access.fileRead ?? true;
   // Grants only, once seeded: the agent's `kortix_permissions` no longer move a path's level (T10).
   const seededAgent = access.kind === 'agent' && access.seeded === true;
+  const action = levelAction(path, tree, access.root);
+  const general = generalOf(access);
   const rule =
     seededAgent || facts.hidden?.(path)
       ? 'none'
-      : access.kind === 'agent'
-        ? agentRule(may, path, tree, fileRead, access.root)
-        : roleRule(may, path, tree, fileRead, access.root);
-  const granted = grantWithinScope(grantLevel(access.grants, tree), tree, levelAction(path, tree, access.root), access.keyScopes, access.fileRead);
+      : general
+        ? grantWithinScope(personRule(tree, general), tree, action, access.keyScopes, access.fileRead)
+        : access.kind === 'agent'
+          ? agentRule(may, path, tree, fileRead, access.root)
+          : roleRule(may, path, tree, fileRead, access.root);
+  const granted = grantWithinScope(grantLevel(access.grants, tree), tree, action, access.keyScopes, access.fileRead);
   return RANK[granted] > RANK[rule] ? granted : rule;
+}
+
+// ─── Stored general access (Drive-style Access Plan A2.12, AD38, AD40, AD43) ───
+
+/**
+ * A stored general access row (decision AD40): a config grant
+ * (`object_type = 'config'`, a folder role) to the whole workspace
+ * (`principal_type = 'project'`, audience `workspace`) or to whoever holds a
+ * role (`principal_type = 'role'`, audience `role`, `roleId`). The seed
+ * writes one per top folder (`source = 'seed'`); a person who manages the
+ * path changes it (`manual`).
+ */
+export interface GeneralAccessRow {
+  grantId: string;
+  path: string;
+  level: FolderLevel;
+  audience: 'workspace' | 'role';
+  /** The role whose holders the row reaches; null for the workspace row. */
+  roleId: string | null;
+  source: string;
+}
+
+/**
+ * One person's general access in one workspace ({@link loadConfigPrincipal}):
+ * whether they are a workspace owner or admin (they manage every config
+ * path, AD43), and the general rows that reach them: the workspace's, and
+ * those of each role they hold there.
+ */
+export interface GeneralAccess {
+  ownerOrAdmin: boolean;
+  rows: readonly Pick<FolderGrant, 'path' | 'level'>[];
+}
+
+/**
+ * The principal kinds stored general access decides for (AD38): a person,
+ * and a borrowed session, which takes its person's rule (AD26 caps its
+ * write). An agent (decision AD43: its IAM role and Bot capabilities stay)
+ * and a service account (a `kortix_sa_` bearer, a bot key: no person stands
+ * behind it) keep their live rule. Fail closed: no general row widens a
+ * principal that is not a person.
+ */
+export const GENERAL_ACCESS_KINDS: ReadonlySet<ConfigPrincipalKind> = new Set(['person', 'borrowed']);
+
+/**
+ * A person's rule at tree path `tree` with stored general access (decision
+ * AD38): manage for a workspace owner or admin (AD43: no stored setting
+ * lowers it), else the best general row that reaches them there. It stands
+ * where {@link roleRule} stood; the caller caps it by the key scope
+ * ({@link grantWithinScope}) and the borrowed cap (AD26), as before. As a
+ * rule, the agent read scope still narrows it (decision AD45: an agent IAM
+ * closes stays hidden until shared), and a grant still opens such a path.
+ */
+export function personRule(tree: string, general: GeneralAccess): PathLevel {
+  return general.ownerOrAdmin ? 'manage' : grantLevel(general.rows, tree);
+}
+
+/**
+ * The general access of a person (`audience`, IAM's `configAudienceOf`) from
+ * the general rows of the workspace `rows`: the workspace's row and the rows
+ * of each role they hold; none when they do not reach the workspace.
+ */
+export function generalAccessFor(audience: ConfigAudience, rows: readonly Pick<GeneralAccessRow, 'audience' | 'roleId' | 'path' | 'level'>[]): GeneralAccess {
+  return {
+    ownerOrAdmin: audience.ownerOrAdmin,
+    rows: audience.reaches ? rows.filter((r) => r.audience === 'workspace' || (r.roleId !== null && audience.roleIds.has(r.roleId))) : [],
+  };
+}
+
+/** The general access of `access` when it decides its rule ({@link GENERAL_ACCESS_KINDS}), else null: the live rule. */
+function generalOf(access: { kind: ConfigPrincipalKind; general?: GeneralAccess }): GeneralAccess | null {
+  return access.general && GENERAL_ACCESS_KINDS.has(access.kind) ? access.general : null;
+}
+
+/**
+ * Whether stored general access decides a person's rule in the workspace of
+ * `metadata` (Drive-style Access Plan A2.12): `path_access` resolves on and
+ * the seed marker carries `general` ({@link pathAccessGeneralOf}). A
+ * workspace seeded before general access keeps the live rule until its next
+ * seed or switch. Reads the row only.
+ */
+export function generalAccessOn(metadata: unknown): boolean {
+  return pathAccessGeneralOf(metadata) && resolveFeatureFlag(metadata, 'path_access');
+}
+
+/** Whether the seed marker of `metadata` says the general access rows were written ({@link PathAccessSeedMarker.general}). */
+export function pathAccessGeneralOf(metadata: unknown): boolean {
+  if (!metadata || typeof metadata !== 'object') return false;
+  const marker = (metadata as Record<string, unknown>)[PATH_ACCESS_SEED_KEY];
+  return !!marker && typeof marker === 'object' && (marker as Record<string, unknown>).general === true;
+}
+
+/** Whether the general access of `access` reads every top folder of the config tree ({@link personRule}, the key scope applied). */
+export function generalReadsEveryTop(access: Pick<ConfigAccessFacts, 'kind' | 'general' | 'keyScopes' | 'fileRead' | 'root'>): boolean {
+  const general = generalOf(access);
+  if (!general) return true;
+  return CONFIG_TREE_FOLDERS.every((top) => {
+    const folder = configTreeSource(top, access.root)!;
+    return pathLevelAtLeast(grantWithinScope(personRule(top, general), top, levelAction(folder, top, access.root), access.keyScopes, access.fileRead), 'read');
+  });
 }
 
 const LEVEL_BY_ROLE: Record<string, FolderLevel> = { 'folder-reader': 'read', 'folder-writer': 'write', 'folder-manager': 'manage' };
@@ -692,6 +825,21 @@ export async function loadRootAccessFacts(actor: Actor, projectId: string, root:
  * counts here, unlike in Files.
  */
 export async function listConfigGrants(projectId: string): Promise<FolderGrant[]> {
+  return (await listConfigRows(projectId)).grants;
+}
+
+/** The stored general access rows of a project ({@link GeneralAccessRow}), oldest first. */
+export async function listGeneralAccess(projectId: string): Promise<GeneralAccessRow[]> {
+  return (await listConfigRows(projectId)).general;
+}
+
+/**
+ * Every config row of a project, in one read: the config grants to a
+ * person, a team or an agent ({@link listConfigGrants}), and the stored
+ * general access rows ({@link GeneralAccessRow}). Any other principal kind is
+ * skipped.
+ */
+export async function listConfigRows(projectId: string): Promise<{ grants: FolderGrant[]; general: GeneralAccessRow[] }> {
   const rows = await db
     .select({
       assignmentId: roleAssignments.assignmentId,
@@ -713,12 +861,21 @@ export async function listConfigGrants(projectId: string): Promise<FolderGrant[]
       ),
     )
     .orderBy(asc(roleAssignments.createdAt));
-  return rows.flatMap((r) => {
+  const grants: FolderGrant[] = [];
+  const general: GeneralAccessRow[] = [];
+  for (const r of rows) {
     const level = LEVEL_BY_ROLE[r.roleKey];
+    if (!level || !r.objectId) continue;
+    if (r.principalType === 'project' || r.principalType === 'role') {
+      const audience = r.principalType === 'project' ? 'workspace' : 'role';
+      general.push({ grantId: r.assignmentId, path: r.objectId, level, audience, roleId: audience === 'role' ? r.principalId : null, source: r.source });
+      continue;
+    }
     const principalType = r.principalType === 'service_account' ? 'agent' : r.principalType === 'user' || r.principalType === 'group' ? r.principalType : null;
-    if (!level || !r.objectId || !principalType) return [];
-    return [{ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source }];
-  });
+    if (!principalType) continue;
+    grants.push({ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source });
+  }
+  return { grants, general };
 }
 
 /**
@@ -732,8 +889,15 @@ export async function listConfigGrants(projectId: string): Promise<FolderGrant[]
  * and their level is the live rule. Reads the project's config grants once
  * (none for a session that reaches none); the token row (a PAT, or an agent's or a bot's token) and the
  * person's teams (only when a grant names a team) come from IAM's memos.
+ *
+ * `opts.general` (the caller read {@link generalAccessOn} from the project
+ * row): a person or a borrowed session also gets its general access
+ * ({@link GeneralAccess}): the same one read of the config rows, and who it is
+ * for a general row from IAM's memos ({@link configAudienceOf}). A borrowed
+ * session still reaches no grant to its person (AD12). Absent: no general
+ * access, and the reads are today's.
  */
-export async function loadConfigPrincipal(actor: Actor, projectId: string): Promise<Omit<ConfigAccessFacts, 'root'>> {
+export async function loadConfigPrincipal(actor: Actor, projectId: string, opts: { general?: boolean } = {}): Promise<Omit<ConfigAccessFacts, 'root'>> {
   const credential = actor.credential;
   // Every token credential: a PAT, and a key or a session token of an agent or a bot (`agent_session`), whose row
   // may carry a key scope (accounts/core/workspace-keys.ts). The kind reads a PAT's binding only.
@@ -743,12 +907,16 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string): Prom
     credential.kind === 'service_account' || (credential.kind === 'agent_session' && (kind === 'agent' || kind === 'service_account' || credential.activated))
       ? credential.serviceAccountId
       : null;
-  // A session that acts for its person (`borrowed`) and is no activated agent: the live rule only.
-  if (kind === 'borrowed' && agentId === null) return { kind, grants: [] };
   // A workspace key's scope caps every level its grants give (`grantWithinScope`).
   const scoped = binding?.scopes ? { keyScopes: binding.scopes } : {};
-  const grants = await listConfigGrants(projectId);
-  if (grants.length === 0) return { kind, grants, projectGrants: grants, ...scoped };
+  if (opts.general && GENERAL_ACCESS_KINDS.has(kind)) return withGeneralAccess(actor, projectId, kind, agentId, scoped);
+  // A session that acts for its person (`borrowed`) and is no activated agent: the live rule only.
+  if (kind === 'borrowed' && agentId === null) return { kind, grants: [] };
+  const rows = await listConfigRows(projectId);
+  const grants = rows.grants;
+  // An agent or a service account keeps its live rule (AD43), but its removal of a path a general row names still needs manage.
+  const projectGeneral = opts.general ? { projectGeneral: rows.general } : {};
+  if (grants.length === 0) return { kind, grants, projectGrants: grants, ...projectGeneral, ...scoped };
   let subject: FolderSubject;
   if (agentId !== null) {
     subject = { agentId, projectFolderMade: false };
@@ -756,7 +924,28 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string): Prom
     const teams = grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
     subject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };
   }
-  return { kind, grants: grants.filter((g) => grantReaches(g, subject)), projectGrants: grants, ...scoped };
+  return { kind, grants: grants.filter((g) => grantReaches(g, subject)), projectGrants: grants, ...projectGeneral, ...scoped };
+}
+
+/**
+ * {@link loadConfigPrincipal} with stored general access, for a person or a
+ * borrowed session: one read of the config rows, and the audience from IAM's
+ * memos. A person reaches the grants to them and their teams; a borrowed
+ * session none (AD12).
+ */
+async function withGeneralAccess(
+  actor: Actor,
+  projectId: string,
+  kind: ConfigPrincipalKind,
+  agentId: string | null,
+  scoped: { keyScopes?: KeyScopes },
+): Promise<Omit<ConfigAccessFacts, 'root'>> {
+  const [rows, audience] = await Promise.all([listConfigRows(projectId), configAudienceOf(actor, projectId)]);
+  const general = generalAccessFor(audience, rows.general);
+  if (kind === 'borrowed' && agentId === null) return { kind, grants: [], general, projectGeneral: rows.general, ...scoped };
+  const teams = rows.grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
+  const subject: FolderSubject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };
+  return { kind, grants: rows.grants.filter((g) => grantReaches(g, subject)), projectGrants: rows.grants, general, projectGeneral: rows.general, ...scoped };
 }
 
 // ─── Read gates with path_access on (Drive-style Access Plan A2.11) ─────────
@@ -783,9 +972,11 @@ export async function fileReadRefusal(actor: Actor, projectId: string): Promise<
  * (projects/lib/project-resources.ts), so this level asks no scope. A write
  * action never counts here: the gate asks a read.
  */
-export function gateReadLevel(configPath: string, root: string, grants: readonly Pick<FolderGrant, 'path' | 'level'>[]): PathLevel {
+export function gateReadLevel(configPath: string, root: string, grants: readonly Pick<FolderGrant, 'path' | 'level'>[], general?: GeneralAccess): PathLevel {
   const tree = levelTreePath(configPath, root);
-  return maxLevel(roleRule(() => false, configPath, tree, false, root), grantLevel(grants, tree));
+  // Stored general access (A2.12): the person's general rows stand for the rule.
+  const rule = general ? personRule(tree, general) : roleRule(() => false, configPath, tree, false, root);
+  return maxLevel(rule, grantLevel(grants, tree));
 }
 
 /**
@@ -795,11 +986,14 @@ export function gateReadLevel(configPath: string, root: string, grants: readonly
  * on a path inside it. A listing, an archive, a search and the config
  * versions ask it; the read scope then filters each path by its level.
  */
-export function gateReadsUnder(folder: string, root: string, grants: readonly Pick<FolderGrant, 'path' | 'level'>[]): boolean {
-  if (folder === '' || pathLevelAtLeast(gateReadLevel(folder, root, grants), 'read')) return true;
+export function gateReadsUnder(folder: string, root: string, grants: readonly Pick<FolderGrant, 'path' | 'level'>[], general?: GeneralAccess): boolean {
+  if (folder === '' || pathLevelAtLeast(gateReadLevel(folder, root, grants, general), 'read')) return true;
   const inside = (path: string) => path.startsWith(`${folder}/`);
-  if ([agentFolderOf(root), AGENT_FILES_DIR].some(inside)) return true;
-  return grants.some((g) => pathLevelAtLeast(g.level, 'read') && levelTreeSources(g.path, root).some(inside));
+  // The rule reads `/Agents`; stored general access only where it reaches it.
+  const agentsRead = !general || pathLevelAtLeast(personRule(CONFIG_TREE.agents, general), 'read');
+  if (agentsRead && [agentFolderOf(root), AGENT_FILES_DIR].some(inside)) return true;
+  const rows = general && !general.ownerOrAdmin ? [...grants, ...general.rows] : grants;
+  return rows.some((g) => pathLevelAtLeast(g.level, 'read') && levelTreeSources(g.path, root).some(inside));
 }
 
 /**
@@ -823,12 +1017,14 @@ export interface ConfigReadRequest {
  * with no key scope: a workspace key whose scope leaves the read out stays
  * without it. Reads the project's config grants once.
  */
-export async function configLevelReads(actor: Actor, projectId: string, root: string, request: ConfigReadRequest): Promise<boolean> {
-  const { kind, grants, keyScopes } = await loadConfigPrincipal(actor, projectId);
+export async function configLevelReads(actor: Actor, projectId: string, root: string, request: ConfigReadRequest & { general?: boolean }): Promise<boolean> {
+  const access = await loadConfigPrincipal(actor, projectId, request.general ? { general: true } : {});
+  const { kind, grants, keyScopes } = access;
   // A workspace key with a scope acts inside that scope only: neither the rule nor a grant to its person stands for a right it left out.
   if (kind !== 'person' || keyScopes || request.paths.length === 0) return false;
-  if (request.under) return request.paths.every((folder) => gateReadsUnder(folder, root, grants));
-  return request.paths.every((path) => pathLevelAtLeast(gateReadLevel(path, root, grants), 'read'));
+  const general = generalOf(access) ?? undefined;
+  if (request.under) return request.paths.every((folder) => gateReadsUnder(folder, root, grants, general));
+  return request.paths.every((path) => pathLevelAtLeast(gateReadLevel(path, root, grants, general), 'read'));
 }
 
 /**
@@ -856,11 +1052,16 @@ export function roleRuleReadsEveryTop(fileRead: boolean, root: string): boolean 
  * (the grant ceiling does not cover them), and a session never reaches its
  * person's grants. Reads the project's config grants once.
  */
-export async function personAgentFileLevel(actor: Actor, projectId: string, name: string): Promise<PathLevel> {
-  const { kind, grants, keyScopes } = await loadConfigPrincipal(actor, projectId);
+export async function personAgentFileLevel(actor: Actor, projectId: string, name: string, opts: { general?: boolean } = {}): Promise<PathLevel> {
+  const access = await loadConfigPrincipal(actor, projectId, opts);
+  const { kind, grants, keyScopes } = access;
   if (kind !== 'person') return 'none';
   const tree = agentTreePath(name);
-  return maxLevel('read', grantWithinScope(grantLevel(grants, tree), tree, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, keyScopes));
+  const action = PROJECT_ACTIONS.PROJECT_AGENT_WRITE;
+  // Stored general access (A2.12): the person's general rows stand for the rule's read.
+  const general = generalOf(access);
+  const rule = general ? grantWithinScope(personRule(tree, general), tree, action, keyScopes) : 'read';
+  return maxLevel(rule, grantWithinScope(grantLevel(grants, tree), tree, action, keyScopes));
 }
 
 /**
@@ -895,7 +1096,8 @@ export function isConfigTreePath(path: string): boolean {
  *
  * The agent and skill read scope (`scope`): a path of an agent or a skill
  * IAM closes to the principal takes no rule, as on a read
- * ({@link configAccessLevel} `hidden`); a grant still opens it. A folder
+ * ({@link configAccessLevel} `hidden`), stored general access included
+ * (decision AD45); a grant still opens it. A folder
  * that holds such a path (`/Agents` while IAM closes an agent) gives write
  * by the rule, never manage: a share of it would open what the principal
  * cannot see. The key scope caps the grants ({@link grantWithinScope}).
@@ -904,15 +1106,22 @@ export function configShareLevel(
   tree: string,
   root: string,
   may: (action: string) => boolean,
-  access: Pick<ConfigAccessFacts, 'kind' | 'grants' | 'seeded' | 'keyScopes'>,
+  access: Pick<ConfigAccessFacts, 'kind' | 'grants' | 'seeded' | 'keyScopes' | 'general'>,
   scope: { closed: boolean; holdsClosed: boolean } = { closed: false, holdsClosed: false },
 ): PathLevel {
   const action = configTreeWriteAction(tree, root);
   const inAgents = pathWithinFolder(tree, CONFIG_TREE.agents);
+  const general = generalOf(access);
+  // Stored general access (A2.12): the person's general rows are the rule; a folder that holds a closed path gives write at most.
+  const generalRule = general ? grantWithinScope(personRule(tree, general), tree, action, access.keyScopes) : null;
   const rule: PathLevel =
     (access.kind === 'agent' && access.seeded === true) || scope.closed
       ? 'none'
-      : may(action)
+      : generalRule !== null
+        ? scope.holdsClosed
+          ? minLevel(generalRule, 'write')
+          : generalRule
+        : may(action)
         ? inAgents && !scope.holdsClosed
           ? 'manage'
           : 'write'
@@ -975,6 +1184,12 @@ export interface PathAccessSeedMarker {
   version: string;
   /** When the seed ran (ISO 8601). */
   at: string;
+  /**
+   * The seed wrote the general access rows (Drive-style Access Plan A2.12):
+   * a person's rule is {@link personRule} from then on ({@link generalAccessOn}).
+   * Absent: a seed before general access; the next seed or switch writes them.
+   */
+  general?: true;
 }
 
 /** The seed marker of a project's metadata, or null: the workspace was never seeded. */
@@ -1027,6 +1242,80 @@ export function agentSeedGrants(levels: AgentSeedLevels, ownFile: string, readOn
   return rows.flatMap((r) => (r.level === 'none' ? [] : [{ path: r.path, level: r.level }]));
 }
 
+/** One general access row the seed derives ({@link generalSeedRows}). */
+export interface GeneralSeedRow {
+  audience: 'workspace' | 'role';
+  /** The role whose holders the row reaches; null for the workspace row. */
+  roleId: string | null;
+  /** A top folder of the tree. */
+  path: string;
+  level: FolderLevel;
+}
+
+/**
+ * A role's rule at each top folder of the tree, from its actions (decision
+ * AD38, AD43): `/Agents` manage with `project.agent.write`, else read;
+ * `/Skills` write with `project.skill.write`, read with `project.file.read`,
+ * else none; `/Config` the same with `project.file.write`. A write action
+ * without `project.file.read` gives write: write implies read (AD43). The
+ * live rule ({@link roleRule}) reads `/Skills` and `/Config` only with the
+ * read, so a custom role with a write action and no read reads nothing
+ * there today. `actions` holds legacy names (iam/role-read.ts).
+ */
+export function generalSeedLevels(actions: ReadonlySet<string>): Record<string, PathLevel> {
+  const levels = agentSeedLevels((action) => actions.has(action), true);
+  return { [CONFIG_TREE.agents]: levels.agents, [CONFIG_TREE.skills]: levels.skills, [CONFIG_TREE.config]: levels.config };
+}
+
+/**
+ * The general access rows that hold today's roles (Drive-style Access Plan
+ * A2.12, decision AD40), one per top folder at most:
+ * - the workspace row: the built-in project `member` role's rule
+ *   (`member`: its actions), where it is above none: read on `/Agents`;
+ * - a role row for each role of `roles` (the project `manager` role and
+ *   every custom role of the account) where its rule is above the
+ *   workspace's: a row that would not exceed general is not written.
+ * The rule is max-of-OR per top folder, so a person who holds several roles
+ * reaches the best of their rows: their live rule, the AD43 term aside. PURE.
+ */
+export function generalSeedRows(member: ReadonlySet<string>, roles: readonly { roleId: string; actions: ReadonlySet<string> }[]): GeneralSeedRow[] {
+  const general = generalSeedLevels(member);
+  const rows: GeneralSeedRow[] = [];
+  for (const top of CONFIG_TREE_FOLDERS) {
+    const level = general[top]!;
+    if (level !== 'none') rows.push({ audience: 'workspace', roleId: null, path: top, level });
+  }
+  for (const role of roles) {
+    const levels = generalSeedLevels(role.actions);
+    for (const top of CONFIG_TREE_FOLDERS) {
+      const level = levels[top]!;
+      if (level !== 'none' && RANK[level] > RANK[general[top]!]) rows.push({ audience: 'role', roleId: role.roleId, path: top, level });
+    }
+  }
+  return rows;
+}
+
+/**
+ * A person's live rule at each top folder of the tree ({@link roleRule}),
+ * from IAM's answers `may` for the three write actions and
+ * `project.file.read`: what the seed's dry run compares the stored general
+ * access with.
+ */
+export function liveTopLevels(may: (action: string) => boolean, root: string): Record<string, PathLevel> {
+  const fileRead = may(PROJECT_ACTIONS.PROJECT_FILE_READ);
+  const out: Record<string, PathLevel> = {};
+  for (const top of CONFIG_TREE_FOLDERS) out[top] = roleRule(may, configTreeSource(top, root)!, top, fileRead, root);
+  return out;
+}
+
+/** The actions {@link liveTopLevels} asks IAM: the three config write actions and `project.file.read`. */
+export const LIVE_RULE_ACTIONS: readonly string[] = [
+  PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+  PROJECT_ACTIONS.PROJECT_SKILL_WRITE,
+  PROJECT_ACTIONS.PROJECT_FILE_WRITE,
+  PROJECT_ACTIONS.PROJECT_FILE_READ,
+];
+
 /**
  * The actions that decide a config path today. On a seeded workspace they
  * no longer open or close an agent's paths: its config grants do. The
@@ -1051,8 +1340,12 @@ export function pathDecidingActions(permissions: readonly string[] | 'all', norm
 
 const ROLE_BY_LEVEL: Record<FolderLevel, string> = { read: 'folder-reader', write: 'folder-writer', manage: 'folder-manager' };
 
-/** How the grant store names a principal kind: an agent is its service account. */
-export const storedPrincipalType = (type: FolderPrincipalType): 'user' | 'group' | 'service_account' => (type === 'agent' ? 'service_account' : type);
+/** How the grant store names a principal kind: an agent is its service account; a general access row's audience is `project` or `role` (AD40). */
+export const storedPrincipalType = (type: FolderPrincipalType | ConfigGeneralPrincipalType): 'user' | 'group' | 'service_account' | ConfigGeneralPrincipalType =>
+  type === 'agent' ? 'service_account' : type;
+
+/** The principal kinds of a general access row in the grant store (AD40): the whole workspace, or the holders of a role. */
+export type ConfigGeneralPrincipalType = 'project' | 'role';
 
 /**
  * Give one principal one level on one config tree path, replacing what it
@@ -1064,7 +1357,8 @@ export async function setConfigGrant(input: {
   accountId: string;
   projectId: string;
   path: string;
-  principal: { type: FolderPrincipalType; id: string };
+  /** A person, a team, an agent; or a general access audience (AD40): `project` (its id is the project's), `role`. */
+  principal: { type: FolderPrincipalType | ConfigGeneralPrincipalType; id: string };
   level: FolderLevel;
   source: 'manual' | 'system' | 'seed';
   grantedBy: string | null;
@@ -1210,14 +1504,18 @@ export function configTreeTopLevel(top: string, writes: ReadonlySet<string>, acc
   const folder = configTreeSource(top, access.root)!;
   const may: ConfigMay = (action) => writes.has(action);
   const fileRead = access.fileRead ?? true;
-  // Grants only, once seeded (Q5), as below a top folder ({@link configAccessLevel}).
+  const action = levelAction(folder, top, access.root);
+  const general = generalOf(access);
+  // Grants only, once seeded (Q5), as below a top folder ({@link configAccessLevel}). Stored general access: the person's rule.
   const rule =
     access.kind === 'agent' && access.seeded === true
       ? 'none'
-      : access.kind === 'agent'
-        ? agentRule(may, folder, top, fileRead, access.root)
-        : roleRule(may, folder, top, fileRead, access.root);
-  const granted = grantWithinScope(grantLevel(access.grants, top), top, levelAction(folder, top, access.root), access.keyScopes, access.fileRead);
+      : general
+        ? grantWithinScope(personRule(top, general), top, action, access.keyScopes, access.fileRead)
+        : access.kind === 'agent'
+          ? agentRule(may, folder, top, fileRead, access.root)
+          : roleRule(may, folder, top, fileRead, access.root);
+  const granted = grantWithinScope(grantLevel(access.grants, top), top, action, access.keyScopes, access.fileRead);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
 
@@ -1275,6 +1573,19 @@ export const SUGGESTION_ACCEPT_LEVEL: 'write' | 'manage' = 'write';
  * only when the removal lands. False: a removal needs write.
  */
 export const REMOVAL_OF_SHARED_NEEDS_MANAGE = true;
+
+/**
+ * Decision AD46 (default taken 2026-12-12, follows AD37; Drive-style Access
+ * Plan A2.12, AD40): a stored general access row counts for AD37 as a grant
+ * of another principal. A row below a top folder goes when its path goes, as a grant
+ * there does (config-source/config-grant-upkeep.ts), and it reaches other
+ * people: everyone in the workspace, or a role's holders. True (fail
+ * closed): a removal that clears such a row needs manage there, as for
+ * another person's grant; from write the change is held. A top folder's row
+ * never goes, so it never asks. False: a writer through the row removes the
+ * path, and the row goes with it.
+ */
+export const GENERAL_ROW_REMOVAL_NEEDS_MANAGE = true;
 
 /**
  * Decision AD17: whether a caller may accept a person's suggestion: a person
@@ -1390,9 +1701,11 @@ function agentBlocksOf(text: string | null, read: (text: string) => unknown = pa
  * do not count), both as the runtime reads them (deprecated shapes
  * rewritten: `env` is `secrets`) and as written (a deprecated key the
  * runtime drops, such as `subagents`, still counts). An agent the change adds
- * changes them (its omitted lines are defaults, such as every secret); an
- * agent it removes changes none (a removal narrows). A side that does not
- * parse changes them (fail closed).
+ * changes them (its omitted lines are defaults, such as every secret), so
+ * creating an agent needs manage and from write it is a suggestion (decision
+ * AD44: the author of a new agent gets manage on it, so write must not
+ * create); an agent it removes changes none (a removal narrows). A side that
+ * does not parse changes them (fail closed).
  */
 export function agentPermissionLinesChanged(before: string | null, after: string | null): boolean {
   return linesChanged(before, after, parseManifestText) || linesChanged(before, after, parseYaml);
@@ -1500,11 +1813,19 @@ export function skillsAdded(before: string | null, after: string | null): SkillA
  */
 export function skillReadLevel(
   tree: string,
-  f: Pick<LevelAccessFacts, 'kind' | 'root' | 'grants' | 'seeded' | 'keyScopes'> & { writes: ReadonlySet<string>; fileRead: boolean; closed: boolean },
+  f: Pick<LevelAccessFacts, 'kind' | 'root' | 'grants' | 'seeded' | 'keyScopes' | 'general'> & { writes: ReadonlySet<string>; fileRead: boolean; closed: boolean },
 ): PathLevel {
   const path = configTreeSource(tree, f.root);
   if (path === null) return 'none';
-  const access: LevelAccessFacts = { kind: f.kind, root: f.root, grants: f.grants, fileRead: f.fileRead, ...(f.seeded ? { seeded: true } : {}), ...(f.keyScopes ? { keyScopes: f.keyScopes } : {}) };
+  const access: LevelAccessFacts = {
+    kind: f.kind,
+    root: f.root,
+    grants: f.grants,
+    fileRead: f.fileRead,
+    ...(f.seeded ? { seeded: true } : {}),
+    ...(f.keyScopes ? { keyScopes: f.keyScopes } : {}),
+    ...(f.general ? { general: f.general } : {}),
+  };
   return configAccessLevel(path, { writes: f.writes, hidden: () => f.closed }, access);
 }
 
@@ -1595,6 +1916,8 @@ export interface WriteLevelFacts {
    * answers false). Its own agent's file keeps the normal rule.
    */
   ungoverned?: boolean;
+  /** Stored general access ({@link ConfigAccessFacts.general}): a person's or a borrowed session's rule. */
+  general?: GeneralAccess;
 }
 
 /**
@@ -1606,19 +1929,36 @@ export interface WriteLevelFacts {
  * A seeded agent has no rule: its grants decide (A2.3). `tree` is a level
  * tree path ({@link levelTreePath}). No borrowed cap and no AD20.
  */
-export function treeLevel(tree: string, f: Pick<WriteLevelFacts, 'kind' | 'grants' | 'may' | 'automerge' | 'root' | 'seeded' | 'keyScopes'>): PathLevel {
+export function treeLevel(tree: string, f: Pick<WriteLevelFacts, 'kind' | 'grants' | 'may' | 'automerge' | 'root' | 'seeded' | 'keyScopes' | 'general'>): PathLevel {
   const action = treeWriteAction(tree, f.root);
-  const writes = f.may(action) && (f.kind !== 'agent' || f.automerge);
+  const general = generalOf(f);
+  const writes = !general && f.may(action) && (f.kind !== 'agent' || f.automerge);
   const rule: PathLevel =
     f.kind === 'agent' && f.seeded === true
       ? 'none'
-      : !writes
+      : general
+        ? maxLevel(WRITE_DECISION_PERSON_FLOOR, grantWithinScope(personRule(tree, general), tree, action, f.keyScopes))
+        : !writes
         ? 'read'
         : action === PROJECT_ACTIONS.PROJECT_AGENT_WRITE && pathWithinFolder(tree, CONFIG_TREE.agents)
           ? 'manage'
           : 'write';
   return maxLevel(rule, grantWithinScope(grantLevel(f.grants, tree), tree, action, f.keyScopes));
 }
+
+/**
+ * Design question (Drive-style Access Plan A2.12, day-one parity): the level
+ * a person's stored general access gives in the write decision
+ * ({@link treeLevel}) where it gives none. The live rule's write decision
+ * gives a person who does not write read on every config path: the read gate
+ * in front (`configLevelReads`, `config-write-gate.ts`) decides who may see a
+ * path. Stored general access keeps that floor, so a change the gate let
+ * through and that also needs a path the person does not see (AD37's cleared
+ * folder, the agent folder of a removed skill) is a suggestion, as today,
+ * never a 403. Read never saves: a person with the level accepts it. The
+ * read gate, the tree and the access view take the stored level as is.
+ */
+export const WRITE_DECISION_PERSON_FLOOR: PathLevel = 'read';
 
 /**
  * The level of `f`'s principal at config path `path` with `path_access` on
@@ -1787,6 +2127,8 @@ export interface SuggestionAccepter {
   keyScopes?: KeyScopes | null;
   /** AD39: whether IAM's skill rule closes skill folder `tree` (`/Skills/<slug>`) to the person, as the read scope hides it. Absent: it closes none. */
   closed?: (tree: string) => Promise<boolean>;
+  /** Stored general access ({@link ConfigAccessFacts.general}): the person's rule. Absent: the live rule. */
+  general?: GeneralAccess;
 }
 
 /**
@@ -1794,12 +2136,15 @@ export interface SuggestionAccepter {
  * project's config grants once; IAM asked each action, and its skill rule,
  * on first use.
  */
-export async function loadSuggestionAccepter(actor: Actor, projectId: string): Promise<SuggestionAccepter> {
-  const { grants, keyScopes } = await loadConfigPrincipal(actor, projectId);
+export async function loadSuggestionAccepter(actor: Actor, projectId: string, opts: { general?: boolean } = {}): Promise<SuggestionAccepter> {
+  const access = await loadConfigPrincipal(actor, projectId, opts);
+  const { grants, keyScopes } = access;
+  const general = generalOf(access);
   const asked = new Map<string, Promise<boolean>>();
   return {
     grants,
     ...(keyScopes ? { keyScopes } : {}),
+    ...(general ? { general } : {}),
     may: (action) => {
       let verdict = asked.get(action);
       if (!verdict) {
@@ -1836,7 +2181,7 @@ export function skillClosedFor(actor: Actor, projectId: string): (tree: string) 
  */
 export async function unreadSkill(
   trees: readonly string[],
-  f: Pick<LevelAccessFacts, 'kind' | 'root' | 'grants' | 'seeded' | 'keyScopes'> & {
+  f: Pick<LevelAccessFacts, 'kind' | 'root' | 'grants' | 'seeded' | 'keyScopes' | 'general'> & {
     may: (action: string) => Promise<boolean>;
     closed?: (tree: string) => Promise<boolean>;
   },
@@ -1849,6 +2194,7 @@ export async function unreadSkill(
       grants: f.grants,
       ...(f.seeded ? { seeded: true } : {}),
       keyScopes: f.keyScopes ?? null,
+      ...(f.general ? { general: f.general } : {}),
       writes: (await f.may(action)) ? new Set([action]) : NO_CONFIG_WRITES,
       fileRead: await f.may(PROJECT_ACTIONS.PROJECT_FILE_READ),
       closed: (await f.closed?.(tree)) ?? false,
@@ -1885,12 +2231,28 @@ export async function requirementShortfall(req: SuggestionRequirements, f: Sugge
     const at = levelTreeOf(tree, root);
     const action = treeWriteAction(at, root);
     const allowed = await f.may(action);
-    const level = treeLevel(at, { kind: 'person', grants: f.grants, may: (a) => a === action && allowed, automerge: false, root, keyScopes: f.keyScopes ?? null });
+    const level = treeLevel(at, {
+      kind: 'person',
+      grants: f.grants,
+      may: (a) => a === action && allowed,
+      automerge: false,
+      root,
+      keyScopes: f.keyScopes ?? null,
+      ...(f.general ? { general: f.general } : {}),
+    });
     const required = RANK[SUGGESTION_ACCEPT_LEVEL] > RANK[need] ? SUGGESTION_ACCEPT_LEVEL : need;
     if (!pathLevelAtLeast(level, required)) return { tree, need: required, level };
   }
   // AD39: read on each skill the change adds to an agent's list, as its writer needed it.
-  const unread = await unreadSkill(req.reads ?? [], { kind: 'person', root, grants: f.grants, keyScopes: f.keyScopes ?? null, may: f.may, ...(f.closed ? { closed: f.closed } : {}) });
+  const unread = await unreadSkill(req.reads ?? [], {
+    kind: 'person',
+    root,
+    grants: f.grants,
+    keyScopes: f.keyScopes ?? null,
+    may: f.may,
+    ...(f.closed ? { closed: f.closed } : {}),
+    ...(f.general ? { general: f.general } : {}),
+  });
   if (unread) return { tree: unread.tree, need: 'read', level: unread.level };
   for (const action of req.actions) if (!(await f.may(action))) return { action };
   return null;
@@ -1936,11 +2298,18 @@ export const AGENT_FILE_MANAGE_ACTION = PROJECT_ACTIONS.PROJECT_AGENT_WRITE;
  * `project.read`, which the route's project load asked; `/Skills` and
  * `/Config`: `project.file.read`, `readsFiles`), else the best config grant
  * that reaches it, else none. Read or more: the caller may suggest; the save
- * decides between a save and a suggestion.
+ * decides between a save and a suggestion. With stored general access
+ * (`general`, A2.12) the person's general rows stand for the rule, and
+ * `readsFiles` is not asked.
  */
-export function routeReadLevel(tree: string, readsFiles: boolean, grants: readonly Pick<FolderGrant, 'path' | 'level'>[]): PathLevel {
-  const rule: PathLevel = pathWithinFolder(tree, CONFIG_TREE.agents) || readsFiles ? 'read' : 'none';
+export function routeReadLevel(tree: string, readsFiles: boolean, grants: readonly Pick<FolderGrant, 'path' | 'level'>[], general?: GeneralAccess): PathLevel {
+  const rule: PathLevel = general ? personRule(tree, general) : pathWithinFolder(tree, CONFIG_TREE.agents) || readsFiles ? 'read' : 'none';
   return maxLevel(rule, grantLevel(grants, tree));
+}
+
+/** The general access of a loaded principal when it decides the rule ({@link GENERAL_ACCESS_KINDS}), else undefined: the live rule. */
+export function generalAccessOf(access: { kind: ConfigPrincipalKind; general?: GeneralAccess }): GeneralAccess | undefined {
+  return generalOf(access) ?? undefined;
 }
 
 /** The action a config write refusal is denied as when it names none: the files route's, `project.file.write`. */

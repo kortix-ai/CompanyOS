@@ -32,6 +32,7 @@ import {
   assertAgentSessionWorkspaceAllowsRepository,
   assertProjectCapability,
   CONFIG_VOLUME_ROUTE,
+  configGeneralRowById,
   configGrantById,
   configGranteeInWorkspace,
   configShareView,
@@ -47,6 +48,9 @@ import {
   readConfigTreeFile,
   removeConfigTreePath,
   resolveUserIdentities,
+  generalRoleIdOf,
+  generalRowLabels,
+  setGeneralAccess,
   shareConfigPath,
   unshareConfigGrant,
   writeConfigTreeFile,
@@ -221,6 +225,30 @@ const FolderGrantSchema = z
     level: LevelSchema,
   })
   .openapi('FolderGrant');
+
+/**
+ * One stored general access row of a config path (Drive-style Access Plan
+ * A2.12): the level of everyone in the workspace (`workspace`) or of whoever
+ * holds a role (`role`), on the path or a folder above it.
+ */
+const FolderGeneralAccessRowSchema = z
+  .object({
+    /** The stored row, for `DELETE …/access/{grantId}`. */
+    grantId: z.string(),
+    path: z.string(),
+    /** Set on a folder above this one. */
+    inherited: z.boolean(),
+    /** `workspace`: everyone in the workspace; `role`: whoever holds the role `principalId`. */
+    principalType: z.enum(['workspace', 'role']),
+    /** The role's id; null for the workspace. */
+    principalId: z.string().nullable(),
+    /** "Everyone in the workspace", or the role's name. */
+    label: z.string(),
+    level: LevelSchema,
+    /** Written by the switch from the roles of that day (`seed`), or set by a person (`manual`). */
+    source: z.enum(['seed', 'manual']),
+  })
+  .openapi('FolderGeneralAccessRow');
 
 const DriveConflictSchema = z
   .object({
@@ -1705,13 +1733,16 @@ async function refuseSessionShare(c: DriveContext, caller: Caller): Promise<NonN
   return actor;
 }
 
-/** GET access for a config tree path (`path_access` on, A2.5): its config grants and the role rule as general access. */
+/**
+ * GET access for a config tree path (`path_access` on, A2.5): its config grants and the role rule as general access.
+ * With stored general access (A2.12): also its general access rows (`general`), and `generalAccess` computed from them.
+ */
 async function configAccessOf(c: DriveContext, caller: Caller, path: string) {
   const actor = await actorFor(c, caller.drive.accountId);
   if (!actor) fail(404, 'File or folder not found');
   const view = await configShareView(actor, caller.drive.projectId!, path);
   if (!view.exists || (view.level === 'none' && !view.ownerOrAdmin)) fail(404, 'File or folder not found');
-  const labels = await grantLabels(caller.drive, view.grants);
+  const [labels, generalLabels] = await Promise.all([grantLabels(caller.drive, view.grants), view.generalOn ? generalRowLabels(caller.drive.accountId, view.generalRows) : null]);
   return {
     path,
     access: view.level,
@@ -1727,6 +1758,20 @@ async function configAccessOf(c: DriveContext, caller: Caller, path: string) {
       level: g.level,
     })),
     generalAccess: { action: view.general.action, level: view.general.level, others: view.general.others },
+    ...(generalLabels
+      ? {
+          general: view.generalRows.map((r) => ({
+            grantId: r.grantId,
+            path: r.path,
+            inherited: r.path !== path,
+            principalType: r.audience,
+            principalId: r.roleId,
+            label: generalLabels.get(r.grantId) ?? r.grantId,
+            level: r.level,
+            source: r.source === 'seed' ? ('seed' as const) : ('manual' as const),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -1743,14 +1788,15 @@ async function mayShareConfig(c: DriveContext, caller: Caller, path: string) {
   return view;
 }
 
-/** PUT access for a config tree path: a config grant to a person, a team or an agent. */
+/** PUT access for a config tree path: a config grant to a person, a team or an agent; or its general access (A2.12). */
 async function shareConfig(c: DriveContext, caller: Caller, path: string, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
   const view = await mayShareConfig(c, caller, path);
   // A path whose level its agent's file decides (`/Config/agents/<n>.md`): a grant on it would open nothing.
   if (view.decidedAt !== path) fail(400, `Access to ${path} follows ${view.decidedAt}: share that instead.`, 'config_path_follows_agent');
   const { drive } = caller;
   const projectId = drive.projectId!;
-  const id = body.principalId.trim();
+  if (body.principalType === 'workspace' || body.principalType === 'role') return setConfigGeneral(caller, path, view.generalOn, body);
+  const id = (body.principalId ?? '').trim();
   let principal: { type: 'user' | 'group' | 'agent'; id: string };
   if (body.principalType === 'agent') {
     const declared = await projectAgentNames(projectId);
@@ -1762,6 +1808,43 @@ async function shareConfig(c: DriveContext, caller: Caller, path: string, body: 
   }
   const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: body.level, grantedBy: caller.userId });
   return { grantId };
+}
+
+/**
+ * Decision AD40 (Drive-style Access Plan A2.12): the code of a general access
+ * edit while stored general access is off in the workspace (`path_access` on
+ * but not switched since general access shipped). Fail closed: nothing is
+ * written, and the role rule stays until the next switch or seed writes the
+ * rows.
+ */
+const GENERAL_ACCESS_NOT_STORED = 'general_access_not_stored';
+
+/** The code of a role's general access on a path below a top folder: a role's level is set on `/Agents`, `/Skills` or `/Config` only. */
+const GENERAL_ROLE_TOP_FOLDER_ONLY = 'general_role_top_folder_only';
+
+/**
+ * PUT the general access of config tree path `path` (A2.12, AD40): the
+ * workspace's level on any config path, or a role's on a top folder. The
+ * caller passed {@link mayShareConfig}: manage there or an owner or admin, no
+ * session, inside its key's scope.
+ */
+async function setConfigGeneral(caller: Caller, path: string, generalOn: boolean, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
+  if (!generalOn) {
+    fail(
+      409,
+      'General access is not stored for this workspace yet. Turn path_access off and on again, or ask an operator to run the seed, then set it.',
+      GENERAL_ACCESS_NOT_STORED,
+    );
+  }
+  const { drive } = caller;
+  if (body.principalType === 'workspace') {
+    return { grantId: await setGeneralAccess({ accountId: drive.accountId, projectId: drive.projectId!, path, audience: { type: 'workspace' }, level: body.level, grantedBy: caller.userId }) };
+  }
+  if (!CONFIG_TREE_FOLDERS.includes(path)) fail(400, `A role's general access is set on ${CONFIG_TREE_FOLDERS.join(', ')} only.`, GENERAL_ROLE_TOP_FOLDER_ONLY);
+  // A role id, or a role key (`manager`, a custom role's key): one role, or 404.
+  const id = await generalRoleIdOf(drive.accountId, (body.principalId ?? '').trim());
+  if (!id) fail(404, 'No role by that id or key in this account that general access may name. Pass the role id.');
+  return { grantId: await setGeneralAccess({ accountId: drive.accountId, projectId: drive.projectId!, path, audience: { type: 'role', id }, level: body.level, grantedBy: caller.userId }) };
 }
 
 /**
@@ -1806,15 +1889,15 @@ async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: stri
     );
   }
   need(caller, path, 'manage');
-  const principal = await granteeInWorkspace(caller.drive, { type: body.principalType as 'user' | 'group', id: body.principalId.trim() });
+  const principal = await granteeInWorkspace(caller.drive, { type: body.principalType as 'user' | 'group', id: (body.principalId ?? '').trim() });
   const grantId = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: body.level, grantedBy: caller.userId });
   // Kortix gave them their access here (a `system` row: their own folder): a share would replace it.
   if (!grantId) fail(409, `Kortix gives ${principal.type === 'user' ? 'this person' : 'this team'} their access to ${path}, and a share does not change it.`);
   return { grantId };
 }
 
-/** DELETE access for a config grant. An agent's running sessions take their narrower view (iam/assignments.ts `followAssignment`, A5.2). */
-async function unshareConfig(c: DriveContext, caller: Caller, grant: Awaited<ReturnType<typeof configGrantById>> & object): Promise<void> {
+/** DELETE access for a config grant, or a general access row (A2.12). An agent's running sessions take their narrower view (iam/assignments.ts `followAssignment`, A5.2). */
+async function unshareConfig(c: DriveContext, caller: Caller, grant: { grantId: string; path: string }): Promise<void> {
   await mayShareConfig(c, caller, grant.path);
   await unshareConfigGrant(caller.drive.accountId, caller.drive.projectId!, grant.grantId);
 }
@@ -1835,6 +1918,9 @@ drivesApp.openapi(
       '`grantable` is false for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on, unless `path_access` is on. ' +
       'With `path_access` on, a path of the config tree (`/Agents`, `/Skills`, `/Config` and below) lists its config grants, and `generalAccess` names the role rule: ' +
       'who holds `action` has `level`; everyone else with project access (a plain member) has `others`: `read` in `/Agents`, `none` in `/Skills` and `/Config`. ' +
+      'Once the workspace stores its general access (the `path_access` switch writes it from the roles of that day), `general` lists the general access rows on the path and on every folder above it: ' +
+      'everyone in the workspace (`workspace`) or the holders of a role (`role`), each at a level; a person\'s level is the best row that reaches them, and a workspace owner or admin manages every config path. ' +
+      '`generalAccess` is deprecated: with `general` present it is computed from it (`level`: the best row\'s level, at least `read`; `others`: the workspace row\'s, as `read` or `none`). Read `general` instead. ' +
       '404 for a config path the served config does not hold.',
     ...auth,
     request: { params: DriveParams, query: z.object({ path: z.string() }) },
@@ -1845,7 +1931,11 @@ drivesApp.openapi(
           access: AccessSchema,
           grantable: z.boolean(),
           grants: z.array(FolderGrantSchema),
-          generalAccess: z.object({ action: z.string(), level: LevelSchema, others: z.enum(['read', 'none']) }).optional(),
+          generalAccess: z
+            .object({ action: z.string(), level: LevelSchema, others: z.enum(['read', 'none']) })
+            .optional()
+            .describe('Deprecated: read `general`. With `general` present it is computed from it.'),
+          general: z.array(FolderGeneralAccessRowSchema).optional(),
         }),
         'Folder access',
       ),
@@ -1924,20 +2014,26 @@ drivesApp.openapi(
   },
 );
 
-const ShareBody = z.object({
+const ShareBodyFields = z.object({
   path: z.string(),
   /**
    * With `path_access` on, any shareable path: a person (`user`), a team (`group`) or an agent. Off: an agent only
-   * (a person reaches a Files folder through an agent they may use).
+   * (a person reaches a Files folder through an agent they may use). With stored general access, a config path's
+   * general access too (A2.12): `workspace` (everyone in the workspace, no `principalId`) on any config path, or `role`
+   * (the holders of a role) on `/Agents`, `/Skills` or `/Config`.
    */
-  principalType: z.enum(['user', 'group', 'agent']),
-  /** The agent's name; a person's user id; a team's group id. */
-  principalId: z.string().min(1).max(128),
+  principalType: z.enum(['user', 'group', 'agent', 'workspace', 'role']),
+  /** The agent's name; a person's user id; a team's group id; a role's id or key (`manager`, a custom role's key). None for `workspace`. */
+  principalId: z.string().min(1).max(128).optional(),
   level: LevelSchema,
 });
 
+const ShareBody = ShareBodyFields.superRefine((body, ctx) => {
+  if (body.principalType !== 'workspace' && body.principalId === undefined) ctx.addIssue({ code: 'custom', path: ['principalId'], message: 'Required' });
+});
+
 /** The body a share takes with `path_access` off (an agent only): the route's whole schema before config shares. */
-const FolderShareBody = ShareBody.extend({ principalType: z.literal('agent') });
+const FolderShareBody = ShareBodyFields.extend({ principalType: z.literal('agent'), principalId: z.string().min(1).max(128) });
 
 /**
  * The validation of `PUT access`. The schema names every principal a share
@@ -1979,7 +2075,11 @@ async function folderPeopleSharesOn(c: DriveContext): Promise<boolean> {
 async function sharePerson(c: DriveContext, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
   const folderOnly = () => new HTTPException(400, { res: defaultHook(FolderShareBody.safeParse(body), c) });
   const clientError = (err: unknown) => err instanceof HTTPException && err.status < 500;
-  if (!isConfigTreePath(normalizeDrivePath(body.path) ?? '') && !(await folderPeopleSharesOn(c))) throw folderOnly();
+  const configPath = isConfigTreePath(normalizeDrivePath(body.path) ?? '');
+  // General access (A2.12) is a config path's only: on a Files folder the body answers as before, with no read.
+  const general = body.principalType === 'workspace' || body.principalType === 'role';
+  if (general && !configPath) throw folderOnly();
+  if (!configPath && !(await folderPeopleSharesOn(c))) throw folderOnly();
   let caller: Caller;
   let path: string;
   try {
@@ -1989,7 +2089,7 @@ async function sharePerson(c: DriveContext, body: z.infer<typeof ShareBody>): Pr
     throw clientError(err) ? folderOnly() : err;
   }
   if (configSharePath(caller, path)) return shareConfig(c, caller, path, body);
-  if (caller.subject.pathAccess !== true) throw folderOnly();
+  if (caller.subject.pathAccess !== true || general) throw folderOnly();
   return shareFolderWithPerson(c, caller, path, body);
 }
 
@@ -2011,6 +2111,9 @@ drivesApp.openapi(
       'the caller needs manage there or must be a workspace owner or admin (403 `share_needs_manage`, as on a Files folder), a workspace key shares only where its scope holds the path\'s write action (403 `key_scope_insufficient`), ' +
       'and a session never shares (403 `session_cannot_share`). A path of an agent or a skill the caller cannot see answers 404. ' +
       'A path in `/Config/agents` takes the access of its agent\'s file (`/Agents/<name>.yaml`): 400 `config_path_follows_agent` names it. ' +
+      'Once the workspace stores its general access, the same caller sets a config path\'s general access: `principalType: \'workspace\'` (no `principalId`) sets the level of everyone in the workspace on any config path, ' +
+      '`principalType: \'role\'` with a role id sets the level of whoever holds that role on `/Agents`, `/Skills` or `/Config` only (400 `general_role_top_folder_only` below them). ' +
+      'The role is the project manager role or a custom role of the account (404 otherwise). Before the workspace stores it: 409 `general_access_not_stored`. On a Files folder either answers the 400 validation error. ' +
       'With `path_access` on, a Files folder (a Bot\'s folder `/Agents/<agent>` too) is also shared with a person or a team at `read`, `write` or `manage`: the caller needs manage there (403 `share_needs_manage`), a session never shares (403 `session_cannot_share`), ' +
       'and the share counts for its person or team at once but never reaches a session of theirs: a session sees its agent\'s folders and its person\'s own folder. ' +
       'A share never replaces the access Kortix gives a person (their own folder): 409. `/Project` and every path in it follow repository access: a person or team share there answers 409 `project_folder_follows_repository`; share it with an agent instead. ' +
@@ -2043,7 +2146,7 @@ drivesApp.openapi(
     need(caller, path, 'manage');
     const { drive } = caller;
     if (!(await sharedDrivesOn(drive.projectId!))) return c.json(featureDisabledBody('shared_drives'), 403);
-    const name = body.principalId.trim();
+    const name = (body.principalId ?? '').trim();
     if (!name) fail(400, 'Name the agent');
     // An agent's identity is its service account; the first share makes it.
     // The agent must be one the project declares (or one that already ran).
@@ -2078,7 +2181,8 @@ drivesApp.openapi(
     description:
       'Running sessions that no longer reach the folder lose it at once; later ones never mount it. The caller needs manage where the grant is (403 `share_needs_manage`). ' +
       'With `path_access` on, a share of a Files folder with a person or a team is removed the same way, and counts for them no more on their next request. ' +
-      'With `path_access` on, a config grant (a path of `/Agents`, `/Skills`, `/Config`) is removed the same way; a removed agent grant narrows the config of the agent\'s running sessions to their new view.',
+      'With `path_access` on, a config grant (a path of `/Agents`, `/Skills`, `/Config`) is removed the same way; a removed agent grant narrows the config of the agent\'s running sessions to their new view. ' +
+      'A stored general access row (`general` of `GET access`) is removed the same way: its audience keeps what another row gives it, else none there.',
     ...auth,
     request: { params: z.object({ driveId: z.string(), grantId: z.string() }) },
     responses: {
@@ -2092,7 +2196,7 @@ drivesApp.openapi(
     const grantId = c.req.param('grantId');
     const grant = isUuid(grantId) ? caller.grants.find((g) => g.grantId === grantId) : undefined;
     if (!grant && caller.subject.pathAccess && isUuid(grantId)) {
-      const config = await configGrantById(caller.drive.projectId!, grantId);
+      const config = (await configGrantById(caller.drive.projectId!, grantId)) ?? (await configGeneralRowById(caller.project.row, grantId));
       if (config) {
         await unshareConfig(c, caller, config);
         return c.body(null, 204);

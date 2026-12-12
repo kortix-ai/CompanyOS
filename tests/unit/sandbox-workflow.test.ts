@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -6,6 +7,43 @@ import { buildLocalTestPlan } from '../src/core/local-runner';
 
 const root = resolve(import.meta.dirname, '../..');
 const testWorkflow = readFileSync(resolve(root, '.github/workflows/tests.yml'), 'utf8');
+const workflow: {
+  jobs: {
+    lane: {
+      strategy: { matrix: { include: Record<string, string>[] } };
+      env: Record<string, string>;
+      steps: { name?: string; run?: string }[];
+    };
+  };
+} = JSON.parse(execFileSync('bun', ['-e', 'console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))'], {
+  input: testWorkflow,
+  encoding: 'utf8',
+}));
+
+// Execute the actual YAML shell; intercept only the final pnpm boundary so no
+// database or package suite starts. Dead exports must not satisfy this contract.
+const laneInvocations = () => {
+  const job = workflow.jobs.lane;
+  const script = job.steps.find((step) => step.name === 'Run the root test lane')?.run;
+  expect(script).toBeTypeOf('string');
+  return job.strategy.matrix.include.map((row) => {
+    const env = Object.fromEntries(['TEST_LANE', 'TEST_ARGS', 'TEST_DB_SHARD'].map((key) => [
+      key,
+      job.env[key].replace(/\$\{\{ matrix\.(\w+) \}\}/g, (_, field: string) => row[field] ?? ''),
+    ]));
+    const output = execFileSync('bash', ['--noprofile', '--norc', '-euo', 'pipefail', '-c', `
+      pnpm() {
+        '${process.execPath}' -e 'console.log(JSON.stringify({args: process.argv.slice(1), shard: process.env.KORTIX_DB_SUITE_SHARD, workers: process.env.KORTIX_DB_SUITE_WORKERS, skipSdk: process.env.KORTIX_PACKAGE_SKIP_SDK_TESTS}))' "$@"
+      }
+      ${script}
+    `], { encoding: 'utf8', env: { PATH: process.env.PATH, TEST_SHA: 'synthetic-sha', ...env } });
+    const calls = output.trim().split('\n').filter((line) => line.startsWith('{'));
+    expect(calls).toHaveLength(1);
+    const invocation: { args: string[]; shard?: string; workers?: string; skipSdk?: string } = JSON.parse(calls[0]);
+    expect(invocation.args.slice(0, 2)).toEqual(['test', '--']);
+    return { row, ...invocation, plan: buildLocalTestPlan(invocation.args.slice(2)) };
+  });
+};
 
 // One `lane` job step, from its `- name:` to the next step at the same indent.
 // Asserting on the whole file cannot tell `if: always()` on the Supabase stop
@@ -56,9 +94,17 @@ describe('native test-lane workflow', () => {
   });
 
   test('the matrix lanes together run exactly the lanes of `pnpm test -- --full`', () => {
-    const matrixArgs = [...testWorkflow.matchAll(/^ {12}args: (.+)$/gm)].map((m) => m[1]!.split(' '));
-    expect(matrixArgs).toHaveLength(18);
-    const ran = matrixArgs.flatMap((args) => buildLocalTestPlan(args).lanes.map((lane) => lane.name));
+    const invocations = laneInvocations();
+    expect(invocations).toHaveLength(18);
+    for (const invocation of invocations) {
+      const packages = invocation.row.lane.startsWith('packages-');
+      expect(invocation.skipSdk).toBe(packages ? '1' : undefined);
+      if (!invocation.row.db_shard) {
+        expect(invocation.shard).toBeUndefined();
+        expect(invocation.workers).toBeUndefined();
+      }
+    }
+    const ran = invocations.flatMap(({ plan }) => plan.lanes.map((lane) => lane.name));
     // Everything `--full` runs except the browser journeys, which run against
     // deployed staging in the release suite.
     const full = buildLocalTestPlan(['--full']).lanes.map((lane) => lane.name).filter((name) => name !== 'browser');
@@ -70,21 +116,17 @@ describe('native test-lane workflow', () => {
   });
 
   test('partitions every discovered database file across twelve bounded runners', () => {
-    const dbRows = [
-      ...testWorkflow.matchAll(
-        /^ {10}- lane: (core-db(?:-\d+)?)\n {12}mode: core\n {12}args: (.+)\n {12}db_shard: '(\d+\/\d+)'$/gm,
-      ),
-    ];
-    const partitions = dbRows.map((m) => m[3]);
+    const dbRows = laneInvocations().filter(({ plan }) => plan.lanes.some((lane) => lane.name === 'db-suites'));
+    const partitions = dbRows.map((invocation) => invocation.shard);
     expect(partitions).toEqual(Array.from({ length: 12 }, (_, i) => `${i + 1}/12`));
-    expect(dbRows.map((row) => row[2])).toEqual(['--core-group=db', ...Array(11).fill('--db-only')]);
-    expect(dbRows.map((row) => row[1])).toEqual([
+    expect(dbRows.map(({ args }) => args.slice(2))).toEqual([
+      ['--core-group=db'], ...Array.from({ length: 11 }, () => ['--db-only']),
+    ]);
+    expect(dbRows.map(({ row }) => row.lane)).toEqual([
       'core-db',
       ...Array.from({ length: 11 }, (_, i) => `core-db-${i + 2}`),
     ]);
-    expect(testWorkflow).toContain('TEST_DB_SHARD: ${{ matrix.db_shard }}');
-    expect(laneStep('Run the root test lane')).toContain('export KORTIX_DB_SUITE_SHARD="$TEST_DB_SHARD"');
-    expect(laneStep('Run the root test lane')).toContain('export KORTIX_DB_SUITE_WORKERS=2');
+    expect(dbRows.map(({ workers }) => workers)).toEqual(Array(12).fill('2'));
     const suites = discoverDbSuites(root);
     const shards = partitions.map((partition) => selectDbSuiteShard(suites, partition));
     const shardLimit = Math.ceil(suites.length / partitions.length);

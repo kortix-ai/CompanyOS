@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { accountMembers, projectAccessRequests, roleAssignments } from '@kortix/db';
+import { accountMembers, projectAccessRequests, projectMembers, roleAssignments } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { registerAuthorizationMatrix, type AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
@@ -36,6 +36,9 @@ registerAuthorizationMatrix('iam-access-review', Object.fromEntries(operations.m
     const membership = await db.select({ userId: accountMembers.userId }).from(accountMembers)
       .where(and(eq(accountMembers.accountId, cell.accountId), eq(accountMembers.userId, userId)));
     expect(membership).toEqual(approve && applied ? [{ userId }] : []);
+    const projectMembership = await db.select({ role: projectMembers.projectRole }).from(projectMembers)
+      .where(and(eq(projectMembers.projectId, cell.projectId), eq(projectMembers.userId, userId)));
+    expect(projectMembership).toEqual(approve && applied ? [{ role: 'member' }] : []);
   } finally {
     await db.delete(projectAccessRequests).where(eq(projectAccessRequests.requestId, requestId));
     await db.delete(roleAssignments).where(and(eq(roleAssignments.accountId, cell.accountId), eq(roleAssignments.principalId, userId)));

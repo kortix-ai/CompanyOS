@@ -78,6 +78,9 @@ export { refusesSelfMerge, resolveChangeRequestBase } from './change-request-pol
 // The person whose own resources a session reaches (consumed by the Browser connector's create_account).
 export { resolveSessionPersonalOwner } from './lib/personal-resources';
 
+// Running boxes holding a prompt Kortix could not deliver (consumed by worker/jobs/prompt-delivery-metric).
+export { countUnreachablePrompts, unreachablePromptsMetricLine } from './session-lifecycle/unreachable-prompts';
+
 // Idle sessions off a fallback model (consumed by worker/jobs/session-model-fallback).
 export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert';
 

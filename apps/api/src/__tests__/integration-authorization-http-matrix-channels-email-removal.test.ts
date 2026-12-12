@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterAll, beforeAll, expect, spyOn } from 'bun:test';
-import { chatChannelBindings, chatInstalls, connectionCredentials, connectorConnections, connectorProjectPolicies, connectors } from '@kortix/db';
-import { and, eq } from 'drizzle-orm';
+import { accountMembers, chatChannelBindings, chatInstalls, connectionCredentials, connectorConnections, connectorProjectPolicies, connectors } from '@kortix/db';
+import { and, eq, sql } from 'drizzle-orm';
 import { insertEmailInboxAccount, normalizeSenderPolicy, releaseEmailInbox, reserveEmailInbox } from '../channels/install-store';
 import { config } from '../config';
 import { db } from '../shared/db';
 import { registerAuthorizationMatrix, type AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
 import { createLocalGitUpstream } from './helpers/local-git-upstream';
+import { insertIntoView } from './helpers/compat-views';
 
 const upstream = createLocalGitUpstream('matrix-email-removal', { 'kortix.yaml': `kortix_version: 3
 project:
@@ -47,12 +48,12 @@ async function verifyRemoval(cell: AuthorizationMatrixCell, legacy: boolean) {
   assert(connector, 'Email connector exists');
   const { connectorId } = connector;
 
-  async function seedInbox(email: string) {
+  async function seedInbox(email: string, ownerId: string | null = null) {
     const inboxId = crypto.randomUUID();
     const agentName = 'fixture-email-agent';
     await reserveEmailInbox({ projectId: cell.projectId, inboxId, email, agentName });
     return insertEmailInboxAccount({
-      ...scope, connectorId, ownerType: 'project', ownerId: null,
+      ...scope, connectorId, ownerType: ownerId === null ? 'project' : 'member', ownerId,
       email, inboxId, agentName, displayName: null, senderPolicy: normalizeSenderPolicy(null),
       managed: false, createdByKortix: false, webhookId: null, apiKey: null, webhookSecret: null, createdBy: null,
     });
@@ -143,6 +144,51 @@ async function verifyRemoval(cell: AuthorizationMatrixCell, legacy: boolean) {
   for (const inbox of [first, second]) {
     await releaseEmailInbox(cell.projectId, inbox.inboxId);
     await db.delete(connectorConnections).where(eq(connectorConnections.connectionId, inbox.connectionId));
+  }
+
+  if (legacy && cell.caller === 'person' && cell.role === 'manager' && cell.policy === 'allow') {
+    const otherMember = crypto.randomUUID();
+    await db.execute(sql`insert into auth.users (id, email) values (${otherMember}::uuid, ${`${otherMember}@example.test`})`);
+    await insertIntoView(db, accountMembers, { accountId: cell.accountId, userId: otherMember, accountRole: 'member' });
+    const hidden = await seedInbox('private-first@example.test', otherMember);
+    const visible = await seedInbox('private-second@example.test', otherMember);
+    const hiddenBefore = await state(hidden);
+    const visibleBefore = await state(visible);
+    const installation = new URL(`/v1/workspaces/${cell.projectId}/channels/email/installation`, server.url);
+    const headers = { authorization: `Bearer ${cell.token}`, 'content-type': 'application/json' };
+    const patch = { sender_policy: { mode: 'restricted', allowed_emails: ['allowed@example.test'] } };
+    try {
+      const named = await cell.request('channels.email.inboxes.delete', { params: { connectionId: hidden.connectionId } });
+      expect(named.status).toBe(404);
+      await named.body?.cancel();
+      const disconnect = await fetch(installation, { method: 'DELETE', headers });
+      expect(disconnect.status).toBe(200);
+      expect(await disconnect.json()).toEqual({ status: 'disconnected' });
+      expect(await state(hidden)).toEqual(hiddenBefore);
+      expect(await state(visible)).toEqual(visibleBefore);
+      const update = await fetch(installation, { method: 'PATCH', headers, body: JSON.stringify(patch) });
+      expect(update.status).toBe(404);
+      await update.body?.cancel();
+
+      // The older private inbox stays hidden; the caller can still manage their own.
+      await db.update(connectorConnections).set({ ownerId: cell.userId, isDefault: true })
+        .where(eq(connectorConnections.connectionId, visible.connectionId));
+      const ownUpdate = await fetch(installation, { method: 'PATCH', headers, body: JSON.stringify(patch) });
+      expect(ownUpdate.status).toBe(200);
+      expect(await ownUpdate.json()).toMatchObject({ connection_id: visible.connectionId, senderPolicy: { mode: 'restricted', allowedEmails: ['allowed@example.test'] } });
+      const ownDisconnect = await fetch(installation, { method: 'DELETE', headers });
+      expect(ownDisconnect.status).toBe(200);
+      expect(await ownDisconnect.json()).toEqual({ status: 'disconnected' });
+      expect(await state(visible)).toMatchObject({ account: { status: 'revoked', isDefault: false }, credentials: [], installs: [], bindings: [] });
+      expect(await state(hidden)).toEqual(hiddenBefore);
+      expect(providerCalls).toBe(attempts);
+    } finally {
+      for (const inbox of [hidden, visible]) {
+        await releaseEmailInbox(cell.projectId, inbox.inboxId);
+        await db.delete(connectorConnections).where(eq(connectorConnections.connectionId, inbox.connectionId));
+      }
+      await db.execute(sql`delete from auth.users where id = ${otherMember}::uuid`);
+    }
   }
 }
 

@@ -33,7 +33,6 @@ import {
   insertEmailInboxAccount,
   listEmailInboxAccounts,
   listProjectsForWorkspace,
-  loadDefaultEmailInboxAccount,
   loadEmailInboxAccount,
   normalizeSenderPolicy,
   releaseEmailInbox,
@@ -415,7 +414,7 @@ export function registerChannelEmailRoutes(): void {
       } catch (err) {
         return c.json({ error: (err as Error).message }, 400);
       }
-      const account = await loadDefaultEmailInboxAccount(projectId);
+      const account = await defaultVisibleInbox(projectId, loaded.userId);
       if (!account) return c.json({ error: 'Email connection not found' }, 404);
       const updated = await updateEmailInboxAccount(account, { senderPolicy });
       return updated ? c.json(legacyInstallationView(updated)) : c.json({ error: 'Email connection not found' }, 404);
@@ -440,7 +439,7 @@ export function registerChannelEmailRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE);
-      const account = await loadDefaultEmailInboxAccount(projectId);
+      const account = await defaultVisibleInbox(projectId, loaded.userId);
       if (account) {
         const removed = await removeEmailInbox(c, account);
         if (removed) return removed as never;

@@ -211,3 +211,30 @@ test('400 expected_revision_required reads the suggestion again too', async () =
   expect(reads()).toContain('cr-person/diff');
   await view.unmount();
 });
+
+test('a revision captured earlier (the swipe deck, at the swipe) wins over a later read of the diff', async () => {
+  current = suggestionAt(2);
+  const view = await mount('cr-person');
+  // During the Undo window a refetch reads revision 3; the reviewer saw revision 2.
+  current = suggestionAt(3);
+  await act(async () => {
+    await view.client.refetchQueries({ queryKey: changeRequestKeys.diff('p1', 'cr-person'), exact: true });
+  });
+  await act(async () => {
+    await view.merge().mutateAsync({ crId: 'cr-person', expectedRevision: 2 }).catch(() => undefined);
+  });
+  expect(posts()).toEqual([
+    { method: 'POST', path: '/v1/workspaces/p1/change-requests/cr-person/merge', body: '{"expected_revision":2}' },
+  ]);
+  await view.unmount();
+});
+
+test('a capture with no revision (a git change request, or no diff read at the swipe) sends `{}`, never the cached one', async () => {
+  current = suggestionAt(2);
+  const view = await mount('cr-person');
+  await act(async () => {
+    await view.merge().mutateAsync({ crId: 'cr-person', expectedRevision: undefined }).catch(() => undefined);
+  });
+  expect(posts()).toEqual([{ method: 'POST', path: '/v1/workspaces/p1/change-requests/cr-person/merge', body: '{}' }]);
+  await view.unmount();
+});

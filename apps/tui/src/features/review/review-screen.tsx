@@ -15,7 +15,10 @@
  * Actions, and what the SDK actually exposes (verified against
  * `packages/sdk/src/core/rest/projects-client/change-requests.ts`):
  *
- * - `m` merge  → `mergeChangeRequest`   — live.
+ * - `m` merge  → `mergeChangeRequest`   — live. A suggestion (a held config
+ *   change) merges at the revision paired with the diff the reviewer read
+ *   (`diffWithRevision`: the record before the diff). A git change request
+ *   has no revision: its merge body stays `{}`.
  * - `x` close  → `closeChangeRequest`   — live.
  * - `a` approve → NOTHING. A Kortix change request has three states
  *   (`open|merged|closed`); there is no approve write and no approved state.
@@ -25,9 +28,10 @@
  *   else under an approve label.
  */
 
+import { isSuggestionReviewStale } from '@kortix/sdk';
 import { useChangeRequests } from '@kortix/sdk/react';
 import { useKeyboard } from '@opentui/react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { kortix } from '../../kortix.ts';
 import { theme } from '../../theme.ts';
@@ -48,13 +52,23 @@ export interface DiffPayload {
   patch: string;
   additions: number;
   deletions: number;
+  /**
+   * The revision a merge of this patch names: read before the patch, so it is
+   * never newer than what the reviewer sees. Absent for a git change request
+   * and for a suggestion with no revision.
+   */
+  revision?: number;
 }
 
 /** The reads and writes the screen makes. Injected so a test needs no SDK. */
 export interface ReviewActions {
-  loadDiff(crId: string): Promise<DiffPayload>;
-  /** Resolves to the merge commit sha. */
-  merge(crId: string): Promise<string>;
+  /** `headRef` says what to read: a git change request reads its diff alone. */
+  loadDiff(crId: string, headRef: string): Promise<DiffPayload>;
+  /**
+   * Resolves to the merge commit sha. `expectedRevision`: the revision of the
+   * diff the reviewer read. Undefined sends the body `{}`.
+   */
+  merge(crId: string, expectedRevision?: number): Promise<string>;
   close(crId: string): Promise<void>;
   refresh(): void;
 }
@@ -68,6 +82,17 @@ function errorText(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'string' && error) return error;
   return 'Unknown error';
+}
+
+/**
+ * The one line a refused merge of a suggestion shows. 409
+ * `suggestion_changed`: it changed after the reviewer read it. 400
+ * `expected_revision_required`: no diff of it was read.
+ */
+export function staleMergeText(error: unknown, number: number): string {
+  return (error as { code?: unknown }).code === 'suggestion_changed'
+    ? `#${number} changed since you read it. Nothing was merged. Read the diff again, then merge.`
+    : `#${number} is a suggestion. Nothing was merged. Read its diff first (Enter), then merge.`;
 }
 
 /** Open first, then newest first inside each status. */
@@ -106,9 +131,17 @@ function ReviewScreenBody({
 
   const actions = useMemo<ReviewActions>(
     () => ({
-      loadDiff: (crId: string) => kortix().project(projectId).changeRequests.diff(crId),
-      merge: async (crId: string) => {
-        const result = await query.merge.mutateAsync({ crId });
+      loadDiff: async (crId: string, headRef: string) => {
+        const read = await kortix()
+          .project(projectId)
+          .changeRequests.diffWithRevision(crId, { head_ref: headRef });
+        return read.revision === undefined ? read.diff : { ...read.diff, revision: read.revision };
+      },
+      merge: async (crId: string, expectedRevision?: number) => {
+        const result = await query.merge.mutateAsync({
+          crId,
+          input: expectedRevision === undefined ? undefined : { expected_revision: expectedRevision },
+        });
         return result.merge.merge_commit_sha;
       },
       close: async (crId: string) => {
@@ -175,6 +208,10 @@ export function ReviewView({
   const [tickedNow, setNow] = useState(() => Date.now());
   const now = fixedNow ?? tickedNow;
   const { busy, run } = useScreenAction(onToast);
+  // The revision of the last diff read, by change request: `m` names it.
+  const reviewed = useRef(new Map<string, number | undefined>());
+  const openCrIdRef = useRef(openCrId);
+  openCrIdRef.current = openCrId;
 
   useEffect(() => {
     if (fixedNow != null) return;
@@ -212,8 +249,10 @@ export function ReviewView({
       setFileIndex(0);
       setOffset(0);
       setDiffState({ kind: 'loading', crId: row.crId });
+      reviewed.current.delete(row.crId);
       try {
-        const payload = await actions.loadDiff(row.crId);
+        const payload = await actions.loadDiff(row.crId, row.headRef);
+        reviewed.current.set(row.crId, payload.revision);
         setDiffState({
           kind: 'ready',
           crId: row.crId,
@@ -239,18 +278,25 @@ export function ReviewView({
         async () => {
           try {
             if (action === 'merge') {
-              const sha = await actions.merge(current.crId);
+              const sha = await actions.merge(current.crId, reviewed.current.get(current.crId));
               return `Merged #${current.number} as ${sha.slice(0, 7)}`;
             }
             await actions.close(current.crId);
             return `Closed #${current.number}`;
           } catch (error) {
+            if (action === 'merge' && isSuggestionReviewStale(error)) {
+              // Not the suggestion the reviewer read: nothing merged. Read it again.
+              reviewed.current.delete(current.crId);
+              actions.refresh();
+              if (openCrIdRef.current === current.crId) void openDiff(current);
+              throw new Error(staleMergeText(error, current.number));
+            }
             throw new Error(`${action === 'merge' ? 'Merge' : 'Close'} failed: ${errorText(error)}`);
           }
         },
       );
     },
-    [current, actions, run],
+    [current, actions, run, openDiff],
   );
 
   const diffRows = Math.max(height - 4, 1);

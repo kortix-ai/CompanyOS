@@ -11,6 +11,7 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import {
   createChangeRequest,
   fetchChangeRequest,
@@ -299,6 +300,27 @@ export function reviewedRevision(qc: QueryClient, projectId: string, crId: strin
   return qc.getQueryData<ChangeRequestDiffWithRevision>(changeRequestKeys.diff(projectId, crId))?.revision;
 }
 
+/**
+ * `reviewedRevision` for this project, as a reader: a control that sends its
+ * verdict later (the swipe deck's Undo window) captures the revision when the
+ * person decides, and merges with it (`ReviewedMerge`).
+ */
+export function useReviewedRevision(): (crId: string) => number | undefined {
+  const ctx = useProjectContext();
+  const qc = useQueryClient();
+  const projectId = ctx?.projectId ?? '';
+  return useCallback((crId: string) => reviewedRevision(qc, projectId, crId), [qc, projectId]);
+}
+
+/**
+ * A merge that names the revision captured when the person decided. Undefined
+ * sends `{}`: the cache is not read again.
+ */
+export interface ReviewedMerge {
+  crId: string;
+  expectedRevision: number | undefined;
+}
+
 /** `useChangeRequestDiff` hands its readers the diff; the revision stays in the cache entry. */
 const selectDiff = (read: ChangeRequestDiffWithRevision): ChangeRequestDiffResponse => read.diff;
 
@@ -469,7 +491,8 @@ export function useOpenChangeRequest(options?: { projectId?: string }) {
 /**
  * Merge a change request; for a held change, accept it. The merge names the
  * revision paired with the diff on screen (`reviewedRevision`), never one read
- * at the click; a change request with none sends `{}`, as before.
+ * at the click; a change request with none sends `{}`, as before. A
+ * `ReviewedMerge` names the revision its caller captured instead.
  *
  * A refusal that says the suggestion is not the one reviewed
  * (`isSuggestionReviewStale`: 409 `suggestion_changed`, 400
@@ -484,8 +507,11 @@ export function useMergeChangeRequest() {
   const qc = useQueryClient();
   const projectId = ctx?.projectId ?? '';
   const invalidate = useInvalidateAll();
-  return useMutation<ChangeRequestMergeResponse, Error, string>({
-    mutationFn: (crId) => performMerge(projectId, crId, reviewedRevision(qc, projectId, crId)),
+  return useMutation<ChangeRequestMergeResponse, Error, string | ReviewedMerge>({
+    mutationFn: (target) =>
+      typeof target === 'string'
+        ? performMerge(projectId, target, reviewedRevision(qc, projectId, target))
+        : performMerge(projectId, target.crId, target.expectedRevision),
     onSuccess: invalidate,
     onError: (error) => {
       if (isSuggestionReviewStale(error)) invalidateChangeRequestReads(qc, projectId);

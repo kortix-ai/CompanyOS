@@ -179,4 +179,3 @@ async function configWrite(cell: Cell, id: string) {
     expect(typeof content === 'string' ? content : new TextDecoder().decode(content)).toBe(expected);
   }, unchanged);
 }
-

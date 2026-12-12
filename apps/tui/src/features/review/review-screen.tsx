@@ -170,6 +170,14 @@ function ReviewScreenBody({
   );
 }
 
+/** A confirm waiting for `y`: what the key acts on, and what it captured. */
+interface Pending {
+  action: 'merge' | 'close';
+  row: ChangeRow;
+  /** A merge: the revision of the last diff read of `row` when `m` was pressed. */
+  expectedRevision?: number;
+}
+
 export interface ReviewViewProps {
   rows: ChangeRow[];
   actions: ReviewActions;
@@ -204,7 +212,10 @@ export function ReviewView({
   const [mode, setMode] = useState<DiffViewMode>('unified');
   const [fileIndex, setFileIndex] = useState(0);
   const [offset, setOffset] = useState(0);
-  const [confirm, setConfirm] = useState<'merge' | 'close' | null>(null);
+  // The confirm `m` or `c` opened: the row it acts on and, for a merge, the
+  // revision of the last diff read at that key (Drive-style Access Plan A6.9).
+  // `y` sends what the key captured, never what a read behind the confirm left.
+  const [confirm, setConfirm] = useState<Pending | null>(null);
   const [tickedNow, setNow] = useState(() => Date.now());
   const now = fixedNow ?? tickedNow;
   const { busy, run } = useScreenAction(onToast);
@@ -271,32 +282,31 @@ export function ReviewView({
   );
 
   const runAction = useCallback(
-    async (action: 'merge' | 'close') => {
-      if (!current) return;
+    async ({ action, row, expectedRevision }: Pending) => {
       run(
-        `${action === 'merge' ? 'merging' : 'closing'} #${current.number}…`,
+        `${action === 'merge' ? 'merging' : 'closing'} #${row.number}…`,
         async () => {
           try {
             if (action === 'merge') {
-              const sha = await actions.merge(current.crId, reviewed.current.get(current.crId));
-              return `Merged #${current.number} as ${sha.slice(0, 7)}`;
+              const sha = await actions.merge(row.crId, expectedRevision);
+              return `Merged #${row.number} as ${sha.slice(0, 7)}`;
             }
-            await actions.close(current.crId);
-            return `Closed #${current.number}`;
+            await actions.close(row.crId);
+            return `Closed #${row.number}`;
           } catch (error) {
             if (action === 'merge' && isSuggestionReviewStale(error)) {
               // Not the suggestion the reviewer read: nothing merged. Read it again.
-              reviewed.current.delete(current.crId);
+              reviewed.current.delete(row.crId);
               actions.refresh();
-              if (openCrIdRef.current === current.crId) void openDiff(current);
-              throw new Error(staleMergeText(error, current.number));
+              if (openCrIdRef.current === row.crId) void openDiff(row);
+              throw new Error(staleMergeText(error, row.number));
             }
             throw new Error(`${action === 'merge' ? 'Merge' : 'Close'} failed: ${errorText(error)}`);
           }
         },
       );
     },
-    [current, actions, run, openDiff],
+    [actions, run, openDiff],
   );
 
   const diffRows = Math.max(height - 4, 1);
@@ -307,9 +317,9 @@ export function ReviewView({
     if (confirm) {
       if (matchesReviewBinding(key, 'review.back')) return setConfirm(null);
       if (matchesReviewBinding(key, 'review.confirm')) {
-        const action = confirm;
+        const pending = confirm;
         setConfirm(null);
-        void runAction(action);
+        void runAction(pending);
       }
       return;
     }
@@ -377,7 +387,8 @@ export function ReviewView({
         onToast?.(`#${current.number} is ${current.status}; nothing to merge.`, 'error');
         return;
       }
-      setConfirm('merge');
+      // The decision is this key: capture the revision of the diff read now.
+      setConfirm({ action: 'merge', row: current, expectedRevision: reviewed.current.get(current.crId) });
       return;
     }
     if (matchesReviewBinding(key, 'review.close')) {
@@ -386,7 +397,7 @@ export function ReviewView({
         onToast?.(`#${current.number} is already ${current.status}.`, 'error');
         return;
       }
-      setConfirm('close');
+      setConfirm({ action: 'close', row: current });
       return;
     }
     if (matchesReviewBinding(key, 'review.back')) return onBack();
@@ -394,17 +405,18 @@ export function ReviewView({
 
   const bodyWidth = Math.max(width - 1, 0);
 
-  if (confirm && current) {
+  if (confirm) {
+    const { action, row } = confirm;
     return (
       <box flexDirection="column" width={width}>
-        <text fg={confirm === 'merge' ? theme.fg : theme.danger}>
-          {confirm === 'merge' ? 'Merge change request' : 'Close change request'}
+        <text fg={action === 'merge' ? theme.fg : theme.danger}>
+          {action === 'merge' ? 'Merge change request' : 'Close change request'}
         </text>
-        <text fg={theme.fg}>{layoutRow(`#${current.number} ${current.title}`, '', bodyWidth)}</text>
+        <text fg={theme.fg}>{layoutRow(`#${row.number} ${row.title}`, '', bodyWidth)}</text>
         <text fg={theme.dim}>
           {layoutRow(
-            confirm === 'merge'
-              ? `into ${current.baseRef} · this writes to the repository`
+            action === 'merge'
+              ? `into ${row.baseRef} · this writes to the repository`
               : 'it stays closed until someone reopens it',
             '',
             bodyWidth,

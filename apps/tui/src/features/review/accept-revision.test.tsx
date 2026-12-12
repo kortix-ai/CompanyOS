@@ -10,6 +10,7 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { qk } from '@kortix/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testRender } from '@opentui/react/test-utils';
 import { act } from 'react';
@@ -34,8 +35,10 @@ let server: ReturnType<typeof Bun.serve>;
 const requests: Recorded[] = [];
 /** The suggestion's current revision: each GET of its record and diff answers it. */
 let revision = 2;
-/** What the merge route answers. */
-let mergeAnswer: () => Response;
+/** What the merge route answers, given the request body. */
+let mergeAnswer: (body: string) => Response;
+/** While set, a diff read waits for it: the read lands when the test says so. */
+let holdDiff: Promise<void> | null = null;
 
 const base = {
   account_id: 'acc-synthetic',
@@ -189,17 +192,28 @@ const required = () =>
     { status: 400 },
   );
 
+/** The server's rule with `path_access` on: no revision → 400; another revision → 409; this one merges. */
+const serverRule = (body: string) => {
+  const named = (JSON.parse(body || '{}') as { expected_revision?: number }).expected_revision;
+  if (named === undefined) return required();
+  return named === revision ? merged() : changed();
+};
+
 async function answer(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
-  requests.push({ method: request.method, path, body: await request.text() });
+  const body = await request.text();
+  requests.push({ method: request.method, path, body });
   const prefix = `/v1/workspaces/${WS}`;
-  if (request.method === 'POST' && path.endsWith('/merge')) return mergeAnswer();
+  if (request.method === 'POST' && path.endsWith('/merge')) return mergeAnswer(body);
   if (path === `${prefix}/change-requests`) {
     return Response.json({ change_requests: [heldRecord(), gitRecord()], next_cursor: null });
   }
   const diff = path.match(/\/change-requests\/([^/]+)\/diff$/);
-  if (diff) return Response.json(diffOf(diff[1] as string));
+  if (diff) {
+    if (holdDiff) await holdDiff;
+    return Response.json(diffOf(diff[1] as string));
+  }
   const one = path.match(/\/change-requests\/([^/]+)$/);
   if (one) return Response.json({ change_request: one[1] === 'cr-held' ? heldRecord() : gitRecord() });
   if (path === `${prefix}/review/items`) {
@@ -231,6 +245,7 @@ beforeEach(() => {
   requests.length = 0;
   revision = 2;
   mergeAnswer = merged;
+  holdDiff = null;
 });
 
 /** Every change request read and write, in order: `GET cr-held`, `GET cr-held/diff`, `POST cr-held/merge {…}`. */
@@ -289,8 +304,10 @@ async function mountReview(toasts: string[]): Promise<Rendered> {
   return rendered;
 }
 
-async function mountApprovals(toasts: string[]): Promise<Rendered> {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+async function mountApprovals(
+  toasts: string[],
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+): Promise<Rendered> {
   const rendered = await testRender(
     <QueryClientProvider client={client}>
       <ApprovalsScreen
@@ -376,6 +393,32 @@ describe('Review screen: m merges a suggestion at the revision of the diff on sc
     rendered.renderer.destroy();
   });
 
+  test('m decides: a diff read that lands behind the confirm does not change the revision sent', async () => {
+    const toasts: string[] = [];
+    const rendered = await mountReview(toasts);
+    mergeAnswer = serverRule;
+    let release!: () => void;
+    holdDiff = new Promise((resolve) => {
+      release = resolve;
+    });
+
+    // Enter starts the read; m comes before any diff is on screen.
+    await press(rendered, 'return');
+    await until(rendered, () => crTraffic().includes('GET cr-held/diff'), 'the diff read');
+    await press(rendered, 'm');
+    expect(rendered.captureCharFrame()).toContain('Merge change request');
+    // Revision 2 lands behind the confirm: the reviewer never saw it.
+    release();
+    holdDiff = null;
+    await settle(rendered, 150);
+    await press(rendered, 'y');
+    await until(rendered, () => toasts.length === 1, 'the refusal');
+
+    expect(posts()).toEqual(['POST cr-held/merge {}']);
+    expect(toasts).toEqual(['error: #12 is a suggestion. Nothing was merged. Read its diff first (Enter), then merge.']);
+    rendered.renderer.destroy();
+  });
+
   test('400 expected_revision_required (no diff read yet): one plain line, nothing merged', async () => {
     const toasts: string[] = [];
     const rendered = await mountReview(toasts);
@@ -420,6 +463,34 @@ describe('Approvals screen: a approves a suggestion at the revision of the files
     await until(rendered, () => posts().length === 1, 'the merge');
 
     expect(crTraffic()).toEqual(['GET cr-git/diff', 'POST cr-git/merge {}']);
+    rendered.renderer.destroy();
+  });
+
+  test('a decides: a re-read of the files inside the confirm does not change the revision sent', async () => {
+    const toasts: string[] = [];
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const rendered = await mountApprovals(toasts, client);
+    mergeAnswer = serverRule;
+
+    await press(rendered, 'return');
+    await until(rendered, () => rendered.captureCharFrame().includes('agents/scout.yaml  +1 −1'), 'the files');
+    await press(rendered, 'a');
+    // Inside the confirm the author writes again, and the inbox is read again
+    // (what a verdict on another item does): revision 3's files arrive.
+    revision = 3;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: qk.project.reviewItemsScope(WS) });
+    });
+    await until(rendered, () => rendered.captureCharFrame().includes('kortix.yaml  +1 −0'), 'the re-read files');
+    expect(rendered.captureCharFrame()).toContain('y confirm');
+    await press(rendered, 'y');
+    await until(rendered, () => toasts.length === 1, 'the refusal');
+
+    // The approve names the revision decided on: the server refuses, nothing merged.
+    expect(posts()).toEqual(['POST cr-held/merge {"expected_revision":2}']);
+    expect(toasts).toEqual([
+      'error: This suggestion changed since you opened it. Nothing was merged. Open it again, then approve.',
+    ]);
     rendered.renderer.destroy();
   });
 

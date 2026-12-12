@@ -23,6 +23,7 @@ import {
   mapApiReviewItem,
   requestChangesOnChangeRequest,
   resolveApproval,
+  reviewItemTarget,
   type ChangeRequestDiffWithRevision,
   type ReviewItem,
   type ReviewItemKind,
@@ -47,7 +48,7 @@ import { useCallback, useMemo } from 'react';
 import { closeChangeRequest, mergeChangeRequest } from '@/lib/projects/projects-client';
 
 import { applyReviewStatuses, verdictResultStatus } from './review-optimistic';
-import type { ReviewVerdictCall } from './review-verdict';
+import type { ReviewedAccept, ReviewVerdictCall } from './review-verdict';
 
 export const reviewKeys = {
   /** Prefix of every review read of the project: invalidate and cancel by it. */
@@ -225,11 +226,27 @@ export function reviewedRevision(queryClient: QueryClient, projectId: string, cr
   return queryClient.getQueryData<ChangeRequestDiffWithRevision>(changeRequestDiffKey(projectId, crId))?.revision;
 }
 
-export function runReviewVerdictCall(
-  queryClient: QueryClient,
-  projectId: string,
-  plan: ReviewVerdictCall,
-): Promise<unknown> {
+/**
+ * Captures an accept at the person's decision: the Merge tap that opens the
+ * confirm, or the swipe that starts the Undo window. It returns the revision
+ * paired with the diff on screen at that moment, for a change request's
+ * approve; undefined for any other verdict. The caller carries the capture to
+ * `planReviewVerdict`, so a read of the diff inside the window (a refetch, an
+ * invalidation) never changes what the merge names.
+ */
+export function useReviewedAccept(projectId: string) {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (itemId: string, verdict: ReviewVerdict): ReviewedAccept | undefined => {
+      const target = reviewItemTarget(itemId);
+      if (verdict !== 'approve' || target.type !== 'change_request') return undefined;
+      return { expectedRevision: reviewedRevision(queryClient, projectId, target.changeRequestId) };
+    },
+    [queryClient, projectId],
+  );
+}
+
+export function runReviewVerdictCall(projectId: string, plan: ReviewVerdictCall): Promise<unknown> {
   switch (plan.call) {
     case 'act':
       return actReviewItem(projectId, plan.reviewItemId, {
@@ -237,9 +254,9 @@ export function runReviewVerdictCall(
         feedback: plan.feedback,
       });
     case 'merge':
-      return mergeChangeRequest(projectId, plan.changeRequestId, {
-        expectedRevision: reviewedRevision(queryClient, projectId, plan.changeRequestId),
-      });
+      // Only the capture from the decision: never the cache at send time,
+      // which a read inside the confirm or Undo window may have moved.
+      return mergeChangeRequest(projectId, plan.changeRequestId, { expectedRevision: plan.expectedRevision });
     case 'close':
       return closeChangeRequest(projectId, plan.changeRequestId);
     case 'request_changes':
@@ -262,7 +279,7 @@ export function useReviewVerdict(
   const { onSuccess, onError } = options;
   return useMutation({
     mutationKey: reviewKeys.verdict(projectId),
-    mutationFn: ({ plan }: ReviewVerdictInput) => runReviewVerdictCall(queryClient, projectId, plan),
+    mutationFn: ({ plan }: ReviewVerdictInput) => runReviewVerdictCall(projectId, plan),
     // A poll in flight read the list before the verdict: drop its answer.
     onMutate: () => queryClient.cancelQueries({ queryKey: reviewKeys.list(projectId) }),
     onSuccess: async (_data, input) => {

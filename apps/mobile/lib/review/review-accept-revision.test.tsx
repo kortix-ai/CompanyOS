@@ -121,10 +121,12 @@ beforeAll(() => {
 let hooks: typeof import('../projects/hooks');
 let review: typeof import('./use-review');
 let meta: typeof import('./review-meta');
+let verdicts: typeof import('./review-verdict');
 beforeAll(async () => {
   hooks = await import('../projects/hooks');
   review = await import('./use-review');
   meta = await import('./review-meta');
+  verdicts = await import('./review-verdict');
 });
 
 let tree: { unmount: () => void } | undefined;
@@ -152,27 +154,40 @@ async function mount(crId: string, headRef: string) {
   const errors: unknown[] = [];
   let shown: ChangeRequestDiffResponse | undefined;
   let verdict!: ReturnType<typeof review.useReviewVerdict>;
+  let capture!: ReturnType<typeof review.useReviewedAccept>;
   function Sheet() {
     shown = hooks.useChangeRequestDiff('p1', crId, headRef).data;
     verdict = review.useReviewVerdict('p1', { onError: (error) => errors.push(error) });
+    capture = review.useReviewedAccept('p1');
     return null;
   }
   await act(async () => {
     tree = create(React.createElement(QueryClientProvider, { client }, React.createElement(Sheet)));
   });
   await settle();
-  const accept = () =>
+  /** The tap (or swipe) that starts the confirm or Undo window: it captures the revision on screen. */
+  const decide = () => capture(`cr:${crId}`, 'approve');
+  /** The send at the end of the window, with what the decision captured. */
+  const send = (reviewed: ReturnType<typeof decide>) =>
     act(async () => {
       await verdict
         .mutateAsync({
           itemId: `cr:${crId}`,
           verdict: 'approve',
           kind: 'change',
-          plan: { call: 'merge', changeRequestId: crId },
+          plan: verdicts.planReviewVerdict(`cr:${crId}`, 'approve', undefined, reviewed)!,
         })
         .catch(() => undefined);
     });
-  return { client, errors, shown: () => shown, accept };
+  const accept = () => send(decide());
+  /** The diff read again, record first, as a refetch or an invalidation reads it. */
+  const reread = async () => {
+    await act(async () => {
+      await client.refetchQueries({ queryKey: review.changeRequestDiffKey('p1', crId), exact: true });
+    });
+    await settle();
+  };
+  return { client, errors, shown: () => shown, accept, decide, send, reread, capture: () => capture };
 }
 
 describe('an accept on the phone', () => {
@@ -199,8 +214,49 @@ describe('an accept on the phone', () => {
   });
 
   test('no diff read yet: the accept names no revision (the server asks for one; nothing unseen is accepted)', async () => {
-    const client = new QueryClient();
-    await review.runReviewVerdictCall(client, 'p1', { call: 'merge', changeRequestId: 'cr-person' });
+    const view = await mount('cr-person', 'held:person');
+    // Another suggestion, whose diff this phone never read.
+    const reviewed = view.capture()('cr:cr-unread', 'approve');
+    expect(reviewed).toEqual({ expectedRevision: undefined });
+    // Only a change request's accept captures anything.
+    expect(view.capture()('cr:cr-person', 'dismiss')).toBeUndefined();
+    expect(view.capture()('rv-1', 'approve')).toBeUndefined();
+    const plan = verdicts.planReviewVerdict('cr:cr-unread', 'approve', undefined, reviewed)!;
+    calls.length = 0;
+    await review.runReviewVerdictCall('p1', plan);
+    expect(posts()).toEqual([{ method: 'POST', path: '/v1/workspaces/p1/change-requests/cr-unread/merge', body: '{}' }]);
+  });
+
+  test('a re-read of the diff inside the confirm or Undo window does not change the revision sent', async () => {
+    const view = await mount('cr-person', 'held:person');
+    // The person taps Merge (or swipes) on revision 2: the window starts.
+    const reviewed = view.decide();
+    expect(reviewed).toEqual({ expectedRevision: 2 });
+    // Inside the window the author writes again and the diff is read again: revision 3.
+    current = suggestionAt(3);
+    patch = '+description: rev 2\n';
+    await view.reread();
+    expect(view.shown()?.patch).toBe('+description: rev 2\n');
+    expect(review.reviewedRevision(view.client, 'p1', 'cr-person')).toBe(3);
+    answer = () =>
+      Response.json(
+        { error: 'Change request #7 changed since revision 2: it is at revision 3. Nothing was merged.', code: 'suggestion_changed', revision: 3 },
+        { status: 409 },
+      );
+    calls.length = 0;
+    await view.send(reviewed);
+    await settle();
+    // The send names what the person saw, so the server refuses and nothing merges.
+    expect(posts().map((c) => c.body)).toEqual(['{"expected_revision":2}']);
+    expect(view.errors).toHaveLength(1);
+    expect(meta.reviewVerdictError(view.errors[0])).toBe(SENTENCE);
+  });
+
+  test('a send with no capture never reads the cached revision: the body is `{}`', async () => {
+    const view = await mount('cr-person', 'held:person');
+    expect(review.reviewedRevision(view.client, 'p1', 'cr-person')).toBe(2);
+    calls.length = 0;
+    await view.send(undefined);
     expect(posts().map((c) => c.body)).toEqual(['{}']);
   });
 

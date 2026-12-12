@@ -167,12 +167,8 @@ export function ApprovalsScreen({
   const changeId = detailId === null ? null : reviewItemTarget(detailId);
   const crId = changeId?.type === 'change_request' ? changeId.changeRequestId : null;
   const headRef = listed?.kind === 'change' ? listed.detail.advanced.headRef : undefined;
-  const pairKey = useCallback(
-    (id: string) => [...qk.project.reviewItemsScope(pid), 'change-diff', id] as const,
-    [pid],
-  );
   const pair = useQuery({
-    queryKey: pairKey(crId ?? ''),
+    queryKey: [...qk.project.reviewItemsScope(pid), 'change-diff', crId ?? ''],
     queryFn: () =>
       kortix()
         .project(pid)
@@ -185,12 +181,18 @@ export function ApprovalsScreen({
     if (detailId === null) return null;
     const fresh = byId.data ? mapApiReviewItem(byId.data) : null;
     const read = (item: ReviewItem) => (pair.data ? withReadDiff(item, pair.data) : item);
+    // The revision read with the files shown: one value of one read.
+    const revision = pair.data?.revision;
     if (listed) {
       // Only the detail comes from the by-id read; the status stays the list's.
       const item = fresh && isCall ? ({ ...listed, detail: fresh.detail } as ReviewItem) : listed;
-      return { item: read(item), loading: (isCall && byId.isLoading) || (crId !== null && pair.isLoading) };
+      return {
+        item: read(item),
+        loading: (isCall && byId.isLoading) || (crId !== null && pair.isLoading),
+        revision,
+      };
     }
-    return fresh ? { item: read(fresh), loading: crId !== null && pair.isLoading } : null;
+    return fresh ? { item: read(fresh), loading: crId !== null && pair.isLoading, revision } : null;
   }, [detailId, listed, byId.data, byId.isLoading, isCall, crId, pair.data, pair.isLoading]);
 
   const refreshInbox = useCallback(async () => {
@@ -203,17 +205,15 @@ export function ApprovalsScreen({
   }, [client, pid]);
 
   const act = useCallback(
-    (id: string, verb: Verb, text: string) => {
+    (id: string, verb: Verb, text: string, revision?: number) => {
       if (!projectId) return;
       const project = kortix().project(projectId);
       const target = reviewItemTarget(id);
       const note = text.trim();
-      // The revision paired with the files the detail showed, read now: the
-      // detail closes as the verdict starts.
-      const expected =
-        target.type === 'change_request'
-          ? client.getQueryData<ChangeRequestDiffWithRevision>(pairKey(target.changeRequestId))?.revision
-          : undefined;
+      // The revision paired with the files the detail showed when `a` was
+      // pressed (the view captured it). Never the cache now: a read inside
+      // the confirm may have moved it.
+      const expected = target.type === 'change_request' ? revision : undefined;
       run(`${VERB_LABEL[verb].toLowerCase()}…`, async () => {
         try {
           if (target.type === 'connector_call') {
@@ -250,7 +250,7 @@ export function ApprovalsScreen({
         }
       });
     },
-    [projectId, refreshInbox, run, client, pairKey],
+    [projectId, refreshInbox, run],
   );
 
   const openWeb = useCallback(

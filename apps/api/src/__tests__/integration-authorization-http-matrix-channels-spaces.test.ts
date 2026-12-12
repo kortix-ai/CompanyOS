@@ -15,7 +15,7 @@ registerAuthorizationMatrix('channels-spaces', Object.fromEntries(operations.map
   const spaceId = crypto.randomUUID();
   const linkId = crypto.randomUUID();
   await db.insert(projectSpaces).values({ spaceId, accountId: cell.accountId, projectId: cell.projectId, kind: 'channel', slug: `fixture-${spaceId.slice(0, 8)}`, name: 'Fixture channel', createdBy: principalId });
-  await db.insert(projectSpaceMembers).values({ spaceId, userId: principalId });
+  if (operation !== 'spaces.join') await db.insert(projectSpaceMembers).values({ spaceId, userId: principalId });
   await db.insert(projectSpaceLinks).values({ linkId, spaceId, projectId: cell.projectId, url: 'https://example.test/fixture', title: 'Fixture', createdBy: principalId, pinned: false });
   if (cell.sessionId) await db.update(projectSessions).set({ spaceId }).where(eq(projectSessions.sessionId, cell.sessionId));
   const params = operation === 'spaces.list' || operation === 'spaces.private.list' ? undefined : { spaceId, ...(operation.startsWith('spaces.links.') && operation !== 'spaces.links.list' ? { linkId } : {}) };
@@ -31,7 +31,8 @@ registerAuthorizationMatrix('channels-spaces', Object.fromEntries(operations.map
     if (operation === 'spaces.apps.list') expect(output).toEqual({ apps: [] });
     if (operation === 'spaces.links.list') expect(output).toMatchObject({ links: [expect.objectContaining({ link_id: linkId, title: 'Fixture', pinned: false })] });
     if (operation === 'spaces.activity.list') expect(output).toEqual({ activity: [] });
-    if (operation === 'spaces.members.list' || operation === 'spaces.join') expect(output).toHaveProperty('members');
+    if (operation === 'spaces.members.list') expect(output).toHaveProperty('members');
+    if (operation === 'spaces.join') expect(output).toMatchObject({ members: [expect.objectContaining({ user_id: principalId })] });
     if (operation === 'spaces.update') expect(output).toMatchObject({ space_id: spaceId, description: 'Updated fixture' });
     if (operation === 'spaces.tabs.set') expect(output).toMatchObject({ space_id: spaceId, tabs });
     if (operation === 'spaces.links.update') expect(output).toMatchObject({ link: { link_id: linkId, pinned: true } });
@@ -68,6 +69,10 @@ registerAuthorizationMatrix('channels-spaces', Object.fromEntries(operations.map
     if (expectedStatus === 200) { check(output); ran = true; }
     else if (cell.sessionCaller && peopleOnly.has(operation)) expect(output).toHaveProperty('code', operation === 'spaces.join' ? 'session_bound_caller' : 'operation_not_for_agents');
     else expect(output.error ?? output.message).toBeTruthy();
+  }
+  if (operation === 'spaces.join') {
+    const members = await db.select({ userId: projectSpaceMembers.userId }).from(projectSpaceMembers).where(eq(projectSpaceMembers.spaceId, spaceId));
+    expect(members).toEqual(ran ? [{ userId: principalId }] : []);
   }
   const [space] = await db.select().from(projectSpaces).where(eq(projectSpaces.spaceId, spaceId));
   expect(space?.description).toBe(operation === 'spaces.update' && ran ? 'Updated fixture' : null);

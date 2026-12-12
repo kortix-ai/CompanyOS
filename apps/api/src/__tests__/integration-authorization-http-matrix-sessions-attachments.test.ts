@@ -39,7 +39,7 @@ afterAll(() => { globalThis.fetch = fetchBefore; config.PROMPT_ATTACHMENT_UPLOAD
 const { registerAuthorizationMatrix } = await import('./helpers/authorization-http-matrix');
 const bytes = new TextEncoder().encode('Synthetic attachment bytes');
 const digest = createHash('sha256').update(bytes).digest('hex');
-const rows = (projectId: string) => db.select().from(promptAttachments).where(eq(promptAttachments.projectId, projectId));
+const rows = (projectId: string) => db.select().from(promptAttachments).where(eq(promptAttachments.projectId, projectId)).orderBy(promptAttachments.attachmentId);
 
 async function author(cell: AuthorizationMatrixCell) {
   if (cell.caller !== 'service-account') return cell.userId;

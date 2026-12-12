@@ -16,7 +16,7 @@ async function group(cell: AuthorizationMatrixCell, name = 'Synthetic group') {
     name, createdBy: cell.userId, visibility: 'project', position: (await rows(cell.projectId)).length });
   return groupId;
 }
-const rows = (projectId: string) => db.select().from(projectSessionGroups).where(eq(projectSessionGroups.projectId, projectId));
+const rows = (projectId: string) => db.select().from(projectSessionGroups).where(eq(projectSessionGroups.projectId, projectId)).orderBy(projectSessionGroups.groupId);
 
 async function execute(cell: AuthorizationMatrixCell, operation: string, input: { params?: Record<string, string>; body?: object }, expected: object, status = 200) {
   const before = await rows(cell.projectId);

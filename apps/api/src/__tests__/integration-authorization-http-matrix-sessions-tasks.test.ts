@@ -16,7 +16,7 @@ async function lead(cell: AuthorizationMatrixCell) {
     branchName: sessionId, createdBy: cell.userId, status: 'stopped', agentName: 'mykortix', visibility: 'project' });
   return sessionId;
 }
-const rows = (sessionId: string) => db.select().from(sessionTasks).where(eq(sessionTasks.leadSessionId, sessionId));
+const rows = (sessionId: string) => db.select().from(sessionTasks).where(eq(sessionTasks.leadSessionId, sessionId)).orderBy(sessionTasks.seq);
 
 async function task(cell: AuthorizationMatrixCell, sessionId: string) {
   const seq = (await rows(sessionId)).length + 1;

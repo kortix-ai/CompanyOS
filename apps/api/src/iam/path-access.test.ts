@@ -1034,6 +1034,36 @@ describe('PR4 agentPermissionLinesChanged (AD13, T19): the raw block per file of
   });
 });
 
+describe('PR2a (A1.6, AD41 + AD42): `accounts` and an inline `policy_sets` value are permission lines (manage)', () => {
+  const file = (block: string) => `agents:\n  alpha:\n    prompt: hi\n${block}`;
+  const OWNER = '00000000-0000-4000-8000-0000000000a1';
+  test('neither key is content or a write key, so each change of them needs manage on the agent file', () => {
+    for (const key of ['accounts', 'policy_sets']) {
+      expect([key, AGENT_CONTENT_KEYS.has(key) || AGENT_WRITE_KEYS.has(key)]).toEqual([key, false]);
+    }
+  });
+
+  test('accounts: added, changed (a set, an owner, the default) or removed is a change; a prompt edit beside it is not', () => {
+    const accounts = `    accounts:\n      gmail:\n        - { account: Inbox, owner: "${OWNER}", policy_set: own }\n`;
+    expect(agentPermissionLinesChanged(file(''), file(accounts))).toBe(true);
+    expect(agentPermissionLinesChanged(file(accounts), file(accounts.replace('own', 'read_only')))).toBe(true);
+    expect(agentPermissionLinesChanged(file(accounts), file(accounts.replace(`, owner: "${OWNER}"`, '')))).toBe(true);
+    expect(agentPermissionLinesChanged(file(accounts), file(accounts.replace(' }', ', default: true }')))).toBe(true);
+    expect(agentPermissionLinesChanged(file(accounts), file(''))).toBe(true);
+    expect(agentPermissionLinesChanged(file(accounts), file(accounts).replace('prompt: hi', 'prompt: hello'))).toBe(false);
+  });
+
+  test('an inline set: adding it, one rule of it, or moving between it and a named set is a change; formatting is not', () => {
+    const inline = (action: string) => `    policy_sets:\n      kortix:\n        policies:\n          - { match: "@agents", action: ${action} }\n`;
+    expect(agentPermissionLinesChanged(file(''), file(inline('block')))).toBe(true);
+    expect(agentPermissionLinesChanged(file(inline('block')), file(inline('always_run')))).toBe(true);
+    expect(agentPermissionLinesChanged(file(inline('block')), file('    policy_sets:\n      kortix: read_only\n'))).toBe(true);
+    expect(agentPermissionLinesChanged(file('    policy_sets:\n      kortix: read_only\n'), file(inline('block')))).toBe(true);
+    const flow = '    policy_sets: { kortix: { policies: [{ action: block, match: "@agents" }] } }\n';
+    expect(agentPermissionLinesChanged(file(inline('block')), file(flow))).toBe(false);
+  });
+});
+
 describe('PR4c (A7.5, M4 + AD39): write may change an agent\'s skills list; adding a skill needs read on it', () => {
   const file = (block: string) => `agents:\n  alpha:\n    prompt: hi\n${block}`;
   const ROOT = 'skills:\n  triage: skills/triage\n  vault: skills/vault\n';

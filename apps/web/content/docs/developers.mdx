@@ -1275,7 +1275,8 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `extensions` | grant or map | — | Registered extensions that a session of the agent loads. `{ exclude: [...] }` grants every one but those. "*" (every name; alias `all`), "none" (default), a list of names, or `{ exclude: [names] }` for every name but those. |
 | `connectors` | grant | `none` | Connector slugs the agent may call. |
 | `connectors_required` | list | — | Connector slugs, a subset of `connectors`. Sessions do not check it. |
-| `policy_sets` | map | the base rules | Connector slug → the name of a policy set on that connector. See [Connector rules and approvals](#connector-rules-and-approvals). |
+| `policy_sets` | map | the base rules | Connector slug → the name of a policy set on that connector, or this agent's own set inline: `{ description, policies }`, at most 200 rules. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no declaration. See [Connector rules and approvals](#connector-rules-and-approvals). |
+| `accounts` | map | — | Connector slug → the accounts the agent runs as on that connector, 1 to 50, each `{ account, owner, policy_set, default }`. `account` is the account's label. `owner` is the user id of a private account's owner; leave it out for a shared account. `policy_set` is a set the connector declares, or `own` for this agent's inline set; leave it out for the base rules. `default: true` marks at most one. Not on the built-in connectors. Not applied yet: Kortix checks and keeps it, and the accounts an agent runs as are still set on its Connectors page. |
 | `secrets` | grant | `none` | Secret names the agent's sandbox receives. |
 | `apps` | grant | `none` | App slugs the agent may open when the App's access is restricted or private. |
 | `kortix_permissions` | grant | `none` | Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions. See [Agents](/docs/guide#agents). |
@@ -1506,6 +1507,23 @@ approvals:
 ```
 
 - An agent `policy_sets` entry that names a set the connector does not define is an error. An entry for a connector the agent is not granted, or that `connectors` does not declare, is a warning: it does nothing.
+- An agent's own set can sit inline in its block, so the agent's file holds its rules. Kortix stores it as the set `@<agent>` of that connector: no other agent and no `policy_sets` value can name it. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no `connectors` entry.
+
+```yaml
+agents:
+  sales:
+    connectors: [gmail]
+    policy_sets:
+      gmail:
+        description: Sales may send, never delete.
+        policies:
+          - match: "delete_*"
+            action: block
+      kortix:
+        policies:
+          - match: "@agents"
+            action: block
+```
 - `kortix validate` does not check `policy` or `policies`. When Kortix syncs connectors, it skips a malformed rule and reports it as a connector sync error.
 - A held call that nobody decides within `approvals.ttl` expires. Approving one is on [Connectors](/docs/guide#approving-a-held-action).
 

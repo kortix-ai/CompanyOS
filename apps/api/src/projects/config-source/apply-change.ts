@@ -880,7 +880,8 @@ async function applyToVolume(
     if (result.status === 'applied') {
       // `noop`: Platinum kept the head, which equals the change; nothing new to record.
       if (result.version.id !== on.id) {
-        await afterSave(cv, result, record, planned, manifestPath, opts);
+        // The texts before the save are the base's only when the save landed on the base.
+        await afterSave(cv, result, record, planned, manifestPath, opts, on.id === base.id ? atBase : null);
         // `path_access` on, or a seeded workspace with it off: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
         if (loadPrincipal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, loadPrincipal, access, { planned, atBase, before, compiled, manifestPath });
         // After the grants (trap T36): the fan-out reads each box's view, so one notice carries the version and its grants.
@@ -1836,6 +1837,8 @@ async function afterSave(
   planned: PlannedChange,
   manifestPath: string | null,
   opts: ApplyConfigChangeOptions,
+  /** Each changed path's state in the version the save landed on; null when that is not the change's base (unknown). */
+  atBase: Map<string, FileState | null> | null,
 ): Promise<void> {
   const projectId = cv.projectId!;
   const version = result.version;
@@ -1852,8 +1855,14 @@ async function afterSave(
   );
   // The notice of the version (`notifyConfigVersionSaved`) follows the grants the save keeps in line, in the caller (T36).
   // What a merge's moved base runs that reads the config (P4.5): template prebuilds, pi package bundles, the connector reconcile.
+  // Each file's text at the base and in the change: an agent file feeds the steps when its connector keys change (A1.6).
+  const texts = (path: string) => {
+    const state = atBase?.get(path);
+    if (state === undefined) return undefined;
+    return { before: state === null ? null : (state[0] ?? undefined), after: planned.files.find((f) => f.path === path)?.content ?? null };
+  };
   void import('../lib/config-version-effects')
-    .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned)))
+    .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned), texts))
     .catch(log('starting the after-version steps'));
 }
 

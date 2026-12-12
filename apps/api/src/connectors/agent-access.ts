@@ -9,6 +9,7 @@
  */
 import type { AgentConnectorAccessEntry, AgentGrant } from '@kortix/db';
 import { agentConnectorAccess, connectorConnections, connectorPolicySets, connectors } from '@kortix/db';
+import { AGENT_OWN_POLICY_SET_PREFIX, agentOwnPolicySetName } from '@kortix/manifest-schema';
 import { isBuiltInConnector } from '@kortix/shared/built-in-connectors';
 import { and, eq, inArray } from 'drizzle-orm';
 import { withConnectorAccess } from '../iam/agent-connector-access';
@@ -118,7 +119,9 @@ export async function setAgentConnectorAccess(input: {
     db.select({ name: connectorPolicySets.name }).from(connectorPolicySets).where(eq(connectorPolicySets.connectorId, connector.connectorId)),
   ]);
   for (const entry of input.entries) {
-    if (entry.policy_set !== null && !sets.some((set) => set.name === entry.policy_set)) {
+    // An agent's own set, inline in its YAML block (`@<agent>`, AD41), is that agent's alone.
+    const othersOwn = entry.policy_set?.startsWith(AGENT_OWN_POLICY_SET_PREFIX) && entry.policy_set !== agentOwnPolicySetName(input.agentName);
+    if (entry.policy_set !== null && (othersOwn || !sets.some((set) => set.name === entry.policy_set))) {
       return fail(400, 'policy_set_missing', `${connector.slug} has no rule set "${entry.policy_set}".`);
     }
     if (entry.connection_id === null) continue;

@@ -11,7 +11,10 @@ import { agentGrantDiffers } from '../projects/lib/secret-grant';
 import { readAgentPolicySets } from '../projects/agents/parse';
 import { extractAgents, grantsByAgent } from '../projects/agents';
 import { grantFromLoadedAgents } from '../projects/agents/grants';
-import { extractConnectors } from '../projects/connectors';
+import { extractAgentOwnPolicySets, extractConnectors } from '../projects/connectors';
+import { withAgentOwnPolicySets, withPlatformConnectors } from '../connectors/sync';
+import { toPolicySetRows } from '../connectors/materialize';
+import { rewriteAgentAccountPolicySets, rewriteAgentPolicySet } from '../connectors/manifest-policies';
 import type { AgentGrant } from '@kortix/db';
 import type { ParsedManifest } from '../projects/triggers';
 import { changedPolicySet, findGrantEscalation, holdsEveryGrant } from '../iam/agent-grant-ceiling';
@@ -200,9 +203,9 @@ describe('manifest parse', () => {
   });
 
   test('a malformed policy_sets map blocks every connector for the agent', () => {
-    const map = readAgentPolicySets('read_only');
+    const map = readAgentPolicySets('read_only', 'support');
     expect(agentPolicySet(grant({ policySets: map }), 'gmail')).toBe('');
-    expect(readAgentPolicySets(undefined)).toBeUndefined();
+    expect(readAgentPolicySets(undefined, 'support')).toBeUndefined();
   });
 });
 
@@ -338,5 +341,88 @@ describe('manifest writes keep policy_sets', () => {
   test('agentsUsingPolicySet reads either alias spelling', () => {
     const raw = { agents: { a: { policy_sets: { email: 'quiet' } }, b: { policy_sets: { kortix_email: 'quiet' } }, c: {} } };
     expect(agentsUsingPolicySet({ raw }, 'kortix_email', 'quiet')).toEqual(['a', 'b']);
+  });
+});
+
+describe('an agent\'s own set, inline in its block (AD41): stored and granted as @<agent>', () => {
+  const OWN_SET = { description: ' Support only ', policies: [{ match: 'send_*', action: 'block' }] };
+  const OWN = manifestOf({
+    default_agent: 'support',
+    agents: {
+      support: {
+        connectors: ['gmail'],
+        policy_sets: { gmail: OWN_SET, kortix: { policies: [{ match: '@agents', action: 'block' }] } },
+      },
+      sales: { connectors: ['gmail'], policy_sets: { gmail: 'read_only' } },
+      broken: { connectors: ['gmail'], policy_sets: { gmail: { policies: [{ match: 'x', action: 'nope' }] } } },
+      typo: { connectors: ['gmail'], policy_sets: { gmail: { rules: [] } } },
+    },
+    connectors: MANIFEST.connectors,
+  });
+
+  test('the grant names @<agent> for an inline set and keeps a named set as written; a set that does not parse is still named (blocked)', () => {
+    const loaded = extractAgents(OWN);
+    expect(loaded.errors).toEqual([]);
+    const support = grantFromLoadedAgents('support', loaded);
+    expect(agentPolicySet(support, 'gmail')).toBe('@support');
+    expect(agentPolicySet(support, 'kortix')).toBe('@support');
+    expect(agentPolicySet(grantFromLoadedAgents('sales', loaded), 'gmail')).toBe('read_only');
+    // No row is stored for these: the gateway finds no set and blocks (fail closed), never the base rules.
+    expect(agentPolicySet(grantFromLoadedAgents('broken', loaded), 'gmail')).toBe('@broken');
+    expect(agentPolicySet(grantFromLoadedAgents('typo', loaded), 'gmail')).toBe('@typo');
+    expect(readAgentPolicySets({ gmail: { policies: [] }, slack: 'quiet', bad: 7 }, 'support')).toEqual({ gmail: '@support', slack: 'quiet', bad: '' });
+  });
+
+  test('the materializer adds each inline set that parses to its connector as @<agent>, after the declared sets; one that does not is left out and reported', () => {
+    const own = extractAgentOwnPolicySets(OWN);
+    expect([...own.sets.keys()].sort()).toEqual(['gmail', 'kortix']);
+    expect(own.sets.get('gmail')).toEqual([{ name: '@support', description: 'Support only', policies: [{ match: 'send_*', action: 'block' }] }]);
+    expect(own.errors.map((e) => [e.slug, e.path])).toEqual([
+      ['gmail', 'kortix.yaml#agents.broken.policy_sets.gmail'],
+      ['gmail', 'kortix.yaml#agents.typo.policy_sets.gmail'],
+    ]);
+    const specs = withAgentOwnPolicySets(withPlatformConnectors(extractConnectors(OWN).specs), own.sets);
+    expect(specs.find((s) => s.slug === 'gmail')!.policySets!.map((s) => s.name)).toEqual(['read_only', 'empty', 'outreach', '@support']);
+    expect(specs.find((s) => s.slug === 'kortix')!.policySets!.map((s) => s.name)).toEqual(['@support']);
+    expect(toPolicySetRows(specs.find((s) => s.slug === 'kortix')!)).toEqual([{ name: '@support', description: null, policies: [{ match: '@agents', action: 'block' }] }]);
+  });
+
+  test('two keys of one agent that name one connector (an alias and its slug) store neither: the agent is blocked there', () => {
+    const own = extractAgentOwnPolicySets(manifestOf({ agents: { a: { policy_sets: { email: { policies: [] }, kortix_email: { policies: [] } } } } }));
+    expect(own.sets.size).toBe(0);
+    expect(own.errors.map((e) => e.slug)).toEqual(['kortix_email']);
+  });
+
+  test('no inline set: the materializer gets the very same specs (today, byte for byte)', () => {
+    const plain = manifestOf(MANIFEST);
+    const own = extractAgentOwnPolicySets(plain);
+    expect(own.sets.size).toBe(0);
+    expect(own.errors).toEqual([]);
+    const specs = withPlatformConnectors(extractConnectors(plain).specs);
+    expect(withAgentOwnPolicySets(specs, own.sets)).toBe(specs);
+  });
+
+  test('a set rename keeps an inline set as written; a connector removal drops it', () => {
+    const block = { policy_sets: { gmail: OWN_SET, email: 'quiet' } } as Record<string, unknown>;
+    rewriteAgentPolicySet(block, 'gmail', (current) => (current === 'old' ? 'new' : current), 'keep');
+    expect(block.policy_sets).toEqual({ gmail: OWN_SET, email: 'quiet' });
+    rewriteAgentPolicySet(block, 'gmail', () => null);
+    expect(block.policy_sets).toEqual({ email: 'quiet' });
+  });
+
+  test('accounts references: a rename rewrites them, the "who uses it" list counts them, `own` is never a declared set\'s reference', () => {
+    const block = {
+      accounts: {
+        email: [{ account: 'Team', policy_set: 'quiet' }, { account: 'Mine', policy_set: 'own' }, { account: 'Base' }],
+        gmail: [{ account: 'Team', policy_set: 'quiet' }],
+      },
+    } as Record<string, any>;
+    rewriteAgentAccountPolicySets(block, 'kortix_email', (current) => (current === 'quiet' ? 'calm' : current));
+    expect(block.accounts.email).toEqual([{ account: 'Team', policy_set: 'calm' }, { account: 'Mine', policy_set: 'own' }, { account: 'Base' }]);
+    expect(block.accounts.gmail).toEqual([{ account: 'Team', policy_set: 'quiet' }]);
+    const raw = { agents: { a: block, b: { policy_sets: { gmail: 'calm' } } } };
+    expect(agentsUsingPolicySet({ raw }, 'kortix_email', 'calm')).toEqual(['a']);
+    expect(agentsUsingPolicySet({ raw }, 'gmail', 'quiet')).toEqual(['a']);
+    expect(agentsUsingPolicySet({ raw }, 'kortix_email', 'own')).toEqual([]);
   });
 });

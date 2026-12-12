@@ -11,8 +11,6 @@ import { registerAuthorizationMatrix, type AuthorizationMatrixCell } from './hel
 // Storage availability is the only provider check. Every file operation uses the existing in-memory volume.
 const volumes = await import('../drives/volumes');
 mock.module('../drives/volumes', () => ({ ...volumes, driveStorageAvailable: () => true }));
-const volume = new FakeVolume();
-setVolumeOpsForTests(volume);
 afterAll(() => setVolumeOpsForTests(null));
 
 const pageId = Buffer.from('mykortix\ntone.md').toString('base64url');
@@ -38,6 +36,8 @@ const contracts = {
 
 registerAuthorizationMatrix('product-memory', Object.fromEntries(Object.entries(contracts).map(([operation, contract]) => [
   operation, async (cell: AuthorizationMatrixCell) => {
+    const volume = new FakeVolume();
+    setVolumeOpsForTests(volume);
     if (cell.sessionId) await db.update(projectSessions).set({ agentName: cell.caller === 'my-kortix' ? 'mykortix' : 'fixture-agent' }).where(eq(projectSessions.sessionId, cell.sessionId));
     const userId = cell.caller === 'service-account' ? (await validateServiceAccountToken(cell.token)).serviceAccountId : cell.userId;
     if (!userId) throw new Error('Missing synthetic principal');

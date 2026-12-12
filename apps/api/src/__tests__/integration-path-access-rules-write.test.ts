@@ -17,6 +17,13 @@
  *   still needs the owner (integration-path-access-account-owner, test 2).
  * - The policy set routes that name `@<agent>` write the agent's own set
  *   inline in its file, and the `@<agent>` set and rows follow.
+ * - AD53: a save keeps every account entry the saver cannot see (another
+ *   member's private account the request does not name), with its rules and
+ *   default flag; it replaces only the entries the saver sees. A default
+ *   that is such an account stays: a second default, or a save that would
+ *   make such an account the default, answers 409.
+ * - A 200 save records `connector.agent_access.set` (the database path's
+ *   fields plus the config version id); a 202 suggestion records none.
  * - A direct write of `agent_connector_access` is reverted by the next sync.
  * - `path_access` off: the access route writes the database as before, and
  *   `@<agent>` names answer 400 as before.
@@ -31,7 +38,7 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
 const { allowConfigGrants, personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
 const { and, eq, sql } = await import('drizzle-orm');
-const { agentConnectorAccess, connectorConnections, connectorPolicySets, connectors, projects } = await import('@kortix/db');
+const { agentConnectorAccess, auditEvents, connectorConnections, connectorPolicySets, connectors, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const sync = await import('../connectors/sync');
@@ -224,6 +231,98 @@ describe('AD52: a manager accepts a private account its owner suggested as the p
     expect([refused.status, refused.body.code]).toEqual([403, 'account_owner_only']);
     await sync.syncProjectConnectors(w.projectId, w.accountId);
     expect(await accessRows(w)).toEqual(['alpha Private inbox base default']);
+  });
+});
+
+/** The `connector.agent_access.set` audit rows of the workspace, oldest first. */
+async function accessAudits(w: Workspace) {
+  const rows = await db
+    .select({ actorUserId: auditEvents.actorUserId, resourceId: auditEvents.resourceId, metadata: auditEvents.metadata, occurredAt: auditEvents.occurredAt })
+    .from(auditEvents)
+    .where(and(eq(auditEvents.projectId, w.projectId), eq(auditEvents.action, 'connector.agent_access.set')));
+  return rows.sort((a, b) => a.occurredAt.getTime() - b.occurredAt.getTime()).map(({ occurredAt: _, ...row }) => row);
+}
+
+/** The labels of the accounts the access view shows `token` for alpha on the CRM: what the web sends back. */
+async function seenAccounts(w: Workspace, token: string): Promise<string[]> {
+  const view = await call({ ...w, token }, 'GET', `/v1/connectors/projects/${w.projectId}/agents/alpha/access`);
+  const cell = (view.body.connectors as Array<{ slug: string; accounts: Array<{ label: string; default: boolean }> }>).find((c) => c.slug === CRM)!;
+  return cell.accounts.map((a) => `${a.label}${a.default ? ' default' : ''}`);
+}
+
+describe('AD53: a save keeps the account entries the saver cannot see', () => {
+  test("the owner's web-shaped save after the AD52 accept keeps the writer's Private inbox (file + row); the audit records each 200 and no 202; a save that would make the private account the default: 409", async () => {
+    const { w, writer, crmId, shared, private: privateId } = await world();
+    expect((await putAccess(w, w.token, [{ connection_id: shared, policy_set: 'read-only' }])).status).toBe(200);
+    const firstVersion = fx.headOf(w);
+    const suggested = await putAccess(w, writer.bearer, [{ connection_id: shared, policy_set: 'read-only' }, { connection_id: privateId, policy_set: null }]);
+    expect([suggested.status, suggested.body.held]).toEqual([202, true]);
+    expect((await merge(w, w.token, (suggested.body.change_request as { cr_id: string }).cr_id)).status).toBe(200);
+    await rowsAre(w, ['alpha Private inbox base', 'alpha Shared inbox read-only default']);
+
+    // The owner sees the Shared inbox only, and the web sends that list back: "Default rules" on it.
+    expect(await seenAccounts(w, w.token)).toEqual(['Shared inbox default']);
+    const saved = await putAccess(w, w.token, [{ connection_id: shared, policy_set: null, default: true }]);
+    expect([saved.status, saved.body.accounts]).toEqual([200, [{ slug: CRM, connectionId: shared, policySet: null, isDefault: true }]]);
+    expect(alphaFile(w)).toContain(`accounts:\n      ${CRM}:\n        - account: Shared inbox\n          default: true\n        - account: Private inbox\n          owner: ${writer.userId}\n`);
+    await rowsAre(w, ['alpha Private inbox base', 'alpha Shared inbox base default']);
+    const secondVersion = fx.headOf(w);
+
+    // Removing the Shared inbox would make the writer's private account the default: only its owner may.
+    const head = fx.headOf(w);
+    const promotes = await putAccess(w, w.token, []);
+    expect([promotes.status, promotes.body.code]).toEqual([409, 'default_account_not_yours']);
+    expect(String(promotes.body.error)).toContain("another member's private account would become the default");
+    expect(fx.headOf(w)).toBe(head);
+
+    // One record per 200 save, with the version it made; the suggestion (202) and the 409 record none.
+    expect(await accessAudits(w)).toEqual([
+      { actorUserId: w.owner, resourceId: crmId, metadata: { agent: 'alpha', connector: CRM, accounts: [{ connection_id: shared, policy_set: 'read-only', default: true }], config_version_id: firstVersion } },
+      { actorUserId: w.owner, resourceId: crmId, metadata: { agent: 'alpha', connector: CRM, accounts: [{ connection_id: shared, policy_set: null, default: true }], config_version_id: secondVersion } },
+    ]);
+  });
+
+  test("a member's save keeps the owner's private account; removing a visible account still removes it; a second default while the owner's account is the default: 409", async () => {
+    const { w, shared, account } = await world();
+    const manager = await personWithId(w, { actions: CONNECTOR_PERSON }, 'rules-manager');
+    await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: manager.userId }, 'manage');
+    const ownerPrivate = await account('Owner inbox', w.owner);
+    const team = await account('Team inbox', null);
+    const given = await putAccess(w, w.token, [{ connection_id: shared, policy_set: null, default: true }, { connection_id: team, policy_set: null }, { connection_id: ownerPrivate, policy_set: 'read-only' }]);
+    expect(given.status).toBe(200);
+    await rowsAre(w, ['alpha Owner inbox read-only', 'alpha Shared inbox base default', 'alpha Team inbox base']);
+    const ownerEntry = `        - account: Owner inbox\n          owner: ${w.owner}\n          policy_set: read-only\n`;
+
+    // The member sees the two shared accounts; their save (manage) changes them and keeps the owner's entry as it was.
+    expect(await seenAccounts(w, manager.bearer)).toEqual(['Shared inbox default', 'Team inbox']);
+    const changed = await putAccess(w, manager.bearer, [{ connection_id: shared, policy_set: null, default: true }, { connection_id: team, policy_set: 'read-only', default: false }]);
+    expect(changed.status).toBe(200);
+    expect(alphaFile(w)).toContain(ownerEntry);
+    await rowsAre(w, ['alpha Owner inbox read-only', 'alpha Shared inbox base default', 'alpha Team inbox read-only']);
+
+    // Removing a visible account removes it.
+    expect((await putAccess(w, manager.bearer, [{ connection_id: shared, policy_set: null, default: true }])).status).toBe(200);
+    expect(alphaFile(w)).not.toContain('Team inbox');
+    expect(alphaFile(w)).toContain(ownerEntry);
+    await rowsAre(w, ['alpha Owner inbox read-only', 'alpha Shared inbox base default']);
+
+    // The owner makes their account the default; the member's "make default" on the Shared inbox is a second default: 409.
+    expect((await putAccess(w, w.token, [{ connection_id: shared, policy_set: null }, { connection_id: ownerPrivate, policy_set: 'read-only', default: true }])).status).toBe(200);
+    await rowsAre(w, ['alpha Owner inbox read-only default', 'alpha Shared inbox base']);
+    expect(await seenAccounts(w, manager.bearer)).toEqual(['Shared inbox']);
+    const head = fx.headOf(w);
+    const second = await putAccess(w, manager.bearer, [{ connection_id: shared, policy_set: null, default: true }]);
+    expect([second.status, second.body.code]).toEqual([409, 'default_account_not_yours']);
+    expect(String(second.body.error)).toContain("The default account of alpha on synthetic-crm is another member's private account");
+    expect(fx.headOf(w)).toBe(head);
+
+    // A change that marks no default keeps the owner's default; removing the last visible account keeps the owner's.
+    const level = await putAccess(w, manager.bearer, [{ connection_id: shared, policy_set: 'read-only', default: false }]);
+    expect([level.status, level.body.accounts]).toEqual([200, [{ slug: CRM, connectionId: shared, policySet: 'read-only', isDefault: false }]]);
+    await rowsAre(w, ['alpha Owner inbox read-only default', 'alpha Shared inbox read-only']);
+    expect((await putAccess(w, manager.bearer, [])).status).toBe(200);
+    expect(alphaFile(w)).not.toContain('Shared inbox');
+    await rowsAre(w, ['alpha Owner inbox read-only default']);
   });
 });
 

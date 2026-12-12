@@ -125,7 +125,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       tags: ['connector'],
       summary: 'Set the accounts an agent runs a connector as, each with its rule set; [] returns it to kortix.yaml',
       description:
-        'With `path_access` on, the agent\'s file holds its accounts and rule sets (`accounts`, `policy_sets` in `agents/<name>.yaml`): this route writes them there. Manage on the file saves (200); a lower level makes it a suggestion (202, the held change); a person who does not see the agent gets 404. 409 `agent_access_in_yaml`: the account\'s name is not unique on the connector, and the file names an account by its name.',
+        'With `path_access` on, the agent\'s file holds its accounts and rule sets (`accounts`, `policy_sets` in `agents/<name>.yaml`): this route writes them there. Manage on the file saves (200); a lower level makes it a suggestion (202, the held change); a person who does not see the agent gets 404. 409 `agent_access_in_yaml`: the account\'s name is not unique on the connector, and the file names an account by its name. The save keeps every account the caller does not see (another member\'s private account the body does not name); 409 `default_account_not_yours`: such an account is the default and the body marks another, or the save would make it the default.',
       ...auth,
       request: { params: AgentSlugParam, body: { content: { 'application/json': { schema: AccessInputSchema } } } },
       responses: { 200: json(OpaqueSchema, 'Access set'), ...HELD_CHANGE_RESPONSE, ...errors(400, 403, 404, 409, 422, 502, 503) },
@@ -161,6 +161,8 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
           // AD51: the person acting with their full identity gives their own private account. An agent session's
           // change is held for the account's owner by the save.
           giver: who.sessionPrincipal ? undefined : actsAsFullIdentity(who.authType, who.actor) ? { userId: who.actor.userId } : null,
+          // AD53: the save keeps the entries this person's access view does not show them.
+          saverUserId: admin.userId,
         });
         if (!saved.ok) {
           // A suggestion (202): the held answer alone, as every config write answers it.

@@ -17,6 +17,10 @@
  * active account of the connector with the same owner (the database keeps
  * the untrimmed label unique: " Inbox" and "Inbox"), cannot be named, and
  * the write answers 409 {@link AGENT_ACCESS_IN_YAML_CODE}.
+ *
+ * A save keeps the entries the saver cannot see
+ * ({@link SAVE_KEEPS_ACCOUNTS_THE_SAVER_CANNOT_SEE}, AD53), and a 200 save
+ * records `connector.agent_access.set` as the database path does.
  */
 import type { AgentConnectorAccessEntry } from '@kortix/db';
 import { connectorConnections, connectors } from '@kortix/db';
@@ -25,6 +29,7 @@ import { isBuiltInConnector } from '@kortix/shared/built-in-connectors';
 import { and, eq } from 'drizzle-orm';
 import { isDeepStrictEqual } from 'node:util';
 import { ungivablePrivateAccounts, type ConfigWriterRef } from '../projects/surface';
+import { recordAuditEvent } from '../shared/audit';
 import { canonicalConnectorAlias } from '../shared/connector-alias';
 import { db } from '../shared/db';
 import type { AgentAccessInput } from './agent-access';
@@ -37,6 +42,24 @@ import { mutateProjectConnectorManifest } from './manifest-mutation';
  * connector, and an agent's file names an account by its label (AD42).
  */
 export const AGENT_ACCESS_IN_YAML_CODE = 'agent_access_in_yaml';
+
+/**
+ * Decision AD53 (Drive-style Access Plan A7.4, fail closed): a save keeps
+ * every entry of the agent's `accounts.<slug>` list that the saver cannot
+ * see, and replaces only the entries the saver sees. The saver sees what the
+ * access view shows them (`agent-access-view.ts`): workspace accounts and
+ * their own private accounts. Another member's private account that the
+ * request does not name stays as written: same place in the list, same
+ * `policy_set`, same `default`. A default that is such an account stays the
+ * default: a request that marks another default, or a save that would make
+ * such an account the default, answers 409 {@link DEFAULT_ACCOUNT_NOT_YOURS_CODE}.
+ * False: the request replaces the whole list, as the database path does
+ * with `path_access` off (A7.6 tracks that path).
+ */
+export const SAVE_KEEPS_ACCOUNTS_THE_SAVER_CANNOT_SEE = true;
+
+/** The 409 of a save that would move the default away from, or onto, an account the saver cannot see (AD53). */
+export const DEFAULT_ACCOUNT_NOT_YOURS_CODE = 'default_account_not_yours';
 
 export type SetAgentAccessInYamlResult =
   | { ok: true; entries: AgentConnectorAccessEntry[] }
@@ -60,36 +83,55 @@ export interface NamedAccount {
   owner: string | null;
 }
 
+/** Why {@link writeAccessIntoBlock} refused: the default account is, or would become, one the saver cannot see (AD53). */
+export type KeptDefaultRefusal = 'second_default' | 'would_become_default';
+
 /**
  * Write the entries of one agent × connector into the agent's block (pure):
  * an account connector's `accounts.<slug>`, a built-in connector's
- * `policy_sets.<slug>`. `[]` removes the key, and an emptied map goes.
- * `@<agent>` is the agent's own inline set: `own` in an account entry; on a
- * built-in connector the inline table stays as written. A built-in
- * connector's `policy_set: null` removes `policy_sets.<slug>`, the inline
- * table included: the agent runs under the base rules again.
+ * `policy_sets.<slug>`. `[]` removes the entries the saver sees, and an
+ * emptied map goes. `@<agent>` is the agent's own inline set: `own` in an
+ * account entry; on a built-in connector the inline table stays as written.
+ * A built-in connector's `policy_set: null` removes `policy_sets.<slug>`,
+ * the inline table included: the agent runs under the base rules again.
+ *
+ * `saver`: the user id whose private accounts the saver sees (null: none).
+ * With {@link SAVE_KEEPS_ACCOUNTS_THE_SAVER_CANNOT_SEE}, an entry for
+ * another member's private account that `entries` does not name is kept in
+ * place, and the entries replace the rest at the first replaced entry's
+ * place (at the end when there is none). Written: the index in `entries`
+ * of the default account, -1 when it is a kept entry or there is none.
+ * Refused: the block is unchanged.
  */
 export function writeAccessIntoBlock(
   block: Table,
-  input: { agentName: string; slug: string; builtIn: boolean; entries: readonly AgentAccessInput[]; accounts: ReadonlyMap<string, NamedAccount> },
-): void {
+  input: {
+    agentName: string;
+    slug: string;
+    builtIn: boolean;
+    entries: readonly AgentAccessInput[];
+    accounts: ReadonlyMap<string, NamedAccount>;
+    saver: string | null;
+  },
+): { ok: true; defaultEntry: number } | { ok: false; refusal: KeptDefaultRefusal } {
   const own = agentOwnPolicySetName(input.agentName);
   if (input.builtIn) {
     const sets = tableOf(block.policy_sets) ?? {};
     const key = keyFor(sets, input.slug);
     const set = input.entries[0]?.policy_set ?? null;
-    if (set === own) return;
+    if (set === own) return { ok: true, defaultEntry: 0 };
     if (key !== null) delete sets[key];
     if (set !== null) sets[key ?? input.slug] = set;
     if (Object.keys(sets).length > 0) block.policy_sets = sets;
     else delete block.policy_sets;
-    return;
+    return { ok: true, defaultEntry: set === null ? -1 : 0 };
   }
   const accounts = tableOf(block.accounts) ?? {};
   const key = keyFor(accounts, input.slug);
   const marked = input.entries.findIndex((entry) => entry.default === true);
-  const list = input.entries.map((entry, index) => {
-    const account = input.accounts.get(entry.connection_id!)!;
+  const named = input.entries.map((entry) => input.accounts.get(entry.connection_id!)!);
+  const list: Table[] = named.map((account, index) => {
+    const entry = input.entries[index]!;
     return {
       account: account.label,
       ...(account.owner ? { owner: account.owner } : {}),
@@ -98,10 +140,45 @@ export function writeAccessIntoBlock(
       ...(index === marked ? { default: true } : {}),
     };
   });
+  const before: unknown[] = key !== null && Array.isArray(accounts[key]) ? (accounts[key] as unknown[]) : [];
+  const saver = input.saver?.trim().toLowerCase() ?? null;
+  // AD53: an entry for another member's private account that the request does not name.
+  const kept = (value: unknown): boolean => {
+    const entry = tableOf(value);
+    const owner = typeof entry?.owner === 'string' && entry.owner.trim() ? entry.owner.trim().toLowerCase() : null;
+    if (!SAVE_KEEPS_ACCOUNTS_THE_SAVER_CANNOT_SEE || owner === null || owner === saver) return false;
+    const label = typeof entry!.account === 'string' ? entry!.account.trim() : '';
+    return !named.some((account) => account.label === label && account.owner?.trim().toLowerCase() === owner);
+  };
+  // The default of a list: the first entry marked `default: true`, else the first (`desiredAccessRows`).
+  const defaultOf = (entries: readonly unknown[]): unknown => entries.find((entry) => tableOf(entry)?.default === true) ?? entries[0];
+  const wasDefault = defaultOf(before);
+  const keptDefault = wasDefault !== undefined && kept(wasDefault);
+  if (keptDefault && marked >= 0) return { ok: false, refusal: 'second_default' };
+  const out: unknown[] = [];
+  let placed = false;
+  for (const entry of before) {
+    if (kept(entry)) out.push(entry);
+    else if (!placed) {
+      out.push(...list);
+      placed = true;
+    }
+  }
+  if (!placed) out.push(...list);
+  let now = defaultOf(out);
+  if (now !== undefined && now !== wasDefault && kept(now)) {
+    // An entry the saver cannot see would become the default: the saver's first entry stays it.
+    if (list.length > 0 && marked < 0) {
+      list[0]!.default = true;
+      now = defaultOf(out);
+    }
+    if (kept(now)) return { ok: false, refusal: 'would_become_default' };
+  }
   if (key !== null) delete accounts[key];
-  if (list.length > 0) accounts[key ?? input.slug] = list;
+  if (out.length > 0) accounts[key ?? input.slug] = out;
   if (Object.keys(accounts).length > 0) block.accounts = accounts;
   else delete block.accounts;
+  return { ok: true, defaultEntry: list.indexOf(now as Table) };
 }
 
 /** The set names connector `slug`'s manifest entry declares (`connectors[].policy_sets`). */
@@ -123,7 +200,11 @@ const fail = (status: number, code: string, error: string) => ({ ok: false as co
  * `giver`: who gives a private account (AD51), the person acting with
  * their full identity, or null (a credential that is not the person's own:
  * no private account is theirs to give); undefined for an agent session,
- * whose change the save holds for the account's owner.
+ * whose change the save holds for the account's owner. `saverUserId`: the
+ * person saving, as the access route resolves them: the accounts they see
+ * (AD53) and the actor of the audit record. 409
+ * {@link DEFAULT_ACCOUNT_NOT_YOURS_CODE}: see AD53. The answer's entries are
+ * the request's, each with whether it is now the default.
  */
 export async function setAgentConnectorAccessInYaml(input: {
   projectId: string;
@@ -133,6 +214,7 @@ export async function setAgentConnectorAccessInYaml(input: {
   entries: readonly AgentAccessInput[];
   writer: ConfigWriterRef;
   giver: { userId: string } | null | undefined;
+  saverUserId: string;
 }): Promise<SetAgentAccessInYamlResult> {
   const [connector] = await db
     .select({ connectorId: connectors.connectorId, slug: connectors.slug })
@@ -184,6 +266,8 @@ export async function setAgentConnectorAccessInYaml(input: {
   }
 
   const own = agentOwnPolicySetName(input.agentName);
+  const savedVersion: { id?: string } = {};
+  let defaultEntry = -1;
   const result = await mutateProjectConnectorManifest(
     input.projectId,
     input.accountId,
@@ -203,7 +287,18 @@ export async function setAgentConnectorAccessInYaml(input: {
         if (!resolves) return fail(400, 'policy_set_missing', `${connector.slug} has no rule set "${set}".`);
       }
       const before = structuredClone(block);
-      writeAccessIntoBlock(block, { agentName: input.agentName, slug: connector.slug, builtIn, entries: input.entries, accounts: named });
+      const written = writeAccessIntoBlock(block, { agentName: input.agentName, slug: connector.slug, builtIn, entries: input.entries, accounts: named, saver: input.saverUserId });
+      if (!written.ok) {
+        const where = `${input.agentName} on ${connector.slug}`;
+        return fail(
+          409,
+          DEFAULT_ACCOUNT_NOT_YOURS_CODE,
+          written.refusal === 'second_default'
+            ? `The default account of ${where} is another member's private account, and only its owner can change that. Save without marking a default, or ask its owner.`
+            : `After this save, another member's private account would become the default account of ${where}, and only its owner can make it the default. Keep one of your accounts, or ask its owner.`,
+        );
+      }
+      defaultEntry = written.defaultEntry;
       if (isDeepStrictEqual(before, block)) return { ok: true, commitMessage: null };
       // AD51: a private account the block gains, or whose rules or default change, needs its owner.
       if (input.giver !== undefined) {
@@ -214,14 +309,32 @@ export async function setAgentConnectorAccessInYaml(input: {
     },
     connector.slug,
     input.writer,
+    savedVersion,
   );
+  // A suggestion (202) records nothing here: its change request is the record, and its accept saves the version.
   if (!result.ok) return { ok: false, status: result.status, error: result.error, ...(result.body ? { body: result.body } : {}) };
-  const marked = input.entries.findIndex((entry) => entry.default === true);
-  const defaultIndex = input.entries.length === 0 ? -1 : marked >= 0 ? marked : 0;
-  return {
-    ok: true,
-    entries: builtIn && input.entries[0]?.policy_set === null
+  const entries: AgentConnectorAccessEntry[] =
+    builtIn && input.entries[0]?.policy_set === null
       ? []
-      : input.entries.map((entry, index) => ({ slug: connector.slug, connectionId: entry.connection_id, policySet: entry.policy_set, isDefault: index === defaultIndex })),
-  };
+      : input.entries.map((entry, index) => ({ slug: connector.slug, connectionId: entry.connection_id, policySet: entry.policy_set, isDefault: index === defaultEntry }));
+  // The database path's record (`setAgentConnectorAccess`), with the version the save made (null: nothing changed).
+  await recordAuditEvent({
+    accountId: input.accountId,
+    projectId: input.projectId,
+    actorType: 'human',
+    actorUserId: input.saverUserId,
+    agentName: input.agentName,
+    source: 'connectors',
+    action: 'connector.agent_access.set',
+    outcome: 'success',
+    resourceType: 'connector',
+    resourceId: connector.connectorId,
+    metadata: {
+      agent: input.agentName,
+      connector: connector.slug,
+      accounts: entries.map((entry) => ({ connection_id: entry.connectionId, policy_set: entry.policySet, default: entry.isDefault })),
+      config_version_id: savedVersion.id ?? null,
+    },
+  });
+  return { ok: true, entries };
 }

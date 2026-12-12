@@ -15,7 +15,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - With `path_access` on, `setAgentConnectorAccess` writes the agent's file (`agents/<name>.yaml`)
   and no longer answers 409 `agent_access_in_yaml` for every call: only when the account's name is
   not unique on the connector. The policy set calls take the agent's own set, `@<agent>`, and write
-  it inline in the agent's file.
+  it inline in the agent's file. The call keeps every account the caller does not see (another
+  member's private account the call does not name), with its rule set and default. When such an
+  account is the default and the call marks another, or the call would make it the default, the API
+  answers 409 `default_account_not_yours`.
 
 ### Added (turn errors: a provider content filter)
 - `TURN_ERROR_CODES` and `TurnErrorCode` gain `content_filter`. The daemon writes it with a

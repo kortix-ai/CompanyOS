@@ -99,6 +99,6 @@ registerAuthorizationMatrix('identity-provider-oauth', {
     const after = await remaining();
     expect(after).toContainEqual(other);
     if (!removed) expect(after).toHaveLength(3);
-    else if (cell.caller === 'person') expect(after).toEqual([other]);
+    else if (cell.caller === 'person' || cell.caller === 'my-kortix') expect(after).toEqual([other]);
   },
 });

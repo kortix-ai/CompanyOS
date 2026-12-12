@@ -21,6 +21,9 @@
 import { config } from '../../../config';
 import { logger } from '../../../lib/logger';
 import { platformDefaultModelId } from '../../../llm-gateway/models/served-managed-models';
+import { and, eq } from 'drizzle-orm';
+import { sessionSandboxes } from '@kortix/db';
+import { db } from '../../../shared/db';
 import { serviceKeyForExternalId } from '../../service-key';
 import type {
   CreateSandboxOpts,
@@ -77,45 +80,57 @@ export class ManagedPiProvider implements SandboxProvider {
       throw new Error(`[managed_pi] the model gateway must be https for a Platinum agent (got ${new URL(gateway).origin})`);
     }
     const name = platinumName(opts.sandboxId ?? opts.name);
-    let secret: { id: string } | null = null;
-    if (!own) {
-      // The session's gateway credential, spent only on the gateway's host, in
-      // the Authorization header. Replaced when a create is retried.
-      const secretName = `${name}-gateway`;
-      await this.deleteSecretByName(secretName);
-      secret = await managedPiJson<{ id: string }>('/v1/secrets', {
+    const secretName = `${name}-gateway`;
+    // What this create made so far, undone in reverse when a later step fails.
+    const made: { secretId?: string; agentId?: string; sessionId?: string } = {};
+    try {
+      if (!own) {
+        // The session's gateway credential, spent only on the gateway's host, in
+        // the Authorization header. A retried create replaces the one it left.
+        await this.deleteSecretByName(secretName);
+        const secret = await managedPiJson<{ id: string }>('/v1/secrets', {
+          method: 'POST',
+          body: JSON.stringify({ name: secretName, value: `Bearer ${token}`, allow: [new URL(gateway).hostname], headers: ['authorization'] }),
+        });
+        made.secretId = secret.id;
+      }
+      const agent = await managedPiJson<ManagedPiAgent>('/v1/agents', {
         method: 'POST',
-        body: JSON.stringify({ name: secretName, value: `Bearer ${token}`, allow: [new URL(gateway).hostname], headers: ['authorization'] }),
+        body: JSON.stringify({
+          name,
+          metadata: { kortix_sandbox_id: opts.sandboxId ?? '', kortix_account_id: opts.accountId },
+          ...(own
+            ? { model: own }
+            : {
+                model: { provider: 'kortix', id: platformDefaultModelId(), api: 'openai-completions', base_url: gateway.replace(/\/+$/, '') },
+                model_secret: secretName,
+              }),
+          system: STAGE1_SYSTEM,
+        }),
       });
+      made.agentId = agent.id;
+      const session = await managedPiJson<ManagedPiSession>('/v1/sessions', {
+        method: 'POST',
+        body: JSON.stringify({
+          agent: { type: 'agent', id: agent.id, version: agent.version },
+          title: opts.name,
+          metadata: { kortix_sandbox_id: opts.sandboxId ?? '', ...(made.secretId ? { kortix_agent_secret: made.secretId } : {}) },
+        }),
+      });
+      made.sessionId = session.id;
+      logger.info('[managed_pi] session created', { sandboxId: opts.sandboxId, externalId: session.id, agentId: agent.id });
+      return {
+        externalId: session.id,
+        baseUrl: managedPiIngressUrl(session.id),
+        // Stored on the session_sandboxes row (activation keeps the result's
+        // metadata): remove() deletes from these ids even when Platinum no
+        // longer answers for the session.
+        metadata: { managedPi: { agentId: agent.id, agentVersion: agent.version, secretId: made.secretId ?? null } },
+      };
+    } catch (err) {
+      await undoCreate(made, opts.sandboxId);
+      throw err;
     }
-    const agent = await managedPiJson<ManagedPiAgent>('/v1/agents', {
-      method: 'POST',
-      body: JSON.stringify({
-        name,
-        metadata: { kortix_sandbox_id: opts.sandboxId ?? '', kortix_account_id: opts.accountId },
-        ...(own
-          ? { model: own }
-          : {
-              model: { provider: 'kortix', id: platformDefaultModelId(), api: 'openai-completions', base_url: gateway.replace(/\/+$/, '') },
-              model_secret: `${name}-gateway`,
-            }),
-        system: STAGE1_SYSTEM,
-      }),
-    });
-    const session = await managedPiJson<ManagedPiSession>('/v1/sessions', {
-      method: 'POST',
-      body: JSON.stringify({
-        agent: { type: 'agent', id: agent.id, version: agent.version },
-        title: opts.name,
-        metadata: { kortix_sandbox_id: opts.sandboxId ?? '', ...(secret ? { kortix_agent_secret: secret.id } : {}) },
-      }),
-    });
-    logger.info('[managed_pi] session created', { sandboxId: opts.sandboxId, externalId: session.id, agentId: agent.id });
-    return {
-      externalId: session.id,
-      baseUrl: managedPiIngressUrl(session.id),
-      metadata: { managedPi: { agentId: agent.id, agentVersion: agent.version, secretId: secret?.id ?? null } },
-    };
   }
 
   async ensureAppRuntimeStarted(): Promise<void> {
@@ -140,25 +155,32 @@ export class ManagedPiProvider implements SandboxProvider {
   }
 
   async remove(externalId: string): Promise<void> {
+    // The ids create() stored on the row first: they hold even when Platinum
+    // has lost the session or does not answer for it.
+    const stored = await storedManagedPiIds(externalId).catch(() => ({}) as StoredIds);
     let session: (ManagedPiSession & { metadata?: Record<string, string> }) | null = null;
+    session = await managedPiJson<ManagedPiSession & { metadata?: Record<string, string> }>(`/v1/sessions/${encodeURIComponent(externalId)}`).catch(() => null);
+    let sessionError: unknown = null;
     try {
-      session = await managedPiJson(`/v1/sessions/${encodeURIComponent(externalId)}`);
       await managedPiJson(`/v1/sessions/${encodeURIComponent(externalId)}`, { method: 'DELETE' });
     } catch (err) {
-      if (!(err instanceof ManagedPiHttpError && err.status === 404)) throw err;
+      if (!(err instanceof ManagedPiHttpError && err.status === 404)) sessionError = err;
     }
     // The session's own agent and gateway secret go with it.
-    if (session?.agent?.id) {
-      await managedPiJson(`/v1/agents/${encodeURIComponent(session.agent.id)}/archive`, { method: 'POST' }).catch((err) =>
-        logger.warn('[managed_pi] could not archive the session agent', { externalId, error: String(err) }),
-      );
+    const agentId = stored.agentId ?? session?.agent?.id ?? null;
+    if (agentId) {
+      await managedPiJson(`/v1/agents/${encodeURIComponent(agentId)}/archive`, { method: 'POST' }).catch((err) => {
+        if (!(err instanceof ManagedPiHttpError && err.status === 404)) logger.warn('[managed_pi] could not archive the session agent', { externalId, error: String(err) });
+      });
     }
-    const secretId = session?.metadata?.kortix_agent_secret;
+    const secretId = stored.secretId ?? session?.metadata?.kortix_agent_secret ?? null;
     if (secretId) {
-      await managedPiJson(`/v1/secrets/${encodeURIComponent(secretId)}`, { method: 'DELETE' }).catch((err) =>
-        logger.warn('[managed_pi] could not delete the session gateway secret', { externalId, error: String(err) }),
-      );
+      await managedPiJson(`/v1/secrets/${encodeURIComponent(secretId)}`, { method: 'DELETE' }).catch((err) => {
+        if (!(err instanceof ManagedPiHttpError && err.status === 404)) logger.warn('[managed_pi] could not delete the session gateway secret', { externalId, error: String(err) });
+      });
     }
+    // The session itself was not removed: the caller's removal lane retries.
+    if (sessionError) throw sessionError;
   }
 
   async getStatus(externalId: string): Promise<SandboxStatus> {
@@ -198,11 +220,47 @@ export class ManagedPiProvider implements SandboxProvider {
     return null;
   }
 
-  /** A retried create replaces the secret it made before. */
+  /** A retried create replaces the secret it made before. Pages through every secret of the org. */
   private async deleteSecretByName(name: string): Promise<void> {
-    const list = await managedPiJson<{ data?: Array<{ id: string; name: string }> }>(`/v1/secrets?limit=200`).catch(() => null);
-    const hit = list?.data?.find((s) => s.name === name);
-    if (hit) await managedPiJson(`/v1/secrets/${encodeURIComponent(hit.id)}`, { method: 'DELETE' }).catch(() => undefined);
+    let cursor: string | null = null;
+    for (let page = 0; page < 1_000; page++) {
+      const q = new URLSearchParams({ limit: '200', ...(cursor ? { cursor } : {}) });
+      const list: { items?: Array<{ id: string; name: string }>; cursor?: string | null } = await managedPiJson(`/v1/secrets?${q}`);
+      const hit = list.items?.find((s) => s.name === name);
+      if (hit) {
+        await managedPiJson(`/v1/secrets/${encodeURIComponent(hit.id)}`, { method: 'DELETE' });
+        return;
+      }
+      cursor = list.cursor ?? null;
+      if (!cursor) return;
+    }
+  }
+}
+
+type StoredIds = { agentId?: string; secretId?: string };
+
+/** The agent and secret ids create() stored on the session_sandboxes row (`metadata.managedPi`). */
+async function storedManagedPiIds(externalId: string): Promise<StoredIds> {
+  const [row] = await db
+    .select({ metadata: sessionSandboxes.metadata })
+    .from(sessionSandboxes)
+    .where(and(eq(sessionSandboxes.externalId, externalId), eq(sessionSandboxes.provider, 'managed_pi')))
+    .limit(1);
+  const m = (row?.metadata as { managedPi?: { agentId?: unknown; secretId?: unknown } } | null)?.managedPi;
+  return {
+    ...(typeof m?.agentId === 'string' ? { agentId: m.agentId } : {}),
+    ...(typeof m?.secretId === 'string' ? { secretId: m.secretId } : {}),
+  };
+}
+
+/** A failed create removes what it made, newest first: session, agent, secret. Best effort, logged. */
+async function undoCreate(made: { secretId?: string; agentId?: string; sessionId?: string }, sandboxId: string | undefined): Promise<void> {
+  const steps: Array<[string, () => Promise<unknown>]> = [];
+  if (made.sessionId) steps.push(['session', () => managedPiJson(`/v1/sessions/${encodeURIComponent(made.sessionId!)}`, { method: 'DELETE' })]);
+  if (made.agentId) steps.push(['agent', () => managedPiJson(`/v1/agents/${encodeURIComponent(made.agentId!)}/archive`, { method: 'POST' })]);
+  if (made.secretId) steps.push(['secret', () => managedPiJson(`/v1/secrets/${encodeURIComponent(made.secretId!)}`, { method: 'DELETE' })]);
+  for (const [what, run] of steps) {
+    await run().catch((err) => logger.warn('[managed_pi] could not undo a failed create', { sandboxId, what, error: String(err) }));
   }
 }
 

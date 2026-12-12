@@ -155,6 +155,8 @@ export function CanvasStage({
   const [live, setLive] = useState<string | null>(null);
   /** The board whose HTML is open in the design editor. */
   const [designing, setDesigning] = useState<string | null>(null);
+  /** Closes the board editor as Done does: the words being typed are committed and saved first. */
+  const finishDesign = useRef<(() => void) | null>(null);
   const [designHost, setDesignHost] = useState<HTMLDivElement | null>(null);
   const [preview, setPreview] = useState<CanvasDoc | null>(null);
   const [gestureView, setGestureView] = useState<Gesture | null>(null);
@@ -269,6 +271,13 @@ export function CanvasStage({
     if ((e.target as HTMLElement).closest('.cv-ui, textarea')) return;
     const boardLive = (e.target as HTMLElement).closest('.cv-board[data-live]');
     if (boardLive) return;
+    // A click on the canvas outside the board being edited closes the editor (and does only that).
+    if (designing) {
+      e.preventDefault();
+      if (finishDesign.current) finishDesign.current();
+      else setDesigning(null);
+      return;
+    }
     // The canvas keeps focus where the editor puts it (a new note's text), not on itself.
     e.preventDefault();
     if (live) setLive(null);
@@ -781,6 +790,7 @@ export function CanvasStage({
           fileUrl={fileUrl}
           writeFiles={writeFiles}
           onExit={() => setDesigning(null)}
+          finishRef={finishDesign}
         />
       ) : null}
       {selection.length && !gestureView && !preview && !editing && !designing ? (

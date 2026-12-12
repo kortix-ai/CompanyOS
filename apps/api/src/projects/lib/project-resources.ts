@@ -373,7 +373,9 @@ async function withLevelPaths(ctx: ResourceAccessContext, rules: ScopeRules): Pr
  * - With stored general access (A2.12, `generalAccessOn`: the row, no
  *   query), a person or a borrowed session whose general access leaves a
  *   top folder below read (`generalReadsEveryTop`: a manager whose role row
- *   a person who manages the path lowered): its reads take its levels.
+ *   a person who manages the path lowered), or whose read the level opened
+ *   (`fileRead: false`: only a path a level opens, PR5c): its reads take
+ *   its levels.
  * An owner, an admin or a manager reads every top folder by the rule, so no
  * scope applies to them today. A write keeps today's scope: the write
  * decision of `applyConfigChange` asks the levels. Null with no query while
@@ -384,7 +386,11 @@ async function levelScope(ctx: ResourceAccessContext, agent: ObjectRule, skill: 
   if (need === 'write' || !resolveFeatureFlag(ctx.row.metadata, 'path_access')) return null;
   if (generalAccessOn(ctx.row.metadata) && configPrincipalKind(ctx.actor.credential, null) !== 'agent') {
     const access = ctx.access ?? (await readAccessOf(ctx));
-    if (access && generalAccessOf(access)) return generalReadsEveryTop(access) ? null : { agent, skill, access, need };
+    // PR5c's content rule first: a read the level opened (no `project.file.read`) always takes the scope, which opens
+    // only a path a level opens (`levelOpensPath`, the served manifest's rules); then the general rows decide.
+    if (access && generalAccessOf(access)) {
+      return access.fileRead === false || !generalReadsEveryTop(access) ? withLevelPaths(ctx, { agent, skill, access, need }) : null;
+    }
   }
   if (!roleRuleReadsEveryTop(ctx.fileRead ?? ctx.access?.fileRead ?? true, ctx.row.manifestPath ?? MANIFEST_FILENAME)) {
     const access = ctx.access ?? (await readAccessOf(ctx));

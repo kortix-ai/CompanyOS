@@ -6,15 +6,20 @@
  * team (`--team`), at read, write or manage. The API decides what it
  * accepts: a Files folder takes an agent only, and a config path
  * (`/Agents`, `/Skills`, `/Config`) also takes a person or a team while
- * `path_access` is on. A refusal prints as one plain sentence
+ * `path_access` is on. Where the workspace stores general access (A2.12),
+ * `--everyone` sets a config path's general access and `--role <key|id>` a
+ * role's on a top folder. A refusal prints as one plain sentence
  * ({@link driveRefusalLine}) and exits 1.
  */
-import { type DriveAccessRefusal, type FolderLevel, type FolderPrincipalType, listFolderPrincipals } from '@kortix/sdk';
+import { type DriveAccessRefusal, type FolderGeneralAudience, type FolderLevel, type FolderPrincipalType, listFolderPrincipals } from '@kortix/sdk';
 import { terminalName } from '../terminal-text.ts';
 
-/** Who a share names: the kind the API takes, the id it is sent as, and the name the CLI prints. */
+/**
+ * Who a share names: the kind the API takes, the id it is sent as (none for
+ * `workspace`), and the name the CLI prints.
+ */
 export interface SharePrincipal {
-  type: Exclude<FolderPrincipalType, 'project'>;
+  type: Exclude<FolderPrincipalType, 'project'> | FolderGeneralAudience;
   id: string;
   label: string;
 }
@@ -22,24 +27,36 @@ export interface SharePrincipal {
 const LEVELS: readonly FolderLevel[] = ['read', 'write', 'manage'];
 
 /** The usage line when no principal, or more than one, is named. */
-export const NAME_A_PRINCIPAL = 'Pass --agent <name>, --user <email|id> or --team <name|id>.';
+export const NAME_A_PRINCIPAL = 'Pass --agent <name>, --user <email|id>, --team <name|id>, --role <key|id> or --everyone.';
+
+/** The label of the workspace's general access (`--everyone`). */
+const EVERYONE = 'everyone in the workspace';
 
 /**
  * The share's principal and level from the flags, or the usage error (exit 2).
- * `--write` is `--level write`; read is the default.
+ * `--write` is `--level write`; read is the default. `--everyone` and
+ * `--role` set a config path's general access (A2.12).
  */
 export function shareRequest(flags: {
   agent?: string;
   user?: string;
   team?: string;
+  role?: string;
   everyone: boolean;
   write: boolean;
   level?: string;
 }): { error: string } | { kind: SharePrincipal['type']; value: string; level: FolderLevel } {
-  if (flags.everyone) return { error: `A path is not shared with the whole workspace: ${NAME_A_PRINCIPAL.charAt(0).toLowerCase()}${NAME_A_PRINCIPAL.slice(1)}` };
-  const named = ([['agent', flags.agent], ['user', flags.user], ['group', flags.team]] as const).filter(([, value]) => value !== undefined);
+  const named = (
+    [
+      ['agent', flags.agent],
+      ['user', flags.user],
+      ['group', flags.team],
+      ['role', flags.role],
+      ['workspace', flags.everyone ? '' : undefined],
+    ] as const
+  ).filter(([, value]) => value !== undefined);
   if (named.length === 0) return { error: NAME_A_PRINCIPAL };
-  if (named.length > 1) return { error: 'Pass one of --agent, --user or --team.' };
+  if (named.length > 1) return { error: 'Pass one of --agent, --user, --team, --role or --everyone.' };
   if (flags.level !== undefined && !LEVELS.includes(flags.level as FolderLevel)) return { error: '--level takes read, write or manage.' };
   if (flags.write && flags.level !== undefined && flags.level !== 'write') return { error: 'Pass --write or --level, not both.' };
   const [kind, value] = named[0]!;
@@ -55,6 +72,9 @@ export function shareRequest(flags: {
  */
 export async function resolveSharePrincipal(driveId: string, kind: SharePrincipal['type'], value: string): Promise<SharePrincipal> {
   if (kind === 'agent') return { type: 'agent', id: value, label: value };
+  // General access: the workspace names no one; a role key or id is sent as written, and the API resolves a key.
+  if (kind === 'workspace') return { type: 'workspace', id: '', label: EVERYONE };
+  if (kind === 'role') return { type: 'role', id: value, label: value };
   const principals = await listFolderPrincipals(driveId);
   const pool = kind === 'user' ? principals.people : principals.teams;
   const byId = pool.find((p) => p.id === value);
@@ -70,6 +90,8 @@ export async function resolveSharePrincipal(driveId: string, kind: SharePrincipa
 export function sharedWith(principal: SharePrincipal): string {
   const name = terminalName(principal.label);
   if (principal.type === 'agent') return `agent ${name}`;
+  if (principal.type === 'workspace') return EVERYONE;
+  if (principal.type === 'role') return `role ${name}`;
   return principal.type === 'group' ? `team ${name}` : name;
 }
 
@@ -92,6 +114,9 @@ export function driveRefusalLine(refusal: DriveAccessRefusal, at: { path: string
   const server = terminalName(refusal.message).trim();
   switch (refusal.code) {
     case 'principal_not_accepted':
+      if (at.principal?.type === 'workspace' || at.principal?.type === 'role') {
+        return `General access is set on a config path (/Agents, /Skills, /Config and below) once Drive-style access is on for this workspace; share ${path} with an agent (--agent <name>).`;
+      }
       return `People and teams can be given ${path} once Drive-style access is on for this workspace and covers it; share it with an agent (--agent <name>).`;
     case 'share_needs_manage':
     case 'level_insufficient':
@@ -121,4 +146,6 @@ const FALLBACK: Record<DriveAccessRefusal['code'], string> = {
   files_move_crosses_config: 'Nothing moves between the config folders (/Agents, /Skills, /Config) and the rest of Files.',
   config_tree_folder_needs_file: 'A config folder exists through its files: save a file in it.',
   config_tree_block_upload: 'A config file is saved whole: put it again in one request.',
+  general_access_not_stored: 'General access is not stored for this workspace yet: turn Drive-style access off and on again, then set it.',
+  general_role_top_folder_only: "A role's general access is set on /Agents, /Skills or /Config only.",
 };

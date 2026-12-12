@@ -17,9 +17,15 @@
  * derives, and never touches a row a person shared (T20). A dry run writes
  * nothing and makes no service account. It prints counts per workspace and
  * no name.
+ *
+ * General access (Drive-style Access Plan A2.12): a workspace whose marker has
+ * no `general` qualifies too (seeded before general access); the seed writes
+ * its general access rows once and sets `general`. A dry run also prints, per
+ * workspace, each person (by user id) whose stored general access would
+ * differ from their live rule at a top folder: `live -> stored`.
  */
 import { resolveFeatureFlag } from '../src/feature-flags/registry';
-import { pathAccessSeedOf } from '../src/iam/path-access';
+import { pathAccessGeneralOf, pathAccessSeedOf } from '../src/iam/path-access';
 import { loadProjectRow, seedPathAccess, servedConfigVolumeHead } from '../src/projects/surface';
 import { db } from '../src/shared/db';
 import { projectsView } from '../src/workspaces/rows';
@@ -37,7 +43,9 @@ if (projectIndex >= 0 && !/^[0-9a-f-]{36}$/i.test(only ?? '')) throw new Error('
 
 const started = Date.now();
 const rows = await db.select({ projectId: projectsView.projectId, metadata: projectsView.metadata }).from(projectsView);
-const candidates = rows.filter((r) => (!only || r.projectId === only) && resolveFeatureFlag(r.metadata, 'path_access') && (reseed || !pathAccessSeedOf(r.metadata)));
+const candidates = rows.filter(
+  (r) => (!only || r.projectId === only) && resolveFeatureFlag(r.metadata, 'path_access') && (reseed || !pathAccessSeedOf(r.metadata) || !pathAccessGeneralOf(r.metadata)),
+);
 let seeded = 0;
 let failed = 0;
 for (const candidate of candidates) {
@@ -52,12 +60,19 @@ for (const candidate of candidates) {
     process.stdout.write(
       `  ${candidate.projectId}: ${r.agents} agent(s) at ${r.version}; ${apply ? '' : 'would '}add ${r.inserted}, change ${r.updated}, remove ${r.deleted}; ${r.kept} kept as a person set them\n`,
     );
+    const g = r.general;
+    process.stdout.write(
+      g.written
+        ? `    general access: ${apply ? '' : 'would '}add ${g.inserted}, change ${g.updated}, remove ${g.deleted}; ${g.kept} kept as a person set them\n`
+        : '    general access: stored before, left as it is\n',
+    );
+    for (const d of r.generalDiffs ?? []) process.stdout.write(`    person ${d.userId} at ${d.path}: ${d.live} -> ${d.stored}\n`);
   } catch (err) {
     failed++;
     process.stdout.write(`  ${candidate.projectId}: failed, ${err instanceof Error ? err.message : String(err)}\n`);
   }
 }
 process.stdout.write(
-  `\n${apply ? 'APPLIED' : 'DRY RUN (no writes; pass --apply)'} in ${((Date.now() - started) / 1000).toFixed(1)} s: ${candidates.length} workspace(s) with path_access on${reseed ? '' : ' and no seed marker'}, ${seeded} seeded, ${failed} failed\n`,
+  `\n${apply ? 'APPLIED' : 'DRY RUN (no writes; pass --apply)'} in ${((Date.now() - started) / 1000).toFixed(1)} s: ${candidates.length} workspace(s) with path_access on${reseed ? '' : ' and no seed marker or no general access'}, ${seeded} seeded, ${failed} failed\n`,
 );
 process.exit(failed ? 1 : 0);

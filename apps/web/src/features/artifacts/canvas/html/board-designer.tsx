@@ -62,6 +62,8 @@ import {
 
 const SAVE_MS = 700;
 const HISTORY = 100;
+
+type Step = { html: string; sel: number | null };
 type Info = Extract<BridgeIn, { type: 'info' }>;
 
 /** The text styles the toolbar offers: a size and a weight, nothing more to learn. */
@@ -122,8 +124,12 @@ export function BoardDesigner({
   const [status, setStatus] = useState<'saved' | 'saving' | 'unsaved' | 'error'>('saved');
   const [codeOpen, setCodeOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const past = useRef<string[]>([]);
-  const future = useRef<string[]>([]);
+  /** Undo and redo steps: the page's source and what was selected then. */
+  const past = useRef<Step[]>([]);
+  const future = useRef<Step[]>([]);
+  const selectedNow = useRef<number | null>(null);
+  /** The source as last loaded or saved: a save with nothing changed writes nothing. */
+  const savedText = useRef<string | null>(null);
   const lastPush = useRef<{ key: string; at: number } | null>(null);
   const pendingSelect = useRef<number | null>(null);
   const codeDraft = useRef<string | null>(null);
@@ -151,6 +157,7 @@ export function BoardDesigner({
       .then((html) => {
         if (!live) return;
         src.current = parseSource(html);
+        savedText.current = html;
         draw(null);
         setRev((n) => n + 1);
       })
@@ -163,14 +170,53 @@ export function BoardDesigner({
   }, [file]);
 
 
+  // ── Someone else wrote the board (an agent) ────────────────────────────
+  // With nothing unsaved and no words being typed, their version loads in
+  // place. Otherwise this editor's save goes last, as with any later write.
+  const url = fileUrl(file);
+  const shownUrl = useRef(url);
+  const typing = !!(info && info.tid === selected && info.editing);
+  const typingNow = useRef(typing);
+  typingNow.current = typing;
+  useEffect(() => {
+    if (url === shownUrl.current) return;
+    shownUrl.current = url;
+    let live = true;
+    const busy = () => !!saveTimer.current || typingNow.current;
+    if (busy()) return;
+    void fetch(url, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((html) => {
+        if (!live || busy() || !src.current || html === savedText.current || html === serializeSource(src.current)) return;
+        src.current = parseSource(html);
+        savedText.current = html;
+        past.current = [];
+        future.current = [];
+        lastPush.current = null;
+        const keep = selectedNow.current;
+        draw(keep !== null && byTid(src.current.doc, keep) ? keep : null);
+        setRev((n) => n + 1);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [url, draw]);
+
   // ── Save ────────────────────────────────────────────────────────────────
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveNow = useCallback(async () => {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
     if (!src.current) return;
+    const text = serializeSource(src.current);
+    if (text === savedText.current) {
+      setStatus((s) => (s === 'unsaved' ? 'saved' : s));
+      return;
+    }
     setStatus('saving');
     try {
-      await writeFiles({ [file]: serializeSource(src.current) });
+      await writeFiles({ [file]: text });
+      savedText.current = text;
       setStatus((s) => (s === 'saving' ? 'saved' : s));
     } catch {
       setStatus('error');
@@ -202,7 +248,7 @@ export function BoardDesigner({
     }
     const now = Date.now();
     if (!(lastPush.current && lastPush.current.key === key && now - lastPush.current.at < 1000)) {
-      past.current.push(before);
+      past.current.push({ html: before, sel: selectedNow.current });
       if (past.current.length > HISTORY) past.current.shift();
     }
     lastPush.current = { key, at: now };
@@ -216,24 +262,28 @@ export function BoardDesigner({
 
   const restore = useCallback((html: string, keep: number | null) => {
     src.current = parseSource(html);
-    draw(keep !== null && byTid(src.current.doc, keep) ? keep : null);
+    const next = keep !== null && byTid(src.current.doc, keep) ? keep : null;
+    draw(next);
+    // The toolbar acts on the restored selection, not the index the undone change left behind.
+    setSelected(next);
+    if (next === null) setInfo(null);
     setRev((n) => n + 1);
     saveSoon();
   }, [draw, saveSoon]);
   const undo = useCallback(() => {
     const prev = past.current.pop();
     if (prev === undefined || !src.current) return;
-    future.current.push(serializeSource(src.current));
+    future.current.push({ html: serializeSource(src.current), sel: selectedNow.current });
     lastPush.current = null;
-    restore(prev, selected);
-  }, [restore, selected]);
+    restore(prev.html, prev.sel);
+  }, [restore]);
   const redo = useCallback(() => {
     const next = future.current.pop();
     if (next === undefined || !src.current) return;
-    past.current.push(serializeSource(src.current));
+    past.current.push({ html: serializeSource(src.current), sel: selectedNow.current });
     lastPush.current = null;
-    restore(next, selected);
-  }, [restore, selected]);
+    restore(next.html, next.sel);
+  }, [restore]);
 
   const select = useCallback((tid: number | null) => {
     setSelected(tid);
@@ -397,6 +447,7 @@ export function BoardDesigner({
 
   // ── What the toolbar shows ──────────────────────────────────────────────
   void rev;
+  selectedNow.current = selected;
   const doc = src.current?.doc ?? null;
   const el = doc && selected !== null ? byTid(doc, selected) : null;
   const inline = el ? styleOf(el) : {};
@@ -615,7 +666,7 @@ export function BoardDesigner({
         open={codeOpen}
         onOpenChange={(open) => {
           if (!open && codeDraft.current !== null && src.current && codeDraft.current !== serializeSource(src.current)) {
-            past.current.push(serializeSource(src.current));
+            past.current.push({ html: serializeSource(src.current), sel: selectedNow.current });
             future.current = [];
             restore(codeDraft.current, null);
             setSelected(null);
@@ -644,7 +695,7 @@ export function BoardDesigner({
           <div className="flex justify-end">
             <Button onClick={() => {
               if (codeDraft.current !== null && src.current && codeDraft.current !== serializeSource(src.current)) {
-                past.current.push(serializeSource(src.current));
+                past.current.push({ html: serializeSource(src.current), sel: selectedNow.current });
                 future.current = [];
                 restore(codeDraft.current, null);
                 setSelected(null);

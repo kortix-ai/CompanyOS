@@ -26,6 +26,7 @@ import {
   agentOfTree,
   configReadWrites,
   configTreeSource,
+  generalAccessOn,
   GIT_NEEDS_MANAGE_CODE,
   GIT_NEEDS_MANAGE_MESSAGE,
   levelTreePath,
@@ -95,7 +96,9 @@ export async function assertWorkspaceGitAllowed(actor: Actor, project: ViewedPro
  * - the caller's level at read or above (`pathLevel`): its rule with IAM's
  *   real `project.file.read` answer (never an assumed yes) and the config
  *   grants that reach it, with the write actions a read counts
- *   (`configReadWrites`, the Files tree's): none without the read.
+ *   (`configReadWrites`, the Files tree's): none without the read. With
+ *   stored general access (A2.12) a person's general rows are the rule
+ *   (`personRule`), after the test above.
  * A person who may accept a suggestion (AD17: write on every path it
  * changes) holds that write through a grant, so reads all of it. The
  * route's agent and skill scope still applies on top (`resourceDenierAtRef`).
@@ -118,7 +121,8 @@ export async function viewHistoryHides(actor: Actor, project: ProjectRow, byName
   const { levelReadRules } = await import('./config-volume-head');
   const root = project.manifestPath ?? MANIFEST_FILENAME;
   const [principal, writes, opens, hidden] = await Promise.all([
-    loadConfigPrincipal(actor, project.projectId),
+    // Stored general access (A2.12, the row, no query): a person's general rows stand for the rule, as in the Files tree.
+    loadConfigPrincipal(actor, project.projectId, { general: generalAccessOn(project.metadata) }),
     configReadWrites(false, may),
     levelReadRules(project),
     byName ? closedByName(actor, project.projectId, root) : null,

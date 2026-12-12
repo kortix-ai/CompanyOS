@@ -1,0 +1,156 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": [
+    "./node_modules/systomic/configs/recommended.json",
+    "./node_modules/systomic/configs/suggestions.json"
+  ],
+  "plugins": [],
+  "categories": {
+    "correctness": "off"
+  },
+  "settings": {
+    "systomic": {
+      "alias": {
+        "@/": "src/"
+      },
+      "packages": ["@kortix/ui"],
+      "stylesheets": [
+        "src/app/globals.css",
+        "src/styles.css",
+        "src/styles/*.css",
+        "../../packages/ui/src/styles/*.css",
+        "../../../packages/ui/src/styles/*.css"
+      ]
+    }
+  },
+  "rules": {
+    "systomic/component-overrides": "off",
+    "systomic/focus-visible": "warn",
+    "systomic/no-conditional-overlay": "warn",
+    "systomic/origin-aware-scale": "warn",
+    "systomic/required-parts": [
+      "warn",
+      {
+        "parts": {
+          "Dialog": [["DialogContent", "DialogPopup"]],
+          "Sheet": ["SheetContent"],
+          "SplitSheet": ["SplitSheetMain", "SplitSheetContent", "SplitSheetTitle"],
+          "Select": ["SelectTrigger", "SelectContent"],
+          "Accordion": ["AccordionItem"],
+          "Tabs": ["TabsList"],
+          "DropdownMenu": ["DropdownMenuTrigger", "DropdownMenuContent"],
+          "Popover": [["PopoverTrigger", "PopoverAnchor"], "PopoverContent"],
+          "Modal": [["ModalContent", "ModalContentInner"]]
+        }
+      }
+    ],
+    "systomic/no-hardcoded-values": [
+      "warn",
+      {
+        "spacing": 3.68,
+        "radii": {
+          "DEFAULT": 4,
+          "sm": 6,
+          "md": 8,
+          "lg": 10,
+          "xl": 14,
+          "2xl": 16
+        },
+        "fontSizes": {
+          "xs": 13,
+          "md": 14.4
+        },
+        "ignore": ["src/features/icon/**"]
+      }
+    ],
+    "systomic/interactive-cursor": "off",
+    "systomic/prefer-temporal": "off",
+    "systomic/prefer-temporal-over-libraries": [
+      "warn",
+      {
+        "allow": ["date-fns"]
+      }
+    ],
+    "systomic/hit-slop": [
+      "warn",
+      {
+        "spacing": 3.68,
+        "hitAreaClasses": {
+          "hit-area-1": 3.68,
+          "hit-area-1.5": 5.52,
+          "hit-area-2": 7.36,
+          "hit-area-3": 11.04,
+          "hit-area-4": 14.72
+        }
+      }
+    ],
+    "systomic/concentric-radius": [
+      "warn",
+      {
+        "spacing": 3.68,
+        "radii": {
+          "DEFAULT": 4,
+          "sm": 6,
+          "md": 8,
+          "lg": 10,
+          "xl": 14,
+          "2xl": 16
+        }
+      }
+    ],
+    "systomic/input-font-size": [
+      "warn",
+      {
+        "fontSizes": {
+          "xs": 13,
+          "md": 14.4
+        }
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["packages/ui/**"],
+      "rules": {
+        "systomic/no-hardcoded-values": [
+          "warn",
+          {
+            "spacing": 3.68,
+            "radii": {
+              "DEFAULT": 4,
+              "sm": 6,
+              "md": 8,
+              "lg": 10,
+              "xl": 14,
+              "2xl": 16
+            },
+            "fontSizes": {
+              "xs": 13,
+              "md": 14.4
+            },
+            "ignore": [
+              "src/primitives/**",
+              "src/styles/**",
+              "src/internal/icons/**",
+              "src/icons/**"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/web/**"],
+      "rules": {
+        "systomic/input-font-size": "off"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/.next/**",
+    "**/dist/**",
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/__snapshots__/**"
+  ]
+}

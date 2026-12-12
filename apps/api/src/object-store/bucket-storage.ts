@@ -31,7 +31,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config } from '../config';
 import { ObjectStore } from './s3';
-import { storagePublicBase } from '../shared/storage-public-base';
+import { bucketCredentials, storagePublicBase } from '../shared/storage-public-base';
 
 /** A failed call, in Supabase Storage's error shape. */
 export interface BucketError {
@@ -213,7 +213,8 @@ export function createS3Bucket(
             Key: key,
             Body: body,
             ContentType: opts.contentType ?? 'application/octet-stream',
-            ...(opts.cacheControl ? { CacheControl: `max-age=${opts.cacheControl}` } : {}),
+            // A CDN minimum TTL can turn max-age=0 into hours of freshness after deletion.
+            ...(opts.cacheControl ? { CacheControl: opts.cacheControl === '0' ? 'no-store' : `max-age=${opts.cacheControl}` } : {}),
             ...(conditional ? { IfNoneMatch: '*' } : {}),
           }),
           signal(),
@@ -367,8 +368,12 @@ export function __resetStorageStoresForTests(): void {
 /** The object store behind Storage bucket `bucket` on the S3 backend. */
 export function s3StoreFor(bucket: string): ObjectStore {
   const name = s3BucketName(bucket);
-  let store = s3Stores.get(name);
+  // Two logical buckets can map to the same physical name. Never share their signer.
+  const cacheKey = JSON.stringify([bucket, name]);
+  let store = s3Stores.get(cacheKey);
   if (!store) {
+    const scoped = config.KORTIX_STORAGE_S3_BUCKET_CREDENTIALS?.trim();
+    const credentials = scoped ? bucketCredentials(scoped, bucket) : undefined;
     store = new ObjectStore(() => ({
       name: `storage ${bucket}`,
       bucket: name,
@@ -376,12 +381,13 @@ export function s3StoreFor(bucket: string): ObjectStore {
       endpoint: config.KORTIX_STORAGE_S3_ENDPOINT,
       publicEndpoint: config.KORTIX_STORAGE_S3_PUBLIC_ENDPOINT,
       forcePathStyle: config.KORTIX_STORAGE_S3_FORCE_PATH_STYLE,
+      credentials,
       accessKeyId: config.KORTIX_STORAGE_S3_ACCESS_KEY_ID,
       secretAccessKey: config.KORTIX_STORAGE_S3_SECRET_ACCESS_KEY,
       // Browsers PUT to presigned URLs: a URL must not carry a checksum of no body.
       checksumsWhenRequired: true,
     }));
-    s3Stores.set(name, store);
+    s3Stores.set(cacheKey, store);
   }
   return store;
 }

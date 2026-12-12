@@ -45,12 +45,15 @@ import {
   configPrincipalKind,
   configWriteAction,
   configWriteTargets,
+  CONFIG_TREE_ROOT,
+  GIT_NEEDS_MANAGE_CODE,
   grantLevel,
   grantWithinScope,
   levelTreeOf,
   levelTreePath,
   loadConfigTreeWrites,
   loadConfigWriteFacts,
+  mayUseWorkspaceGit,
   NO_CONFIG_WRITES,
   pathLevel,
   pathLevelAtLeast,
@@ -1034,6 +1037,36 @@ describe('PR4 agentPermissionLinesChanged (AD13, T19): the raw block per file of
   });
 });
 
+describe('PR2a (A1.6, AD41 + AD42): `accounts` and an inline `policy_sets` value are permission lines (manage)', () => {
+  const file = (block: string) => `agents:\n  alpha:\n    prompt: hi\n${block}`;
+  const OWNER = '00000000-0000-4000-8000-0000000000a1';
+  test('neither key is content or a write key, so each change of them needs manage on the agent file', () => {
+    for (const key of ['accounts', 'policy_sets']) {
+      expect([key, AGENT_CONTENT_KEYS.has(key) || AGENT_WRITE_KEYS.has(key)]).toEqual([key, false]);
+    }
+  });
+
+  test('accounts: added, changed (a set, an owner, the default) or removed is a change; a prompt edit beside it is not', () => {
+    const accounts = `    accounts:\n      gmail:\n        - { account: Inbox, owner: "${OWNER}", policy_set: own }\n`;
+    expect(agentPermissionLinesChanged(file(''), file(accounts))).toBe(true);
+    expect(agentPermissionLinesChanged(file(accounts), file(accounts.replace('own', 'read_only')))).toBe(true);
+    expect(agentPermissionLinesChanged(file(accounts), file(accounts.replace(`, owner: "${OWNER}"`, '')))).toBe(true);
+    expect(agentPermissionLinesChanged(file(accounts), file(accounts.replace(' }', ', default: true }')))).toBe(true);
+    expect(agentPermissionLinesChanged(file(accounts), file(''))).toBe(true);
+    expect(agentPermissionLinesChanged(file(accounts), file(accounts).replace('prompt: hi', 'prompt: hello'))).toBe(false);
+  });
+
+  test('an inline set: adding it, one rule of it, or moving between it and a named set is a change; formatting is not', () => {
+    const inline = (action: string) => `    policy_sets:\n      kortix:\n        policies:\n          - { match: "@agents", action: ${action} }\n`;
+    expect(agentPermissionLinesChanged(file(''), file(inline('block')))).toBe(true);
+    expect(agentPermissionLinesChanged(file(inline('block')), file(inline('always_run')))).toBe(true);
+    expect(agentPermissionLinesChanged(file(inline('block')), file('    policy_sets:\n      kortix: read_only\n'))).toBe(true);
+    expect(agentPermissionLinesChanged(file('    policy_sets:\n      kortix: read_only\n'), file(inline('block')))).toBe(true);
+    const flow = '    policy_sets: { kortix: { policies: [{ action: block, match: "@agents" }] } }\n';
+    expect(agentPermissionLinesChanged(file(inline('block')), file(flow))).toBe(false);
+  });
+});
+
 describe('PR4c (A7.5, M4 + AD39): write may change an agent\'s skills list; adding a skill needs read on it', () => {
   const file = (block: string) => `agents:\n  alpha:\n    prompt: hi\n${block}`;
   const ROOT = 'skills:\n  triage: skills/triage\n  vault: skills/vault\n';
@@ -1236,6 +1269,48 @@ describe('PR4 route gates: today\'s actions with the flag off; read on the targe
     expect(routeReadLevel('/Skills/triage/SKILL.md', false, [])).toBe('none');
     expect(routeReadLevel('/Skills/triage/SKILL.md', true, [])).toBe('read');
     expect(routeReadLevel('/Config/workflows/daily.md', false, [{ path: '/Config/workflows', level: 'write' }])).toBe('write');
+  });
+});
+
+describe('M1 (A4.5): the root of the tree, and the workspace repository', () => {
+  const access = (over: Partial<ConfigAccessFacts> = {}): ConfigAccessFacts => ({ kind: 'person', root: 'kortix.yaml', grants: [], ...over });
+  const atRoot = (a: ConfigAccessFacts) => pathLevel({ config: { writes: new Set([AGENT, SKILL, FILE]), hidden: null, access: a } }, 'config', CONFIG_TREE_ROOT);
+  const grant = (path: string, level: FolderGrant['level'], principalType: FolderGrant['principalType'] = 'user'): FolderGrant => ({ path, level, principalType, principalId: 'p1' });
+
+  test('the root is `/`, a path no config path is (config paths are repository-relative)', () => {
+    expect(CONFIG_TREE_ROOT).toBe('/');
+    expect(GIT_NEEDS_MANAGE_CODE).toBe('git_needs_manage');
+  });
+
+  test('a workspace owner or admin manages the root; every write action, or manage on each top folder, does not', () => {
+    expect(atRoot(access({ ownerOrAdmin: true }))).toBe('manage');
+    expect(atRoot(access({ kind: 'service_account', ownerOrAdmin: true }))).toBe('manage');
+    expect(atRoot(access())).toBe('none');
+    expect(atRoot(access({ grants: ['/Agents', '/Skills', '/Config'].map((top) => grant(top, 'manage')) }))).toBe('none');
+  });
+
+  test('a grant on the root itself counts; a session or an agent never takes its role there', () => {
+    expect(atRoot(access({ grants: [grant('/', 'manage')] }))).toBe('manage');
+    expect(atRoot(access({ grants: [grant('/', 'read')] }))).toBe('read');
+    for (const kind of ['agent', 'borrowed'] as const) expect(atRoot(access({ kind, ownerOrAdmin: true }))).toBe('none');
+    expect(atRoot(access({ kind: 'agent', grants: [grant('/', 'manage', 'agent')] }))).toBe('manage');
+  });
+
+  test('git: a person or a service account with manage at the root; an agent or a session never, a manage grant at the root included', () => {
+    expect(mayUseWorkspaceGit(access({ ownerOrAdmin: true }))).toBe(true);
+    expect(mayUseWorkspaceGit(access({ kind: 'service_account', ownerOrAdmin: true }))).toBe(true);
+    expect(mayUseWorkspaceGit(access({ grants: [grant('/', 'manage')] }))).toBe(true);
+    expect(mayUseWorkspaceGit(access())).toBe(false);
+    expect(mayUseWorkspaceGit(access({ grants: [grant('/', 'write')] }))).toBe(false);
+    for (const kind of ['agent', 'borrowed'] as const) {
+      expect(mayUseWorkspaceGit(access({ kind, ownerOrAdmin: true, grants: [grant('/', 'manage', 'agent')] }))).toBe(false);
+    }
+  });
+
+  test('below the root nothing changes: a config path takes its level as before', () => {
+    const facts = { writes: new Set([AGENT]), hidden: null };
+    expect(pathLevel({ config: { ...facts, access: access({ ownerOrAdmin: true }) } }, 'config', 'agents/alpha.yaml')).toBe(configAccessLevel('agents/alpha.yaml', facts, access()));
+    expect(pathLevel({ config: { ...facts, access: access({ ownerOrAdmin: true }) } }, 'config', 'skills/triage/SKILL.md')).toBe('read');
   });
 });
 

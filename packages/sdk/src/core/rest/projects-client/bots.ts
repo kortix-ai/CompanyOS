@@ -576,10 +576,13 @@ export async function removeBotImessageHandle(projectId: string, botId: string, 
 export type BotTaskStatus = 'suggested' | 'needs_you' | 'working' | 'scheduled' | 'failed' | 'ready_for_review' | 'done' | 'archived';
 /** The stored state: only the person's decisions. */
 export type BotTaskState = 'suggested' | 'started' | 'done' | 'archived';
-/** `person`: the quick-add field. `bot`: a background session the Bot started from its chat. `suggestion`: an accepted suggestion. */
+/** `person`: the quick-add field. `bot`: a background session the Bot started from its chat. `suggestion`: a task the Bot suggested (started by the person or not yet). */
 export type BotTaskOrigin = 'person' | 'bot' | 'suggestion';
-/** `open`: not done or archived. `scheduled`: also the chat sessions' own reminders (`kind: 'reminder'`). `done`: closed in the last 30 days. */
-export type BotTaskView = 'open' | 'scheduled' | 'done';
+/**
+ * `open`: started, not done or archived. `scheduled`: also the chat sessions' own reminders (`kind: 'reminder'`).
+ * `done`: closed in the last 30 days. `suggested`: the tasks a Bot suggested that the person has not started or dismissed.
+ */
+export type BotTaskView = 'open' | 'scheduled' | 'done' | 'suggested';
 
 /** A file the task's report names. */
 export interface BotTaskOutput {
@@ -642,6 +645,8 @@ export interface BotTaskCounts {
   ready: number;
   working: number;
   scheduled: number;
+  /** The suggestions the person has not started or dismissed. Absent from an older server: read it as 0. */
+  suggested?: number;
 }
 
 export interface BotTaskListResponse {
@@ -668,10 +673,16 @@ export interface BotTaskCreateInput {
   attachment_ids?: string[];
 }
 
-/** At least one field. `done` and `archived` close the task and cancel its session's active reminders; `started` re-opens it without a new turn. */
+/**
+ * At least one field. `done` and `archived` close the task and cancel its session's active reminders; `started` re-opens it without a new turn.
+ * On a suggestion (`state: 'suggested'`): `started` starts it in its own session (409 `bot_task_limit` with `retry_at` keeps it a suggestion),
+ * `archived` dismisses it, and `done` is 400 `bot_invalid`.
+ * `suggested` undoes a dismissal: only a dismissed suggestion that was never started returns to the suggestions
+ * (400 `bot_invalid` for any other task, 409 `bot_suggestion_limit` when the chat already holds 10).
+ */
 export interface BotTaskUpdateInput {
   title?: string;
-  state?: 'started' | 'done' | 'archived';
+  state?: 'started' | 'done' | 'archived' | 'suggested';
 }
 
 const workspacePath = (projectId: string) => `/workspaces/${segment(projectId, 'workspace id')}`;
@@ -703,7 +714,37 @@ export async function createBotTask(projectId: string, botId: string, input: Bot
   return unwrap(await backendApi.post<BotTask>(`${botPath(projectId, botId)}/tasks`, input, { showErrors: false }), 'Bot task create failed');
 }
 
-/** Rename, mark as done, archive or re-open one of the caller's tasks. */
+/** Rename, mark as done, archive or re-open one of the caller's tasks; start or dismiss a suggestion. */
 export async function updateBotTask(projectId: string, taskId: string, input: BotTaskUpdateInput): Promise<BotTask> {
   return unwrap(await backendApi.patch<BotTask>(botTaskPath(projectId, taskId), input, { showErrors: false }), 'Bot task update failed');
+}
+
+/** The answer of `requestBotSuggestions`. */
+export interface BotSuggestionsRequestResponse {
+  /**
+   * True: the request is queued for the Bot. False: the Bot holds no connected
+   * app, so there is nothing to look through and nothing is queued.
+   */
+  requested: boolean;
+  /**
+   * The names of the connected apps the Bot looks through. Empty with
+   * `requested: true` when the server could not read them.
+   */
+  apps: string[];
+}
+
+/**
+ * Ask a Bot what it can do now (a person only). The Bot looks at what is open
+ * in its connected apps (`apps`) and records up to 3 suggestions in the next
+ * minute or two; `listBotTasks({ view: 'suggested' })` then lists them. A Bot
+ * with no connected app answers `requested: false` at once. At most one
+ * request per chat and minute: a repeat in that minute answers the same and
+ * queues nothing. 409 `bot_suggestion_limit` when the chat already holds 10
+ * suggestions.
+ */
+export async function requestBotSuggestions(projectId: string, botId: string): Promise<BotSuggestionsRequestResponse> {
+  return unwrap(
+    await backendApi.post<BotSuggestionsRequestResponse>(`${botPath(projectId, botId)}/suggestions`, {}, { showErrors: false }),
+    'Bot suggestions request failed',
+  );
 }

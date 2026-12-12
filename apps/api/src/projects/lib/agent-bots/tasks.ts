@@ -15,6 +15,11 @@ import { createHash } from 'node:crypto';
  *   gets one hidden note that the task exists.
  * - A Bot's task (`origin: bot`): `recordAgentChatChildRun` writes it when the
  *   chat's current session starts a background child.
+ * - A suggestion (`origin: suggestion`, `state: suggested`, no session): the Bot
+ *   records it from its chat (`recordBotSuggestion`, suggestions.ts). The person
+ *   starts it (`PATCH { state: started }`: its child session is created as a
+ *   person's task's is) or dismisses it (`PATCH { state: archived }`), and
+ *   `PATCH { state: suggested }` undoes a dismissal (`undismissSuggestion`).
  * - Done and Archive switch off the task session's active reminders; a re-open turns them back on.
  *
  * Wire contract: @kortix/api-contract bots.ts (`BotTask`).
@@ -23,7 +28,7 @@ import { BOT_TASK_LIMITS, type BotRunStep, type BotTask, type BotTaskCreateInput
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN } from '@kortix/shared';
 import { sessionLifecycleCommands } from '@kortix/db';
 import { agentChatRuns, agentChatTasks, agentChats } from '@kortix/db/schema';
-import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import type { Actor } from '../../../iam/actor';
 import type { AnalyticsSource } from '../../../middleware/analytics-source';
@@ -194,7 +199,8 @@ function serializeTask(entry: LoadedTask, facts: SessionFacts, now: Date = new D
     runStatus: runStatusOf(run),
     hasOpenAsk: !!session && (facts.asks.get(session)?.length ?? 0) > 0,
     hasActiveReminder: reminders.length > 0,
-    createdAt: task.createdAt,
+    // A started suggestion waits for its session from its start, not from when the Bot suggested it.
+    createdAt: task.startedAt ?? task.createdAt,
     now,
   });
   return {
@@ -259,11 +265,23 @@ async function chatSessionsOf(chatIds: readonly string[]): Promise<Map<string, s
   return new Map(rows.map((row) => [row.sessionId, row.chatId]));
 }
 
+/** How many suggestions `chatIds` hold: the tasks the person has not started or dismissed. */
+async function countSuggestions(chatIds: readonly string[]): Promise<number> {
+  if (chatIds.length === 0) return 0;
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(agentChatTasks)
+    .where(and(inArray(agentChatTasks.chatId, [...chatIds]), eq(agentChatTasks.state, 'suggested')));
+  return row?.count ?? 0;
+}
+
 /**
- * The caller's tasks (`GET /bot-tasks`). `open`: every task not done or archived. `scheduled`: the
+ * The caller's tasks (`GET /bot-tasks`). `open`: every started task not done or archived. `scheduled`: the
  * open tasks with an active reminder, plus the chat sessions' own active reminders as `kind:
  * reminder` rows (only while `reminders` is on). `done`: tasks marked done in the last 30 days.
- * `counts` covers the open tasks of every view: the `list_max` (200) updated last, as `open` lists them.
+ * `suggested`: the Bots' suggestions the person has not started or dismissed, newest first.
+ * `counts` covers the open tasks of every view: the `list_max` (200) updated last, as `open` lists them,
+ * and `suggested`, the number of suggestions.
  */
 export async function listBotTasks(
   project: ProjectRow,
@@ -273,20 +291,24 @@ export async function listBotTasks(
   const now = opts.now ?? new Date();
   const limit = Math.min(Math.max(opts.limit, 1), BOT_TASK_LIMITS.list_max);
   const scope = await chatScopeOf(project, actor, opts.bot);
-  if (scope.chatIds.length === 0) return { tasks: [], counts: botTaskCounts([]) };
+  if (scope.chatIds.length === 0) return { tasks: [], counts: { ...botTaskCounts([]), suggested: 0 } };
   const doneSince = new Date(now.getTime() - BOT_TASK_LIMITS.done_days * 24 * 60 * 60_000);
-  const [open, done, chatSessions] = await Promise.all([
+  const [open, done, chatSessions, suggestions, suggested] = await Promise.all([
     loadTasks(scope.chatIds, and(eq(agentChatTasks.state, 'started')), BOT_TASK_LIMITS.list_max).then((rows) => visibleTasks(actor, rows)),
     opts.view === 'done'
       ? loadTasks(scope.chatIds, and(eq(agentChatTasks.state, 'done'), gte(agentChatTasks.doneAt, doneSince)), limit).then((rows) => visibleTasks(actor, rows))
       : Promise.resolve([]),
     opts.view === 'scheduled' ? chatSessionsOf(scope.chatIds) : Promise.resolve(new Map<string, string>()),
+    // A suggestion has no session: nothing to hide from a credential.
+    opts.view === 'suggested' ? loadTasks(scope.chatIds, and(eq(agentChatTasks.state, 'suggested')), limit) : Promise.resolve([]),
+    countSuggestions(scope.chatIds),
   ]);
   const taskSessions = open.map((entry) => entry.task.sessionId).filter((id): id is string => !!id);
   const visibleChatSessions = actor.visibleSessions ? await actor.visibleSessions([...chatSessions.keys()]) : new Set(chatSessions.keys());
   const facts = await loadSessionFacts(project, taskSessions, [...chatSessions.keys()].filter((id) => visibleChatSessions.has(id)));
   const openTasks = open.map((entry) => serializeTask(entry, facts));
-  const counts = botTaskCounts(openTasks.map((task) => task.status));
+  const counts = { ...botTaskCounts(openTasks.map((task) => task.status)), suggested };
+  if (opts.view === 'suggested') return { tasks: suggestions.map((entry) => serializeTask(entry, facts)), counts };
   if (opts.view === 'done') return { tasks: done.map((entry) => serializeTask(entry, facts)).slice(0, limit), counts };
   if (opts.view === 'open') return { tasks: openTasks.slice(0, limit), counts };
   const reminderRows: BotTask[] = [];
@@ -338,12 +360,20 @@ async function readTask(project: ProjectRow, actor: BotActor, taskId: string): P
   return serializeTask(entry, facts);
 }
 
-/** The hidden note the chat session gets about a person's task. Pure. */
-export function agentChatTaskNote(title: string, taskId: string): string {
-  const body = [
-    `The person added task «${title}» (${taskId}). It runs in its own session; you will get its report.`,
-    'Do not reply to this note.',
-  ];
+/**
+ * A task of `chatId` as the wire shows it, or null. No caller check: the caller proved the chat is
+ * its own (a session of the chat that records a suggestion, suggestions.ts).
+ */
+export async function readChatTask(project: ProjectRow, chatId: string, taskId: string): Promise<BotTask | null> {
+  const [entry] = await loadTasks([chatId], and(eq(agentChatTasks.taskId, taskId)), 1);
+  if (!entry) return null;
+  return serializeTask(entry, await loadSessionFacts(project, entry.task.sessionId ? [entry.task.sessionId] : []));
+}
+
+/** The hidden note the chat session gets about a task the person added, or a suggestion of its own the person started. Pure. */
+export function agentChatTaskNote(title: string, taskId: string, origin: 'person' | 'suggestion' = 'person'): string {
+  const what = origin === 'suggestion' ? 'The person started your suggestion' : 'The person added task';
+  const body = [`${what} «${title}» (${taskId}). It runs in its own session; you will get its report.`, 'Do not reply to this note.'];
   return `${BOT_HANDOFF_OPEN}\n${body.join('\n')}\n${BOT_HANDOFF_CLOSE}`;
 }
 
@@ -356,7 +386,14 @@ export function taskSessionKey(chatId: string, taskId: string): string {
 }
 
 /** Queue the hidden note into the chat session, once per task and chat session. Never throws. */
-async function queueTaskNote(project: ProjectRow, userId: string, chatSessionId: string, title: string, taskId: string): Promise<void> {
+async function queueTaskNote(
+  project: ProjectRow,
+  userId: string,
+  chatSessionId: string,
+  title: string,
+  taskId: string,
+  origin: 'person' | 'suggestion' = 'person',
+): Promise<void> {
   const idempotencyKey = `agent-task-note:${chatSessionId}:${taskId}`;
   try {
     await db
@@ -368,7 +405,7 @@ async function queueTaskNote(project: ProjectRow, userId: string, chatSessionId:
           accountId: project.accountId,
           actorUserId: userId,
           sessionId: chatSessionId,
-          text: agentChatTaskNote(title, taskId),
+          text: agentChatTaskNote(title, taskId, origin),
           noReply: true,
           idempotencyKey,
         }),
@@ -404,6 +441,62 @@ async function dropSessionlessTask(taskId: string): Promise<void> {
 }
 
 /**
+ * Create a task's child session of the chat session, with the key `taskSessionKey`, and link it to
+ * the task. A refusal runs `undo` (the caller's own write) and then throws as the create answers
+ * it: `409 bot_task_limit` with `retry_at` for the chat session's child cap, else the create's own
+ * status and body.
+ */
+async function createTaskSession(input: {
+  project: ProjectRow;
+  userId: string;
+  botId: string;
+  chatId: string;
+  chatSessionId: string;
+  taskId: string;
+  title: string;
+  prompt: string;
+  now: Date;
+  deps: BotTaskDeps;
+  undo: () => Promise<void>;
+}): Promise<void> {
+  const result = await (input.deps.createSession ?? createSession)({
+    source: BOT_SESSION_SOURCE,
+    project: input.project,
+    userId: input.userId,
+    requestingPrincipalType: 'human',
+    body: { agent_name: input.botId, name: input.title, initial_prompt: input.prompt, space_id: null, metadata: { notify_parent: true } },
+    metadata: { name: input.title },
+    visibility: 'private',
+    inSession: false,
+    callerSessionId: input.chatSessionId,
+    botTaskId: input.taskId,
+    idempotencyKey: taskSessionKey(input.chatId, input.taskId),
+  });
+  const sessionId = result.row?.sessionId ?? result.sessionId ?? null;
+  if (result.error || (!sessionId && result.status !== 'queued' && result.status !== 'pending')) {
+    await input.undo();
+    const body = result.error?.body ?? { error: 'The task session was not created.' };
+    if (result.error?.status === 429 && body.code === 'CHILD_SESSION_LIMIT') {
+      throw new AgentBotPassthroughError(409, {
+        error: 'Too many tasks were started in the last minutes. Try again later.',
+        code: 'bot_task_limit',
+        retry_at: new Date(input.now.getTime() + CHILD_SESSION_WINDOW_MS).toISOString(),
+      });
+    }
+    throw new AgentBotPassthroughError(result.error?.status ?? 503, body);
+  }
+  // Session create linked the run (`recordAgentChatChildRun`); written again in case that best-effort write failed.
+  if (sessionId) {
+    const [run] = await db.select({ runId: agentChatRuns.runId }).from(agentChatRuns).where(eq(agentChatRuns.sessionId, sessionId)).limit(1);
+    await db
+      .update(agentChatTasks)
+      .set({ sessionId, runId: run?.runId ?? null, startedAt: sql`coalesce(${agentChatTasks.startedAt}, now())`, updatedAt: new Date() })
+      .where(and(eq(agentChatTasks.taskId, input.taskId), isNull(agentChatTasks.sessionId)))
+      .catch(warn('task session not linked', input.taskId));
+  }
+}
+
+/**
  * A person adds a task for a Bot (`POST /bots/:botId/tasks`). Needs `use`; a session credential
  * never creates one. Opens (or creates) the person's chat, writes the task (`started`, `person`),
  * then creates its child session of the chat session with the key `taskSessionKey`. A repeat
@@ -430,42 +523,19 @@ export async function createAgentChatTask(
   const now = new Date();
   const { row, inserted } = await insertPersonTask(chatRow.chatId, input, now);
   if (!row.sessionId) {
-    const prompt = row.brief || row.title;
-    const result = await (deps.createSession ?? createSession)({
-      source: BOT_SESSION_SOURCE,
+    await createTaskSession({
       project,
       userId: actor.userId,
-      requestingPrincipalType: 'human',
-      body: { agent_name: chat.bot_id, name: row.title, initial_prompt: prompt, space_id: null, metadata: { notify_parent: true } },
-      metadata: { name: row.title },
-      visibility: 'private',
-      inSession: false,
-      callerSessionId: chat.session_id,
-      botTaskId: row.taskId,
-      idempotencyKey: taskSessionKey(chatRow.chatId, row.taskId),
+      botId: chat.bot_id,
+      chatId: chatRow.chatId,
+      chatSessionId: chat.session_id,
+      taskId: row.taskId,
+      title: row.title,
+      prompt: row.brief || row.title,
+      now,
+      deps,
+      undo: () => dropSessionlessTask(row.taskId),
     });
-    const sessionId = result.row?.sessionId ?? result.sessionId ?? null;
-    if (result.error || (!sessionId && result.status !== 'queued' && result.status !== 'pending')) {
-      await dropSessionlessTask(row.taskId);
-      const body = result.error?.body ?? { error: 'The task session was not created.' };
-      if (result.error?.status === 429 && body.code === 'CHILD_SESSION_LIMIT') {
-        throw new AgentBotPassthroughError(409, {
-          error: 'Too many tasks were started in the last minutes. Try again later.',
-          code: 'bot_task_limit',
-          retry_at: new Date(now.getTime() + CHILD_SESSION_WINDOW_MS).toISOString(),
-        });
-      }
-      throw new AgentBotPassthroughError(result.error?.status ?? 503, body);
-    }
-    // Session create linked the run (`recordAgentChatChildRun`); written again in case that best-effort write failed.
-    if (sessionId) {
-      const [run] = await db.select({ runId: agentChatRuns.runId }).from(agentChatRuns).where(eq(agentChatRuns.sessionId, sessionId)).limit(1);
-      await db
-        .update(agentChatTasks)
-        .set({ sessionId, runId: run?.runId ?? null, startedAt: sql`coalesce(${agentChatTasks.startedAt}, now())`, updatedAt: new Date() })
-        .where(and(eq(agentChatTasks.taskId, row.taskId), isNull(agentChatTasks.sessionId)))
-        .catch(warn('task session not linked', row.taskId));
-    }
   }
   if (inserted) {
     await queueTaskNote(project, actor.userId, chat.session_id, row.title, row.taskId);
@@ -484,15 +554,101 @@ export async function createAgentChatTask(
   return readTask(project, actor, row.taskId);
 }
 
+/** What starting a suggestion needs beyond the task: who calls, and the session creates a test replaces. */
+export interface BotTaskStart {
+  /** The caller is a person's own credential (`personUserId` in the route). Only a person starts a suggestion: its session acts as them. */
+  person?: boolean;
+  deps?: BotTaskDeps;
+}
+
+/**
+ * The person starts a suggestion (`PATCH { state: started }` on a task of origin `suggestion` with
+ * no session). The row moves to `started` only from the state it was read in, then its child
+ * session is created as a person's task's is. A create that fails sets the row back, so the
+ * suggestion stays and the person can start it again; the answer is the create's own
+ * (`409 bot_task_limit` with `retry_at`). A repeat while the first try is still open makes no
+ * second session: the create key is the same.
+ */
+async function startSuggestedTask(project: ProjectRow, actor: BotActor, before: LoadedTask, input: BotTaskUpdateInput, start: BotTaskStart): Promise<BotTask> {
+  if (!start.person) throw botForbidden('Only a person starts a suggested task.');
+  const deps = start.deps ?? {};
+  const { task } = before;
+  const chat = await openAgentBotChat(project, actor, before.agentName, deps.chat);
+  if (!chat.session_id) throw new AgentBotPassthroughError(503, { error: 'The agent chat is not ready. Try again.', code: 'bot_chat_unavailable' });
+  const now = new Date();
+  const title = input.title !== undefined ? input.title.trim() : task.title;
+  // Only over the state it was read in: a concurrent start or dismiss wins, and this request answers the row as it is now.
+  const claimed = await db
+    .update(agentChatTasks)
+    .set({ state: 'started', title, startedAt: now, doneAt: null, archivedAt: null, updatedAt: now })
+    .where(and(eq(agentChatTasks.taskId, task.taskId), eq(agentChatTasks.state, task.state), isNull(agentChatTasks.sessionId)))
+    .returning({ taskId: agentChatTasks.taskId });
+  if (claimed.length === 0) return readTask(project, actor, task.taskId);
+  // A dismissed suggestion goes back to dismissed; every other one back to a suggestion.
+  const back = task.state === 'archived' ? { state: 'archived', archivedAt: task.archivedAt } : { state: 'suggested', archivedAt: null };
+  const setBack = () =>
+    db
+      .update(agentChatTasks)
+      .set({ ...back, startedAt: null, updatedAt: new Date() })
+      .where(and(eq(agentChatTasks.taskId, task.taskId), eq(agentChatTasks.state, 'started'), isNull(agentChatTasks.sessionId)))
+      .then(() => {})
+      .catch(warn('suggestion not set back', task.taskId));
+  try {
+    await createTaskSession({
+      project,
+      userId: actor.userId,
+      botId: chat.bot_id,
+      chatId: task.chatId,
+      chatSessionId: chat.session_id,
+      taskId: task.taskId,
+      title,
+      // The title says what the Bot does; the brief, where and how.
+      prompt: [title, task.brief].filter(Boolean).join('\n\n'),
+      now,
+      deps,
+      undo: setBack,
+    });
+  } catch (error) {
+    // A refusal already set it back; a create that threw has not.
+    if (!(error instanceof AgentBotPassthroughError)) await setBack();
+    throw error;
+  }
+  // A failed try that ran at the same time may have set the row back after this one got its session.
+  await db
+    .update(agentChatTasks)
+    .set({ state: 'started', updatedAt: new Date() })
+    .where(and(eq(agentChatTasks.taskId, task.taskId), eq(agentChatTasks.state, 'suggested'), isNotNull(agentChatTasks.sessionId)))
+    .catch(warn('started suggestion not kept started', task.taskId));
+  await queueTaskNote(project, actor.userId, chat.session_id, title, task.taskId, 'suggestion');
+  captureBotTaskEvent({
+    userId: actor.userId,
+    accountId: project.accountId,
+    projectId: project.projectId,
+    taskId: task.taskId,
+    agentName: before.agentName,
+    event: 'bot_task_created',
+    properties: { origin: 'suggestion', attachment_count: 0 },
+  });
+  return readTask(project, actor, task.taskId);
+}
+
 /**
  * Change a task (`PATCH /bot-tasks/:taskId`), the owner only (a person). `title` renames it.
  * `state`: `done` and `archived` close it and switch off its session's active reminders; `started`
  * re-opens it without a new turn and turns back on the reminders its close switched off.
+ * A suggestion: `started` starts it (`startSuggestedTask`), `archived` dismisses it, and `done`
+ * is `400 bot_invalid` (it has no work to close).
  */
-export async function updateBotTask(project: ProjectRow, actor: BotActor, taskId: string, input: BotTaskUpdateInput): Promise<BotTask> {
+export async function updateBotTask(project: ProjectRow, actor: BotActor, taskId: string, input: BotTaskUpdateInput, start: BotTaskStart = {}): Promise<BotTask> {
   if (actor.sessionBound) throw botForbidden("A session credential cannot change a person's task.");
   if (input.title === undefined && input.state === undefined) throw botInvalid('Give a title or a state.');
   const before = await ownedTask(project, actor, taskId);
+  // A suggestion with no session was never started: `started` creates its session now.
+  const unstarted = before.task.origin === 'suggestion' && !before.task.sessionId;
+  if (unstarted && input.state === 'started') return startSuggestedTask(project, actor, before, input, start);
+  // `suggested` is the Undo of a dismissal. A task that is a suggestion already takes the title only, below.
+  if (input.state === 'suggested' && before.task.state !== 'suggested') return undismissSuggestion(project, actor, before, input);
+  if (unstarted && input.state === 'done' && before.task.state !== 'started') throw botInvalid('Start the task first.');
   const now = new Date();
   const fromStatus = serializeTask(before, await loadSessionFacts(project, before.task.sessionId ? [before.task.sessionId] : [])).status;
   const stateChange = input.state && input.state !== before.task.state ? input.state : null;
@@ -531,6 +687,36 @@ export async function updateBotTask(project: ProjectRow, actor: BotActor, taskId
   }
   if (stateChange === 'archived') captureBotTaskEvent({ ...base, event: 'bot_task_archived', properties: { from_status: fromStatus } });
   return readTask(project, actor, taskId);
+}
+
+/**
+ * Undo of a dismissal (`PATCH { state: suggested }`): a suggestion the person dismissed and never
+ * started (`archived`, no session, no start time) returns to the suggestions. `400 bot_invalid` for
+ * any other task. `409 bot_suggestion_limit` when the chat already holds `suggestions_max`: the cap
+ * is read under the chat's row lock, as a new suggestion's is (suggestions.ts). The row changes only
+ * from the state it was read in; a concurrent change wins and the answer is the row as it is.
+ */
+async function undismissSuggestion(project: ProjectRow, actor: BotActor, before: LoadedTask, input: BotTaskUpdateInput): Promise<BotTask> {
+  const { task } = before;
+  if (task.origin !== 'suggestion' || task.state !== 'archived' || task.sessionId || task.startedAt) {
+    throw botInvalid('Only a dismissed suggestion returns to the suggestions.');
+  }
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    await tx.select({ chatId: agentChats.chatId }).from(agentChats).where(eq(agentChats.chatId, task.chatId)).for('update');
+    const [held] = await tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(agentChatTasks)
+      .where(and(eq(agentChatTasks.chatId, task.chatId), eq(agentChatTasks.state, 'suggested')));
+    if ((held?.count ?? 0) >= BOT_TASK_LIMITS.suggestions_max) {
+      throw new AgentBotError(409, 'bot_suggestion_limit', `This chat holds ${BOT_TASK_LIMITS.suggestions_max} suggestions. Start or dismiss one first.`);
+    }
+    await tx
+      .update(agentChatTasks)
+      .set({ state: 'suggested', archivedAt: null, updatedAt: now, ...(input.title !== undefined ? { title: input.title.trim() } : {}) })
+      .where(and(eq(agentChatTasks.taskId, task.taskId), eq(agentChatTasks.state, 'archived'), isNull(agentChatTasks.sessionId), isNull(agentChatTasks.startedAt)));
+  });
+  return readTask(project, actor, task.taskId);
 }
 
 /** Stop the box of a closed task's session when no turn runs in it. Never throws. */

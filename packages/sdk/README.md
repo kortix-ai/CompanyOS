@@ -450,7 +450,7 @@ The REST function is `listBotMessages(workspaceId, botId, { before, limit, q })`
 
 ```ts
 const tasks = kortix.workspace(workspaceId).bots.tasks;
-const { tasks: open, counts } = await tasks.list({ view: 'open' }); // counts: { needs_you, ready, working, scheduled }
+const { tasks: open, counts } = await tasks.list({ view: 'open' }); // counts: { needs_you, ready, working, scheduled, suggested }
 const task = await tasks.create('release-helper', { task_id: generateSessionId(), title: 'Draft the weekly update' }); // status 'working'; idempotent on task_id
 const detail = await tasks.get(task.task_id); // + report, outputs, reminders, open_ask_ids; never boots the box
 await tasks.update(task.task_id, { state: 'done' }); // or 'archived', 'started' (re-open), or { title }
@@ -458,7 +458,22 @@ await tasks.update(task.task_id, { state: 'done' }); // or 'archived', 'started'
 
 The REST functions are `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`. Refusals: 404 `bot_task_not_found`, 409 `bot_task_limit` (with `retry_at`), 409 `bot_task_exists`, 400 `bot_invalid`. A task that is ready for review is also a `task_ready` item in Needs you.
 
+**Suggestions.** A Bot suggests tasks from what is open in its connected connectors (issues, pull requests, mail, calendar, tickets). A suggestion is a task with `state: 'suggested'`, `origin: 'suggestion'` and no session. Nothing runs until the caller starts it.
+
+```ts
+await tasks.requestSuggestions('release-helper'); // { requested: true, apps: ['Tracker'] }: the Bot records up to 3 in the next minute or two
+// { requested: false, apps: [] }: the Bot holds no connected app, so nothing is queued
+const { tasks: suggested, counts } = await tasks.list({ view: 'suggested' }); // counts.suggested: how many wait
+await tasks.update(suggested[0].task_id, { state: 'started' }); // starts it in its own session: status 'working'
+await tasks.update(suggested[1].task_id, { state: 'archived' }); // dismisses it
+await tasks.update(suggested[1].task_id, { state: 'suggested' }); // undoes the dismissal
+```
+
+The REST function is `requestBotSuggestions(workspaceId, botId)`. A repeat within a minute is the same request. Refusals: 409 `bot_suggestion_limit` (the chat already holds 10 suggestions), 409 `bot_task_limit` with `retry_at` on a start (it stays a suggestion), and 400 `bot_invalid` for `{ state: 'done' }` on a suggestion. `{ state: 'suggested' }` undoes a dismissal: only a dismissed suggestion that was never started returns to the list (400 `bot_invalid` for any other task, 409 `bot_suggestion_limit` when the chat is full). `counts.suggested` is absent from an older server: read it as 0.
+
 React: `useBotTasks(workspaceId, { view, botId })` (re-reads every 5 s while a task works or needs you, else every 60 s; paused in a background tab), `useBotTaskCounts(workspaceId)` (the same cache, counts only), `useBotTask(workspaceId, taskId)` (never calls `/start`), `usePrefetchBotTask(workspaceId)` / `prefetchBotTask(queryClient, workspaceId, taskId)` (hover intent), `useCreateBotTask(workspaceId, botId)`, `useUpdateBotTask(workspaceId)`, `useBotTaskReply(workspaceId, taskId)` with `useBotTaskReplies(workspaceId, taskId)` (the reply bubbles), and `useCreateSessionReminder(workspaceId, sessionId)`. Every write is optimistic and rolls back on a refusal.
+
+Suggestions in React: `useBotTasks(workspaceId, { view: 'suggested', botId })` lists them. `useUpdateBotTask(workspaceId)` starts one (`{ state: 'started' }`: it leaves the suggested lists and joins the open lists at once, as `working`) or dismisses it (`{ state: 'archived' }`); `{ state: 'suggested' }` is the Undo of a dismissal this page made (the suggestion returns to the suggested lists at once, first). `useRequestBotSuggestions(workspaceId, botId)` asks the Bot for more: the suggested lists then re-read every 5 s for `BOT_SUGGESTIONS_WAIT_MS` (2 minutes), and `useBotSuggestionsRequestedAt(workspaceId, botId)` serves the time of that request for a "looking" state.
 
 **Retired in v1.** Archive, unarchive, the inbox, channels, members and iMessage answer `410 bot_route_retired`. Their functions and hooks stay exported, unchanged, and carry `@deprecated`.
 
@@ -1617,7 +1632,10 @@ const view = await getFolderAccess(driveId, "/Agents/writer.yaml");
 // view.grants: principalType "user" | "group" | "agent", principalId, label, level
 // grantId: what unshareFolder takes; null for a grant Kortix derives (your level on /Project
 // follows repository access): no stored row, nothing to unshare
-// view.generalAccess: the role rule of a config path ({ action, level, others: "read" }); undefined on a Files folder
+// view.general: a config path's stored general access, once the workspace has it (path_access on):
+//   principalType "workspace" (everyone in the workspace) or "role" (principalId: the role's id),
+//   level, path (the top folder it is set on), inherited, source "seed" | "manual", grantId
+// view.generalAccess: deprecated, derived from view.general (or the role rule before general access is stored)
 
 try {
   await shareFolder(driveId, { path: "/Agents/writer.yaml", principalType: "user", principalId: userId, level: "write" });
@@ -1627,6 +1645,10 @@ try {
     // a person or a team on any path while path_access is off
   }
 }
+
+// General access of a top folder: everyone in the workspace, or the holders of one role.
+await shareFolder(driveId, { path: "/Agents", principalType: "workspace", level: "read" });
+await shareFolder(driveId, { path: "/Skills", principalType: "role", principalId: "manager", level: "write" });
 
 try {
   await uploadDriveFile(driveId, "/Agents/writer.yaml", file);
@@ -1657,7 +1679,12 @@ try {
   - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
     the API now removes an agent's config grant, and the agent's running
     sessions take their narrower view;
-  - `config_tree_folder_needs_file`, `config_tree_block_upload` (400).
+  - `config_tree_folder_needs_file`, `config_tree_block_upload` (400);
+  - `general_access_not_stored` (409): a `workspace` or `role` share on a
+    workspace whose general access is not stored yet (it is stored when
+    `path_access` turns on);
+  - `general_role_top_folder_only` (400): a `role` row below a top folder.
+    A role's general access is set on `/Agents`, `/Skills` or `/Config`.
 
   `shareFolder` and `unshareFolder` raise no app-wide error. The caller
   shows the refusal.
@@ -1675,19 +1702,25 @@ try {
   Each is a change request, read with `heldConfigChangeOf(cr)`:
   - `from`: `person` or `session`;
   - `author`, `reason`, `detail`;
-  - `revision`: a person's suggestion only;
+  - `revision`: a person's suggestion, and a session's held change with
+    `path_access` on; accept at it with `diffWithRevision` (below);
   - `requires`: the level each changed path needs.
 
 ```ts
-import { configSuggestionRefusal } from "@kortix/sdk";
+import { configSuggestionRefusal, isSuggestionReviewStale } from "@kortix/sdk";
 
 const changeRequests = kortix.workspace(workspaceId).changeRequests;
 const { suggestions, next_cursor } = await changeRequests.suggestions(); // open ones; { status, from, path, limit, cursor }
-const { change_request, held } = suggestions[0];
-const files = await changeRequests.diff(change_request.cr_id); // its files and patch
+const { change_request } = suggestions[0];
+// The diff the person reviews, and the revision read before it (never newer than the diff).
+const { diff, revision } = await changeRequests.diffWithRevision(change_request.cr_id);
 try {
-  await changeRequests.merge(change_request.cr_id, { expected_revision: held.revision }); // accept
+  // Accept what the diff shows. No revision (a git change request): no key, body {}.
+  await changeRequests.merge(change_request.cr_id, revision === undefined ? undefined : { expected_revision: revision });
 } catch (err) {
+  if (isSuggestionReviewStale(err)) {
+    // 409 suggestion_changed / 400 expected_revision_required: nothing merged. Read it again; the person reviews it again.
+  }
   const refusal = configSuggestionRefusal(err);
   if (refusal?.code === "config_level_insufficient") {
     // accepting needs write (manage where its change needs manage) on every path it changes

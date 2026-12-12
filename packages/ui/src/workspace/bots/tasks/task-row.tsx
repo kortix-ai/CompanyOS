@@ -19,7 +19,7 @@ import { InlineMetaTime } from '../../../primitives/inline-meta';
 import { Skeleton } from '../../../primitives/skeleton';
 import { TextShimmer } from '../../../primitives/text-shimmer';
 import { UiLink as Link } from '../../../providers/ui-provider';
-import { BotMarkTile } from '../bot-status';
+import { BotMarkTile } from '../../../internal/components/bot-mark';
 import { rowTime, shortAge } from './task-model';
 import { TaskStatusGlyph, useTaskWhen } from './task-status';
 
@@ -34,7 +34,8 @@ export interface TaskRowProps {
   task: BotTask;
   /** The Bot of a cross-Bot list: its mark and name end line 2. Null on one Bot's list. */
   bot: Pick<Bot, 'bot_id' | 'name' | 'color' | 'builtin'> | null;
-  href: string;
+  /** The task's link; null for a row that opens nothing (a chat reminder). */
+  href: string | null;
   selected: boolean;
   now: number;
   onPrefetch: (taskId: string) => void;
@@ -81,13 +82,35 @@ export const TaskRow = memo(function TaskRow({ task, bot, href, selected, now, o
     if (isTask) onPrefetch(task.task_id);
   };
 
+  const lines = (
+    <>
+      <span className={cn('truncate text-sm leading-5', selected ? 'text-foreground font-medium' : 'text-foreground')}>{task.title}</span>
+      {/* Line 2 keeps its height when it says nothing: the title stays on the glyph's line. */}
+      <span className="text-muted-foreground flex min-h-4 min-w-0 items-center gap-1.5 text-xs leading-4">
+        {line2.shimmer ? (
+          <TextShimmer className="min-w-0 truncate">{line2.text}</TextShimmer>
+        ) : (
+          <span className={cn('min-w-0 truncate', line2.time && 'tabular-nums')}>{line2.text}</span>
+        )}
+        {bot ? (
+          <span className="flex shrink-0 items-center gap-1">
+            {line2.text ? <span aria-hidden>·</span> : null}
+            <BotMarkTile bot={bot} size={14} tile={16} />
+            <span className="max-w-32 truncate">{bot.name}</span>
+          </span>
+        ) : null}
+      </span>
+    </>
+  );
+
   return (
     <li
       data-task-id={task.task_id}
       data-selected={selected || undefined}
       className={cn(
         'group/row relative flex h-13 items-center gap-3 rounded-lg px-3 transition-colors duration-(--duration-fast)',
-        selected ? 'bg-active' : 'hover:bg-hover',
+        // Only a row that opens something answers the pointer.
+        selected ? 'bg-active' : href && 'hover:bg-hover',
       )}
       onPointerEnter={prefetch}
     >
@@ -110,29 +133,19 @@ export const TaskRow = memo(function TaskRow({ task, bot, href, selected, now, o
           <TaskStatusGlyph task={task} />
         )}
       </span>
-      <Link
-        href={href}
-        prefetch={false}
-        aria-current={selected ? 'true' : undefined}
-        onFocus={prefetch}
-        className="focus-visible:after:ring-ring flex min-w-0 flex-1 flex-col justify-center gap-0.5 outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset"
-      >
-        <span className={cn('truncate text-sm leading-5', selected ? 'text-foreground font-medium' : 'text-foreground')}>{task.title}</span>
-        <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs leading-4">
-          {line2.shimmer ? (
-            <TextShimmer className="min-w-0 truncate">{line2.text}</TextShimmer>
-          ) : (
-            <span className={cn('min-w-0 truncate', line2.time && 'tabular-nums')}>{line2.text}</span>
-          )}
-          {bot ? (
-            <span className="flex shrink-0 items-center gap-1">
-              {line2.text ? <span aria-hidden>·</span> : null}
-              <BotMarkTile bot={bot} size={14} tile={16} />
-              <span className="max-w-32 truncate">{bot.name}</span>
-            </span>
-          ) : null}
-        </span>
-      </Link>
+      {href ? (
+        <Link
+          href={href}
+          prefetch={false}
+          aria-current={selected ? 'true' : undefined}
+          onFocus={prefetch}
+          className="focus-visible:after:ring-ring flex min-w-0 flex-1 flex-col justify-center gap-0.5 outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset"
+        >
+          {lines}
+        </Link>
+      ) : (
+        <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">{lines}</span>
+      )}
       <span className={cn(TIME_SLOT, 'relative z-10 self-start pt-1.5')}>
         <span className={cn('text-muted-foreground truncate text-xs whitespace-nowrap tabular-nums', isTask && 'group-hover/row:hidden group-focus-within/row:hidden', menuOpen && 'hidden')}>
           <InlineMetaTime date={rowTime(task)}>{shortAge(rowTime(task), now, locale)}</InlineMetaTime>

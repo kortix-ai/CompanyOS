@@ -8,7 +8,9 @@ import {
   createSessionReminder,
   getBotTask,
   listBotTasks,
+  requestBotSuggestions,
   updateBotTask,
+  type BotSuggestionsRequestResponse,
   type BotTask,
   type BotTaskCounts,
   type BotTaskDetail,
@@ -43,6 +45,12 @@ const callerShowsError = () => {};
 export const BOT_TASKS_LIVE_MS = 5_000;
 /** How often task reads re-read otherwise. */
 export const BOT_TASKS_IDLE_MS = 60_000;
+/**
+ * How long after a request for suggestions (`useRequestBotSuggestions`) the
+ * suggested lists re-read every `BOT_TASKS_LIVE_MS`: the Bot needs a minute or
+ * two to look at its connectors and record them.
+ */
+export const BOT_SUGGESTIONS_WAIT_MS = 120_000;
 
 const isLive = (task: Pick<BotTask, 'status'>) => task.status === 'working' || task.status === 'needs_you';
 
@@ -78,24 +86,30 @@ function countKey(status: BotTask['status']): keyof BotTaskCounts | null {
   if (status === 'ready_for_review') return 'ready';
   if (status === 'working') return 'working';
   if (status === 'scheduled') return 'scheduled';
+  if (status === 'suggested') return 'suggested';
   return null;
 }
 
+/** `suggested` is absent from an older server: it counts from 0. */
 function moveCount(counts: BotTaskCounts, from: BotTask['status'] | null, to: BotTask['status'] | null): BotTaskCounts {
   const next = { ...counts };
   const a = from ? countKey(from) : null;
   const b = to ? countKey(to) : null;
   if (a === b) return next;
-  if (a) next[a] = Math.max(0, next[a] - 1);
-  if (b) next[b] += 1;
+  if (a) next[a] = Math.max(0, (next[a] ?? 0) - 1);
+  if (b) next[b] = (next[b] ?? 0) + 1;
   return next;
 }
 
 /**
  * Whether a task with this state belongs in a list of this view, as the server builds it (`listBotTasks`): the
- * `done` view holds only done tasks; `open` and `scheduled` hold the tasks neither done nor archived.
+ * `done` view holds only done tasks, `suggested` only suggestions, and `open` and `scheduled` the started ones.
  */
-const belongsIn = (view: string, state: BotTask['state']) => (view === 'done' ? state === 'done' : state !== 'done' && state !== 'archived');
+const belongsIn = (view: string, state: BotTask['state']) =>
+  view === 'done' ? state === 'done' : view === 'suggested' ? state === 'suggested' : state === 'started';
+
+/** The status a task counts under: only a started task or a suggestion is counted. */
+const counted = (task: Pick<BotTask, 'state' | 'status'>) => (task.state === 'started' || task.state === 'suggested' ? task.status : null);
 
 /**
  * Patch one task in every cached list and in its own entry. A task whose new
@@ -110,7 +124,7 @@ function patchTask(queryClient: QueryClient, projectId: string, taskId: string, 
     before.push([key, data]);
     const next = patch(old);
     const keep = belongsIn(listKeyParts(key).view, next.state);
-    const counts = moveCount(data.counts, old.status, belongsIn('open', next.state) ? next.status : null);
+    const counts = moveCount(data.counts, old.status, counted(next));
     queryClient.setQueryData<BotTaskListResponse>(key, {
       tasks: keep ? data.tasks.map((task) => (task.task_id === taskId ? next : task)) : data.tasks.filter((task) => task.task_id !== taskId),
       counts,
@@ -125,14 +139,47 @@ function patchTask(queryClient: QueryClient, projectId: string, taskId: string, 
   return before;
 }
 
+/**
+ * Move a suggestion between the cached lists when the person starts it,
+ * dismisses it or undoes the dismissal. It leaves every list of all Bots or
+ * of its Bot and joins, first, the lists its new state belongs in: `open` for
+ * a started one (as a working task), `suggested` for a returned one, none for
+ * a dismissed one. Every such list moves its counts from `from`, also a list
+ * that does not hold it (the sidebar reads the open list). Returns what was
+ * there, for `restore`.
+ */
+function moveSuggestion(queryClient: QueryClient, projectId: string, from: BotTask['status'] | null, next: BotTask): Snapshot {
+  const before: Snapshot = [];
+  for (const [key, data] of taskLists(queryClient, projectId)) {
+    const { view, bot } = listKeyParts(key);
+    if (!data || (bot !== 'all' && bot !== next.bot_id)) continue;
+    before.push([key, data]);
+    const rest = data.tasks.filter((task) => task.task_id !== next.task_id);
+    const joins = (view === 'open' && next.state === 'started') || (view === 'suggested' && next.state === 'suggested');
+    queryClient.setQueryData<BotTaskListResponse>(key, {
+      tasks: joins ? [next, ...rest] : rest,
+      counts: moveCount(data.counts, from, counted(next)),
+    });
+  }
+  const detailKey = qk.project.botTask(projectId, next.task_id);
+  const detail = queryClient.getQueryData<BotTaskDetail>(detailKey);
+  if (detail) {
+    before.push([detailKey, detail]);
+    queryClient.setQueryData<BotTaskDetail>(detailKey, { ...detail, ...next });
+  }
+  return before;
+}
+
+/** The task as a cached list holds it. */
+function listedTask(queryClient: QueryClient, projectId: string, taskId: string): BotTask | undefined {
+  return taskLists(queryClient, projectId)
+    .flatMap(([, data]) => data?.tasks ?? [])
+    .find((task) => task.task_id === taskId);
+}
+
 /** The task a list or the task's own entry holds, whichever the cache has. */
 function cachedTask(queryClient: QueryClient, projectId: string, taskId: string): BotTask | undefined {
-  return (
-    queryClient.getQueryData<BotTaskDetail>(qk.project.botTask(projectId, taskId)) ??
-    taskLists(queryClient, projectId)
-      .flatMap(([, data]) => data?.tasks ?? [])
-      .find((task) => task.task_id === taskId)
-  );
+  return queryClient.getQueryData<BotTaskDetail>(qk.project.botTask(projectId, taskId)) ?? listedTask(queryClient, projectId, taskId);
 }
 
 /** The server's answer for a task into every list row and its own entry (the detail keeps its report). */
@@ -143,13 +190,26 @@ function writeTask(queryClient: QueryClient, projectId: string, task: BotTask) {
 const listInterval = (query: { state: { data?: BotTaskListResponse } }) =>
   (query.state.data?.tasks ?? []).some(isLive) ? BOT_TASKS_LIVE_MS : BOT_TASKS_IDLE_MS;
 
+/** Whether this page asked a Bot for suggestions (`bot`, or any Bot without one) less than `BOT_SUGGESTIONS_WAIT_MS` ago. */
+function awaitsSuggestions(queryClient: QueryClient, projectId: string, bot: string | undefined): boolean {
+  const requests = bot
+    ? [queryClient.getQueryData<number | null>(qk.project.botSuggestionsRequest(projectId, bot))]
+    : queryClient.getQueriesData<number | null>({ queryKey: qk.project.botSuggestionsRequests(projectId) }).map(([, at]) => at);
+  const now = Date.now();
+  return requests.some((at) => typeof at === 'number' && now - at < BOT_SUGGESTIONS_WAIT_MS);
+}
+
 /**
  * The caller's Bot tasks (`GET /workspaces/:id/bot-tasks`): `{ tasks, counts }`.
  * `view`: `open` (default), `scheduled` (adds the chat reminders as
- * `kind: 'reminder'` rows), `done` (last 30 days). `botId` keeps one Bot's.
+ * `kind: 'reminder'` rows), `done` (last 30 days), `suggested` (the tasks a
+ * Bot suggested: start one with `useUpdateBotTask` and `{ state: 'started' }`,
+ * dismiss it with `{ state: 'archived' }`). `botId` keeps one Bot's.
  * Re-reads every 5 s while a task works or needs the person, every 60 s
- * otherwise, and not while the tab is in the background. `select` reads a
- * part of the same cache entry (`useBotTaskCounts`).
+ * otherwise, and not while the tab is in the background. The `suggested`
+ * view also re-reads every 5 s for `BOT_SUGGESTIONS_WAIT_MS` after
+ * `useRequestBotSuggestions`. `select` reads a part of the same cache entry
+ * (`useBotTaskCounts`).
  */
 export function useBotTasks<T = BotTaskListResponse>(
   projectId: Id,
@@ -157,12 +217,16 @@ export function useBotTasks<T = BotTaskListResponse>(
 ) {
   const view = options.view ?? 'open';
   const bot = options.botId || undefined;
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: qk.project.botTasks(projectId ?? '', view, bot),
     queryFn: () => listBotTasks(projectId as string, { ...(bot ? { bot } : {}), view, ...(options.limit ? { limit: options.limit } : {}) }),
     enabled: on(options, projectId),
     ...inventory,
-    refetchInterval: listInterval,
+    refetchInterval:
+      view === 'suggested'
+        ? (query: { state: { data?: BotTaskListResponse } }) => (awaitsSuggestions(queryClient, projectId ?? '', bot) ? BOT_TASKS_LIVE_MS : listInterval(query))
+        : listInterval,
     refetchIntervalInBackground: false,
     retry: retryUnlessRefused,
     ...(options.select ? { select: options.select } : {}),
@@ -170,9 +234,10 @@ export function useBotTasks<T = BotTaskListResponse>(
 }
 
 /**
- * The caller's open task counts (`{ needs_you, ready, working, scheduled }`),
+ * The caller's open task counts (`{ needs_you, ready, working, scheduled, suggested }`),
  * read from the open list of all Bots: the Tasks page and the sidebar share
- * one request. The sidebar Tasks count is `needs_you + ready`.
+ * one request. The sidebar Tasks count is `needs_you + ready`. `suggested`
+ * is absent from an older server: read it as 0.
  */
 export function useBotTaskCounts(projectId: Id, options?: ReadOptions) {
   return useBotTasks(projectId, { ...options, view: 'open', select: selectCounts });
@@ -316,6 +381,14 @@ export function useCreateBotTask(projectId: string, botId: string) {
  * counts follow); a refusal puts it all back. The Undo of "Marked as done" is
  * the same hook with `{ state: 'started' }`. Then the lists, needs-you and the
  * reminders read again (closing a task cancels its reminders).
+ *
+ * A suggestion: `{ state: 'started' }` starts it (it leaves the suggested
+ * lists and joins the open lists at once, as `working`) and
+ * `{ state: 'archived' }` dismisses it. A refused start (409
+ * `bot_task_limit` carries `retry_at`) puts it back among the suggestions.
+ * `{ state: 'suggested' }` is the Undo of a dismissal this page made: the
+ * suggestion returns to the suggested lists at once, first, and a refusal
+ * (409 `bot_suggestion_limit`) takes it out again.
  */
 export function useUpdateBotTask(projectId: string) {
   const queryClient = useQueryClient();
@@ -327,6 +400,27 @@ export function useUpdateBotTask(projectId: string) {
         queryClient.cancelQueries({ queryKey: qk.project.botTask(projectId, args.taskId) }),
       ]);
       const now = new Date().toISOString();
+      const cached = cachedTask(queryClient, projectId, args.taskId);
+      const listed = listedTask(queryClient, projectId, args.taskId);
+      const dismissedKey = qk.project.botDismissedSuggestion(projectId, args.taskId);
+      if (args.input.state === 'suggested') {
+        // Undo of a dismissal: the suggestion comes back as the dismissal kept it. Nothing kept
+        // (another page dismissed it) or a list that holds it already: the lists wait for the server.
+        const kept = queryClient.getQueryData<BotTask>(dismissedKey);
+        if (!kept || listed) return { snapshot: [] };
+        const next: BotTask = { ...kept, ...(args.input.title ? { title: args.input.title } : {}), state: 'suggested', status: 'suggested', archived_at: null, updated_at: now };
+        return { snapshot: moveSuggestion(queryClient, projectId, null, next) };
+      }
+      if (cached?.state === 'suggested' && (args.input.state === 'started' || args.input.state === 'archived')) {
+        const renamed: BotTask = { ...cached, updated_at: now, ...(args.input.title ? { title: args.input.title } : {}) };
+        const next: BotTask =
+          args.input.state === 'started'
+            ? { ...renamed, state: 'started', status: 'working', started_at: now, archived_at: null }
+            : { ...renamed, state: 'archived', status: 'archived', archived_at: now };
+        // Kept for the Undo of this dismissal.
+        if (args.input.state === 'archived') queryClient.setQueryData<BotTask>(dismissedKey, listed ?? cached);
+        return { snapshot: moveSuggestion(queryClient, projectId, 'suggested', next) };
+      }
       const snapshot = patchTask(queryClient, projectId, args.taskId, (task) => {
         const next: BotTask = { ...task, updated_at: now, ...(args.input.title ? { title: args.input.title } : {}) };
         if (args.input.state === 'done') return { ...next, state: 'done', status: 'done', done_at: now };
@@ -342,7 +436,62 @@ export function useUpdateBotTask(projectId: string) {
     onError: (_error, _args, context) => restore(queryClient, context?.snapshot),
     onSuccess: (task) => {
       writeTask(queryClient, projectId, task);
+      // A suggestion that is back needs no kept copy.
+      if (task.state === 'suggested') queryClient.removeQueries({ queryKey: qk.project.botDismissedSuggestion(projectId, task.task_id), exact: true });
       refreshAfterTaskWrite(queryClient, projectId, qk.project.reminders(projectId));
+    },
+  });
+}
+
+/**
+ * When this page last asked a Bot for suggestions (ms since the epoch), or
+ * null. For a "looking for tasks" state: the Bot answers within
+ * `BOT_SUGGESTIONS_WAIT_MS`. Cache only: it never sends a request.
+ */
+export function useBotSuggestionsRequestedAt(projectId: Id, botId: Id) {
+  const queryClient = useQueryClient();
+  const key = qk.project.botSuggestionsRequest(projectId ?? '', botId ?? '');
+  return useQuery({
+    queryKey: key,
+    queryFn: () => queryClient.getQueryData<number | null>(key) ?? null,
+    enabled: false,
+    initialData: null as number | null,
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * Ask a Bot what it can do now (`POST /workspaces/:id/bots/:botId/suggestions`).
+ * The Bot looks at what is open in its connected apps (the answer's `apps`)
+ * and records up to 3 suggestions; they arrive in
+ * `useBotTasks({ view: 'suggested' })`, which re-reads every 5 s for
+ * `BOT_SUGGESTIONS_WAIT_MS` from now. The request time is kept at once
+ * (`useBotSuggestionsRequestedAt`). It is taken back by a refusal (409
+ * `bot_suggestion_limit`: the chat already holds 10), which the caller shows,
+ * and by `requested: false`: the Bot holds no connected app, so nothing is
+ * coming. A repeat within a minute is the same request on the server.
+ */
+export function useRequestBotSuggestions(projectId: string, botId: string) {
+  const queryClient = useQueryClient();
+  const key = qk.project.botSuggestionsRequest(projectId, botId);
+  return useMutation<BotSuggestionsRequestResponse, unknown, void, { previous: number | null }>({
+    mutationFn: () => requestBotSuggestions(projectId, botId),
+    onMutate: async () => {
+      const previous = queryClient.getQueryData<number | null>(key) ?? null;
+      queryClient.setQueryData<number | null>(key, Date.now());
+      return { previous };
+    },
+    onError: (_error, _args, context) => {
+      queryClient.setQueryData<number | null>(key, context?.previous ?? null);
+    },
+    onSuccess: (answer, _args, context): void => {
+      // Nothing was queued: no wait to show.
+      if (!answer.requested) {
+        queryClient.setQueryData<number | null>(key, context?.previous ?? null);
+        return;
+      }
+      // The lists read again now, so the suggested list picks up its 5 s interval.
+      refresh(queryClient, qk.project.botTaskLists(projectId));
     },
   });
 }

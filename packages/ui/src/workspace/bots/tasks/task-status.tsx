@@ -1,7 +1,7 @@
 'use client';
 
 import type { BotTask, BotTaskStatus } from '@kortix/sdk';
-import { ArchiveIcon, BellSimpleIcon, ClockIcon } from '@phosphor-icons/react';
+import { ArchiveIcon, BellSimpleIcon, CircleDashedIcon, ClockIcon } from '@phosphor-icons/react';
 
 import { useLocale, useTranslations } from '../../../i18n';
 import { SolidCheckIcon } from '../../../internal/icons/solid-check-icon';
@@ -14,7 +14,8 @@ import { statusTone } from './task-model';
  * A task's status as one bare `size-4` glyph, the same marks as a session
  * row (`SessionStatusMark`): Working is the working ring, Ready for review the
  * ready mark, Needs you the question, Failed the red ring. Scheduled is a
- * clock, a chat reminder a bell, Done a muted check. The status word is said
+ * clock, a chat reminder a bell, a suggestion a dashed circle, Done a muted
+ * check. The status word is said
  * once, by the group or the meta line, so the glyph is `aria-hidden`.
  */
 export function TaskStatusGlyph({ task, className }: { task: Pick<BotTask, 'kind' | 'status'>; className?: string }) {
@@ -38,6 +39,9 @@ function glyphOf(task: Pick<BotTask, 'kind' | 'status'>) {
       return <SessionStatusMark status="failed" />;
     case 'scheduled':
       return <ClockIcon className={cn('size-4', STATUS_TEXT[statusTone(task.status)])} />;
+    case 'suggested':
+      // Not started: the dashed circle of a step to do.
+      return <CircleDashedIcon className={cn('size-4', STATUS_TEXT.neutral)} />;
     case 'archived':
       return <ArchiveIcon className={cn('size-4', STATUS_TEXT.neutral)} />;
     default:

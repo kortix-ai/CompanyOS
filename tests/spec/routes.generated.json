@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2073,
-  "aliases": 827,
+  "count": 2083,
+  "aliases": 832,
   "routes": [
     {
       "method": "GET",
@@ -3230,6 +3230,11 @@
     },
     {
       "method": "POST",
+      "path": "/v1/projects/:workspaceId/bots/:botId/suggestions",
+      "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/suggestions"
+    },
+    {
+      "method": "POST",
       "path": "/v1/projects/:workspaceId/bots/:botId/tasks",
       "aliasOf": "/v1/workspaces/:workspaceId/bots/:botId/tasks"
     },
@@ -4917,6 +4922,26 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-messages",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-reminders",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-reminders",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-reminders/:reminderId",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders/:reminderId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/chat-suggestions",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-suggestions"
     },
     {
       "method": "POST",
@@ -6637,6 +6662,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/bots/:botId/runs"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/bots/:botId/suggestions"
     },
     {
       "method": "POST",
@@ -8473,6 +8502,22 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-messages"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-reminders/:reminderId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/chat-suggestions"
     },
     {
       "method": "POST",

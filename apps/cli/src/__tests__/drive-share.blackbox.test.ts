@@ -10,7 +10,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 // decides: with `path_access` off it refuses a person or a team (400 on
 // `principalType`), and the CLI prints that refusal as one plain sentence and
 // exits 1. A config write the API holds as a suggestion (202) exits 3 with its
-// change request. Synthetic ids and emails only.
+// change request. Where the workspace stores general access (A2.12),
+// `--everyone` and `--role <key|id>` set a config path's general access and
+// `drive access` lists its rows. Synthetic ids and emails only.
 
 const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
 const PROJECT_ID = '5a1e0c0a-0000-4000-8000-0000000d0a01';
@@ -23,6 +25,9 @@ const EMAIL = 'ana@example.test';
 const PATH = '/Agents/scout.yaml';
 /** A config path whose role rule gives a plain member nothing (`others: 'none'`). */
 const SKILL = '/Skills/review/SKILL.md';
+/** A config path of a workspace that stores general access (A2.12). */
+const STORED = '/Agents/stored.yaml';
+const ROLE_ID = '5a1e0c0a-0000-4000-8000-0000000d0a06';
 
 /** The held answer of a Files write in the config tree (202, `path_access` on), synthetic. */
 const HELD = {
@@ -84,6 +89,19 @@ function startApi() {
               { grantId: 'grant-a', path: '/Agents', inherited: true, system: true, principalType: 'agent', principalId: 'sa-1', label: 'scout', level: 'read' },
             ],
             generalAccess: { action: 'project.agent.write', level: 'manage', others: 'read' },
+          });
+        }
+        if (path === STORED && pathAccess) {
+          return Response.json({
+            path,
+            access: 'manage',
+            grantable: true,
+            grants: [{ grantId: 'grant-u', path, inherited: false, system: false, principalType: 'user', principalId: USER_ID, label: EMAIL, level: 'write' }],
+            generalAccess: { action: 'project.agent.write', level: 'manage', others: 'read' },
+            general: [
+              { grantId: 'general-w', path: '/Agents', inherited: true, principalType: 'workspace', principalId: null, label: 'Everyone in the workspace', level: 'read', source: 'seed' },
+              { grantId: 'general-r', path: '/Agents', inherited: true, principalType: 'role', principalId: ROLE_ID, label: 'Manager', level: 'manage', source: 'manual' },
+            ],
           });
         }
         if (path === SKILL && pathAccess) {
@@ -232,11 +250,51 @@ describe('kortix drive share', () => {
     expect([run.code, errors(run.stderr)]).toEqual([1, `✗  ${text}`]);
   });
 
-  test('usage errors exit 2 before any call: no principal, two principals, --everyone, an unknown level, --write with another level', async () => {
+  test('--everyone sets the general access of a config path: no principal id, the level, "everyone in the workspace"; no people list read', async () => {
+    pathAccess = true;
+    const run = await runCli(['drive', 'share', '/Agents', '--everyone', '--write']);
+    expect([run.code, run.stdout.trim()]).toEqual([0, '✓  Shared /Agents with everyone in the workspace (write)']);
+    expect(shares).toEqual([{ path: '/Agents', principalType: 'workspace', level: 'write' }]);
+    expect(requests).not.toContain(`GET ${drivePath}/principals`);
+  });
+
+  test('--role <key|id> sets a role\'s general access: the key or id is sent as written (the API resolves a key), the role is named', async () => {
+    pathAccess = true;
+    const byKey = await runCli(['drive', 'share', '/Skills', '--role', 'manager', '--level', 'manage']);
+    expect([byKey.code, byKey.stdout.trim()]).toEqual([0, '✓  Shared /Skills with role manager (manage)']);
+    const byId = await runCli(['drive', 'share', '/Config', '--role', ROLE_ID]);
+    expect(byId.code).toBe(0);
+    expect(shares).toEqual([
+      { path: '/Skills', principalType: 'role', principalId: 'manager', level: 'manage' },
+      { path: '/Config', principalType: 'role', principalId: ROLE_ID, level: 'read' },
+    ]);
+  });
+
+  test('general access before the workspace stores it (409 general_access_not_stored), below a top folder (400 general_role_top_folder_only), and off: one sentence each, exit 1', async () => {
+    pathAccess = true;
+    const stored = 'General access is not stored for this workspace yet. Turn path_access off and on again, or ask an operator to run the seed, then set it.';
+    shareRefusal = { status: 409, body: { error: true, message: stored, status: 409, code: 'general_access_not_stored' } };
+    const notStored = await runCli(['drive', 'share', '/Agents', '--everyone']);
+    expect([notStored.code, errors(notStored.stderr)]).toEqual([1, `✗  ${stored}`]);
+    const top = "A role's general access is set on /Agents, /Skills, /Config only.";
+    shareRefusal = { status: 400, body: { error: true, message: top, status: 400, code: 'general_role_top_folder_only' } };
+    const below = await runCli(['drive', 'share', PATH, '--role', 'manager']);
+    expect([below.code, errors(below.stderr)]).toEqual([1, `✗  ${top}`]);
+    // A Files folder, or path_access off: the validation 400 on principalType.
+    pathAccess = false;
+    shareRefusal = null;
+    const off = await runCli(['drive', 'share', '/Sales', '--everyone']);
+    expect([off.code, errors(off.stderr)]).toEqual([
+      1,
+      '✗  General access is set on a config path (/Agents, /Skills, /Config and below) once Drive-style access is on for this workspace; share /Sales with an agent (--agent <name>).',
+    ]);
+  });
+
+  test('usage errors exit 2 before any call: no principal, two principals, an unknown level, --write with another level', async () => {
     const cases: Array<[string[], string]> = [
-      [['drive', 'share', PATH], 'Pass --agent <name>, --user <email|id> or --team <name|id>.'],
-      [['drive', 'share', PATH, '--agent', 'scout', '--user', EMAIL], 'Pass one of --agent, --user or --team.'],
-      [['drive', 'share', PATH, '--everyone'], 'A path is not shared with the whole workspace: pass --agent <name>, --user <email|id> or --team <name|id>.'],
+      [['drive', 'share', PATH], 'Pass --agent <name>, --user <email|id>, --team <name|id>, --role <key|id> or --everyone.'],
+      [['drive', 'share', PATH, '--agent', 'scout', '--user', EMAIL], 'Pass one of --agent, --user, --team, --role or --everyone.'],
+      [['drive', 'share', PATH, '--everyone', '--role', 'manager'], 'Pass one of --agent, --user, --team, --role or --everyone.'],
       [['drive', 'share', PATH, '--agent', 'scout', '--level', 'owner'], '--level takes read, write or manage.'],
       [['drive', 'share', PATH, '--agent', 'scout', '--write', '--level', 'read'], 'Pass --write or --level, not both.'],
     ];
@@ -290,6 +348,24 @@ describe('kortix drive access', () => {
     // --json passes the API's answer through: the derived grant keeps grantId null.
     const json = await runCli(['drive', 'access', '/Project', '--json']);
     expect((JSON.parse(json.stdout) as { grants: Array<{ grantId: string | null }> }).grants.map((g) => g.grantId)).toEqual([null, 'grant-p']);
+  });
+
+  test('a config path of a workspace that stores general access: each general row (everyone, a role) with its level and id, then each grant; never the role rule sentence', async () => {
+    pathAccess = true;
+    const run = await runCli(['drive', 'access', STORED]);
+    expect(run.code).toBe(0);
+    expect(run.stdout.split('\n').map((line) => line.trimEnd())).toEqual([
+      `  ${STORED} · your access: manage`,
+      '  General access (workspace owners and admins manage every config path):',
+      `  everyone ${'Everyone in the workspace'.padEnd(32)} read    general-w (from /Agents)`,
+      `  role     ${'Manager'.padEnd(32)} manage  general-r (from /Agents)`,
+      `  person   ${EMAIL.padEnd(32)} write   grant-u`,
+      '',
+    ]);
+    expect(run.stdout).not.toContain('who holds');
+    // --json passes the rows through.
+    const json = await runCli(['drive', 'access', STORED, '--json']);
+    expect((JSON.parse(json.stdout) as { general: Array<{ grantId: string }> }).general.map((r) => r.grantId)).toEqual(['general-w', 'general-r']);
   });
 
   test("a config path a plain member may not open (others: 'none', /Skills and /Config): general access says nobody else opens it, never that everyone reads it", async () => {

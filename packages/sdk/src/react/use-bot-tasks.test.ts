@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import type { BotTask, BotTaskDetail, BotTaskListResponse } from '../core/rest/projects-client';
+import type { BotTask, BotTaskCounts, BotTaskDetail, BotTaskListResponse } from '../core/rest/projects-client';
 
 // Same harness as `./use-bots.test.ts`: `useQuery`/`useMutation` return their
 // config, so the wiring is asserted without a render tree, against a small cache.
@@ -48,9 +48,11 @@ const seed = (key: readonly unknown[], data: unknown) => store.set(id(key), { ke
 const read = <T,>(key: readonly unknown[]) => store.get(id(key))?.data as T;
 
 const {
+  BOT_SUGGESTIONS_WAIT_MS,
   BOT_TASKS_LIVE_MS,
   BOT_TASKS_IDLE_MS,
   prefetchBotTask,
+  useBotSuggestionsRequestedAt,
   useBotTask,
   useBotTaskCounts,
   useBotTaskReplies,
@@ -59,6 +61,7 @@ const {
   useCreateBotTask,
   useCreateSessionReminder,
   usePrefetchBotTask,
+  useRequestBotSuggestions,
   useUpdateBotTask,
 } = await import('./use-bot-tasks');
 const { qk } = await import('./query-keys');
@@ -105,7 +108,7 @@ const task = (over: Partial<BotTask> = {}): BotTask => ({
   archived_at: null,
   ...over,
 });
-const list = (tasks: BotTask[], counts = { needs_you: 0, ready: 1, working: 0, scheduled: 0 }): BotTaskListResponse => ({ tasks, counts });
+const list = (tasks: BotTask[], counts: BotTaskCounts = { needs_you: 0, ready: 1, working: 0, scheduled: 0 }): BotTaskListResponse => ({ tasks, counts });
 const detail = (over: Partial<BotTaskDetail> = {}): BotTaskDetail => ({ ...task(), report: 'Done.', outputs: [], reminders: [], open_ask_ids: [], ...over });
 type Interval = (query: { state: { data?: BotTaskListResponse | BotTaskDetail } }) => number | false;
 
@@ -332,6 +335,261 @@ describe('useUpdateBotTask', () => {
     expect(invalidated).toContainEqual(qk.project.botTaskLists('P1') as never);
     expect(invalidated).toContainEqual(qk.project.needsYou('P1') as never);
     expect(invalidated).toContainEqual(qk.project.reminders('P1') as never);
+  });
+});
+
+describe('suggestions', () => {
+  type M = {
+    mutationFn: (v: { taskId: string; input: { title?: string; state?: 'started' | 'done' | 'archived' | 'suggested' } }) => Promise<BotTask>;
+    onMutate: (v: { taskId: string; input: { title?: string; state?: 'started' | 'done' | 'archived' | 'suggested' } }) => Promise<unknown>;
+    onError: (e: unknown, v: unknown, c: unknown) => void;
+    onSuccess: (t: BotTask, v: unknown, c: unknown) => void;
+  };
+  const S1 = '22222222-2222-4222-8222-222222222222';
+  const S2 = '33333333-3333-4333-8333-333333333333';
+  const suggestion = (over: Partial<BotTask> = {}): BotTask =>
+    task({ task_id: S1, title: 'Review pull request 12', state: 'suggested', origin: 'suggestion', status: 'suggested', session_id: null, run_id: null, started_at: null, ...over });
+  const counts = { needs_you: 0, ready: 0, working: 1, scheduled: 0, suggested: 2 };
+  const working = task({ task_id: 'w1', status: 'working' });
+  const seedLists = () => {
+    seed(qk.project.botTasks('P1', 'suggested'), list([suggestion(), suggestion({ task_id: S2, title: 'Sort the unread mail' })], counts));
+    seed(qk.project.botTasks('P1', 'suggested', 'ledger'), list([suggestion(), suggestion({ task_id: S2, title: 'Sort the unread mail' })], counts));
+    seed(qk.project.botTasks('P1', 'open'), list([working], counts));
+    seed(qk.project.botTasks('P1', 'open', 'ledger'), list([working], counts));
+    seed(qk.project.botTasks('P1', 'open', 'other'), list([], { needs_you: 0, ready: 0, working: 0, scheduled: 0, suggested: 0 }));
+    seed(qk.project.botTasks('P1', 'done'), list([], counts));
+  };
+  const lists = () => ({
+    suggested: read<BotTaskListResponse>(qk.project.botTasks('P1', 'suggested')),
+    suggestedLedger: read<BotTaskListResponse>(qk.project.botTasks('P1', 'suggested', 'ledger')),
+    open: read<BotTaskListResponse>(qk.project.botTasks('P1', 'open')),
+    openLedger: read<BotTaskListResponse>(qk.project.botTasks('P1', 'open', 'ledger')),
+    openOther: read<BotTaskListResponse>(qk.project.botTasks('P1', 'open', 'other')),
+    done: read<BotTaskListResponse>(qk.project.botTasks('P1', 'done')),
+  });
+
+  test('the suggested view has its own key and reads view=suggested', async () => {
+    response = list([suggestion()], counts);
+    const q = useBotTasks('P1', { view: 'suggested', botId: 'ledger' }) as unknown as { queryKey: unknown[]; queryFn: () => Promise<unknown> };
+    expect(q.queryKey).toEqual(qk.project.botTasks('P1', 'suggested', 'ledger') as never);
+    await q.queryFn();
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['GET http://test.local/workspaces/P1/bot-tasks?bot=ledger&view=suggested']);
+  });
+
+  test('Start moves the suggestion to the open lists of its Bot at once, as a working task, and every such list counts it', async () => {
+    seedLists();
+    seed(qk.project.botTask('P1', S1), { ...suggestion(), report: null, outputs: [], reminders: [], open_ask_ids: [] });
+    const m = useUpdateBotTask('P1') as unknown as M;
+    const context = await m.onMutate({ taskId: S1, input: { state: 'started' } });
+    const now = lists();
+    expect(now.suggested.tasks.map((t) => t.task_id)).toEqual([S2]);
+    expect(now.suggestedLedger.tasks.map((t) => t.task_id)).toEqual([S2]);
+    for (const open of [now.open, now.openLedger]) {
+      expect(open.tasks.map((t) => t.task_id)).toEqual([S1, 'w1']);
+      expect(open.tasks[0]).toMatchObject({ state: 'started', status: 'working', origin: 'suggestion', session_id: null, title: 'Review pull request 12' });
+      expect(open.tasks[0]!.started_at).toBeTruthy();
+    }
+    // The count moves in every list of all Bots or its Bot, also one that never held it.
+    for (const entry of [now.suggested, now.suggestedLedger, now.open, now.openLedger, now.done]) {
+      expect(entry.counts).toEqual({ needs_you: 0, ready: 0, working: 2, scheduled: 0, suggested: 1 });
+    }
+    // Another Bot's lists stay as they were.
+    expect(now.openOther).toEqual(list([], { needs_you: 0, ready: 0, working: 0, scheduled: 0, suggested: 0 }));
+    expect(now.done.tasks).toEqual([]);
+    expect(read<BotTaskDetail>(qk.project.botTask('P1', S1))).toMatchObject({ state: 'started', status: 'working' });
+    response = suggestion({ state: 'started', status: 'working', session_id: 's7' });
+    await m.mutationFn({ taskId: S1, input: { state: 'started' } });
+    expect(calls[0]).toEqual({ url: `http://test.local/workspaces/P1/bot-tasks/${S1}`, method: 'PATCH', body: { state: 'started' } });
+    // The answer carries the session: the row and the task take it, and the counts stay.
+    m.onSuccess(suggestion({ state: 'started', status: 'working', session_id: 's7', started_at: '2026-12-12T09:00:00Z' }), { taskId: S1, input: { state: 'started' } }, context);
+    expect(lists().open.tasks[0]).toMatchObject({ task_id: S1, session_id: 's7' });
+    expect(lists().open.counts).toEqual({ needs_you: 0, ready: 0, working: 2, scheduled: 0, suggested: 1 });
+    expect(lists().suggested.tasks.map((t) => t.task_id)).toEqual([S2]);
+    expect(read<BotTaskDetail>(qk.project.botTask('P1', S1))).toMatchObject({ session_id: 's7', report: null });
+    expect(invalidated).toContainEqual(qk.project.botTaskLists('P1') as never);
+    expect(invalidated).toContainEqual(qk.project.needsYou('P1') as never);
+  });
+
+  test('a refused start puts the suggestion back in every list', async () => {
+    seedLists();
+    const before = lists();
+    const m = useUpdateBotTask('P1') as unknown as M;
+    const context = await m.onMutate({ taskId: S1, input: { state: 'started' } });
+    expect(lists().open.tasks).toHaveLength(2);
+    m.onError(new Error('409 bot_task_limit'), { taskId: S1, input: { state: 'started' } }, context);
+    expect(lists()).toEqual(before);
+  });
+
+  test('Dismiss takes it out of the suggestions and their count at once, and adds it to no list', async () => {
+    seedLists();
+    const before = lists();
+    const m = useUpdateBotTask('P1') as unknown as M;
+    const context = await m.onMutate({ taskId: S1, input: { state: 'archived' } });
+    const now = lists();
+    expect(now.suggested.tasks.map((t) => t.task_id)).toEqual([S2]);
+    expect(now.suggestedLedger.tasks.map((t) => t.task_id)).toEqual([S2]);
+    expect(now.open.tasks.map((t) => t.task_id)).toEqual(['w1']);
+    for (const entry of [now.suggested, now.suggestedLedger, now.open, now.openLedger, now.done]) {
+      expect(entry.counts).toEqual({ needs_you: 0, ready: 0, working: 1, scheduled: 0, suggested: 1 });
+    }
+    expect(now.openOther).toEqual(before.openOther);
+    m.onError(new Error('500'), { taskId: S1, input: { state: 'archived' } }, context);
+    expect(lists()).toEqual(before);
+  });
+
+  test('Undo of a dismissal puts the suggestion back, first in the suggested lists of its Bot, and counts it again; a refusal takes it out', async () => {
+    seedLists();
+    const before = lists();
+    const m = useUpdateBotTask('P1') as unknown as M;
+    await m.onMutate({ taskId: S1, input: { state: 'archived' } });
+    // The server confirmed the dismissal: the lists hold it nowhere.
+    m.onSuccess(suggestion({ state: 'archived', status: 'archived', archived_at: '2026-12-12T09:00:00Z' }), { taskId: S1, input: { state: 'archived' } }, undefined);
+    const dismissed = lists();
+    expect(dismissed.suggested.tasks.map((t) => t.task_id)).toEqual([S2]);
+
+    const context = await m.onMutate({ taskId: S1, input: { state: 'suggested' } });
+    const now = lists();
+    for (const entry of [now.suggested, now.suggestedLedger]) {
+      expect(entry.tasks.map((t) => t.task_id)).toEqual([S1, S2]);
+      expect(entry.tasks[0]).toMatchObject({ title: 'Review pull request 12', state: 'suggested', status: 'suggested', origin: 'suggestion', archived_at: null, session_id: null });
+    }
+    expect(now.open.tasks.map((t) => t.task_id)).toEqual(['w1']);
+    // Every list of all Bots or its Bot counts it again, also one that never held it.
+    for (const entry of [now.suggested, now.suggestedLedger, now.open, now.openLedger, now.done]) expect(entry.counts).toEqual(counts);
+    expect(now.openOther).toEqual(before.openOther);
+
+    response = suggestion();
+    await m.mutationFn({ taskId: S1, input: { state: 'suggested' } });
+    expect(calls[0]).toEqual({ url: `http://test.local/workspaces/P1/bot-tasks/${S1}`, method: 'PATCH', body: { state: 'suggested' } });
+
+    // A refusal (409 bot_suggestion_limit) takes it out again, and a second Undo still finds it.
+    m.onError(new Error('409 bot_suggestion_limit'), { taskId: S1, input: { state: 'suggested' } }, context);
+    expect(lists()).toEqual(dismissed);
+    await m.onMutate({ taskId: S1, input: { state: 'suggested' } });
+    expect(lists().suggested.tasks.map((t) => t.task_id)).toEqual([S1, S2]);
+    const back = lists();
+    // An Undo of a suggestion the list already holds changes nothing.
+    await m.onMutate({ taskId: S1, input: { state: 'suggested' } });
+    expect(lists()).toEqual(back);
+    m.onSuccess(suggestion(), { taskId: S1, input: { state: 'suggested' } }, undefined);
+    expect(lists().suggested.tasks.map((t) => t.task_id)).toEqual([S1, S2]);
+    expect(lists().suggested.counts).toEqual(counts);
+    expect(invalidated).toContainEqual(qk.project.botTaskLists('P1') as never);
+  });
+
+  test('Undo of a dismissal this page did not make changes no list: the server answer and the re-read bring it back', async () => {
+    seedLists();
+    const before = lists();
+    const m = useUpdateBotTask('P1') as unknown as M;
+    const other = '44444444-4444-4444-8444-444444444444';
+    const context = await m.onMutate({ taskId: other, input: { state: 'suggested' } });
+    expect(lists()).toEqual(before);
+    m.onError(new Error('400 bot_invalid'), { taskId: other, input: { state: 'suggested' } }, context);
+    expect(lists()).toEqual(before);
+  });
+
+  test('a rename keeps it a suggestion: same list, same count', async () => {
+    seedLists();
+    const m = useUpdateBotTask('P1') as unknown as M;
+    await m.onMutate({ taskId: S1, input: { title: 'Review pull request 12 today' } });
+    const now = lists();
+    expect(now.suggested.tasks.map((t) => [t.task_id, t.title, t.status])).toEqual([
+      [S1, 'Review pull request 12 today', 'suggested'],
+      [S2, 'Sort the unread mail', 'suggested'],
+    ]);
+    expect(now.suggested.counts).toEqual(counts);
+    expect(now.open.tasks.map((t) => t.task_id)).toEqual(['w1']);
+  });
+
+  test('counts from an older server (no suggested) stay whole numbers', async () => {
+    const old = { needs_you: 0, ready: 0, working: 0, scheduled: 0 };
+    seed(qk.project.botTasks('P1', 'suggested'), list([suggestion()], old));
+    seed(qk.project.botTasks('P1', 'open'), list([], old));
+    const m = useUpdateBotTask('P1') as unknown as M;
+    await m.onMutate({ taskId: S1, input: { state: 'started' } });
+    expect(lists().open.counts).toEqual({ needs_you: 0, ready: 0, working: 1, scheduled: 0, suggested: 0 });
+    expect(lists().suggested.counts).toEqual({ needs_you: 0, ready: 0, working: 1, scheduled: 0, suggested: 0 });
+  });
+});
+
+describe('useRequestBotSuggestions', () => {
+  type M = {
+    mutationFn: () => Promise<unknown>;
+    onMutate: () => Promise<unknown>;
+    onError: (e: unknown, v: unknown, c: unknown) => void;
+    onSuccess: (r: unknown, v: unknown, c: unknown) => void;
+  };
+  type Interval = (query: { state: { data?: BotTaskListResponse } }) => number | false;
+  const requestKey = () => qk.project.botSuggestionsRequest('P1', 'ledger');
+
+  test('posts to the Bot; the request time is kept at once, and the task lists read again', async () => {
+    const m = useRequestBotSuggestions('P1', 'ledger') as unknown as M;
+    const started = Date.now();
+    const context = await m.onMutate();
+    const at = read<number>(requestKey());
+    expect(at).toBeGreaterThanOrEqual(started);
+    expect(at).toBeLessThanOrEqual(Date.now());
+    response = { requested: true, apps: ['Synthetic Tracker'] };
+    status = 202;
+    expect(await m.mutationFn()).toEqual({ requested: true, apps: ['Synthetic Tracker'] });
+    expect(calls[0]).toEqual({ url: 'http://test.local/workspaces/P1/bots/ledger/suggestions', method: 'POST', body: {} });
+    m.onSuccess({ requested: true, apps: ['Synthetic Tracker'] }, undefined, context);
+    expect(read<number>(requestKey())).toBe(at);
+    expect(invalidated).toContainEqual(qk.project.botTaskLists('P1') as never);
+  });
+
+  test('no connected app: the server queued nothing, so the wait is taken back', async () => {
+    const m = useRequestBotSuggestions('P1', 'ledger') as unknown as M;
+    const first = await m.onMutate();
+    expect(read<number>(requestKey())).toBeGreaterThan(0);
+    response = { requested: false, apps: [] };
+    status = 200;
+    expect(await m.mutationFn()).toEqual({ requested: false, apps: [] });
+    m.onSuccess({ requested: false, apps: [] }, undefined, first);
+    expect(read<number | null>(requestKey()) ?? null).toBeNull();
+    // An earlier request's wait comes back.
+    seed(requestKey(), 1_000);
+    const second = await m.onMutate();
+    expect(read<number>(requestKey())).toBeGreaterThan(1_000);
+    m.onSuccess({ requested: false, apps: [] }, undefined, second);
+    expect(read<number>(requestKey())).toBe(1_000);
+  });
+
+  test('a refusal takes the request time back: none before, or the earlier one', async () => {
+    const m = useRequestBotSuggestions('P1', 'ledger') as unknown as M;
+    const first = await m.onMutate();
+    m.onError(new Error('409 bot_suggestion_limit'), undefined, first);
+    expect(read<number | null>(requestKey()) ?? null).toBeNull();
+    seed(requestKey(), 1_000);
+    const second = await m.onMutate();
+    expect(read<number>(requestKey())).toBeGreaterThan(1_000);
+    m.onError(new Error('503'), undefined, second);
+    expect(read<number>(requestKey())).toBe(1_000);
+  });
+
+  test('useBotSuggestionsRequestedAt reads the request time from the cache only (no request)', () => {
+    const q = useBotSuggestionsRequestedAt('P1', 'ledger') as unknown as { queryKey: unknown[]; enabled: boolean; initialData: unknown };
+    expect(q.queryKey).toEqual(requestKey() as never);
+    expect(q.enabled).toBe(false);
+    expect(q.initialData).toBeNull();
+    expect(under(requestKey(), qk.project.bots('P1'))).toBe(true);
+    expect(under(requestKey(), qk.project.botTaskLists('P1'))).toBe(false);
+  });
+
+  test('the suggested lists of that Bot and of all Bots re-read every 5 s while a request is young, then every 60 s', () => {
+    const interval = (view: 'suggested' | 'open', botId?: string) =>
+      (useBotTasks('P1', { view, ...(botId ? { botId } : {}) }) as unknown as { refetchInterval: Interval }).refetchInterval({ state: { data: list([]) } });
+    expect(BOT_SUGGESTIONS_WAIT_MS).toBe(120_000);
+    expect(interval('suggested', 'ledger')).toBe(60_000);
+    seed(requestKey(), Date.now());
+    expect(interval('suggested', 'ledger')).toBe(5_000);
+    expect(interval('suggested')).toBe(5_000);
+    // Another Bot's suggestions and the open list wait for nothing.
+    expect(interval('suggested', 'other')).toBe(60_000);
+    expect(interval('open', 'ledger')).toBe(60_000);
+    seed(requestKey(), Date.now() - BOT_SUGGESTIONS_WAIT_MS - 1);
+    expect(interval('suggested', 'ledger')).toBe(60_000);
+    expect(interval('suggested')).toBe(60_000);
   });
 });
 

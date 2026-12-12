@@ -2228,7 +2228,9 @@ export class PiRuntime {
         },
         hasWakeUp: async () => {
           try {
-            const answer = await callApi(plane, 'GET', sessionPath(plane.projectId, plane.sessionId, '/reminders'))
+            // A Bot's chat and its tasks read their own reminders through the Bot route, which needs no `workspace.session.start`.
+            const own = this.subagentContext.botTask || this.subagentContext.chatNote ? '/chat-reminders' : '/reminders'
+            const answer = await callApi(plane, 'GET', sessionPath(plane.projectId, plane.sessionId, own))
             const rows = (answer.body as { reminders?: { state?: string }[] } | null)?.reminders
             // An unreadable list counts as a wake-up: the guard never nudges on a guess.
             return answer.status !== 200 || !Array.isArray(rows) || rows.some((row) => row.state === 'active')

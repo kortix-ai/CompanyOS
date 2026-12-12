@@ -4648,6 +4648,13 @@ export interface AgentGrant {
    *  not define blocks that connector (`policy_set_missing`). Read through
    *  `agentPolicySet` (apps/api iam/agent-scope.ts). JSON only, no column. */
   policySets?: Record<string, string>;
+  /** Connector slug (canonical) → a digest of what the agent's block says of
+   *  its rules there beyond a set name: its own set written inline (the set
+   *  `@<agent>`) and its `accounts` list. ABSENT when the block has neither,
+   *  so every other grant is unchanged. Compared by the grant ceiling
+   *  (apps/api `changedPolicySet`): an edit of an inline rule or an account
+   *  is a rule-set change, as a set swap is. Never read at call time. */
+  policyDigests?: Record<string, string>;
   /**
    * The agent's access rows (`agent_connector_access`): per connector, the
    * accounts it may run as, each with its rule set. Joined onto the grant
@@ -8090,7 +8097,10 @@ export const roleAssignments = kortixSchema.table(
      *  'pending' (uuid5 of the lower-cased invitee email) |
      *  'project' (everyone with access to the project: `principal_id` =
      *  `scope_id`, object grants only — see
-     *  `role_assignments_project_principal_shape_check`). */
+     *  `role_assignments_project_principal_shape_check`) |
+     *  'role' (whoever holds the role `principal_id` names: a config grant
+     *  on a project, Drive-style general access — see
+     *  `role_assignments_role_principal_shape_check`). */
     principalType: varchar('principal_type', { length: 16 }).notNull(),
     /** Untyped uuid — polymorphic across the four principal kinds, same choice
      *  the legacy iam_policies.principal_id made. */

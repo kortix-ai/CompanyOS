@@ -1412,6 +1412,10 @@
           "name": "Editores de artefactos",
           "description": "Los documentos, hojas y diapositivas se abren como editores, con un chat al lado, y Crear hace un documento u hoja en blanco. Desactivado, se abren solo para lectura."
         },
+        "canvas": {
+          "name": "Lienzo",
+          "description": "Edita mesas de trabajo HTML, notas adhesivas, formas y tareas en un lienzo infinito. Los agentes pueden actualizarlo con kortix canvas."
+        },
         "change_request_lifecycle": {
           "name": "Ciclo de vida de las solicitudes de cambio",
           "description": "Kortix rechaza una solicitud de cambio de un agente cuando su kortix.yaml no es válido o su rama entra en conflicto con la rama base. Una sesión de agente mantiene una sola solicitud de cambio abierta: abrirla de nuevo la actualiza, y Kortix la cierra tras 7 días sin actividad. Kortix lo activa, un espacio de trabajo a la vez."
@@ -2469,7 +2473,8 @@
       "revertTitle": "¿Revertir la solicitud de cambio #{number}?",
       "revertDescription": "Un nuevo commit en {branch} deshace lo que fusionó esta solicitud de cambio. Los commits posteriores se mantienen.",
       "revertedToast": "Solicitud de cambio #{number} revertida",
-      "revertFailed": "No se pudo revertir la solicitud de cambio."
+      "revertFailed": "No se pudo revertir la solicitud de cambio.",
+      "suggestionChanged": "Esta sugerencia cambió: revísala de nuevo antes de aceptarla."
     }
   },
   "agents": {
@@ -3728,6 +3733,17 @@
       "notStarted": "No se inició",
       "notStartedSentence": "Kortix no pudo iniciar a este colega. No se ejecutó nada.",
       "policyBlocked": "Bloqueado por la política de este espacio de trabajo. Pide a un administrador del espacio de trabajo que lo permita."
+    },
+    "web": {
+      "searched": "Buscó en la web",
+      "searching": "Buscando en la web",
+      "read": "Leyó",
+      "reading": "Leyendo",
+      "fetched": "Obtuvo",
+      "fetching": "Obteniendo",
+      "results": "Resultados",
+      "searches": "{count, plural, one {# búsqueda} other {# búsquedas}}",
+      "pages": "{count, plural, one {# página} other {# páginas}}"
     }
   },
   "agentRunLimit": {
@@ -23224,7 +23240,8 @@
     "toolsAgentSharedSet": "{agent} usa el conjunto de reglas \"{set}\". Los cambios aplican a todos los agentes que lo usan.",
     "toolsSummaryOutsideRole": "{count} fuera de su rol",
     "toolsGroupOutsideRole": "{count} fuera de su rol",
-    "toolsNotInRoleShort": "Fuera del rol"
+    "toolsNotInRoleShort": "Fuera del rol",
+    "toolsAgentRulesInYaml": "Las reglas de {agent} aquí se definen en {file}. Edita ese archivo para cambiarlas."
   },
   "connectMcp": {
     "title": "Conecta Kortix por MCP",
@@ -26401,6 +26418,8 @@
       "fill": "Relleno",
       "size": "Tamaño",
       "interact": "Interactuar",
+      "playing": "Reproduciendo {name}",
+      "stopPlaying": "Detener",
       "openBoard": "Abrir en una pestaña nueva",
       "duplicate": "Duplicar",
       "more": "Organizar",
@@ -28694,7 +28713,13 @@
     "artifactSlides": "Diapositivas",
     "artifactPdf": "PDF",
     "artifactCanvas": "Lienzo",
-    "artifactUpdated": "Actualizado el {date}"
+    "artifactUpdated": "Actualizado el {date}",
+    "cardPullRequest": "Pull request",
+    "cardIssue": "Incidencia",
+    "cardCommit": "Commit",
+    "cardLinearIssue": "Incidencia de Linear",
+    "cardGithubUser": "Cuenta de GitHub",
+    "cardGithubRepo": "Repositorio"
   },
   "subscriptionUsage": {
     "fiveHour": "5 horas",
@@ -30031,28 +30056,26 @@
       "waitsElsewhere": "{count, plural, one {# solicitud espera fuera de este chat} other {# solicitudes esperan fuera de este chat}}",
       "openAsk": "Abrir",
       "votedWaiting": "{count, plural, one {Votaste en # pregunta · esperando a los demás} other {Votaste en # preguntas · esperando a los demás}}",
-      "reminder": "Recordatorio · {time}",
-      "reminderRecurring": "Recordatorio periódico · {time}",
+      "reminder": "Recordatorio",
+      "reminderRecurring": "Recordatorio periódico",
       "remindMe": "Recordarme",
       "remindIn1Hour": "En 1 hora",
       "remindLaterToday": "Más tarde hoy",
       "remindTomorrow": "Mañana",
       "remindPrompt": "Recuérdame: {text}",
       "reminderSet": "Recordatorio para las {time}",
-      "reminderFailed": "El recordatorio no se creó",
-      "postedCaption": "{name} · publicó {age}",
-      "postWriting": "{name} · escribiendo"
+      "reminderFailed": "El recordatorio no se creó"
     },
     "panel": {
       "label": "Detalles de {name}",
-      "title": "Detalles",
       "close": "Cerrar",
       "unsaved": "Cambios sin guardar",
       "discard": "Descartar",
       "save": "Guardar",
       "browser": "Navegador",
       "files": "Archivos",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Herramientas y carpeta"
     },
     "tabs": {
       "work": "Tareas",
@@ -30284,9 +30307,7 @@
       },
       "open": "Abrir la tarea {title}, {status}",
       "planning": "Planificando los pasos…",
-      "earlierSteps": "{count, plural, one {# paso anterior} other {# pasos anteriores}}",
-      "stepOf": "Paso {current} de {total}",
-      "openWorkingSession": "Abrir la sesión de trabajo"
+      "earlierSteps": "{count, plural, one {# paso anterior} other {# pasos anteriores}}"
     }
   },
   "botTasks": {
@@ -30295,6 +30316,7 @@
     "tabsLabel": "Vistas de tareas",
     "tabs": {
       "all": "Todas",
+      "suggested": "Sugeridas",
       "scheduled": "Programadas"
     },
     "groups": {
@@ -30340,12 +30362,28 @@
     },
     "empty": {
       "title": "Aún no hay tareas",
-      "description": "Aquí aparecen las tareas que asumen tus agentes.",
-      "action": "Añadir una tarea"
+      "description": "Añade una tarea arriba o empieza con una sugerencia.",
+      "viewSuggestions": "Ver sugerencias"
     },
     "emptyScheduled": {
       "title": "Nada programado",
       "description": "Aquí aparecen las tareas con hora y los recordatorios."
+    },
+    "suggested": {
+      "ask": "Sugerir tareas",
+      "askBot": "Sugerir más tareas",
+      "looking": "{bot} está buscando tareas…",
+      "lookingIn": "{bot} está revisando {apps}…",
+      "emptyTitle": "Aún no hay sugerencias",
+      "emptyDescription": "Pide a {bot} que busque trabajo en tus apps conectadas.",
+      "noneTitle": "Nada que sugerir por ahora",
+      "noneDescription": "{bot} explica por qué en el chat.",
+      "noAppsTitle": "Ninguna app conectada",
+      "noAppsDescription": "Conecta una app para que {bot} encuentre trabajo para ti.",
+      "connect": "Conectar una app",
+      "start": "Iniciar",
+      "startTask": "Iniciar «{title}»",
+      "dismiss": "Descartar «{title}»"
     },
     "loadFailed": "Las tareas no se cargaron",
     "loadFailedDescription": "Revisa la conexión e inténtalo de nuevo.",
@@ -30359,7 +30397,6 @@
       "markDone": "Marcar como hecha",
       "rename": "Renombrar",
       "renameLabel": "Título de la tarea",
-      "openSession": "Abrir sesión",
       "reopen": "Reabrir",
       "archive": "Archivar",
       "remindMe": "Recordármelo",
@@ -30393,7 +30430,13 @@
       "reopenFailed": "La tarea no se reabrió",
       "replyFailed": "La respuesta no se envió",
       "reminderSet": "Recordatorio para {time}",
-      "reminderFailed": "El recordatorio no se creó"
+      "reminderFailed": "El recordatorio no se creó",
+      "started": "Tarea iniciada",
+      "startFailed": "La tarea no se inició",
+      "dismissFailed": "La sugerencia no se descartó",
+      "dismissed": "Sugerencia descartada",
+      "suggestFailed": "La solicitud no llegó a {bot}",
+      "suggestLimit": "Inicia o descarta primero una sugerencia"
     }
   },
   "gitHosting": {
@@ -30759,7 +30802,11 @@
     "giveAccess": "Dar acceso",
     "connectorAccessDescription": "Quién puede usar cada cuenta de {connector} y qué puede hacer cada agente con ella.",
     "accountNoAgents": "Ningún agente usa esta cuenta todavía",
-    "giveAgentNoneAccount": "Todos los agentes ya usan {account}."
+    "giveAgentNoneAccount": "Todos los agentes ya usan {account}.",
+    "accessInYaml": "El acceso se define en {file}. Edita ese archivo para cambiarlo.",
+    "connectorAccessInYaml": "El acceso de cada agente se define en su propio archivo en agents/. Edítalo allí.",
+    "declaredTitle": "Definido en {file}",
+    "declaredOwnRules": "{count, plural, one {Reglas propias · # regla} other {Reglas propias · # reglas}}"
   },
   "agentChannels": {
     "title": "Canales",

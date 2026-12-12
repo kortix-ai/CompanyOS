@@ -109,12 +109,15 @@ export function bindProjectOperationsReview(projectId: string) {
        * The caller's Bot tasks. `list({ bot, view, limit })` → `{ tasks, counts }`;
        * `get(taskId)` adds the report, outputs, reminders and open asks;
        * `create(botId, { task_id, title, brief })` starts one; `update(taskId, { title, state })`.
+       * `list({ view: 'suggested' })` lists the tasks a Bot suggested; `update(taskId, { state: 'started' })`
+       * starts one and `{ state: 'archived' }` dismisses it; `requestSuggestions(botId)` asks the Bot for more.
        */
       tasks: {
         list: (options?: P.BotTaskListOptions) => P.listBotTasks(projectId, options),
         get: (taskId: string) => P.getBotTask(projectId, taskId),
         create: (botId: string, input: P.BotTaskCreateInput) => P.createBotTask(projectId, botId, input),
         update: (taskId: string, input: P.BotTaskUpdateInput) => P.updateBotTask(projectId, taskId, input),
+        requestSuggestions: (botId: string) => P.requestBotSuggestions(projectId, botId),
       },
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. Read `needsYou()`. */
       inbox: {

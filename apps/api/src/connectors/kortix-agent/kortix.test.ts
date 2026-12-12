@@ -175,13 +175,37 @@ describe('a text/event-stream answer', () => {
     expect(cancelled).toBe(true);
   });
 
-  test('an event larger than any call answers is a tool error, and the tail is cancelled', async () => {
-    let cancelled = false;
-    let started = false;
+  /** An event frame of exactly `size` characters. */
+  const eventFrame = (id: string, size: number) => {
+    const head = `id: ${id}\ndata: "`;
+    return `${head}${'x'.repeat(size - head.length - 3)}"\n\n`;
+  };
+
+  test('an event of exactly MAX_EVENT_TEXT is answered whole, also when its end arrives in the next chunk', async () => {
+    const frame = eventFrame('9.1', MAX_EVENT_TEXT);
     const call = run(sse(new ReadableStream<Uint8Array>({
-      pull(controller) {
-        controller.enqueue(encoder.encode(started ? 'x'.repeat(65_536) : 'id: 9.1\ndata: "'));
-        started = true;
+      start(controller) {
+        controller.enqueue(encoder.encode(frame.slice(0, -1)));
+        controller.enqueue(encoder.encode('\n'));
+        controller.enqueue(encoder.encode('id: 9.2\ndata: {}\n\n'));
+      },
+    })));
+    const { data, stream } = (await call.result) as { data: string; stream: { last_event_id: string } };
+    expect(data).toBe(frame);
+    expect(stream.last_event_id).toBe('9.1');
+  });
+
+  const oversized = eventFrame('9.1', MAX_EVENT_TEXT + 1);
+  test.each([
+    ['arrives unended, chunk by chunk', ['id: 9.1\ndata: "', ...Array.from({ length: 17 }, () => 'x'.repeat(65_536))]],
+    ['arrives whole in one chunk', [oversized]],
+    ['arrives whole across chunks', [oversized.slice(0, 300_000), oversized.slice(300_000, 900_000), oversized.slice(900_000)]],
+  ])('an event larger than any call answers is a tool error, and the tail is cancelled: it %s', async (_, chunks) => {
+    let cancelled = false;
+    const call = run(sse(new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(encoder.encode(chunk));
+        controller.enqueue(encoder.encode('id: 9.2\ndata: {}\n\n'));
       },
       cancel: () => { cancelled = true; },
     })));

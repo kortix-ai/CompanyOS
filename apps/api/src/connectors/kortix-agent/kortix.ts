@@ -33,13 +33,18 @@ const wholeFrames = (text: string) => /^[\s\S]*\n\n/.exec(text)?.[0] ?? '';
  * What an open stream answers: its whole frames within MAX_STREAM_TEXT. When
  * those hold no event (`id:`) but an event started, the cap never cuts it: the
  * frames through that first event, whole, so its id is a cursor to read on
- * from; null while it still arrives.
+ * from; null while it still arrives. A first event that ends, or can only end,
+ * past MAX_EVENT_TEXT is a tool error: no answer ever holds more.
  */
 function openStreamText(text: string): string | null {
   const capped = wholeFrames(text.slice(0, MAX_STREAM_TEXT));
   const event = text.search(/^id:/m);
   if (event === -1 || /^id:/m.test(capped)) return capped;
   const end = text.indexOf('\n\n', event);
+  // An unended event needs at least one more character (its last newline).
+  if ((end === -1 ? text.length + 1 : end + 2) > MAX_EVENT_TEXT) {
+    throw new ToolInputError(`The stream sent one event of more than ${MAX_EVENT_TEXT} characters, more than a call answers. Read it on the HTTP route (EventSource, \`kortix events tail\`).`);
+  }
   return end === -1 ? null : text.slice(0, end + 2);
 }
 
@@ -54,7 +59,8 @@ async function readStream(body: ReadableStream<Uint8Array>, sleep: (ms: number) 
   const window = sleep(STREAM_WINDOW_MS).then(() => null);
   let text = '';
   try {
-    while (text.length < MAX_STREAM_TEXT || (openStreamText(text) === null && text.length < MAX_EVENT_TEXT)) {
+    // Past MAX_STREAM_TEXT, read on only while the first event is unended (openStreamText bounds it).
+    while (text.length < MAX_STREAM_TEXT || openStreamText(text) === null) {
       const chunk = await Promise.race([reader.read(), window]);
       if (!chunk) break;
       if (chunk.done) return { text: text + decoder.decode(), complete: true };
@@ -63,13 +69,8 @@ async function readStream(body: ReadableStream<Uint8Array>, sleep: (ms: number) 
   } finally {
     await reader.cancel().catch(() => undefined);
   }
-  const kept = openStreamText(text);
-  if (kept !== null) return { text: kept, complete: false };
-  if (text.length >= MAX_EVENT_TEXT) {
-    throw new ToolInputError(`The stream sent one event of more than ${MAX_EVENT_TEXT} characters, more than a call answers. Read it on the HTTP route (EventSource, \`kortix events tail\`).`);
-  }
-  // The window ended inside the first event: no event is whole yet.
-  return { text: wholeFrames(text.slice(0, MAX_STREAM_TEXT)), complete: false };
+  // null: the window ended inside the first event, so no event is whole yet.
+  return { text: openStreamText(text) ?? wholeFrames(text.slice(0, MAX_STREAM_TEXT)), complete: false };
 }
 
 /** The tool input: path and query parameters as properties, the JSON body as `body`. */

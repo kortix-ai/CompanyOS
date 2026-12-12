@@ -4,6 +4,7 @@
  * fetched: a channel link's page (projects/lib/link-unfurl.ts), a static
  * App's `index.html` and an external App's page (apps/site-icon.ts).
  */
+import { parseHTML } from 'linkpeek';
 
 const TITLE_MAX = 200;
 const SITE_MAX = 100;
@@ -12,8 +13,6 @@ const DESCRIPTION_MAX = 300;
 
 /** `description` and `imageUrl` feed a doc's link card (the link-preview route); a channel link stores the first three. */
 export type LinkMeta = { title: string | null; siteName: string | null; iconUrl: string | null; description: string | null; imageUrl: string | null };
-
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 /** Control, bidi, zero-width and BOM characters, and lone surrogates: never stored. */
 const INVISIBLE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
@@ -35,22 +34,15 @@ function stripTags(text: string): string {
 }
 
 /**
- * Plain text from page text: entities decoded (the common named ones and every
- * numeric one), then tag-shaped text, control, bidi and zero-width characters
- * removed, whitespace collapsed, capped. The result is untrusted outside text:
- * a consumer that is not React escaping must still escape it, and an agent
- * prompt must frame it as outside content.
+ * Plain text from decoded page text (linkpeek decodes the entities): tag-shaped
+ * text, control, bidi and zero-width characters removed, whitespace collapsed,
+ * capped. The result is untrusted outside text: a consumer that is not React
+ * escaping must still escape it, and an agent prompt must frame it as outside
+ * content.
  */
-function cleanText(raw: string, max: number): string | null {
-  const decoded = raw
-    .replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,6});/gi, (whole, name: string) => {
-      if (name[0] !== '#') return ENTITIES[name.toLowerCase()] ?? whole;
-      const code = name[1] === 'x' || name[1] === 'X' ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-    })
-    .replace(/\s+/g, ' ')
-    .replace(INVISIBLE, '');
-  const text = stripTags(decoded).replace(/\s+/g, ' ').trim();
+function cleanText(raw: string | null, max: number): string | null {
+  if (!raw) return null;
+  const text = stripTags(raw.replace(/\s+/g, ' ').replace(INVISIBLE, '')).replace(/\s+/g, ' ').trim();
   return text ? text.slice(0, max) : null;
 }
 
@@ -76,57 +68,95 @@ function absoluteHttpUrl(href: string, base: string): string | null {
 }
 
 /**
- * Read the title, site name, icon, description and image from the start of an
- * HTML page. `og:title` wins over `<title>`, `og:description` over
- * `description`; `rel="icon"` wins over `apple-touch-icon`. The image
- * (`og:image`) is kept only as an https URL. The icon is
- * resolved against `baseUrl`; a non-http(s) icon is dropped. A tag's
- * attributes are read only up to 1,024 characters and a name only up to 64,
- * so a crafted page costs at most a constant per character.
+ * Read the title, site name, icon, description and image from the head of an
+ * HTML page. linkpeek (`parseHTML`, a streaming HTML parser) reads the text
+ * fields and the image: `og:title` wins over `<title>`, `og:description` over
+ * `description`, and every HTML entity is decoded. The image is kept only as
+ * an https URL. The icon keeps the browser tab's rule: `rel="icon"` wins over
+ * `apple-touch-icon`, resolved against `baseUrl`; a non-http(s) icon is
+ * dropped. An icon `<link>` is read only up to 1,024 characters of attributes
+ * and a name only up to 64, so a crafted page costs at most a constant per
+ * character.
  */
 export function parseLinkMeta(html: string, baseUrl: string): LinkMeta {
+  const page = parseHTML(html, baseUrl);
+  // linkpeek answers the host name when a page names no site; a link card shows the host itself.
+  const host = new URL(baseUrl).hostname.replace(/^www\./, '');
+  const image = page.image ? absoluteHttpUrl(page.image, baseUrl) : null;
+  return {
+    title: cleanText(page.title, TITLE_MAX),
+    siteName: page.siteName === host ? null : cleanText(page.siteName, SITE_MAX),
+    iconUrl: iconUrl(html, baseUrl),
+    description: cleanText(page.description, DESCRIPTION_MAX),
+    imageUrl: image?.startsWith('https:') ? image : null,
+  };
+}
+
+/** The head's `rel="icon"` link, else its `apple-touch-icon`, as an http(s) URL. */
+function iconUrl(html: string, baseUrl: string): string | null {
   // Only the head carries these tags; the rest is not scanned.
   const headEnd = html.search(/<\/head\s*>|<body[\s>]/i);
   const head = headEnd === -1 ? html : html.slice(0, headEnd);
-  let title: string | null = null;
-  let ogTitle: string | null = null;
-  let siteName: string | null = null;
   let icon: string | null = null;
   let touchIcon: string | null = null;
-  let ogDescription: string | null = null;
-  let description: string | null = null;
-  let image: string | null = null;
-  for (const m of head.matchAll(/<(title|meta|link)\b([^<>]{0,1024})>/gi)) {
-    const name = m[1]!.toLowerCase();
-    if (name === 'title') {
-      if (title !== null) continue;
-      const start = m.index! + m[0].length;
-      const end = head.slice(start).search(/<\/title\s*>/i);
-      title = cleanText(end === -1 ? '' : head.slice(start, start + end), TITLE_MAX) ?? '';
-      continue;
-    }
-    const attrs = attributes(m[2]!);
-    if (name === 'meta') {
-      const key = (attrs.get('property') ?? attrs.get('name') ?? '').toLowerCase();
-      const content = attrs.get('content');
-      if (content === undefined) continue;
-      if (key === 'og:title' && ogTitle === null) ogTitle = cleanText(content, TITLE_MAX);
-      else if (key === 'og:site_name' && siteName === null) siteName = cleanText(content, SITE_MAX);
-      else if (key === 'og:description' && ogDescription === null) ogDescription = cleanText(content, DESCRIPTION_MAX);
-      else if (key === 'description' && description === null) description = cleanText(content, DESCRIPTION_MAX);
-      else if (key === 'og:image' && image === null) {
-        const url = absoluteHttpUrl(content, baseUrl);
-        image = url?.startsWith('https:') ? url : null;
-      }
-      continue;
-    }
+  for (const m of head.matchAll(/<link\b([^<>]{0,1024})>/gi)) {
+    const attrs = attributes(m[1]!);
     const rel = (attrs.get('rel') ?? '').toLowerCase().split(/\s+/);
     const href = attrs.get('href');
     if (!href) continue;
     if (rel.includes('icon') && icon === null) icon = absoluteHttpUrl(href, baseUrl);
     else if (rel.includes('apple-touch-icon') && touchIcon === null) touchIcon = absoluteHttpUrl(href, baseUrl);
   }
-  return { title: ogTitle || title || null, siteName, iconUrl: icon ?? touchIcon, description: ogDescription || description || null, imageUrl: image };
+  return icon ?? touchIcon;
+}
+
+/** The `charset` parameter of a Content-Type value, unquoted and trimmed. */
+function charsetParam(contentType: string): string | undefined {
+  const m = /(?:^|;)\s*charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s;]+))/i.exec(contentType);
+  return (m?.[1] ?? m?.[2] ?? m?.[3])?.trim();
+}
+
+/** The encoding a charset label names, or null when the runtime does not know it. */
+function encodingOf(label: string | undefined): string | null {
+  if (!label?.trim()) return null;
+  try {
+    return new TextDecoder(label.trim()).encoding;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The page text from its bytes, in the charset the page declares (HTML spec
+ * order): a byte-order mark, else the Content-Type header, else a
+ * `<meta charset>` or `<meta http-equiv="Content-Type">` in the first 1,024
+ * bytes, else UTF-8. A label the runtime does not know is skipped.
+ */
+export function decodeHtml(bytes: Uint8Array, contentType: string): string {
+  const bom =
+    bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+      ? 'utf-8'
+      : bytes[0] === 0xfe && bytes[1] === 0xff
+        ? 'utf-16be'
+        : bytes[0] === 0xff && bytes[1] === 0xfe
+          ? 'utf-16le'
+          : null;
+  const header = () => encodingOf(charsetParam(contentType));
+  const meta = () => {
+    // The first 1,024 bytes without comments; each <meta> is read by its attributes, and an unknown label moves on to the next one.
+    const prescan = new TextDecoder('windows-1252').decode(bytes.subarray(0, 1024)).replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+    for (const m of prescan.matchAll(/<meta\b([^<>]*)>/gi)) {
+      const attrs = attributes(m[1]!);
+      const httpEquiv = attrs.get('http-equiv')?.toLowerCase() === 'content-type';
+      const encoding = encodingOf(attrs.get('charset') ?? (httpEquiv ? charsetParam(attrs.get('content') ?? '') : undefined));
+      if (!encoding) continue;
+      // A page that claims UTF-16 in ASCII-compatible bytes is UTF-8; x-user-defined means windows-1252 here.
+      if (encoding.startsWith('utf-16')) return 'utf-8';
+      return encoding === 'x-user-defined' ? 'windows-1252' : encoding;
+    }
+    return null;
+  };
+  return new TextDecoder(bom ?? header() ?? meta() ?? 'utf-8').decode(bytes);
 }
 
 /** At most `max` bytes of the body, then the stream is cancelled. */

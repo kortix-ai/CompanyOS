@@ -16,9 +16,11 @@ registerAuthorizationMatrix('channels-slack-bind', {
     const body = { session_id: sessionId, channel: 'D01FIXTURE', thread_ts: '1700000000.000100', workspace_id: workspaceId };
     const readBinding = () => db.select({ projectId: chatThreads.projectId, sessionId: chatThreads.sessionId })
       .from(chatThreads).where(and(eq(chatThreads.platform, 'slack'), eq(chatThreads.platformTeamId, workspaceId), eq(chatThreads.threadId, body.thread_ts)));
-    // A session-bound credential can bind its own session after the operation gate.
-    // Other credentials need connector-write; the fixture service account is only a member.
-    const allowed = cell.sessionCaller || (cell.caller === 'person' && (cell.role === 'owner' || cell.role === 'manager'));
+    // A session-bound credential can bind its own session; My Kortix also requires
+    // its person to still belong to the workspace. Ordinary credentials need connector-write.
+    const allowed = cell.sessionCaller
+      ? cell.caller !== 'my-kortix' || cell.role !== 'none'
+      : cell.caller === 'person' && (cell.role === 'owner' || cell.role === 'manager');
     if (cell.caller === 'my-kortix' && cell.role === 'owner' && cell.policy === 'allow') {
       const sibling = await seedSession({ account_id: cell.accountId, project_id: cell.projectId }, cell.userId);
       const wrongSession = await cell.request(operation, { body: { ...body, session_id: sibling } });

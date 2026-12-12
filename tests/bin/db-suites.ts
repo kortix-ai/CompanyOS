@@ -6,10 +6,11 @@
  *
  * Needs the local Supabase PostgreSQL. `pnpm test` starts it before this lane.
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Client } from 'pg';
+import { authorizationHttpReport } from '../src/core/authorization-http-report';
 import { mapWithConcurrency } from '../src/core/concurrency';
 import {
   type DbSuite,
@@ -34,6 +35,8 @@ import { ensureLocalSupabase, resolveLocalTopology } from '../src/core/local-sta
 const root = resolve(import.meta.dir, '../..');
 const SUITE_TIMEOUT_MS = Number(process.env.KORTIX_DB_SUITE_TIMEOUT_MS || 240_000);
 const TEST_TIMEOUT_MS = process.env.KORTIX_DB_TEST_TIMEOUT_MS || '30000';
+const authorizationSuite = (file: string) => /(?:^|\/)integration-authorization-http-matrix(?:-[a-z0-9-]+)?\.test\.ts$/.test(file);
+const authorizationBrowserSuite = (file: string) => /(?:^|\/)integration-authorization-http-matrix-browser(?:-[a-z0-9-]+)?\.test\.ts$/.test(file);
 
 /** `[path-filter ...] [--workers N]`; any other flag is refused, never read as a filter. */
 function dbSuiteArgs(argv: string[]): { filters: string[]; workers: number } {
@@ -255,6 +258,8 @@ async function runSuite(
     adminUrl: string;
     template: string;
     reportDir: string;
+    authorizationReport?: string;
+    localAuth?: { url: string; anonKey: string; serviceRoleKey: string };
     storage?: { apiUrl: string; accessKeyId: string; secretAccessKey: string };
   },
 ): Promise<SuiteResult> {
@@ -284,6 +289,12 @@ async function runSuite(
         cwd: join(root, suite.cwd),
         env: {
           ...process.env,
+          KORTIX_AUTHORIZATION_MATRIX_REPORT: context.authorizationReport ?? '',
+          ...(context.localAuth ? {
+            SUPABASE_URL: context.localAuth.url,
+            SUPABASE_ANON_KEY: context.localAuth.anonKey,
+            SUPABASE_SERVICE_ROLE_KEY: context.localAuth.serviceRoleKey,
+          } : {}),
           ...suiteEnvironment({
             databaseUrl: withDatabase(context.adminUrl, database),
             adminUrl: context.adminUrl,
@@ -338,7 +349,11 @@ async function main(): Promise<number> {
   const adminUrl = supabase.environment.DB_URL;
   const apiUrl = supabase.environment.API_URL;
   if (!adminUrl || !apiUrl) throw new Error('local Supabase reports no DB_URL or API_URL');
-  const { S3_PROTOCOL_ACCESS_KEY_ID: accessKeyId, S3_PROTOCOL_ACCESS_KEY_SECRET: secretAccessKey } = supabase.environment;
+  const { ANON_KEY: anonKey, SERVICE_ROLE_KEY: serviceRoleKey, S3_PROTOCOL_ACCESS_KEY_ID: accessKeyId, S3_PROTOCOL_ACCESS_KEY_SECRET: secretAccessKey } = supabase.environment;
+  if (suites.some(suite => authorizationBrowserSuite(suite.file)) && (!anonKey || !serviceRoleKey)) {
+    throw new Error('Local Supabase credentials are required for browser authorization fixtures');
+  }
+  const localAuth = anonKey && serviceRoleKey ? { url: apiUrl, anonKey, serviceRoleKey } : undefined;
   const storage = accessKeyId && secretAccessKey ? { apiUrl, accessKeyId, secretAccessKey } : undefined;
   await waitForPlatformAuth(apiUrl);
   await grantSessionReplicationRole(adminUrl);
@@ -354,11 +369,25 @@ async function main(): Promise<number> {
   log(`running ${suites.length} suites, ${workers} at a time`);
   let results: SuiteResult[];
   try {
+    const runs = suites.map((suite, index) => ({
+      suite, index,
+      authorizationReport: authorizationSuite(suite.file) ? join(reportDir, `authorization-${index}.json`) : undefined,
+    }));
     results = await mapWithConcurrency(
-      suites.map((suite, index) => ({ suite, index })),
+      runs,
       workers,
-      ({ suite, index }) => runSuite(suite, index, { adminUrl, template: template.name, reportDir, storage }),
+      ({ suite, index, authorizationReport }) => runSuite(suite, index, {
+        adminUrl, template: template.name, reportDir, storage, authorizationReport,
+        localAuth: authorizationBrowserSuite(suite.file) ? localAuth : undefined,
+      }),
     );
+    const paths = runs.flatMap(run => run.authorizationReport ? [run.authorizationReport] : []);
+    if (paths.length) {
+      const output = join(root, 'tests/test-results');
+      await mkdir(output, { recursive: true });
+      const shards = await Promise.all(paths.map(async path => JSON.parse(await readFile(path, 'utf8'))));
+      await writeFile(join(output, 'authorization-http-matrix.json'), JSON.stringify(authorizationHttpReport(shards), null, 2));
+    }
   } finally {
     await rm(reportDir, { recursive: true, force: true });
   }

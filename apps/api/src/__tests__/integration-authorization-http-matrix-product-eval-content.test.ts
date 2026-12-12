@@ -73,7 +73,7 @@ registerAuthorizationMatrix('product-eval-content', Object.fromEntries(operation
         }
       } else {
         expect(response.status, operation).toBe(403);
-        if (repoRead && cell.role !== 'none') expect(await response.json()).toMatchObject({ code: 'project_role_insufficient', action: 'project.file.read' });
+        if (repoRead && (cell.role !== 'none' || cell.caller === 'service-account')) expect(await response.json()).toMatchObject({ code: cell.caller === 'service-account' ? 'service_account_scope_insufficient' : 'project_role_insufficient', action: 'project.file.read' });
       }
       await unchanged();
     } finally { upstream.remove(); }

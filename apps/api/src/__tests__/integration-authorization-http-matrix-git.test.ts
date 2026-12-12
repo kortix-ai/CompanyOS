@@ -7,6 +7,7 @@ import { changeRequests, connectorProjectPolicies, serviceAccounts } from '@kort
 import { projectsView, updateProjectRows } from '../workspaces/rows';
 import { and, eq, sql } from 'drizzle-orm';
 import { invalidateIamCacheForUser } from '../iam/cache-invalidation';
+import * as delivery from '../projects/surface';
 import * as archiveStore from '../config-releases/store';
 import { MemoryConfigArchiveStore } from '../config-releases/__tests__/fakes';
 import { db } from '../shared/db';
@@ -33,7 +34,9 @@ const head = git('rev-parse', 'HEAD');
 // A merge publishes a derived archive in the background. Keep that provider
 // inert too; the route, Git merge and persisted change request remain real.
 const archives = spyOn(archiveStore, 'getConfigArchiveStore').mockReturnValue(new MemoryConfigArchiveStore());
-afterAll(() => { archives.mockRestore(); upstream.remove(); rmSync(work, { recursive: true, force: true }); });
+// Keep the durable resume row, but never start a cloud daemon from this local suite.
+const resume = spyOn(delivery, 'drainSessionLifecycleQueue').mockResolvedValue({ claimed: 0, succeeded: 0, failed: 0, queued: 0, released: 0 });
+afterAll(() => { archives.mockRestore(); resume.mockRestore(); upstream.remove(); rmSync(work, { recursive: true, force: true }); });
 
 const sessionCaller = (cell: Cell) => cell.caller !== 'person' && cell.caller !== 'service-account';
 const governed = (cell: Cell) => ['named-agent', 'child', 'cron'].includes(cell.caller);
@@ -270,6 +273,35 @@ writeCases['change_requests.revert'] = async cell => {
 writeCases['git.connection.get'] = async cell => {
   await updateProjectRows(eq(projectsView.projectId, cell.projectId), { repoUrl: '' });
   await check(cell, 'git.connection.get', {}, reader(cell), body => { expect(body).toMatchObject({ state: 'not_connected' }); });
+  if (['named-agent', 'my-kortix'].includes(cell.caller) && cell.role === 'manager' && cell.policy === 'ask-approve') {
+    await db.delete(connectorProjectPolicies).where(and(eq(connectorProjectPolicies.projectId, cell.projectId), eq(connectorProjectPolicies.match, 'kortix.change_requests.update')));
+    await db.insert(connectorProjectPolicies).values({ projectId: cell.projectId, match: 'kortix.change_requests.update', action: 'require_approval', position: 0 });
+  }
+  if (cell.caller === 'named-agent' && cell.role === 'manager' && cell.policy === 'ask-approve') {
+    const before = await cr(cell);
+    const execution = await cell.approvalId(await cell.request('change_requests.update', { params: { crId: '233' }, body: { title: 'Must not land after demotion' } }), 'change_requests.update');
+    expect((await cell.resolve(execution, 'approve')).status).toBe(200);
+    const [agent] = await db.select({ id: serviceAccounts.serviceAccountId }).from(serviceAccounts).where(eq(serviceAccounts.accountId, cell.accountId));
+    if (!agent) throw new Error('No governed identity');
+    await db.execute(sql`update kortix.role_assignments set role_id = (select role_id from kortix.roles where account_id is null and key = 'member' and scope_type = 'project')
+      where account_id = ${cell.accountId} and principal_type = 'service_account' and principal_id = ${agent.id} and scope_type = 'project' and scope_id = ${cell.projectId}::uuid`);
+    invalidateIamCacheForUser(agent.id);
+    await cell.runHeldCall(execution);
+    expect(await cell.held(execution)).toMatchObject({ state: 'error', outcome: { message: expect.stringContaining('answered HTTP 403') } });
+    expect((await db.select().from(changeRequests).where(eq(changeRequests.crId, before.crId)))[0]).toEqual(before);
+  }
+  if (cell.caller === 'my-kortix' && cell.role === 'manager' && cell.policy === 'ask-approve') {
+    // Approval is not a permanent person grant: offboarding between the
+    // decision and dispatch must stop the approved call.
+    const before = await cr(cell);
+    const execution = await cell.approvalId(await cell.request('change_requests.update', { params: { crId: '233' }, body: { title: 'Must not land after offboarding' } }), 'change_requests.update');
+    expect((await cell.resolve(execution, 'approve')).status).toBe(200);
+    await cell.revoke();
+    invalidateIamCacheForUser(cell.userId);
+    await cell.runHeldCall(execution);
+    expect(await cell.held(execution)).toMatchObject({ state: 'refused', outcome: { status: 'refused', reason: 'caller_revoked' } });
+    expect((await db.select().from(changeRequests).where(eq(changeRequests.crId, before.crId)))[0]).toEqual(before);
+  }
 };
 
 registerAuthorizationMatrix('git-read-and-lifecycle', { ...readCases, ...writeCases }, { repoUrl: upstream.repoUrl });

@@ -16,6 +16,7 @@ import * as hosting from '../projects/git-hosting';
 // eslint-disable-next-line kortix-api/projects-surface -- Collaborator invitation is the outward provider effect under test.
 import { githubBackend } from '../projects/git-backends/github';
 import * as prebuild from '../snapshots/template-prebuilds';
+import * as delivery from '../projects/surface';
 import { registerAuthorizationMatrix, type AuthorizationMatrixCell as Cell } from './helpers/authorization-http-matrix';
 import { allowAgentsToConfigureOthers } from './helpers/agent-boundary-rule';
 // eslint-disable-next-line kortix-api/projects-surface -- The publication fan-out is an external daemon effect, not part of repository authorization.
@@ -33,7 +34,10 @@ const transfer = spyOn(copy, 'copyMigrationRefs').mockResolvedValue(1);
 const invite = spyOn(githubBackend, 'inviteCollaborator').mockImplementation(async (ref, username, scope) => { expect(ref.managed).toBe(true); expect(username).toBe('synthetic-collaborator'); expect(scope).toBe('read'); return { username, permission: 'pull', invitationUrl: 'https://github.com/synthetic/fixture/invitations/1', alreadyCollaborator: false }; });
 const builds = spyOn(prebuild, 'kickProjectTemplatePrebuilds').mockImplementation(() => {});
 const publish = spyOn(convergence, 'notifyBaseBranchMoved').mockImplementation(() => {});
-afterAll(() => { for (const mock of [lookup, manifest, writable, transfer, invite, builds, publish, backend]) mock.mockRestore(); });
+// Running an approved call persists its resume command. This fixture does not
+// deliver it to a cloud daemon, which would restart the stopped source session.
+const resume = spyOn(delivery, 'drainSessionLifecycleQueue').mockResolvedValue({ claimed: 0, succeeded: 0, failed: 0, queued: 0, released: 0 });
+afterAll(() => { for (const mock of [lookup, manifest, writable, transfer, invite, builds, publish, backend, resume]) mock.mockRestore(); });
 
 // replica-local: each synthetic workspace is prepared once in this process.
 const prepared = new Set<string>();
@@ -105,7 +109,9 @@ registerAuthorizationMatrix('git-provider-writes', {
       expect(saved.projects[0]?.repoUrl).toBe(destination);
       expect(saved.connections[0]).toMatchObject({ repoUrl: destination, managed: false, authMethod: 'project_credential' });
       expect(saved.credentials).toHaveLength(1);
-      expect(decryptProjectSecret(cell.projectId, saved.credentials[0]!.valueEnc)).toBe('synthetic-repository-token');
+      const credential = saved.credentials[0];
+      if (!credential) throw new Error('No persisted repository credential');
+      expect(decryptProjectSecret(cell.projectId, credential.valueEnc)).toBe('synthetic-repository-token');
     });
   },
   'git.migrate': async cell => {
@@ -119,7 +125,9 @@ registerAuthorizationMatrix('git-provider-writes', {
       expect(saved.projects[0]?.repoUrl).toBe(migrated);
       expect(saved.connections[0]).toMatchObject({ repoUrl: migrated, provider: 'gitlab', managed: false, authMethod: 'project_credential' });
       expect(saved.credentials).toHaveLength(1);
-      expect(decryptProjectSecret(cell.projectId, saved.credentials[0]!.valueEnc)).toBe('synthetic-migration-token');
+      const credential = saved.credentials[0];
+      if (!credential) throw new Error('No persisted migration credential');
+      expect(decryptProjectSecret(cell.projectId, credential.valueEnc)).toBe('synthetic-migration-token');
     });
   },
 }, { repoUrl: oldUrl });

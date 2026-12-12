@@ -24,7 +24,7 @@ registerAuthorizationMatrix('product-eval-jobs', Object.fromEntries(operations.m
       : operation === 'evals.jobs.compare' ? { query: { jobs: `${job.jobId},${other.jobId}` } }
       : operation.includes('.trials.') && operation !== 'evals.jobs.trials.list' ? { params: { jobId: job.jobId, trialId: trial.trialId } }
       : { params: { jobId: job.jobId } };
-    const state = async () => ({ jobs: await db.select().from(evalJobs).where(eq(evalJobs.projectId, cell.projectId)), trials: await db.select().from(evalTrials).where(eq(evalTrials.projectId, cell.projectId)) });
+    const state = async () => ({ jobs: await db.select().from(evalJobs).where(eq(evalJobs.projectId, cell.projectId)).orderBy(evalJobs.jobId), trials: await db.select().from(evalTrials).where(eq(evalTrials.projectId, cell.projectId)).orderBy(evalTrials.trialId) });
     const before = await state();
     const member = cell.role !== 'none' || cell.caller === 'service-account';
     const governed = cell.caller === 'named-agent' || cell.caller === 'child' || cell.caller === 'cron';

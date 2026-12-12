@@ -1,13 +1,17 @@
 import { afterAll, expect } from 'bun:test';
+import { installOperationExecutor } from '../shared/in-process-caller';
 import { registerAuthorizationMatrix, type AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
 import { createLocalGitUpstream } from './helpers/local-git-upstream';
+
+// eslint-disable-next-line kortix-api/layers -- Integration test observes the assembled app's original held response.
+const { app } = await import('../app');
 
 const upstream = createLocalGitUpstream('workspace-auth-catalog', {
   'kortix.yaml': 'kortix_version: 3\ndefault_agent: fixture-agent\nagents:\n  fixture-agent:\n    description: Synthetic catalog fixture\n    prompt: Only test local authorization\n',
 });
 afterAll(() => upstream.remove());
 
-async function checkRead(cell: AuthorizationMatrixCell, operation: string, expected: object, allowed: boolean, replayExpected = expected) {
+async function checkRead(cell: AuthorizationMatrixCell, operation: string, expected: object, allowed: boolean) {
   const { request, role, policy, sessionCaller, approvalId, held, resolve, decision, runHeldCall } = cell;
   const response = await request(operation);
   // These legacy static routes are refused by the credential fence before
@@ -22,14 +26,28 @@ async function checkRead(cell: AuthorizationMatrixCell, operation: string, expec
     const id = await approvalId(response, operation);
     expect((await resolve(id, decision)).status).toBe(role === 'none' ? 403 : 200);
     if (role !== 'none') {
-      await runHeldCall(id);
+      const replay: Response[] = [];
+      // Observe the native response, not the redacted preview or a different person's request.
+      installOperationExecutor(async (request, env) => {
+        const result = await app.fetch(request, env);
+        if (request.method === 'GET') replay.push(result.clone());
+        return result;
+      });
+      try {
+        await runHeldCall(id);
+      } finally {
+        installOperationExecutor(async (request, env) => app.fetch(request, env));
+      }
       expect(await held(id)).toMatchObject(decision === 'deny' ? { state: 'cancelled' } : allowed
         ? { state: 'ok', outcome: { upstream_status: 200 } }
         : { state: 'error', outcome: { message: expect.stringContaining('answered HTTP 403') } });
-      if (decision === 'approve' && allowed) {
-        const actual = await request(operation, { credential: cell.person });
-        expect(actual.status).toBe(200);
-        expect(await actual.json()).toMatchObject(replayExpected);
+      expect(replay).toHaveLength(decision === 'deny' ? 0 : 1);
+      if (decision === 'approve') {
+        const [actual] = replay;
+        if (!actual) throw new Error('Missing held workspace catalog response');
+        expect(actual.status).toBe(allowed ? 200 : 403);
+        if (allowed) expect(await actual.json()).toMatchObject(expected);
+        else expect(await actual.json()).toBeObject();
       }
     }
   } else if (operation === 'projects.quota.get' && cell.caller === 'person' && role === 'none') {
@@ -49,7 +67,7 @@ registerAuthorizationMatrix('workspaces-catalog', {
   },
   'workspaces.list': async cell => {
     const expected = (cell.role === 'none' && cell.caller === 'person') || ['named-agent', 'child', 'cron'].includes(cell.caller) ? [] : [expect.objectContaining({ workspace_id: cell.projectId, state: 'active' })];
-    await checkRead(cell, 'workspaces.list', expected, cell.role !== 'none' || ['person', 'service-account'].includes(cell.caller), [expect.objectContaining({ workspace_id: cell.projectId, state: 'active' })]);
+    await checkRead(cell, 'workspaces.list', expected, cell.role !== 'none' || ['person', 'service-account'].includes(cell.caller));
   },
   'projects.quota.get': async cell => {
     await checkRead(cell, 'projects.quota.get', { capped: true, limit: 1, count: 1, message: 'This workspace already has its project. A workspace holds one project: create a new workspace instead (new_workspace: true).' }, cell.role !== 'none' && cell.caller !== 'service-account');
@@ -59,11 +77,11 @@ registerAuthorizationMatrix('workspaces-catalog', {
     const files = expect.arrayContaining([expect.objectContaining({ path: 'kortix.yaml' })]);
     const personFiles = cell.role === 'owner' || cell.role === 'manager' ? files : [];
     const callerFiles = ['named-agent', 'child', 'cron'].includes(cell.caller) ? files : cell.caller === 'service-account' ? [] : personFiles;
-    await checkRead(cell, 'workspaces.detail.get', { ...summary, files: callerFiles }, cell.role !== 'none' || cell.caller === 'service-account', { ...summary, files: personFiles });
+    await checkRead(cell, 'workspaces.detail.get', { ...summary, files: callerFiles }, cell.role !== 'none' || cell.caller === 'service-account');
   },
   'workspaces.data_boundary.get': async cell => {
     const summary = { boundary: null, complete: false, parts: expect.arrayContaining([expect.objectContaining({ id: 'models' })]) };
-    await checkRead(cell, 'workspaces.data_boundary.get', { ...summary, can_change: cell.caller === 'person' && cell.role === 'owner' }, cell.caller !== 'service-account' && (cell.role !== 'none' || ['named-agent', 'child', 'cron'].includes(cell.caller)), { ...summary, can_change: cell.role === 'owner' });
+    await checkRead(cell, 'workspaces.data_boundary.get', { ...summary, can_change: cell.caller === 'person' && cell.role === 'owner' }, cell.caller !== 'service-account' && (cell.role !== 'none' || ['named-agent', 'child', 'cron'].includes(cell.caller)));
   },
   'workspaces.git_backend.get': async cell => {
     await checkRead(cell, 'workspaces.git_backend.get', { configured: false, kind: null, owner: null, operator: false }, true);

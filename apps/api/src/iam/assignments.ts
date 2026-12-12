@@ -939,10 +939,41 @@ async function assertObjectAssignable(
 }
 
 /**
+ * Strix review 2 of PR6f (A2.12), the error code of a refused config row. A
+ * config row (`object_type = 'config'`) is a config grant to a person, a team
+ * or an agent, or a stored general access row (AD40). Only the Drive access
+ * routes change one (`PUT /v1/drives/:driveId/access`, `DELETE
+ * /v1/drives/:driveId/access/:grantId`). They ask manage at the path or a
+ * workspace owner or admin (AD18, AD38), refuse a session and a key outside its
+ * scope, and write under the config grant lock (`withConfigGrantLock`). The
+ * generic assignment routes would ask `project.members.manage`, which a project
+ * Manager holds with only write on `/Skills` and `/Config`. So
+ * {@link assertWriterMayAssign} refuses a config row to every writer, an owner
+ * too (fail closed): grant, update and revoke. `SYSTEM_ACTOR` and the
+ * `skipWriterAuthz` callers (the Drive routes' own writes, the seed, the
+ * upkeep) never reach the check. No config row exists with `path_access` off.
+ */
+export const CONFIG_ACCESS_VIA_DRIVE = 'config_access_via_drive';
+
+function refuseConfigRow(): never {
+  const error =
+    'Change or remove access to a config path with PUT or DELETE /v1/drives/:driveId/access: both need manage at the path.';
+  throw new HTTPException(403, {
+    message: error,
+    res: new Response(JSON.stringify({ error, code: CONFIG_ACCESS_VIA_DRIVE }), {
+      status: 403,
+      headers: { 'content-type': 'application/json' },
+    }),
+  });
+}
+
+/**
  * May this writer hand out this role, here?
  *
  * The action is chosen by WHAT is being granted, so the ceiling cannot be
  * side-stepped by picking a different route:
+ *   config assignment          -> refused: the Drive access routes only
+ *                                 ({@link CONFIG_ACCESS_VIA_DRIVE})
  *   connection assignment      -> project.connector.connections.manage on that
  *                                 project (the same leaf that creates, revokes
  *                                 and re-credentials a shared account)
@@ -960,6 +991,7 @@ async function assertWriterMayAssign(
   objectType: string | null,
 ): Promise<void> {
   if (writer === SYSTEM_ACTOR) return;
+  if (objectType === 'config') refuseConfigRow();
   const projectObj: Obj = scopeId ? { type: 'project', id: scopeId } : { type: 'account' };
   // Who may use a secret value or a connector account: the same permission
   // for a person and for an agent session acting for one (the person's role ∩

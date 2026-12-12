@@ -663,3 +663,93 @@ describe('stored general access on the share routes (A2.12, AD40)', () => {
     expect(assignments.some((a) => a.principal_type === 'role')).toBe(false);
   });
 });
+
+describe('the account IAM assignment routes and a config row (Strix review 2)', () => {
+  /** Every config row of `w` on `path`: the general access rows (`project`, `role`) and the config grants. */
+  const rowsOn = (w: Workspace, path: string) =>
+    db.execute<{ assignment_id: string; principal_type: string; source: string }>(sql`
+      select assignment_id::text, principal_type, source from kortix.role_assignments
+       where object_type = 'config' and scope_id::text = ${w.projectId} and object_id = ${path} order by principal_type, assignment_id`);
+  const stored = async (id: string) =>
+    (await db.execute<{ n: number }>(sql`select count(*)::int as n from kortix.role_assignments where assignment_id = ${id}::uuid`))[0]!.n === 1;
+  const revoke = (as: Workspace, id: string) => call(as, 'DELETE', `/v1/accounts/${as.accountId}/iam/assignments/${id}`);
+  const REFUSED = { status: 403, body: { code: 'config_access_via_drive' } };
+
+  test('a project Manager: DELETE of a general access row or a config grant → 403 config_access_via_drive and the row stays, where it writes (/Skills, /Config) and where it manages (/Agents); the Drive route decides as before', async () => {
+    const { w, put, del } = await sharing();
+    const manager = await person(w, { projectRole: 'manager' });
+    const member = await person(w, { actions: READS_FILES });
+    await grant(w, '/Config', { type: 'user', id: member.userId }, 'read');
+    expect((await put(w, { path: '/Skills', principalType: 'agent', principalId: 'drafter', level: 'read' })).status).toBe(200);
+    await grant(w, '/Agents/writer.yaml', { type: 'user', id: member.userId }, 'read');
+    const general = (rows: Awaited<ReturnType<typeof rowsOn>>) => rows.filter((r) => r.principal_type === 'project' || r.principal_type === 'role');
+    const onConfig = await rowsOn(w, '/Config');
+    const onSkills = await rowsOn(w, '/Skills');
+    const onAgents = await rowsOn(w, '/Agents');
+    // The seed stored general access on each top folder, and the config grants above are on the paths.
+    expect(general(onConfig).length).toBeGreaterThan(0);
+    expect(general(onSkills).length).toBeGreaterThan(0);
+    expect(general(onAgents).length).toBeGreaterThan(0);
+    const personOnConfig = onConfig.find((r) => r.principal_type === 'user')!;
+    const agentOnSkills = onSkills.find((r) => r.principal_type === 'service_account')!;
+    const [personOnAgentFile] = (await rowsOn(w, '/Agents/writer.yaml')).filter((r) => r.principal_type === 'user');
+    const before = await generalRows(w);
+    for (const row of [...general(onConfig), ...general(onSkills), ...general(onAgents), personOnConfig, agentOnSkills, personOnAgentFile!]) {
+      expect(await revoke(manager.w, row.assignment_id)).toMatchObject(REFUSED);
+      expect(await stored(row.assignment_id)).toBe(true);
+    }
+    expect(await generalRows(w)).toEqual(before);
+    // The Drive route: manage on /Agents removes the grant there; write on /Config does not (403 share_needs_manage).
+    expect((await del(manager.w, personOnAgentFile!.assignment_id)).status).toBe(204);
+    expect(await stored(personOnAgentFile!.assignment_id)).toBe(false);
+    expect(await del(manager.w, general(onConfig)[0]!.assignment_id)).toMatchObject({ status: 403, body: { code: 'share_needs_manage' } });
+    expect(await del(manager.w, personOnConfig.assignment_id)).toMatchObject({ status: 403, body: { code: 'share_needs_manage' } });
+    expect(await generalRows(w)).toEqual(before);
+  });
+
+  test('the owner: DELETE of a config row → 403 config_access_via_drive, the Drive route removes it; a row that is no config row is revoked as before', async () => {
+    const { w, del } = await sharing();
+    const member = await person(w, { actions: READS_FILES });
+    await grant(w, '/Config', { type: 'user', id: member.userId }, 'read');
+    const personOnConfig = (await rowsOn(w, '/Config')).find((r) => r.principal_type === 'user')!;
+    // /Config's general access: the Manager role row (everyone else is at none there, so no workspace row).
+    const generalOnConfig = (await rowsOn(w, '/Config')).find((r) => r.principal_type === 'project' || r.principal_type === 'role')!;
+    for (const row of [personOnConfig, generalOnConfig]) {
+      expect(await revoke(w, row.assignment_id)).toMatchObject(REFUSED);
+      expect(await stored(row.assignment_id)).toBe(true);
+    }
+    expect((await del(w, personOnConfig.assignment_id)).status).toBe(204);
+    expect((await del(w, generalOnConfig.assignment_id)).status).toBe(204);
+    expect(await stored(personOnConfig.assignment_id)).toBe(false);
+    expect(await stored(generalOnConfig.assignment_id)).toBe(false);
+    // The member's custom project role: no config row, the route revokes it.
+    const [custom] = await db.execute<{ assignment_id: string }>(sql`
+      select ra.assignment_id::text from kortix.role_assignments ra join kortix.roles r on r.role_id = ra.role_id
+       where ra.principal_type = 'user' and ra.principal_id = ${member.userId} and r.account_id is not null`);
+    const revoked = await revoke(w, custom!.assignment_id);
+    expect(revoked.status).toBe(200);
+    expect(revoked.body).toMatchObject({ revoked: true, assignment: { assignment_id: custom!.assignment_id } });
+    expect(await stored(custom!.assignment_id)).toBe(false);
+  });
+
+  test('no generic route writes a config row: POST with object_type config → 400; the policy routes do not find one (404, bulk-delete 0)', async () => {
+    const { w } = await sharing();
+    const member = await person(w, { actions: READS_FILES });
+    await grant(w, '/Config', { type: 'user', id: member.userId }, 'read');
+    const before = await rowsOn(w, '/Config');
+    const personOnConfig = before.find((r) => r.principal_type === 'user')!;
+    const created = await call(w, 'POST', `/v1/accounts/${w.accountId}/iam/assignments`, {
+      principal_type: 'user',
+      principal_id: member.userId,
+      role_key: 'folder-manager',
+      scope_type: 'project',
+      scope_id: w.projectId,
+      object_type: 'config',
+      object_id: '/Config',
+    });
+    expect(created.status).toBe(400);
+    expect(await call(w, 'DELETE', `/v1/accounts/${w.accountId}/iam/policies/${personOnConfig.assignment_id}`)).toMatchObject({ status: 404 });
+    expect(await call(w, 'POST', `/v1/accounts/${w.accountId}/iam/policies:bulk-delete`, { policy_ids: before.map((r) => r.assignment_id) })).toMatchObject({ status: 200, body: { deleted: 0 } });
+    expect(await rowsOn(w, '/Config')).toEqual(before);
+  });
+});

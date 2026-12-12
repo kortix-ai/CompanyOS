@@ -605,6 +605,7 @@ function holdsOnlyContent(path: string): boolean {
  * (`levelOpensPath` by name alone, which does not know a file the manifest
  * references, so it could hand a config file to IAM). A read the level
  * opened (no `project.file.read`) takes PR5c's rule first either way.
+ * Decision AD47 records `content`.
  */
 export const GENERAL_LEAVES_TO_IAM: 'content' | 'non-config' = 'content';
 

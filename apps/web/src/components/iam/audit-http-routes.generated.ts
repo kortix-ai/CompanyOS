@@ -284,6 +284,8 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "GET|v1|artifacts|p|:artifactId|*",
   "GET|v1|artifacts|s|:token",
   "GET|v1|artifacts|s|:token|*",
+  "DELETE|v1|auth|avatar",
+  "PUT|v1|auth|avatar",
   "GET|v1|auth|client-config",
   "POST|v1|auth|logout",
   "POST|v1|auth|mfa|factors",

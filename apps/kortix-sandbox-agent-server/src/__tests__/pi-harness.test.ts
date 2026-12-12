@@ -1961,6 +1961,31 @@ describe('pi extensions', () => {
     expect(plain).not.toContain('This is a new computer')
   })
 
+  test('a box whose project has config_volume on tells every agent, a subagent included, to change config with kortix config push and never through Git; a box without the flag says nothing of it', async () => {
+    const r = await boot({
+      script: [{ text: 'a' }, { tool: 'task', args: { description: 'Check', prompt: 'check it', subagent_type: 'general' } }, { text: 'child done' }, { text: 'parent done' }],
+      env: { KORTIX_FEATURE_FLAGS: 'goals,config_volume' },
+    })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    await promptAndSettle(r, 'delegate it')
+    const [root, , child] = gateway.sent.slice(sentBefore).map(systemSent)
+    for (const prompt of [root, child]) {
+      expect(prompt).toContain('## This workspace keeps its config in Kortix, not in Git')
+      expect(prompt).toContain('Change them only with `kortix config pull <dir>` and `kortix config push <dir> -m "<why>"`')
+      expect(prompt).toContain('This rule wins over any skill, agent prompt or README')
+      expect(prompt).toContain('When you merge a pull request that changes them, save the same files with `kortix config push` too.')
+    }
+
+    for (const flags of [undefined, 'goals,change_request_automerge']) {
+      const off = await boot({ script: [{ text: 'b' }], env: flags ? { KORTIX_FEATURE_FLAGS: flags } : {} })
+      const offBefore = gateway.sent.length
+      await promptAndSettle(off, 'one')
+      const [plain] = gateway.sent.slice(offBefore).map(systemSent)
+      expect(plain).not.toContain('keeps its config in Kortix')
+    }
+  })
+
   test('an extension that throws is reported and skipped; lifecycle events reach the others', async () => {
     let log = ''
     const r = await boot({

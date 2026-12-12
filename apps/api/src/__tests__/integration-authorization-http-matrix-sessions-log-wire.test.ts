@@ -25,6 +25,11 @@ async function contract(cell: AuthorizationMatrixCell, operation: string) {
       agent: null, title: 'Main', created_at: at, ext: {} }], puts: [{ rev: 1, message }], tombstones: [] });
   if (operation !== 'sessions.log.journal') expect(await ingestSessionLogJournal({ sessionId, projectId: cell.projectId, accountId: cell.accountId }, batch))
     .toMatchObject({ status: 200, body: { acked: [{ message_id: message.message_id, rev: 1 }] } });
+  const clear = async () => {
+    await db.delete(sessionLogMessages).where(eq(sessionLogMessages.sessionId, sessionId));
+    await db.delete(sessionLogThreads).where(eq(sessionLogThreads.sessionId, sessionId));
+    await db.delete(sessionLogs).where(eq(sessionLogs.sessionId, sessionId));
+  };
   const logs = () => db.select().from(sessionLogs).where(eq(sessionLogs.sessionId, sessionId));
   const messages = () => db.select().from(sessionLogMessages).where(eq(sessionLogMessages.sessionId, sessionId));
   const before = { logs: await logs(), messages: await messages() };
@@ -43,6 +48,7 @@ async function contract(cell: AuthorizationMatrixCell, operation: string) {
     expect(output).toEqual(workspaceDenied ? { code: 'workspace_access_denied', error: 'You do not have access to this workspace' }
       : { error: 'The session log takes the session sandbox credential' });
     expect({ logs: await logs(), messages: await messages() }).toEqual(before);
+    await clear();
     return;
   }
   if (operation === 'sessions.log.journal') {
@@ -71,9 +77,7 @@ async function contract(cell: AuthorizationMatrixCell, operation: string) {
   expect(await refused.json()).toEqual({ error: 'The session log takes the session sandbox credential' });
   expect(await db.select().from(sessionLogs).where(eq(sessionLogs.sessionId, sibling))).toEqual(siblingLogs);
   // The next operation gets an empty journal on the same live fixture credential.
-  await db.delete(sessionLogMessages).where(eq(sessionLogMessages.sessionId, sessionId));
-  await db.delete(sessionLogThreads).where(eq(sessionLogThreads.sessionId, sessionId));
-  await db.delete(sessionLogs).where(eq(sessionLogs.sessionId, sessionId));
+  await clear();
 }
 
 registerAuthorizationMatrix('sessions-log-wire', {

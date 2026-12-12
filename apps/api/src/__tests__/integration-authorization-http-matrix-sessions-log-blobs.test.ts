@@ -53,10 +53,14 @@ async function contract(cell: AuthorizationMatrixCell, operation: string) {
   expect(await replay.json()).toEqual({ ref: `kortix-attachment://${row.objectKey}` });
   expect(await rows()).toEqual(indexed);
   expect(bucket.uploads).toHaveLength(uploads + (operation.endsWith('.set') ? 1 : 0));
-  const sibling = await cell.request(operation, { params: { ...params, sessionId: crypto.randomUUID() }, ...(operation.endsWith('.set') ? raw : {}) });
+  const siblingId = crypto.randomUUID();
+  await db.insert(projectSessions).values({ sessionId: siblingId, accountId: cell.accountId, projectId: cell.projectId,
+    branchName: siblingId, createdBy: cell.userId, status: 'stopped', visibility: 'project', agentName: 'mykortix' });
+  const sibling = await cell.request(operation, { params: { ...params, sessionId: siblingId }, ...(operation.endsWith('.set') ? raw : {}) });
   expect(sibling.status).toBe(403);
   expect(await sibling.json()).toEqual({ error: 'The session log takes the session sandbox credential' });
   expect(await rows()).toEqual(indexed);
+  expect(await db.select().from(sessionLogBlobs).where(eq(sessionLogBlobs.sessionId, siblingId))).toEqual([]);
   // Each operation starts with a fresh index for this credential's session.
   await db.delete(sessionLogBlobs).where(eq(sessionLogBlobs.sessionId, sessionId));
   bucket.objects.delete(row.objectKey);

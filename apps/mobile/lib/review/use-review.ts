@@ -18,10 +18,12 @@
  */
 import {
   actReviewItem,
+  isSuggestionReviewStale,
   listReviewItems,
   mapApiReviewItem,
   requestChangesOnChangeRequest,
   resolveApproval,
+  type ChangeRequestDiffWithRevision,
   type ReviewItem,
   type ReviewItemKind,
   type ReviewItemsPage,
@@ -204,7 +206,30 @@ function mapReviewPage(data: ReviewItemsPage): ReviewItem[] {
   return data.review_items.map((row) => mapApiReviewItem(row));
 }
 
-function runReviewVerdictCall(projectId: string, plan: ReviewVerdictCall): Promise<unknown> {
+/**
+ * The cache key of a change request's diff (`projectKeys.changeRequestDiff`).
+ * Its entry holds `{ diff, revision }` (`getChangeRequestDiffWithRevision`):
+ * readers select the diff, an accept reads the revision.
+ */
+export const changeRequestDiffKey = (projectId: string | null | undefined, crId: string | null | undefined) =>
+  ['change-request-diff', projectId, crId] as const;
+
+/**
+ * The revision paired with the diff the person reviewed: the one an accept of
+ * `crId` names (Drive-style Access Plan A6.9). Read from the diff's cache
+ * entry, never fetched at the tap. Undefined before the diff is read, and for
+ * a change request with none (a git one; `path_access` off): the merge then
+ * names none, as before.
+ */
+export function reviewedRevision(queryClient: QueryClient, projectId: string, crId: string): number | undefined {
+  return queryClient.getQueryData<ChangeRequestDiffWithRevision>(changeRequestDiffKey(projectId, crId))?.revision;
+}
+
+export function runReviewVerdictCall(
+  queryClient: QueryClient,
+  projectId: string,
+  plan: ReviewVerdictCall,
+): Promise<unknown> {
   switch (plan.call) {
     case 'act':
       return actReviewItem(projectId, plan.reviewItemId, {
@@ -212,7 +237,9 @@ function runReviewVerdictCall(projectId: string, plan: ReviewVerdictCall): Promi
         feedback: plan.feedback,
       });
     case 'merge':
-      return mergeChangeRequest(projectId, plan.changeRequestId);
+      return mergeChangeRequest(projectId, plan.changeRequestId, {
+        expectedRevision: reviewedRevision(queryClient, projectId, plan.changeRequestId),
+      });
     case 'close':
       return closeChangeRequest(projectId, plan.changeRequestId);
     case 'request_changes':
@@ -235,7 +262,7 @@ export function useReviewVerdict(
   const { onSuccess, onError } = options;
   return useMutation({
     mutationKey: reviewKeys.verdict(projectId),
-    mutationFn: ({ plan }: ReviewVerdictInput) => runReviewVerdictCall(projectId, plan),
+    mutationFn: ({ plan }: ReviewVerdictInput) => runReviewVerdictCall(queryClient, projectId, plan),
     // A poll in flight read the list before the verdict: drop its answer.
     onMutate: () => queryClient.cancelQueries({ queryKey: reviewKeys.list(projectId) }),
     onSuccess: async (_data, input) => {
@@ -249,12 +276,17 @@ export function useReviewVerdict(
       );
     },
     onError: (error) => onError?.(error),
-    onSettled: (_data, _error, { plan }) => {
+    onSettled: (_data, error, { plan }) => {
       invalidateReviewItems(queryClient, projectId);
       if (plan.call === 'merge' || plan.call === 'close' || plan.call === 'request_changes') {
         // Same keys the Changes page invalidates after a merge or a close.
         queryClient.invalidateQueries({ queryKey: ['change-requests', projectId] });
         queryClient.invalidateQueries({ queryKey: ['change-request', projectId, plan.changeRequestId] });
+      }
+      // The suggestion is not the one the person reviewed: nothing merged. Read its
+      // record and its diff again, so the next accept names the revision on screen.
+      if (plan.call === 'merge' && isSuggestionReviewStale(error)) {
+        queryClient.invalidateQueries({ queryKey: changeRequestDiffKey(projectId, plan.changeRequestId) });
       }
     },
   });

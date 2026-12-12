@@ -84,6 +84,7 @@ import { ReviewBody } from '@/components/review/ReviewItemBody';
 import {
   reviewKindLabel,
   reviewVerdictLabel,
+  reviewVerdictError,
   reviewVerdictToast,
   verdictNeedsConfirm,
   verdictNeedsFeedback,
@@ -351,7 +352,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
       onError: (error) => {
         submitting.current = false;
         haptics.warning();
-        toast.error((error as Error)?.message ?? 'The review action failed');
+        toast.error(reviewVerdictError(error));
       },
     });
 
@@ -475,7 +476,12 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
     // A change's diff (its Files, +/− and each file's lines) and, while it is
     // open, its merge preview (conflicts) — both one request each, cached.
     const crId = item?.kind === 'change' ? (item.detail.crId ?? null) : null;
-    const diffQuery = useChangeRequestDiff(projectId, crId);
+    // The diff's read pairs the revision an accept names (A6.9).
+    const diffQuery = useChangeRequestDiff(
+      projectId,
+      crId,
+      item?.kind === 'change' ? item.detail.advanced?.headRef : undefined,
+    );
     const previewQuery = useChangeRequestMergePreview(projectId, crId, actionable);
     const detailRows = React.useMemo(
       () => (item ? reviewDetailRows(item, { diff: diffQuery.data, preview: previewQuery.data }) : []),

@@ -78,6 +78,7 @@ import {
   REVIEW_SEGMENTS,
   formatReviewAge,
   reviewItemTone,
+  reviewVerdictError,
   reviewVerdictToast,
   type ReviewTone,
 } from '@/lib/review/review-meta';
@@ -152,7 +153,7 @@ export function ReviewPage({
     },
     onError: (failure) => {
       haptics.warning();
-      toast.error((failure as Error)?.message ?? 'The review action failed');
+      toast.error(reviewVerdictError(failure));
     },
   });
   const sendVerdict = React.useCallback(

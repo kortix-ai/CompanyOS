@@ -2473,7 +2473,8 @@
       "revertTitle": "撤销变更请求 #{number}？",
       "revertDescription": "在 {branch} 上新建一个提交，撤回此变更请求合并的内容。之后的提交会保留。",
       "revertedToast": "变更请求 #{number} 已撤销",
-      "revertFailed": "无法撤销变更请求。"
+      "revertFailed": "无法撤销变更请求。",
+      "suggestionChanged": "此建议已更改：接受前请重新审阅。"
     }
   },
   "agents": {

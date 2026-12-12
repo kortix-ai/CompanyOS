@@ -30,6 +30,7 @@ import {
   listProjectSessions,
   PROJECT_SESSION_NAME_LOOKUP_LIMIT,
   REVIEW_CONTROL_ACTIONS,
+  isSuggestionReviewStale,
   reviewVerdictAllowed,
 } from '@kortix/sdk';
 import { clearStartStash, contract, qk, reviewItemsOf, useFeatureFlag, useSessionAsks } from '@kortix/sdk/react';
@@ -70,6 +71,7 @@ const CONFLICT_TOAST_MS = 10_000;
 export function ReviewCenterConnected({ projectName }: { projectName: string }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const tChange = useTranslations('sessionUi.changeRequest');
   const ctx = useProjectContext();
   const projectId = ctx?.projectId ?? '';
   // Which verdicts this viewer gets (KRTX-1720): the leaves each verdict's
@@ -258,6 +260,13 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
           },
           (e: Error) => {
             refused(e);
+            // Not the suggestion the person reviewed: nothing merged. The merge hook reads it
+            // and its diff again; the item is back in the list to review again.
+            if (isSuggestionReviewStale(e)) {
+              refreshInbox();
+              errorToast(tChange('suggestionChanged'));
+              return;
+            }
             if ((e as { code?: string }).code === 'MERGE_CONFLICT') {
               const item = items.find((candidate) => candidate.id === id);
               const conflicts = (e as { data?: { conflicts?: string[] } }).data?.conflicts ?? [];

@@ -644,7 +644,7 @@ function CardContent({
   const tint = tone === 'muted' ? THEME[isDark ? 'dark' : 'light'].mutedForeground : accent[tone];
   // A change's diff and merge preview, as the detail sheet reads them (cached).
   const crId = item.kind === 'change' ? (item.detail.crId ?? null) : null;
-  const diffQuery = useChangeRequestDiff(projectId, crId);
+  const diffQuery = useChangeRequestDiff(projectId, crId, item.kind === 'change' ? item.detail.advanced?.headRef : undefined);
   const previewQuery = useChangeRequestMergePreview(projectId, crId, true);
   const rows = React.useMemo(
     () => reviewDetailRows(item, { diff: diffQuery.data, preview: previewQuery.data }),

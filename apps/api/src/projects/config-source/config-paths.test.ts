@@ -5,7 +5,8 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { KORTIX_JSON_SCHEMA, readEvalSuites, resolveManifestImports } from '@kortix/manifest-schema';
-import { configPathClass, configPathsByName, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, manifestReferences, type ConfigPathRules } from './config-paths';
+import { canonicalTreePath } from '../../shared/config-folders';
+import { configPathClass, configPathsByName, configReferences, contentDeclarations, isCanonicalPath, isConfigPath, isContentPath, levelOpensPath, manifestReferences, misspelledReferences, openedPath, type ConfigPathRules } from './config-paths';
 
 const classes = (paths: string[], rules?: ConfigPathRules) => Object.fromEntries(paths.map((p) => [p, configPathClass(p, rules)]));
 const notConfig = (paths: string[], rules?: ConfigPathRules) => paths.filter((p) => isConfigPath(p, rules));
@@ -408,5 +409,101 @@ describe('manifestReferences: every manifest key that names a repository file or
       const walked = manifestReferences({ evals: { [suite.name]: (everyKey.evals as Record<string, unknown>)[suite.name] } }).map((ref) => ref.path);
       expect({ suite: suite.name, missed: named.filter((path) => !walked.includes(path)) }).toEqual({ suite: suite.name, missed: [] });
     }
+  });
+});
+
+describe('spellings: the walk records a value as the readers open it, and names every value not written that way (Strix round 4)', () => {
+  /** `v` at every key the walk reads; `imports` as the root declares it. */
+  const everyKeyAt = (v: string) => ({
+    imports: [v],
+    agents: { writer: { prompt_file: v } },
+    commands: { ship: { prompt_file: v } },
+    skills: { vault: v },
+    tools: { lookup: v },
+    environments: { base: { dockerfile: v } },
+    connectors: [{ slug: 'crm', provider: 'openapi', spec: v }],
+    extensions: { audit: { pi: v }, pkg: { pi: { source: v } } },
+    evals: { nightly: { config: v }, inline: { tasks: [v], datasets: [{ path: v }] } },
+    sandboxes: [{ slug: 'old', dockerfile: v }],
+    sandbox: { templates: [{ slug: 'older', dockerfile: v }] },
+  });
+  /** The keys of {@link everyKeyAt} but `imports`: the walk reads imports as the files the resolver opened. */
+  const KEYS = [
+    'agents.writer.prompt_file',
+    'commands.ship.prompt_file',
+    'connectors.crm.spec',
+    'environments.base.dockerfile',
+    'evals.inline.datasets',
+    'evals.inline.tasks',
+    'evals.nightly.config',
+    'extensions.audit.pi',
+    'extensions.pkg.pi',
+    'sandbox.templates.older.dockerfile',
+    'sandboxes.old.dockerfile',
+    'skills.vault',
+    'tools.lookup',
+  ];
+  /** Spellings both stores open as `memory/notes.md`: empty and `.` segments dropped (`normalizeTreePath`, `volumeReadPath`). */
+  const DROPPED = ['memory//notes.md', './memory/notes.md', 'memory/./notes.md', 'memory/notes.md/', './/memory///./notes.md'];
+  /** Spellings no store opens (a leading `/`, a `..` segment): pi and the release builder resolve them (`./` + the value, `posix.normalize`). */
+  const NO_STORE = ['/memory/notes.md', 'docs/../memory/notes.md'];
+  /** Spellings a store opens as written, where a URL decoder, a `\` separator or the release builder (`?`, `#`) reads another name. */
+  const LITERAL = ['memory\\notes.md', 'memory%2Fnotes.md', 'memory/notes.md?raw=1', 'memory/notes.md#top'];
+
+  test('canonicalTreePath, the one normalizer of the stores, drops empty and `.` segments and nothing else', () => {
+    expect(DROPPED.map(canonicalTreePath)).toEqual(DROPPED.map(() => 'memory/notes.md'));
+    expect(LITERAL.map(canonicalTreePath)).toEqual(LITERAL);
+    expect(canonicalTreePath('docs/../memory/notes.md')).toBe('docs/../memory/notes.md');
+    expect(['', '/', './', './/.'].map(canonicalTreePath)).toEqual(['', '', '', '']);
+  });
+
+  test.each(DROPPED)('%j: the walk records memory/notes.md at every key, with the value as written', (v) => {
+    const refs = manifestReferences(everyKeyAt(v));
+    expect(refs.map(({ key, path }) => `${key} ${path}`).sort()).toEqual(KEYS.map((key) => `${key} memory/notes.md`));
+    expect(refs.every((ref) => ref.value === v)).toBe(true);
+    expect(openedPath(v)).toBe('memory/notes.md');
+    // So the content rule sees it: memory/notes.md is content.
+    expect(contentDeclarations(everyKeyAt(v)).length).toBe(KEYS.length);
+  });
+
+  test('a value with space around it: recorded trimmed, as safeRepoPath and the Dockerfile reader trim it', () => {
+    expect(openedPath(' memory/notes.md ')).toBe('memory/notes.md');
+    expect(manifestReferences(everyKeyAt(' memory/notes.md')).map((ref) => ref.path)).toEqual(KEYS.map(() => 'memory/notes.md'));
+  });
+
+  test.each(NO_STORE)('%j: no store opens it, so the walk records nothing (the spelling rule refuses it when new)', (v) => {
+    expect(openedPath(v)).toBeNull();
+    expect(manifestReferences(everyKeyAt(v))).toEqual([]);
+  });
+
+  test.each(LITERAL)('%j: recorded as written, as the stores open it', (v) => {
+    expect(openedPath(v)).toBe(v);
+    expect(manifestReferences(everyKeyAt(v)).map((ref) => ref.path)).toEqual(KEYS.map(() => v));
+  });
+
+  test.each([...DROPPED, ' memory/notes.md', ...NO_STORE, ...LITERAL, 'memory/notes.md\u0007'])('%j: misspelledReferences names it at every key, the declared import too', (v) => {
+    // An import of a folder may end in one `/` (manifest-schema IMPORT_PATH_PATTERN): `memory/notes.md/` is an import's own spelling.
+    const keys = [...KEYS, ...(v === 'memory/notes.md/' ? [] : ['imports'])].sort();
+    expect(misspelledReferences(everyKeyAt(v)).map(({ key, value }) => `${key} ${value}`).sort()).toEqual(keys.map((key) => `${key} ${v}`));
+  });
+
+  test('a canonical value, a URL, an npm: or other scheme source, a remote or registry eval source and a folder import are not misspelled', () => {
+    const raw = {
+      ...everyKeyAt('memory/notes.md'),
+      imports: ['agents/', 'memory/extra.yaml'],
+      connectors: [{ slug: 'crm', provider: 'openapi', spec: 'memory/crm.json' }, { slug: 'web', provider: 'openapi', spec: 'https://example.test/openapi.json' }],
+      extensions: { npm: { pi: 'npm:synthetic-ext@1.0.0' }, git: { pi: { source: 'git:example.test/ext' } } },
+      evals: { remote: { tasks: [{ path: '/x/../y', git_url: 'https://example.test/tasks.git' }] }, registry: { datasets: [{ name: 'synthetic/registry', version: '1' }] }, inline: { tasks: 'team/v1..2' } },
+    };
+    expect(misspelledReferences(raw)).toEqual([]);
+    expect(misspelledReferences({})).toEqual([]);
+  });
+
+  test('isCanonicalPath: written from the repository root with no empty, `.` or `..` segment, no `\\`, no percent-encoded byte, no `?` or `#`, no control character, no space around it', () => {
+    const yes = ['memory/notes.md', 'skills/research', 'a b/c d.md', 'team/v1..2.yaml', 'x'];
+    const no = ['', ' x', 'x ', '/x', 'x/', 'x//y', './x', 'x/./y', '.', '..', '../x', 'x/..', 'x\\y', 'x%2Fy', 'x%2fy', 'x?y', 'x#y', 'x\u0000y', 'x\ny'];
+    expect(yes.filter((v) => !isCanonicalPath(v))).toEqual([]);
+    expect(no.filter((v) => isCanonicalPath(v))).toEqual([]);
+    expect([isCanonicalPath('agents/', true), isCanonicalPath('agents//', true), isCanonicalPath('/', true), isCanonicalPath('agents/', false)]).toEqual([true, false, false, false]);
   });
 });

@@ -290,7 +290,7 @@ import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
-import { configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, promptFileAgents } from './config-paths';
+import { configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
@@ -1204,37 +1204,60 @@ function configPathRefusal(
 /**
  * Check 1 with `path_access` on (Drive-style Access Plan AD49): the change
  * makes no new declaration of workspace content (`memory/`, `apps/<slug>/`)
- * as config: no key that names a file or folder (`contentDeclarations`, the
- * walk of `manifestReferences`: imports, the `prompt_file` of agents and
- * commands, skills, tools, `dockerfile`s, connector `spec`s, extension pi
- * sources, eval suite files, a legacy OpenCode folder) newly reads content.
- * A declaration is a (key, path) pair: a new reader of a path another key
- * declares already (a second agent, a command) is refused too. Content is
- * never config: the switch refuses an agent prompt declared before it with
- * the same code (agent-split.ts), and the read scope hides it by the agent's
- * or the skill's name before the content rule (`SCOPE_HIDES_BEFORE_CONTENT`).
- * Only a pair `before` does not hold refuses: a head declared before this
- * rule saves its other changes. Each side's merged manifest, read whether or
- * not it validates (check 6 refuses an invalid one); one that does not read
- * declares nothing. 400 `config_path_invalid` naming each path of a new pair;
- * null when there is none.
+ * as config, and writes no repository path a reader opens otherwise.
+ *
+ * - Content: no key that names a file or folder (`contentDeclarations`, the
+ *   walk of `manifestReferences`: imports, the `prompt_file` of agents and
+ *   commands, skills, tools, `dockerfile`s, connector `spec`s, extension pi
+ *   sources, eval suite files, a legacy OpenCode folder) newly reads content,
+ *   at the path a file read opens for it (`memory//x` opens `memory/x`).
+ * - Spelling: no walked key, and no declared import, newly holds a value not
+ *   written as every reader opens it (`misspelledReferences`: `memory//x`,
+ *   `./x`, `x/./y`, a leading or trailing `/`, `..`, `\`, `%2F`, `?`, `#`).
+ *   The stored manifest then holds only paths every reader opens alike.
+ *
+ * A declaration is a (key, value) pair, the value as written: a new reader
+ * of a path another key declares already (a second agent, a command) is new,
+ * and so is a declaration of content rewritten in another spelling. Only a
+ * pair `before` does not hold refuses: a head written before these rules
+ * saves its other changes. Content is never config: the switch refuses an
+ * agent prompt declared before it with the same code (agent-split.ts), and
+ * the read scope hides it by the agent's or the skill's name before the
+ * content rule (`SCOPE_HIDES_BEFORE_CONTENT`). Each side's merged manifest,
+ * read whether or not it validates (check 6 refuses an invalid one; the root
+ * file alone when its imports do not resolve); one that does not read
+ * declares nothing. 400 `config_path_invalid` naming the content path each
+ * new content pair opens and each new misspelled value as written; null when
+ * there is none.
  */
 function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion): ConfigChangeRefused | null {
-  const declared = (compiled: CompiledVersion) => {
+  const pairs = (compiled: CompiledVersion) => {
     const raw = parsedManifest(compiled);
-    if (!raw || typeof raw !== 'object') return [];
+    if (!raw || typeof raw !== 'object') return { content: [], misspelled: [] };
     const imports = compiled.manifest?.imports?.files.map((f) => f.path) ?? [];
-    return contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null).map(({ key, path }) => ({ pair: `${key}\u0000${path}`, path }));
+    return {
+      content: contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null).map(({ key, value, path }) => ({ pair: `${key}\u0000${value}`, path })),
+      misspelled: misspelledReferences(raw).map(({ key, value }) => ({ pair: `${key}\u0000${value}`, path: value })),
+    };
   };
-  const had = new Set(declared(before).map(({ pair }) => pair));
-  const added = [...new Set(declared(after).flatMap(({ pair, path }) => (had.has(pair) ? [] : [path])))].sort();
-  if (!added.length) return null;
-  return refused(
-    400,
-    'config_path_invalid',
-    'A config change may not name workspace content (memory/, apps/<name>/) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite. A new key may not read content that another key reads either: workspace content is never config.',
-    { paths: added },
-  );
+  const had = pairs(before);
+  const now = pairs(after);
+  const added = (was: Array<{ pair: string }>, is: Array<{ pair: string; path: string }>) => {
+    const old = new Set(was.map(({ pair }) => pair));
+    return is.flatMap(({ pair, path }) => (old.has(pair) ? [] : [path]));
+  };
+  const content = added(had.content, now.content);
+  const misspelled = added(had.misspelled, now.misspelled);
+  if (!content.length && !misspelled.length) return null;
+  const why = [
+    ...(content.length
+      ? ['A config change may not name workspace content (memory/, apps/<name>/) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite. A new key may not read content that another key reads either: workspace content is never config.']
+      : []),
+    ...(misspelled.length
+      ? ['A config change writes each repository path as every reader opens it: from the repository root, with no empty, "." or ".." segment, no leading or trailing "/" (a folder import may end in one), no "\\", no percent-encoded byte, no "?" or "#", and no space around it.']
+      : []),
+  ];
+  return refused(400, 'config_path_invalid', why.join(' '), { paths: [...new Set([...content, ...misspelled])].sort() });
 }
 
 /**

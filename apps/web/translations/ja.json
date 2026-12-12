@@ -2731,7 +2731,8 @@
       "scheduledFrom": "→ {date} から {amount}/月",
       "compedUntil": "{date} まで無料、その後は Free",
       "compedNote": "このワークスペースは、分割元のワークスペースのプランを {date} まで無料で引き継ぎます。その後、毎月の無料クレジット付きの Free に移ります。",
-      "trialEnds": "無料トライアル · 初回請求 {date}"
+      "trialEnds": "無料トライアル · 初回請求 {date}",
+      "trialCredits": "トライアル {trial} クレジット、その後は月 {credits} クレジット"
     },
     "topup": {
       "minimum": "最低チャージ額は {amount} です。",
@@ -2825,7 +2826,9 @@
         "raiseAction": "{due}を支払ってアップグレード",
         "cutSummary": "請求も返金もありません。{date}まではプランとクレジットがそのまま残り、その後は{amount} / 月です。",
         "cutAction": "{date}にダウングレード",
-        "subscribeSummary": "本日{amount}をお支払いいただきます。{credits}クレジットがすぐに追加され、以後毎月追加されます。"
+        "subscribeSummary": "本日{amount}をお支払いいただきます。{credits}クレジットがすぐに追加され、以後毎月追加されます。",
+        "convertAction": "今すぐアップグレード · {amount}を支払う",
+        "convertSummary": "無料トライアルを今すぐ終了します。本日{amount}をお支払いいただくと{credits}クレジットがすぐに追加され、以後は本日から毎月{amount}です。"
       },
       "modal": {
         "title": "クレジットのティアを選択",
@@ -2850,6 +2853,7 @@
         "addLine": "クレジットを追加して、エージェントの実行を続けましょう。",
         "raiseLine": "プランを上げて、エージェントの実行を続けましょう。",
         "subscribeLine": "サブスクライブして、エージェントの実行を続けましょう。",
+        "convertLine": "今すぐアップグレードして、エージェントの実行を続けましょう。",
         "switchToMonthly": "月額クレジットをご希望ですか？プランを変更",
         "autoTopupRetired": "このプランでは自動チャージは適用されなくなりました。"
       },

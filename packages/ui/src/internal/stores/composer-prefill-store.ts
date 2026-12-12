@@ -13,8 +13,9 @@
  * composer: the desktop Quick Entry bar (`components/desktop/desktop-quick-entry.tsx`)
  * and the Kortix in Chrome side panel (`features/chrome/panel/chrome-panel-home.tsx`).
  * A URL (`?q=`) never
- * sends, because anyone can write a link. The signup trial's return queues the
- * onboarding kickoff with `submit: 'when-ready'` for the first chat it opens
+ * sends, because anyone can write a link. The signup trial's return, on the
+ * workspace's first visit, queues the onboarding kickoff with
+ * `submit: 'when-ready'` for the first chat it opens
  * (`apps/web/src/features/billing/signup-trial-return.tsx`).
  */
 

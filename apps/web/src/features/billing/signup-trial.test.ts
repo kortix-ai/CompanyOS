@@ -120,21 +120,21 @@ describe('openSignupTrialCheckout', () => {
 describe('readySignupTrialWorkspace', () => {
   test('a workspace with no repository yet is set up once, then stamped onboarded and returned', async () => {
     workspaceLists = [[row('setup_required')], [row('active')]];
-    expect(await readySignupTrialWorkspace('acc-1', FAST)).toBe('w1');
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: true });
     expect(calls.setup).toEqual(['w1']);
     expect(calls.onboarded).toEqual(['w1']);
   });
 
   test('the trial has not made it visible yet: waits for the row, then sets it up', async () => {
     workspaceLists = [[], [{ ...row('active'), account_id: 'other', project_id: 'w0', workspace_id: 'w0' }], [row('setup_required')], [row('active')]];
-    expect(await readySignupTrialWorkspace('acc-1', { ...FAST, attempts: 6 })).toBe('w1');
+    expect(await readySignupTrialWorkspace('acc-1', { ...FAST, attempts: 6 })).toEqual({ projectId: 'w1', firstVisit: true });
     expect(calls.setup).toEqual(['w1']);
   });
 
   test('a failed setup (GitHub 500, timeout) is tried again', async () => {
     setupOutcomes = [new Error('GitHub /orgs/managed/repos failed (500)')];
     workspaceLists = [[row('setup_required')], [row('setup_required')], [row('active')]];
-    expect(await readySignupTrialWorkspace('acc-1', FAST)).toBe('w1');
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: true });
     expect(calls.setup).toEqual(['w1', 'w1']);
   });
 
@@ -148,14 +148,14 @@ describe('readySignupTrialWorkspace', () => {
 
   test('a workspace an older create made is waited for until seeded, and is never set up again', async () => {
     workspaceLists = [[row('active', { git: { seed: { reason: 'pending' } } })], [row('active')]];
-    expect(await readySignupTrialWorkspace('acc-1', FAST)).toBe('w1');
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: true });
     expect(calls.setup).toEqual([]);
     expect(calls.onboarded).toEqual(['w1']);
   });
 
-  test('an onboarded workspace is not stamped again', async () => {
+  test('an onboarded workspace (a reopened return) is not stamped again and is not a first visit', async () => {
     workspaceLists = [[row('active', ONBOARDED)]];
-    expect(await readySignupTrialWorkspace('acc-1', FAST)).toBe('w1');
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: false });
     expect(calls.onboarded).toEqual([]);
   });
 

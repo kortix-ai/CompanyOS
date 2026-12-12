@@ -72,15 +72,18 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * A workspace with no repository yet (`setup_required`: it pays now) is set
  * up here, at most `setupTries` times; a workspace a create already made is
  * waited for until its seed is done (`workspaceSeedPending`). Then it is
- * stamped onboarded, so it opens on the first chat, not the setup wizard. By
- * account, not by the return URL's id: a reload during an older create can
- * hold the account's one workspace under another id. Null when no ready
- * workspace appears in `attempts` reads: the caller offers Try again.
+ * stamped onboarded, so it opens on the first chat, not the setup wizard.
+ * `firstVisit` says this call stamped it: the stamp is on the server, so a
+ * reopened Checkout return, in any tab or browser, finds the workspace
+ * onboarded and is not its first visit. By account, not by the return URL's
+ * id: a reload during an older create can hold the account's one workspace
+ * under another id. Null when no ready workspace appears in `attempts` reads:
+ * the caller offers Try again.
  */
 export async function readySignupTrialWorkspace(
   accountId: string,
   { attempts = 40, intervalMs = 1500, setupTries = 3 }: { attempts?: number; intervalMs?: number; setupTries?: number } = {},
-): Promise<string | null> {
+): Promise<{ projectId: string; firstVisit: boolean } | null> {
   let setups = 0;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (attempt > 0) await pause(intervalMs);
@@ -96,8 +99,9 @@ export async function readySignupTrialWorkspace(
       continue;
     }
     if (workspace.state !== 'active' || workspaceSeedPending(workspace.metadata)) continue;
-    if (!workspace.metadata?.onboarding_completed_at) await setWorkspaceOnboardingComplete(workspace.project_id, true);
-    return workspace.project_id;
+    const firstVisit = !workspace.metadata?.onboarding_completed_at;
+    if (firstVisit) await setWorkspaceOnboardingComplete(workspace.project_id, true);
+    return { projectId: workspace.project_id, firstVisit };
   }
   return null;
 }

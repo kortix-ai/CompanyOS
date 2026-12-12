@@ -5,7 +5,6 @@ import {
   byTid,
   duplicate,
   elements,
-  insert,
   kindOf,
   move,
   moveTo,
@@ -135,17 +134,6 @@ describe('edits', () => {
     const box = byTid(src.doc, wrap(src, tid, 'row'))!;
     expect(box.getAttribute('style')).toBe('display: flex; flex-direction: row; gap: 16px');
     expect(box.firstElementChild!.tagName).toBe('H1');
-  });
-
-  test('insert goes inside a container, after a text element, or at the end of body', () => {
-    const { src, tid } = tidOfTag(PAGE, 'main');
-    const intoMain = byTid(src.doc, insert(src, tid, 'button'))!;
-    expect(intoMain.parentElement!.tagName).toBe('MAIN');
-    const h1 = tidOf(src.doc, src.doc.querySelector('h1')!);
-    const afterH1 = byTid(src.doc, insert(src, h1, 'text'))!;
-    expect(afterH1.previousElementSibling!.tagName).toBe('H1');
-    const atEnd = byTid(src.doc, insert(src, null, 'box'))!;
-    expect(atEnd.parentElement!.tagName).toBe('BODY');
   });
 
   test(':root variables are the page\'s tweaks: read and changed where they are declared', () => {

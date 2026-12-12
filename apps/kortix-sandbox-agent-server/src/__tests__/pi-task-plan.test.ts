@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { PLAN_FIRST_REFUSALS, SCHEDULE_RULE, planFirstGate, planSteps, scheduleBody, scheduleReminder, taskPlan, updatePlan } from '@/harness/pi/extensions/task-plan'
+import { PAUSED_NOTE, PLAN_FIRST_REFUSALS, SCHEDULE_RULE, planFirstGate, planSteps, scheduleBody, scheduleReminder, taskPlan, updatePlan } from '@/harness/pi/extensions/task-plan'
 import { setWakeUp } from '@/harness/pi/extensions/follow-through'
 import { subagentContextFrom } from '@/harness/pi/cloud-subagent'
 
@@ -90,7 +90,9 @@ describe('schedule', () => {
     const on = extension(true)
     expect(on.tools).toEqual(['update_plan', 'schedule'])
     expect(on.prompt.endsWith(SCHEDULE_RULE)).toBe(true)
-    expect(SCHEDULE_RULE).toContain("set the current step to 'Send the reminder at <local time>'")
+    expect(SCHEDULE_RULE).toContain("set the current step to 'Send the reminder'")
+    expect(SCHEDULE_RULE).toContain('ONE line')
+    expect(SCHEDULE_RULE).toContain('Never give a UTC clock time')
     const off = extension(false)
     expect(off.tools).toEqual(['update_plan'])
     expect(off.prompt).not.toContain('schedule')
@@ -104,23 +106,32 @@ describe('schedule', () => {
     expect(scheduleBody({ note: 'x', in: '30s', every: '1h' })).toEqual({ error: expect.stringContaining('exactly one') })
   })
 
-  test("posts to the session's own reminders and reports the next fire; a refusal is a result", async () => {
+  test("posts to the Bot's own reminder route and reports the next fire; a paused workspace and a refusal are results", async () => {
     const calls: Array<{ path: string; auth: string | null; body: unknown }> = []
     let refuse = false
+    let paused = false
     const server = Bun.serve({
       port: 0,
       async fetch(req) {
         calls.push({ path: new URL(req.url).pathname, auth: req.headers.get('authorization'), body: await req.json() })
         if (refuse) return Response.json({ error: 'every must be at least 5m' }, { status: 400 })
-        return Response.json({ id: 'reminder.abc', next_fire_at: '2026-12-11T16:04:00.000Z', every: null, cron: null }, { status: 201 })
+        return Response.json({ id: 'reminder.abc', next_fire_at: '2026-12-11T16:04:00.000Z', every: null, cron: null, scheduling: { paused, exempt: false } }, { status: 201 })
       },
     })
     try {
       const plane = { apiUrl: `http://127.0.0.1:${server.port}/v1`, projectId: 'p1', token: 'tok', sessionId: 's-task' }
       const ext = extension(true, plane)
       const done = (await ext.tool('schedule').execute('call-1', { note: 'Remind them to call the vendor', in: '30s' })).details as unknown as Awaited<ReturnType<typeof scheduleReminder>>
-      expect(calls[0]).toEqual({ path: '/v1/workspaces/p1/sessions/s-task/reminders', auth: 'Bearer tok', body: { prompt: 'Remind them to call the vendor', in: '30s' } })
+      // The Bot route: the session's own token, no `workspace.session.start`.
+      expect(calls[0]).toEqual({ path: '/v1/workspaces/p1/sessions/s-task/chat-reminders', auth: 'Bearer tok', body: { prompt: 'Remind them to call the vendor', in: '30s' } })
       expect(done).toMatchObject({ ok: true, tool: 'schedule', card: { title: 'Reminder set', subtitle: 'At 2026-12-11T16:04:00.000Z' }, data: { reminder_id: 'reminder.abc', recurring: false } })
+      expect((done.data as { paused?: boolean }).paused).toBeUndefined()
+      // Triggers paused: the reminder is stored, and the task is told it does not fire.
+      paused = true
+      const held = await scheduleReminder(plane, { note: 'Remind them to call the vendor', in: '30s' })
+      expect(held).toMatchObject({ ok: true, card: { title: 'Reminder saved, triggers paused' }, data: { reminder_id: 'reminder.abc', paused: true, note: PAUSED_NOTE } })
+      expect(PAUSED_NOTE).toContain('Do not say it will fire')
+      paused = false
       refuse = true
       const refused = await scheduleReminder(plane, { note: 'x', every: '1m' })
       expect(refused).toMatchObject({ ok: false, error: { kind: 'invalid', message: 'every must be at least 5m' } })
@@ -128,6 +139,33 @@ describe('schedule', () => {
       server.stop(true)
     }
     expect(await scheduleReminder(null, { note: 'x', in: '1m' })).toMatchObject({ ok: false, error: { kind: 'failed' } })
+  })
+
+  test("a session that is no Bot chat is refused there: the tool sets the reminder on the session's general route", async () => {
+    const paths: string[] = []
+    let blocked = false
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = new URL(req.url).pathname
+        paths.push(path)
+        if (path.endsWith('/chat-reminders') && blocked) return Response.json({ error: 'A workspace rule blocks this.', code: 'policy_block' }, { status: 403 })
+        if (path.endsWith('/chat-reminders')) return Response.json({ error: 'This session is not an agent chat or one of its tasks.', code: 'bot_not_found' }, { status: 404 })
+        return Response.json({ id: 'reminder.def', next_fire_at: '2026-12-11T16:04:00.000Z', every: null, cron: null }, { status: 201 })
+      },
+    })
+    try {
+      const plane = { apiUrl: `http://127.0.0.1:${server.port}/v1`, projectId: 'p1', token: 'tok', sessionId: 's-delegate' }
+      expect(await scheduleReminder(plane, { note: 'Check the build', in: '10m' })).toMatchObject({ ok: true, card: { title: 'Reminder set' }, data: { reminder_id: 'reminder.def' } })
+      expect(paths).toEqual(['/v1/workspaces/p1/sessions/s-delegate/chat-reminders', '/v1/workspaces/p1/sessions/s-delegate/reminders'])
+      // A refusal that is not "no Bot chat" is the answer: no second call.
+      blocked = true
+      paths.length = 0
+      expect(await scheduleReminder(plane, { note: 'Check the build', in: '10m' })).toMatchObject({ ok: false, error: { message: 'A workspace rule blocks this.' } })
+      expect(paths).toEqual(['/v1/workspaces/p1/sessions/s-delegate/chat-reminders'])
+    } finally {
+      server.stop(true)
+    }
   })
 
   test('a successful schedule call counts as a wake-up for follow-through; a failed one does not', () => {

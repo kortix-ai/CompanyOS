@@ -1412,6 +1412,10 @@
           "name": "Editor di artefatti",
           "description": "Documenti, fogli e slide si aprono come editor, con una chat accanto, e Crea aggiunge un documento o un foglio vuoto. Disattivato, si aprono in sola lettura."
         },
+        "canvas": {
+          "name": "Tela",
+          "description": "Modifica tavole HTML, note adesive, forme e attività su una tela infinita. Gli agenti possono aggiornarla con kortix canvas."
+        },
         "change_request_lifecycle": {
           "name": "Ciclo di vita delle richieste di modifica",
           "description": "Kortix rifiuta una richiesta di modifica di un agente quando il suo kortix.yaml non è valido o il suo branch è in conflitto con il branch di base. Una sessione dell'agente mantiene una sola richiesta di modifica aperta: aprirla di nuovo la aggiorna, e Kortix la chiude dopo 7 giorni senza attività. Kortix la attiva, uno spazio di lavoro alla volta."
@@ -3728,6 +3732,17 @@
       "notStarted": "Non avviato",
       "notStartedSentence": "Kortix non è riuscito ad avviare questo collega. Non è stato eseguito nulla.",
       "policyBlocked": "Bloccato dalla policy di questo workspace. Chiedi a un amministratore del workspace di consentirlo."
+    },
+    "web": {
+      "searched": "Ha cercato sul web",
+      "searching": "Cerca sul web",
+      "read": "Ha letto",
+      "reading": "Legge",
+      "fetched": "Ha recuperato",
+      "fetching": "Recupera",
+      "results": "Risultati",
+      "searches": "{count, plural, one {# ricerca} other {# ricerche}}",
+      "pages": "{count, plural, one {# pagina} other {# pagine}}"
     }
   },
   "agentRunLimit": {
@@ -26401,6 +26416,8 @@
       "fill": "Riempimento",
       "size": "Dimensione",
       "interact": "Interagisci",
+      "playing": "{name} in esecuzione",
+      "stopPlaying": "Interrompi",
       "openBoard": "Apri in una nuova scheda",
       "duplicate": "Duplica",
       "more": "Disponi",
@@ -28694,7 +28711,13 @@
     "artifactSlides": "Diapositive",
     "artifactPdf": "PDF",
     "artifactCanvas": "Tela",
-    "artifactUpdated": "Aggiornato il {date}"
+    "artifactUpdated": "Aggiornato il {date}",
+    "cardPullRequest": "Pull request",
+    "cardIssue": "Issue",
+    "cardCommit": "Commit",
+    "cardLinearIssue": "Issue Linear",
+    "cardGithubUser": "Account GitHub",
+    "cardGithubRepo": "Repository"
   },
   "subscriptionUsage": {
     "fiveHour": "5 ore",
@@ -30031,28 +30054,26 @@
       "waitsElsewhere": "{count, plural, one {# richiesta attende fuori da questa chat} other {# richieste attendono fuori da questa chat}}",
       "openAsk": "Apri",
       "votedWaiting": "{count, plural, one {Hai votato # domanda · in attesa degli altri} other {Hai votato # domande · in attesa degli altri}}",
-      "reminder": "Promemoria · {time}",
-      "reminderRecurring": "Promemoria ricorrente · {time}",
+      "reminder": "Promemoria",
+      "reminderRecurring": "Promemoria ricorrente",
       "remindMe": "Ricordamelo",
       "remindIn1Hour": "Tra 1 ora",
       "remindLaterToday": "Più tardi oggi",
       "remindTomorrow": "Domani",
       "remindPrompt": "Ricordami: {text}",
       "reminderSet": "Promemoria impostato per le {time}",
-      "reminderFailed": "Il promemoria non è stato creato",
-      "postedCaption": "{name} · ha pubblicato {age}",
-      "postWriting": "{name} · sta scrivendo"
+      "reminderFailed": "Il promemoria non è stato creato"
     },
     "panel": {
       "label": "Dettagli di {name}",
-      "title": "Dettagli",
       "close": "Chiudi",
       "unsaved": "Modifiche non salvate",
       "discard": "Scarta",
       "save": "Salva",
       "browser": "Browser",
       "files": "File",
-      "terminal": "Terminale"
+      "terminal": "Terminale",
+      "more": "Strumenti e cartella"
     },
     "tabs": {
       "work": "Attività",
@@ -30284,9 +30305,7 @@
       },
       "open": "Apri l’attività {title}, {status}",
       "planning": "Pianifico i passaggi…",
-      "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}",
-      "stepOf": "Passo {current} di {total}",
-      "openWorkingSession": "Apri la sessione di lavoro"
+      "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}"
     }
   },
   "botTasks": {
@@ -30295,6 +30314,7 @@
     "tabsLabel": "Viste delle attività",
     "tabs": {
       "all": "Tutte",
+      "suggested": "Suggerite",
       "scheduled": "Programmate"
     },
     "groups": {
@@ -30340,12 +30360,28 @@
     },
     "empty": {
       "title": "Ancora nessuna attività",
-      "description": "Qui compaiono le attività che i tuoi agenti prendono in carico.",
-      "action": "Aggiungi un’attività"
+      "description": "Aggiungi un’attività qui sopra o parti da un suggerimento.",
+      "viewSuggestions": "Vedi i suggerimenti"
     },
     "emptyScheduled": {
       "title": "Niente in programma",
       "description": "Qui compaiono le attività con un orario e i promemoria."
+    },
+    "suggested": {
+      "ask": "Suggerisci attività",
+      "askBot": "Suggerisci altre attività",
+      "looking": "{bot} sta cercando attività…",
+      "lookingIn": "{bot} sta guardando in {apps}…",
+      "emptyTitle": "Ancora nessun suggerimento",
+      "emptyDescription": "Chiedi a {bot} di cercare lavoro nelle app collegate.",
+      "noneTitle": "Niente da suggerire per ora",
+      "noneDescription": "{bot} spiega il motivo nella chat.",
+      "noAppsTitle": "Nessuna app collegata",
+      "noAppsDescription": "Collega un'app così {bot} può trovare lavoro per te.",
+      "connect": "Collega un'app",
+      "start": "Avvia",
+      "startTask": "Avvia «{title}»",
+      "dismiss": "Ignora «{title}»"
     },
     "loadFailed": "Le attività non sono state caricate",
     "loadFailedDescription": "Controlla la connessione e riprova.",
@@ -30359,7 +30395,6 @@
       "markDone": "Segna come fatta",
       "rename": "Rinomina",
       "renameLabel": "Titolo dell’attività",
-      "openSession": "Apri la sessione",
       "reopen": "Riapri",
       "archive": "Archivia",
       "remindMe": "Ricordamelo",
@@ -30393,7 +30428,13 @@
       "reopenFailed": "L’attività non è stata riaperta",
       "replyFailed": "La risposta non è stata inviata",
       "reminderSet": "Promemoria per {time}",
-      "reminderFailed": "Il promemoria non è stato creato"
+      "reminderFailed": "Il promemoria non è stato creato",
+      "started": "Attività avviata",
+      "startFailed": "L’attività non è stata avviata",
+      "dismissFailed": "Il suggerimento non è stato ignorato",
+      "dismissed": "Suggerimento ignorato",
+      "suggestFailed": "La richiesta non è arrivata a {bot}",
+      "suggestLimit": "Avvia o ignora prima un suggerimento"
     }
   },
   "gitHosting": {

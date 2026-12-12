@@ -1412,6 +1412,10 @@
           "name": "Artefakt-Editoren",
           "description": "Dokumente, Tabellen und Folien öffnen sich als Editor mit einem Chat daneben, und Erstellen legt ein leeres Dokument oder eine Tabelle an. Aus: Sie öffnen sich schreibgeschützt."
         },
+        "canvas": {
+          "name": "Canvas",
+          "description": "Bearbeite HTML-Zeichenflächen, Haftnotizen, Formen und Aufgaben auf einer unbegrenzten Arbeitsfläche. Agenten können sie mit kortix canvas ändern."
+        },
         "change_request_lifecycle": {
           "name": "Lebenszyklus von Änderungsanfragen",
           "description": "Kortix lehnt eine Änderungsanfrage eines Agenten ab, wenn ihre kortix.yaml nicht gültig ist oder ihr Branch mit dem Basis-Branch in Konflikt steht. Eine Agentensitzung behält eine offene Änderungsanfrage: Erneutes Öffnen aktualisiert sie, und Kortix schließt sie nach 7 Tagen ohne Aktivität. Kortix schaltet es ein, Workspace für Workspace."
@@ -3728,6 +3732,17 @@
       "notStarted": "Nicht gestartet",
       "notStartedSentence": "Kortix konnte diesen Kollegen nicht starten. Es lief nichts.",
       "policyBlocked": "Durch die Richtlinie dieses Workspaces blockiert. Bitte einen Workspace-Admin, es zu erlauben."
+    },
+    "web": {
+      "searched": "Im Web gesucht",
+      "searching": "Sucht im Web",
+      "read": "Gelesen",
+      "reading": "Liest",
+      "fetched": "Abgerufen",
+      "fetching": "Ruft ab",
+      "results": "Ergebnisse",
+      "searches": "{count, plural, one {# Suche} other {# Suchen}}",
+      "pages": "{count, plural, one {# Seite} other {# Seiten}}"
     }
   },
   "agentRunLimit": {
@@ -26401,6 +26416,8 @@
       "fill": "Füllung",
       "size": "Größe",
       "interact": "Bedienen",
+      "playing": "{name} läuft",
+      "stopPlaying": "Stopp",
       "openBoard": "In neuem Tab öffnen",
       "duplicate": "Duplizieren",
       "more": "Anordnen",
@@ -28694,7 +28711,13 @@
     "artifactSlides": "Folien",
     "artifactPdf": "PDF",
     "artifactCanvas": "Leinwand",
-    "artifactUpdated": "Aktualisiert am {date}"
+    "artifactUpdated": "Aktualisiert am {date}",
+    "cardPullRequest": "Pull Request",
+    "cardIssue": "Issue",
+    "cardCommit": "Commit",
+    "cardLinearIssue": "Linear-Issue",
+    "cardGithubUser": "GitHub-Konto",
+    "cardGithubRepo": "Repository"
   },
   "subscriptionUsage": {
     "fiveHour": "5 Stunden",
@@ -30031,28 +30054,26 @@
       "waitsElsewhere": "{count, plural, one {# Anfrage wartet außerhalb dieses Chats} other {# Anfragen warten außerhalb dieses Chats}}",
       "openAsk": "Öffnen",
       "votedWaiting": "{count, plural, one {Über # Frage abgestimmt · wartet auf andere} other {Über # Fragen abgestimmt · wartet auf andere}}",
-      "reminder": "Erinnerung · {time}",
-      "reminderRecurring": "Wiederkehrende Erinnerung · {time}",
+      "reminder": "Erinnerung",
+      "reminderRecurring": "Wiederkehrende Erinnerung",
       "remindMe": "Erinnere mich",
       "remindIn1Hour": "In 1 Stunde",
       "remindLaterToday": "Später heute",
       "remindTomorrow": "Morgen",
       "remindPrompt": "Erinnere mich an: {text}",
       "reminderSet": "Erinnerung für {time} gesetzt",
-      "reminderFailed": "Die Erinnerung wurde nicht gesetzt",
-      "postedCaption": "{name} · {age} gepostet",
-      "postWriting": "{name} · schreibt"
+      "reminderFailed": "Die Erinnerung wurde nicht gesetzt"
     },
     "panel": {
       "label": "Details zu {name}",
-      "title": "Details",
       "close": "Schließen",
       "unsaved": "Ungespeicherte Änderungen",
       "discard": "Verwerfen",
       "save": "Speichern",
       "browser": "Browser",
       "files": "Dateien",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Werkzeuge und Ordner"
     },
     "tabs": {
       "work": "Aufgaben",
@@ -30284,9 +30305,7 @@
       },
       "open": "Aufgabe {title} öffnen, {status}",
       "planning": "Schritte werden geplant…",
-      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}",
-      "stepOf": "Schritt {current} von {total}",
-      "openWorkingSession": "Arbeitssitzung öffnen"
+      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
     }
   },
   "botTasks": {
@@ -30295,6 +30314,7 @@
     "tabsLabel": "Aufgabenansichten",
     "tabs": {
       "all": "Alle",
+      "suggested": "Vorschläge",
       "scheduled": "Geplant"
     },
     "groups": {
@@ -30340,12 +30360,28 @@
     },
     "empty": {
       "title": "Noch keine Aufgaben",
-      "description": "Aufgaben, die deine Agenten übernehmen, erscheinen hier.",
-      "action": "Aufgabe hinzufügen"
+      "description": "Füge oben eine Aufgabe hinzu oder starte mit einem Vorschlag.",
+      "viewSuggestions": "Vorschläge ansehen"
     },
     "emptyScheduled": {
       "title": "Nichts geplant",
       "description": "Aufgaben mit Uhrzeit und Erinnerungen erscheinen hier."
+    },
+    "suggested": {
+      "ask": "Aufgaben vorschlagen",
+      "askBot": "Weitere Aufgaben vorschlagen",
+      "looking": "{bot} sucht nach Aufgaben…",
+      "lookingIn": "{bot} sieht {apps} durch…",
+      "emptyTitle": "Noch keine Vorschläge",
+      "emptyDescription": "Bitte {bot}, in deinen verbundenen Apps nach Arbeit zu suchen.",
+      "noneTitle": "Gerade nichts vorzuschlagen",
+      "noneDescription": "{bot} nennt den Grund im Chat.",
+      "noAppsTitle": "Keine App verbunden",
+      "noAppsDescription": "Verbinde eine App, damit {bot} Arbeit für dich findet.",
+      "connect": "App verbinden",
+      "start": "Starten",
+      "startTask": "„{title}“ starten",
+      "dismiss": "„{title}“ verwerfen"
     },
     "loadFailed": "Aufgaben wurden nicht geladen",
     "loadFailedDescription": "Prüfe die Verbindung und versuche es erneut.",
@@ -30359,7 +30395,6 @@
       "markDone": "Als erledigt markieren",
       "rename": "Umbenennen",
       "renameLabel": "Aufgabentitel",
-      "openSession": "Sitzung öffnen",
       "reopen": "Wieder öffnen",
       "archive": "Archivieren",
       "remindMe": "Erinnere mich",
@@ -30393,7 +30428,13 @@
       "reopenFailed": "Die Aufgabe wurde nicht wieder geöffnet",
       "replyFailed": "Die Antwort wurde nicht gesendet",
       "reminderSet": "Erinnerung für {time} gesetzt",
-      "reminderFailed": "Die Erinnerung wurde nicht gesetzt"
+      "reminderFailed": "Die Erinnerung wurde nicht gesetzt",
+      "started": "Aufgabe gestartet",
+      "startFailed": "Die Aufgabe wurde nicht gestartet",
+      "dismissFailed": "Der Vorschlag wurde nicht verworfen",
+      "dismissed": "Vorschlag verworfen",
+      "suggestFailed": "Die Anfrage hat {bot} nicht erreicht",
+      "suggestLimit": "Starte oder verwirf zuerst einen Vorschlag"
     }
   },
   "gitHosting": {

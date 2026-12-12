@@ -20,7 +20,7 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../../../primitives/input-group';
 import { Kbd } from '../../../primitives/kbd';
 import { errorToast } from '../../../primitives/toast';
-import { BotMarkTile } from '../bot-status';
+import { BotMarkTile } from '../../../internal/components/bot-mark';
 import { quickAddTitle, TASK_TITLE_MAX } from './task-model';
 import { useTaskWhen } from './task-status';
 
@@ -76,7 +76,8 @@ export const TaskQuickAdd = forwardRef<
   };
 
   return (
-    <InputGroup>
+    // The typed text starts on the rows' text edge (the lead slot, then the gap).
+    <InputGroup className="has-[>[data-align=inline-start]]:[&>input]:pl-3">
       <InputGroupAddon>
         <PlusIcon aria-hidden />
       </InputGroupAddon>
@@ -162,7 +163,7 @@ function BotChip({
 }
 
 /** `retry_at` of a 409 `bot_task_limit`, when the server sent one. */
-function retryAtOf(error: ApiError): string | null {
+export function retryAtOf(error: ApiError): string | null {
   for (const source of [error.details, error.data, error.detail]) {
     const value = source && typeof source === 'object' ? (source as { retry_at?: unknown }).retry_at : undefined;
     if (typeof value === 'string') return value;

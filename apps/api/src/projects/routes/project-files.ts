@@ -677,7 +677,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ path: queryText('Folder relative to the repository root; default root.'), ref: queryText('Branch, tag or commit; default branch.') }).passthrough(),
         },
       responses: {
           200: { description: 'Binary archive', content: { 'application/octet-stream': { schema: z.any() } } },
@@ -776,7 +776,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ q: queryText('File name or content search text.'), ref: queryText('Branch, tag or commit; default branch.'), content: queryText('1 searches file contents.'), limit: queryText('Maximum results; default 50, capped at 200.') }).passthrough(),
         },
       responses: {
           200: json(z.any(), 'OK'),
@@ -859,7 +859,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ path: queryText('File path relative to the repository root.'), ref: queryText('Branch, tag or commit; default branch.') }).passthrough(),
         },
       responses: {
           200: json(
@@ -950,7 +950,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ path: queryText('File path relative to the repository root.'), ref: queryText('Branch, tag or commit; default branch.') }).passthrough(),
         },
       responses: {
           200: { description: 'Raw file bytes', content: { 'application/octet-stream': { schema: z.any() } } },
@@ -1032,7 +1032,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ path: queryText('File path relative to the repository root.'), ref: queryText('Branch, tag or commit; default branch.'), limit: queryText('Maximum commits; default 50.'), skip: queryText('Commits to skip; default 0.') }).passthrough(),
         },
       responses: {
           200: json(
@@ -1205,7 +1205,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ ref: z.string().optional(), path: z.string().optional(), limit: z.string().optional(), skip: z.string().optional() }).passthrough(),
         },
       responses: {
           200: json(z.object({ commits: z.array(CommitSchema), hasMore: z.boolean(), ref: z.string(), path: z.string().nullable(), source: FileSourceSchema }), 'Commits'),
@@ -1347,7 +1347,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string(), sha: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ path: z.string().optional() }).passthrough(),
         },
       responses: {
           200: json(z.any(), 'OK'),
@@ -1419,7 +1419,7 @@ export function registerProjectFilesRoutes(): void {
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string() }),
-          query: z.object({}).passthrough(),
+          query: z.object({ from: z.string().optional(), into: z.string().optional(), head: z.string().optional(), base: z.string().optional() }).passthrough(),
         },
       responses: {
           200: json(z.any(), 'OK'),

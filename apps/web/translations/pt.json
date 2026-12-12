@@ -1412,6 +1412,10 @@
           "name": "Editores de artefatos",
           "description": "Documentos, planilhas e slides abrem como editores, com um chat ao lado, e Criar faz um documento ou planilha em branco. Desativado, abrem só para leitura."
         },
+        "canvas": {
+          "name": "Tela",
+          "description": "Edite pranchetas HTML, notas adesivas, formas e tarefas em uma tela infinita. Os agentes podem atualizá-la com kortix canvas."
+        },
         "change_request_lifecycle": {
           "name": "Ciclo de vida das solicitações de alteração",
           "description": "A Kortix recusa uma solicitação de alteração de um agente quando o kortix.yaml dela não é válido ou o branch dela entra em conflito com o branch base. Uma sessão de agente mantém uma única solicitação de alteração aberta: abri-la de novo a atualiza, e a Kortix a fecha após 7 dias sem atividade. A Kortix ativa, um espaço de trabalho por vez."
@@ -3728,6 +3732,17 @@
       "notStarted": "Não iniciou",
       "notStartedSentence": "O Kortix não conseguiu iniciar este colega. Nada foi executado.",
       "policyBlocked": "Bloqueado pela política deste espaço de trabalho. Peça a um administrador do espaço de trabalho para permitir."
+    },
+    "web": {
+      "searched": "Pesquisou na web",
+      "searching": "Pesquisando na web",
+      "read": "Leu",
+      "reading": "Lendo",
+      "fetched": "Obteve",
+      "fetching": "Obtendo",
+      "results": "Resultados",
+      "searches": "{count, plural, one {# pesquisa} other {# pesquisas}}",
+      "pages": "{count, plural, one {# página} other {# páginas}}"
     }
   },
   "agentRunLimit": {
@@ -26401,6 +26416,8 @@
       "fill": "Preenchimento",
       "size": "Tamanho",
       "interact": "Interagir",
+      "playing": "Reproduzindo {name}",
+      "stopPlaying": "Parar",
       "openBoard": "Abrir em nova aba",
       "duplicate": "Duplicar",
       "more": "Organizar",
@@ -28694,7 +28711,13 @@
     "artifactSlides": "Slides",
     "artifactPdf": "PDF",
     "artifactCanvas": "Tela",
-    "artifactUpdated": "Atualizado em {date}"
+    "artifactUpdated": "Atualizado em {date}",
+    "cardPullRequest": "Pull request",
+    "cardIssue": "Issue",
+    "cardCommit": "Commit",
+    "cardLinearIssue": "Issue do Linear",
+    "cardGithubUser": "Conta do GitHub",
+    "cardGithubRepo": "Repositório"
   },
   "subscriptionUsage": {
     "fiveHour": "5 horas",
@@ -30031,28 +30054,26 @@
       "waitsElsewhere": "{count, plural, one {# pedido aguarda fora desta conversa} other {# pedidos aguardam fora desta conversa}}",
       "openAsk": "Abrir",
       "votedWaiting": "{count, plural, one {Votou em # pergunta · aguardando os outros} other {Votou em # perguntas · aguardando os outros}}",
-      "reminder": "Lembrete · {time}",
-      "reminderRecurring": "Lembrete recorrente · {time}",
+      "reminder": "Lembrete",
+      "reminderRecurring": "Lembrete recorrente",
       "remindMe": "Lembrar-me",
       "remindIn1Hour": "Em 1 hora",
       "remindLaterToday": "Mais tarde hoje",
       "remindTomorrow": "Amanhã",
       "remindPrompt": "Lembre-me de: {text}",
       "reminderSet": "Lembrete definido para {time}",
-      "reminderFailed": "O lembrete não foi criado",
-      "postedCaption": "{name} · publicou {age}",
-      "postWriting": "{name} · escrevendo"
+      "reminderFailed": "O lembrete não foi criado"
     },
     "panel": {
       "label": "Detalhes de {name}",
-      "title": "Detalhes",
       "close": "Fechar",
       "unsaved": "Alterações não salvas",
       "discard": "Descartar",
       "save": "Salvar",
       "browser": "Navegador",
       "files": "Arquivos",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Ferramentas e pasta"
     },
     "tabs": {
       "work": "Tarefas",
@@ -30284,9 +30305,7 @@
       },
       "open": "Abrir a tarefa {title}, {status}",
       "planning": "Planejando as etapas…",
-      "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}",
-      "stepOf": "Etapa {current} de {total}",
-      "openWorkingSession": "Abrir sessão de trabalho"
+      "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}"
     }
   },
   "botTasks": {
@@ -30295,6 +30314,7 @@
     "tabsLabel": "Visualizações de tarefas",
     "tabs": {
       "all": "Todas",
+      "suggested": "Sugeridas",
       "scheduled": "Agendadas"
     },
     "groups": {
@@ -30340,12 +30360,28 @@
     },
     "empty": {
       "title": "Ainda não há tarefas",
-      "description": "As tarefas que seus agentes assumem aparecem aqui.",
-      "action": "Adicionar uma tarefa"
+      "description": "Adicione uma tarefa acima ou comece por uma sugestão.",
+      "viewSuggestions": "Ver sugestões"
     },
     "emptyScheduled": {
       "title": "Nada agendado",
       "description": "Tarefas com horário e lembretes aparecem aqui."
+    },
+    "suggested": {
+      "ask": "Sugerir tarefas",
+      "askBot": "Sugerir mais tarefas",
+      "looking": "{bot} está procurando tarefas…",
+      "lookingIn": "{bot} está a ver {apps}…",
+      "emptyTitle": "Ainda não há sugestões",
+      "emptyDescription": "Peça a {bot} para procurar trabalho nos seus apps conectados.",
+      "noneTitle": "Nada a sugerir no momento",
+      "noneDescription": "{bot} diz o motivo no chat.",
+      "noAppsTitle": "Nenhuma app ligada",
+      "noAppsDescription": "Ligue uma app para que {bot} encontre trabalho para si.",
+      "connect": "Ligar uma app",
+      "start": "Iniciar",
+      "startTask": "Iniciar “{title}”",
+      "dismiss": "Dispensar “{title}”"
     },
     "loadFailed": "As tarefas não carregaram",
     "loadFailedDescription": "Verifique a conexão e tente novamente.",
@@ -30359,7 +30395,6 @@
       "markDone": "Marcar como concluída",
       "rename": "Renomear",
       "renameLabel": "Título da tarefa",
-      "openSession": "Abrir sessão",
       "reopen": "Reabrir",
       "archive": "Arquivar",
       "remindMe": "Lembrar-me",
@@ -30393,7 +30428,13 @@
       "reopenFailed": "A tarefa não foi reaberta",
       "replyFailed": "A resposta não foi enviada",
       "reminderSet": "Lembrete para {time}",
-      "reminderFailed": "O lembrete não foi criado"
+      "reminderFailed": "O lembrete não foi criado",
+      "started": "Tarefa iniciada",
+      "startFailed": "A tarefa não foi iniciada",
+      "dismissFailed": "A sugestão não foi dispensada",
+      "dismissed": "Sugestão dispensada",
+      "suggestFailed": "O pedido não chegou a {bot}",
+      "suggestLimit": "Inicie ou dispense uma sugestão primeiro"
     }
   },
   "gitHosting": {

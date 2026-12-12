@@ -912,6 +912,10 @@ const catalog = {
           "name": "Artifact editors",
           "description": "Docs, sheets and slides open as editors, with a chat beside them, and Create makes a blank doc or sheet. Off, they open read-only."
         },
+        "canvas": {
+          "name": "Canvas",
+          "description": "Edit HTML artboards, sticky notes, shapes and tasks on an infinite canvas. Agents can update it with kortix canvas."
+        },
         "change_request_lifecycle": {
           "name": "Change request lifecycle",
           "description": "Kortix refuses a change request from an agent when its kortix.yaml does not validate or its branch conflicts with the base branch. An agent session keeps one open change request: opening it again updates it, and Kortix closes it after 7 days without activity. Kortix turns it on, one workspace at a time."
@@ -2222,94 +2226,6 @@ const catalog = {
     }
   },
   "tools": {
-    "executeCommand": "Executing Command",
-    "checkCommandOutput": "Checking Command Output",
-    "terminateCommand": "Terminating Command",
-    "listCommands": "Listing Commands",
-    "createFile": "Creating File",
-    "deleteFile": "Deleting File",
-    "fullFileRewrite": "Rewriting File",
-    "strReplace": "Editing Text",
-    "editFile": "Editing File",
-    "uploadFile": "Uploading File",
-    "createDocument": "Creating Document",
-    "updateDocument": "Updating Document",
-    "readDocument": "Reading Document",
-    "listDocuments": "Listing Documents",
-    "deleteDocument": "Deleting Document",
-    "createTasks": "Creating Tasks",
-    "updateTasks": "Updating Tasks",
-    "browserNavigateTo": "Navigating to Page",
-    "browserAct": "Performing Action",
-    "browserExtractContent": "Extracting Content",
-    "browserScreenshot": "Taking Screenshot",
-    "executeDataProviderCall": "Calling data provider",
-    "getDataProviderEndpoints": "Getting endpoints",
-    "ask": "Ask",
-    "wait": "Wait",
-    "complete": "Completing Task",
-    "crawlWebpage": "Crawling Website",
-    "exposePort": "Exposing Port",
-    "scrapeWebpage": "Scraping Website",
-    "webSearch": "Searching Web",
-    "loadImage": "Loading Image",
-    "createPresentationOutline": "Creating Presentation Outline",
-    "createPresentation": "Creating Presentation",
-    "presentPresentation": "Presenting",
-    "clearImagesFromContext": "Clearing Images from context",
-    "imageSearch": "Searching Image",
-    "createSheet": "Creating Sheet",
-    "updateSheet": "Updating Sheet",
-    "viewSheet": "Viewing Sheet",
-    "analyzeSheet": "Analyzing Sheet",
-    "visualizeSheet": "Visualizing Sheet",
-    "formatSheet": "Formatting Sheet",
-    "updateAgent": "Updating Worker",
-    "getCurrentAgentConfig": "Getting Worker Config",
-    "searchMcpServers": "Searching MCP Servers",
-    "getMcpServerTools": "Getting MCP Server Tools",
-    "configureMcpServer": "Configuring MCP Server",
-    "getPopularMcpServers": "Getting Popular MCP Servers",
-    "testMcpServerConnection": "Testing MCP Server Connection",
-    "listAppEventTriggers": "Finding event triggers",
-    "createEventTrigger": "Creating event trigger",
-    "getProjectStructure": "Getting Project Structure",
-    "buildProject": "Building Project",
-    "makePhoneCall": "Making Phone Call",
-    "endCall": "Ending Call",
-    "getCallDetails": "Getting Call Details",
-    "listCalls": "Listing Calls",
-    "monitorCall": "Monitoring Call",
-    "waitForCallCompletion": "Waiting for Completion",
-    "getPaperDetails": "Getting Paper Details",
-    "searchAuthors": "Searching Authors",
-    "getAuthorDetails": "Getting Author Details",
-    "getAuthorPapers": "Getting Author Papers",
-    "getPaperCitations": "Getting Paper Citations",
-    "getPaperReferences": "Getting Paper References",
-    "paperSearch": "Searching for Papers",
-    "discoverUserMcpServers": "Discovering tools",
-    "createCredentialProfile": "Creating connection",
-    "getCredentialProfiles": "Getting connections",
-    "configureProfileForAgent": "Adding tools to Worker",
-    "createNewAgent": "Creating New Worker",
-    "searchMcpServersForAgent": "Searching MCP Servers",
-    "createCredentialProfileForAgent": "Creating Connection",
-    "discoverMcpToolsForAgent": "Discovering MCP Tools",
-    "configureAgentConnector": "Configuring Worker Connector",
-    "createAgentScheduledTrigger": "Creating Scheduled Trigger",
-    "listAgentScheduledTriggers": "Listing Worker Scheduled Triggers",
-    "executingTool": "Executing tool",
-    "toolExecutedSuccessfully": "Tool executed successfully",
-    "toolExecutionFailed": "Tool execution failed",
-    "input": "Input",
-    "output": "Output",
-    "copyFileContent": "Copy file content",
-    "fileContentCopied": "File content copied to clipboard",
-    "failedToCopyFileContent": "Failed to copy file content",
-    "noContentAvailable": "No Content Available",
-    "noContentDescription": "This tool execution did not produce any input or output content to display.",
-    "tool": "Tool",
     "codemode": {
       "ranScript": "Ran script",
       "runningScript": "Running script",
@@ -2467,6 +2383,17 @@ const catalog = {
       "notStarted": "Didn’t start",
       "notStartedSentence": "Kortix couldn’t start this colleague. Nothing ran.",
       "policyBlocked": "Blocked by this workspace’s policy. Ask a workspace admin to allow it."
+    },
+    "web": {
+      "searched": "Searched the web",
+      "searching": "Searching the web",
+      "read": "Read",
+      "reading": "Reading",
+      "fetched": "Fetched",
+      "fetching": "Fetching",
+      "results": "Results",
+      "searches": "{count, plural, one {# search} other {# searches}}",
+      "pages": "{count, plural, one {# page} other {# pages}}"
     }
   },
   "agentScope": {
@@ -9675,6 +9602,8 @@ const catalog = {
       "fill": "Fill",
       "size": "Size",
       "interact": "Interact",
+      "playing": "Playing {name}",
+      "stopPlaying": "Stop",
       "openBoard": "Open in a new tab",
       "duplicate": "Duplicate",
       "more": "Arrange",
@@ -11896,7 +11825,13 @@ const catalog = {
     "artifactSlides": "Slides",
     "artifactPdf": "PDF",
     "artifactCanvas": "Canvas",
-    "artifactUpdated": "Updated {date}"
+    "artifactUpdated": "Updated {date}",
+    "cardPullRequest": "Pull request",
+    "cardIssue": "Issue",
+    "cardCommit": "Commit",
+    "cardLinearIssue": "Linear issue",
+    "cardGithubUser": "GitHub account",
+    "cardGithubRepo": "Repository"
   },
   "subscriptionUsage": {
     "fiveHour": "5-hour",
@@ -13030,28 +12965,26 @@ const catalog = {
       "waitsElsewhere": "{count, plural, one {# ask waits outside this chat} other {# asks wait outside this chat}}",
       "openAsk": "Open",
       "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}",
-      "reminder": "Reminder · {time}",
-      "reminderRecurring": "Recurring reminder · {time}",
+      "reminder": "Reminder",
+      "reminderRecurring": "Recurring reminder",
       "remindMe": "Remind me",
       "remindIn1Hour": "In 1 hour",
       "remindLaterToday": "Later today",
       "remindTomorrow": "Tomorrow",
       "remindPrompt": "Remind me about: {text}",
       "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set",
-      "postedCaption": "{name} · posted {age}",
-      "postWriting": "{name} · writing"
+      "reminderFailed": "The reminder was not set"
     },
     "panel": {
       "label": "{name} details",
-      "title": "Details",
       "close": "Close",
       "unsaved": "Unsaved changes",
       "discard": "Discard",
       "save": "Save",
       "browser": "Browser",
       "files": "Files",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Tools and folder"
     },
     "tabs": {
       "work": "Tasks",
@@ -13283,9 +13216,7 @@ const catalog = {
       },
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
-      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}",
-      "stepOf": "Step {current} of {total}",
-      "openWorkingSession": "Open working session"
+      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
     }
   },
   "botTasks": {
@@ -13294,6 +13225,7 @@ const catalog = {
     "tabsLabel": "Task views",
     "tabs": {
       "all": "All",
+      "suggested": "Suggested",
       "scheduled": "Scheduled"
     },
     "groups": {
@@ -13339,12 +13271,28 @@ const catalog = {
     },
     "empty": {
       "title": "No tasks yet",
-      "description": "Tasks your agents take on show up here.",
-      "action": "Add a task"
+      "description": "Add a task above, or start from a suggestion.",
+      "viewSuggestions": "View suggestions"
     },
     "emptyScheduled": {
       "title": "Nothing scheduled",
       "description": "Timed tasks and reminders show up here."
+    },
+    "suggested": {
+      "ask": "Suggest tasks",
+      "askBot": "Suggest more tasks",
+      "looking": "{bot} is looking for tasks…",
+      "lookingIn": "{bot} is looking through {apps}…",
+      "emptyTitle": "No suggestions yet",
+      "emptyDescription": "Ask {bot} to look for work in your connected apps.",
+      "noneTitle": "Nothing to suggest right now",
+      "noneDescription": "{bot} says why in the chat.",
+      "noAppsTitle": "No app connected",
+      "noAppsDescription": "Connect an app so {bot} can find work for you.",
+      "connect": "Connect an app",
+      "start": "Start",
+      "startTask": "Start “{title}”",
+      "dismiss": "Dismiss “{title}”"
     },
     "loadFailed": "Tasks did not load",
     "loadFailedDescription": "Check the connection, then try again.",
@@ -13358,8 +13306,7 @@ const catalog = {
       "markDone": "Mark as done",
       "rename": "Rename",
       "renameLabel": "Task title",
-      "openSession": "Open session",
-      "reopen": "Re-open",
+      "reopen": "Reopen",
       "archive": "Archive",
       "remindMe": "Remind me",
       "remind": {
@@ -13389,10 +13336,16 @@ const catalog = {
       "addFailed": "The task was not added",
       "limit": "Too many tasks started. Try again at {time}.",
       "renameFailed": "The task was not renamed",
-      "reopenFailed": "The task was not re-opened",
+      "reopenFailed": "The task was not reopened",
       "replyFailed": "The reply was not sent",
       "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set"
+      "reminderFailed": "The reminder was not set",
+      "started": "Task started",
+      "startFailed": "The task was not started",
+      "dismissFailed": "The suggestion was not dismissed",
+      "dismissed": "Suggestion dismissed",
+      "suggestFailed": "The request did not reach {bot}",
+      "suggestLimit": "Start or dismiss a suggestion first"
     }
   },
   "gitHosting": {

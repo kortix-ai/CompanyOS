@@ -58,13 +58,17 @@ for (const action of ['create', 'value.set', 'delete', 'access.set', 'grants.set
         const [resource] = await db.select({ id: accountSecretResources.secretId, value: accountSecretResources.valueEnc, mode: accountSecretResources.accessMode,
           cooldown: accountSecretResources.cooldownUntil, reauth: accountSecretResources.needsReauthAt, verification: accountSecretResources.verifyStatus,
         }).from(accountSecretResources).where(and(eq(accountSecretResources.accountId, accountId), eq(accountSecretResources.label, label)));
-        const grants = resource ? (await db.select({ user: accountSecretGrants.userId, by: accountSecretGrants.grantedBy })
-          .from(accountSecretGrants).where(eq(accountSecretGrants.secretId, resource.id)).orderBy(accountSecretGrants.userId)) : [];
+        const grants = await db.select({ user: accountSecretGrants.userId, by: accountSecretGrants.grantedBy })
+          .from(accountSecretGrants).where(eq(accountSecretGrants.secretId, resource?.id ?? secretId)).orderBy(accountSecretGrants.userId);
         const [pool] = poolId ? await db.select({ ids: sessionProviderSecretPools.secretIds }).from(sessionProviderSecretPools)
           .where(eq(sessionProviderSecretPools.sessionId, poolId)) : [];
         return { resource, grants, pool };
       };
       const before = await stored();
+      if (remove) {
+        expect(before.grants).toEqual(cell.role === 'none' ? [] : [{ user: userId, by: userId }]);
+        expect(before.pool).toEqual({ ids: [secretId] });
+      }
       const unchanged = async () => { expect(await stored()).toEqual(before); };
       const body = create ? { label, provider_id: BEDROCK_PROVIDER_ID, name: BEDROCK_REGION_NAME, value: region, consumer: 'llm_gateway', strategy: 'broker' }
         : rotate ? { value: rotated } : action === 'access.set' ? { mode: 'project', user_ids: [] } : undefined;

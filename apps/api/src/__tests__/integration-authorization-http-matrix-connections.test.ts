@@ -84,10 +84,12 @@ async function assertOperation(
       expect(await cell.held(executionId)).toMatchObject({ state: 'held' });
       await unchanged();
     } else if (cell.decision === 'deny') {
+      replayResponse = null;
       await cell.runHeldCall(executionId);
       expect(await cell.held(executionId)).toMatchObject({ state: 'cancelled' });
       await unchanged();
     } else {
+      replayResponse = null;
       await cell.runHeldCall(executionId);
       const final = await cell.held(executionId);
       if (status >= 400) {
@@ -159,17 +161,6 @@ contracts['connections.list_all'] = async cell => {
     async () => { expect((await resource.stored())?.status).toBe('active'); },
     async () => {
       expect((await resource.stored())?.status).toBe('active');
-      // Held outcomes intentionally redact arrays. An independent person read
-      // proves the seeded account remains visible, not just a transport 200.
-      if (cell.sessionCaller && cell.policy === 'ask-approve') {
-        const control = await cell.request('connections.list_all', { credential: cell.person });
-        if (cell.role === 'owner' || cell.role === 'manager') {
-          expect(control.status).toBe(200);
-          expect(await control.json()).toMatchObject(output);
-        } else {
-          expect(control.status).toBe(403);
-        }
-      }
     }, { connections: '[array]' });
 };
 

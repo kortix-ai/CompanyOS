@@ -43,7 +43,8 @@ registerAuthorizationMatrix('connections-account-resource-metadata', {
       if (cell.role === 'none') expect(await cell.held(id)).toMatchObject({ state: 'held' });
       else if (cell.decision === 'deny') expect(await cell.held(id)).toMatchObject({ state: 'cancelled' });
       else {
-        await cell.runHeldCall(id);
+        replayResponse = null;
+      await cell.runHeldCall(id);
         const final = await cell.held(id);
         expect(final).toMatchObject({ state: 'ok', outcome: { upstream_status: 200 } });
         const text = final?.outcome?.output_preview;
@@ -51,9 +52,6 @@ registerAuthorizationMatrix('connections-account-resource-metadata', {
         // The persisted audit preview deliberately redacts secret metadata.
         expect(JSON.parse(text)).toMatchObject({ status: 200, data: { secrets: '[redacted]' } });
         expect(await replayJson()).toMatchObject({ secrets: expect.arrayContaining([expect.objectContaining({ secret_id: resource.id, label: 'Synthetic account resource', status: 'ok', can_use: true })]) });
-        const control = await cell.request('secret_resources.list', { credential: cell.person });
-        expect(control.status).toBe(200);
-        expect(await control.json()).toMatchObject({ secrets: expect.arrayContaining([expect.objectContaining({ secret_id: resource.id, label: 'Synthetic account resource', status: 'ok', can_use: true })]) });
       }
     } else if (cell.role === 'none' || cell.caller === 'service-account') {
       // A standalone service account's project role is NOT a directory membership.

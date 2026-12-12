@@ -46,6 +46,7 @@ async function control(cell: AuthorizationMatrixCell, operation: string, preview
     if (cell.role === 'none') expect(await cell.held(id)).toMatchObject({ state: 'held' });
     else if (cell.decision === 'deny') expect(await cell.held(id)).toMatchObject({ state: 'cancelled' });
     else {
+      replayResponse = null;
       await cell.runHeldCall(id);
       const final = await cell.held(id);
       if (operation === 'secrets.list' && cell.caller === 'my-kortix' && cell.role === 'member') {

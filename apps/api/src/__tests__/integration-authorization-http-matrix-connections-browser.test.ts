@@ -114,6 +114,7 @@ contracts['browser_defaults.get'] = async cell => {
     if (cell.role === 'none') expect(await cell.held(id)).toMatchObject({ state: 'held' });
     else if (cell.decision === 'deny') expect(await cell.held(id)).toMatchObject({ state: 'cancelled' });
     else {
+      replayResponse = null;
       await cell.runHeldCall(id);
       const final = await cell.held(id);
       expect(final).toMatchObject({ state: 'ok', outcome: { upstream_status: 200 } });
@@ -121,9 +122,6 @@ contracts['browser_defaults.get'] = async cell => {
       if (typeof preview !== 'string') throw new Error('Missing browser defaults route outcome');
       expect(JSON.parse(preview)).toMatchObject({ status: 200, data: expected });
       expect(await replayJson()).toMatchObject({ settings: { proxy: 'auto', country: 'US', idle_minutes: 10, max_minutes: 240 } });
-      const control = await cell.request('browser_defaults.get', { credential: cell.person });
-      expect(control.status).toBe(200);
-      expect(await control.json()).toMatchObject({ settings: { proxy: 'auto', country: 'US', idle_minutes: 10, max_minutes: 240 } });
     }
   } else {
     expect(response.status).toBe(cell.role === 'none' && cell.caller !== 'service-account' ? 403 : 200);

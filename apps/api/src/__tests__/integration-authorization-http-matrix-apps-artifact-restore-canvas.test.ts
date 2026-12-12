@@ -40,6 +40,7 @@ registerAuthorizationMatrix('apps-artifact-restore-canvas', Object.fromEntries(o
   putFakeFile(volume.name, `${home}/untouched.md`, Buffer.from('# Sibling outside the artifact\n'));
   if (!canvas) putFakeFile(volume.name, path, Buffer.from(old));
   const oldVersion = headOf(volume).id;
+  putFakeFile(volume.name, `${home}/untouched.md`, Buffer.from('# Newer sibling outside the artifact\n'));
   putFakeFile(volume.name, path, Buffer.from(current));
   const before = await read();
   const { id: head, files: beforeFiles } = headOf(volume);

@@ -13,7 +13,8 @@ registerAuthorizationMatrix('channels-bindings', Object.fromEntries(['channels.b
   const input = update ? { params: { bindingId }, body: { conversationPolicy: 'owner_only' } } : {};
   const privileged = cell.caller !== 'service-account' && (cell.role === 'owner' || cell.role === 'manager');
   const namedAgent = cell.role !== 'none' && ['named-agent', 'child', 'cron'].includes(cell.caller);
-  const authorized = privileged || namedAgent;
+  const boundaryRefused = update && ['named-agent', 'child', 'cron'].includes(cell.caller);
+  const authorized = !boundaryRefused && (privileged || namedAgent);
   const response = await cell.request(operation, input);
   let ran = false;
   const check = (body: unknown) => {
@@ -24,6 +25,11 @@ registerAuthorizationMatrix('channels-bindings', Object.fromEntries(['channels.b
   if (cell.sessionCaller && cell.policy === 'deny') {
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ code: 'policy_block', operation });
+  } else if (boundaryRefused) {
+    // The fixture grants API actions, not authority to configure a different
+    // agent. That independent boundary refuses before an ask is created.
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'agent_boundary', operation, source: 'boundary' });
   } else if (cell.sessionCaller && cell.policy.startsWith('ask')) {
     const id = await cell.approvalId(response, operation);
     expect(await cell.held(id)).toMatchObject({ state: 'held' });

@@ -73,7 +73,14 @@ import {
 } from '../provider-transition/provider-transition-service';
 import { capturePersonEvent } from './product-events';
 import { workspaceIdParam } from '../../shared/route-params';
-import { accountsView, metadataMerge, metadataMergeSubtree, projectsView, updateProjectRowsReturning } from '../../workspaces/rows';
+import {
+  accountsView,
+  metadataMerge,
+  metadataMergeSubtree,
+  projectsView,
+  stampProjectOnboardingOnce,
+  updateProjectRowsReturning,
+} from '../../workspaces/rows';
 import { analyticsSource } from '../../middleware/analytics-source';
 import { installKortixPayments, installKortixVault } from '../../connectors/kortix-agent/provision';
 import { installKortixBrowser } from '../../connectors/kortix-agent/browser/accounts';
@@ -310,7 +317,10 @@ export function registerProjectSettingsRoutes(): void {
         request: {
           params: z.object({ workspaceId: z.string() }),
           body: { content: { 'application/json': { schema: lenientBody({
-              completed: z.boolean().optional().openapi({ description: 'true marks onboarding complete; false clears it.' }),
+              completed: z.boolean().optional().openapi({
+                description:
+                  'true marks onboarding complete, once: the response carries `onboarding_completed_now`, true only for the request that stamped it. false clears it.',
+              }),
               profile: z.record(z.string(), z.any()).optional().openapi({ description: 'Onboarding answers to merge.' }),
             }) } } },
         },
@@ -339,13 +349,25 @@ export function registerProjectSettingsRoutes(): void {
       // two concurrent writers into DIFFERENT sub-keys lose each other's update
       // one level down.
       metadataExpr = metadataMergeSubtree('onboarding', profile);
+    } else if (body.completed === true) {
+      // The first completion wins (KRTX-5732): only an unstamped project is
+      // stamped, in one statement. The request that stamped it is told
+      // `onboarding_completed_now: true` and starts the onboarding chat; two
+      // tabs finishing together get one true and one false.
+      const stamped = await stampProjectOnboardingOnce(projectId);
+      const row = stamped ?? (await loadProjectForUser(c, projectId, 'read'))?.row;
+      if (!row || row.status === 'archived') return c.json({ error: 'Not found' }, 404);
+      return c.json(
+        {
+          ...serializeProject(row, { projectRole: loaded.projectRole, effectiveRole: loaded.effectiveRole }),
+          onboarding_completed_now: stamped !== null,
+        },
+        200,
+      );
     } else if ('completed' in body) {
-      // FIX-J: SQL-side atomic merge of ONLY `onboarding_completed_at` (set /
-      // delete) so this write can't revert a routing pin written concurrently.
-      metadataExpr =
-        body.completed === true
-          ? metadataMerge({ onboarding_completed_at: new Date().toISOString() })
-          : metadataMerge({}, ['onboarding_completed_at']);
+      // FIX-J: SQL-side atomic delete of ONLY `onboarding_completed_at`, so
+      // this write can't revert a routing pin written concurrently.
+      metadataExpr = metadataMerge({}, ['onboarding_completed_at']);
     } else {
       // Nothing survived the allowlist and no completion flag was sent. Return
       // the project unchanged rather than issue a no-op UPDATE that would still

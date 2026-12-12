@@ -1435,9 +1435,18 @@ export async function updateTemplateWarmPool(
   throw retiredEndpointError('updateTemplateWarmPool');
 }
 
+/**
+ * Mark the workspace's onboarding complete, or clear it. Completing is
+ * once-only on the server: `onboarding_completed_now` is true only for the
+ * call that stamped it, so of two tabs finishing together one starts the
+ * onboarding chat. An older API omits it.
+ */
 export async function setWorkspaceOnboardingComplete(projectId: string, completed: boolean) {
   return unwrap(
-    await backendApi.patch<KortixProject>(`/workspaces/${projectId}/onboarding`, { completed }),
+    await backendApi.patch<KortixProject & { onboarding_completed_now?: boolean }>(
+      `/workspaces/${projectId}/onboarding`,
+      { completed },
+    ),
   );
 }
 

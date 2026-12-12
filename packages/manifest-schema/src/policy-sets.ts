@@ -290,10 +290,12 @@ function validateInlineSetRef(
  * {@link MAX_AGENT_ACCOUNTS_PER_CONNECTOR}, each `{ account, owner?,
  * policy_set?, default? }`. It is the YAML form of `agent_connector_access`.
  *
- * NO EFFECT YET: Kortix validates and stores it, and no code reads it for
- * access. The switch to `path_access` moves the access rows into it (A1.5,
- * PR2b), and the access sync then derives the rows from it (A7.4, PR4b),
- * which also checks that only a private account's owner adds it.
+ * With `path_access` on, it is what the agent runs as: the switch moves the
+ * access rows into it, and the access sync derives the rows from it (A1.5).
+ * A config change that adds a private account (an entry with `owner`),
+ * changes its `policy_set` or makes it the default needs that owner (the
+ * API's `account_owner_only`). With `path_access` off, Kortix validates and
+ * stores it, and no code reads it for access.
  *
  * - `account` is the account's label (required). `owner` is the user id of
  *   a private account's owner ({@link ACCOUNT_OWNER_ID_RE}); omitted: a

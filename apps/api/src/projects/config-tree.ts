@@ -68,6 +68,7 @@ import {
   configTreeSource,
   configTreeTopLevel,
   configReadWrites,
+  generalAccessOn,
   loadConfigPrincipal,
   pathAccessSeedOf,
   treePath,
@@ -174,7 +175,7 @@ export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller):
   const cv = await configTreeVolume(row);
   if (!cv?.head) return null;
   const projectId = row.projectId;
-  const [fileRead, repository, principal] = await Promise.all([caller.fileRead(), caller.repository(), loadConfigPrincipal(caller.actor, projectId)]);
+  const [fileRead, repository, principal] = await Promise.all([caller.fileRead(), caller.repository(), loadConfigPrincipal(caller.actor, projectId, { general: generalAccessOn(row.metadata) })]);
   // Without `project.file.read` no write action counts (`configReadWrites`); a config grant still opens its path.
   const writes = await configReadWrites(fileRead, caller.may);
   // The root manifest as the read scope names it (`readAccessOf`), so both trees map the same paths. A seeded

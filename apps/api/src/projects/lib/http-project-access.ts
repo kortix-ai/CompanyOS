@@ -164,7 +164,7 @@ async function configLevelReads(actor: Actor, projectId: string, request: Config
   if (request.paths.length === 0) return false;
   const { resolveFeatureFlag } = await import('../../feature-flags/registry');
   if (!resolveFeatureFlag(request.row.metadata, 'path_access')) return false;
-  const [{ isContentPath }, { configRelativePath }, { configLevelReads: levelReads }] = await Promise.all([
+  const [{ isContentPath }, { configRelativePath }, { configLevelReads: levelReads, generalAccessOn }] = await Promise.all([
     import('../config-source/config-paths'),
     import('../../shared/config-folders'),
     import('../../iam/path-access'),
@@ -172,7 +172,9 @@ async function configLevelReads(actor: Actor, projectId: string, request: Config
   const named = (path: string) => (request.under && path === '') || configRelativePath(path) !== null;
   if (request.paths.some((path) => !named(path) || isContentPath(path))) return false;
   const root = request.row.manifestPath ?? MANIFEST_FILENAME;
-  if (!(await levelReads(actor, projectId, root, { paths: request.paths, ...(request.under ? { under: true } : {}) }))) return false;
+  // Stored general access (A2.12): the person's general rows stand for the rule (the row, no query).
+  const general = generalAccessOn(request.row.metadata);
+  if (!(await levelReads(actor, projectId, root, { paths: request.paths, ...(request.under ? { under: true } : {}), ...(general ? { general } : {}) }))) return false;
   if (!request.readAtHead) return true;
   // A file read: only paths a level opens (`levelOpensPath`: a config path of the served manifest, never a file that is
   // no config path, `docs/open.md`). Any read: only at its volume head (no volume head: git serves it).

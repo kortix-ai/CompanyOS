@@ -29,7 +29,10 @@
  *     scope decides a read (`project.file.read` at `/Skills` and `/Config`,
  *     no write action), less the files of every agent and skill IAM closes
  *     to them ({@link viewReaderAt}). A session reaches no config grant to
- *     its person (AD12, PR5 `loadConfigPrincipal`).
+ *     its person (AD12, PR5 `loadConfigPrincipal`). With stored general
+ *     access (A2.12, `generalAccessOn`) the owner's rule is their general
+ *     access instead (iam/path-access.ts `personRule`): the general rows
+ *     that reach them, manage for an owner or admin.
  *   Both read by `configAccessLevel`, the rule of the Files tree and the
  *   read scope: a path takes the level of its level tree path (a skill
  *   beside `config/kortix.yaml` is `/Skills`), and a config grant opens no
@@ -60,8 +63,21 @@ import { grantReaches, type FolderGrant } from '../drives/folders';
 import { objectRuleFor, type ObjectRule } from '../iam';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { actorForUser } from '../iam/actor';
-import { agentPrincipalMay, authorize, loadObjectGrants } from '../iam/authorize';
-import { CONFIG_TREE, configAccessLevel, configTreeFolderOf, levelTreePath, listConfigGrants, NO_CONFIG_WRITES, pathLevelAtLeast, type PathLevel } from '../iam/path-access';
+import { agentPrincipalMay, authorize, configAudienceOf, loadObjectGrants } from '../iam/authorize';
+import {
+  CONFIG_TREE,
+  configAccessLevel,
+  configTreeFolderOf,
+  type GeneralAccess,
+  generalAccessFor,
+  generalAccessOn,
+  levelTreePath,
+  listConfigGrants,
+  listGeneralAccess,
+  NO_CONFIG_WRITES,
+  pathLevelAtLeast,
+  type PathLevel,
+} from '../iam/path-access';
 import { logger } from '../lib/logger';
 import {
   buildResourceDenier,
@@ -180,6 +196,8 @@ export interface PersonRule {
   skill: ObjectRule;
   /** The object rules as the view key holds them ({@link objectRulePrint}). */
   objects: string;
+  /** Stored general access (A2.12): the person's rule, in place of the role rule. Absent: the role rule. */
+  general?: GeneralAccess;
 }
 
 /** What decides a view. Pure data: {@link viewOf} makes the view of it. */
@@ -227,10 +245,16 @@ function principalId(principal: ViewPrincipal): string {
  */
 export function viewKey(facts: ConfigViewFacts): string {
   const grants = [...new Set(facts.grants.map((g) => `${g.path}\0${g.level}`))].sort();
-  const person = facts.person ? [facts.person.fileRead, facts.person.objects] : null;
+  const person = facts.person ? [facts.person.fileRead, facts.person.objects, ...generalPrint(facts.person.general)] : null;
   return createHash('sha256')
     .update(JSON.stringify([facts.root, principalId(facts.principal), grants, person, facts.agentFileRead]))
     .digest('hex');
+}
+
+/** What of a person's general access the view key holds: nothing without it (the key of today), else whether they manage every path and their rows, sorted. */
+function generalPrint(general: GeneralAccess | undefined): unknown[] {
+  if (!general) return [];
+  return [general.ownerOrAdmin, [...new Set(general.rows.map((r) => `${r.path}\0${r.level}`))].sort()];
 }
 
 /**
@@ -251,7 +275,8 @@ export function viewKey(facts: ConfigViewFacts): string {
  */
 function levelOf(facts: ConfigViewFacts, path: string): PathLevel {
   if (facts.person) {
-    return configAccessLevel(path, NO_WRITES, { kind: 'borrowed', root: facts.root, grants: facts.grants, fileRead: facts.person.fileRead });
+    const { fileRead, general } = facts.person;
+    return configAccessLevel(path, NO_WRITES, { kind: 'borrowed', root: facts.root, grants: facts.grants, fileRead, ...(general ? { general } : {}) });
   }
   // The raw read routes' gate: IAM refuses the agent's session `project.file.read`, so no grant opens a file (Q3: /Agents stays).
   if (!facts.agentFileRead && !(AGENT_FILES_WITHOUT_FILE_READ && atAgents(path, facts.root))) return 'none';
@@ -376,18 +401,21 @@ const NO_PERSON: PersonRule = { fileRead: false, agent: NO_OBJECT, skill: NO_OBJ
  * agent and skill rules. Asked of the person's
  * role, as `launcherMayReadRepository` asks it (projects/lib/launcher-repository-access.ts):
  * no request stands behind a session's view, so the account-MFA gate is
- * not the question.
+ * not the question. `general` (stored general access is on, A2.12): also
+ * their general access, the general rows that reach them
+ * (`configAudienceOf`, one read of the rows).
  */
-async function personRule(projectId: string, userId: string | null): Promise<PersonRule> {
+async function personRule(projectId: string, userId: string | null, general = false): Promise<PersonRule> {
   if (!userId) return NO_PERSON;
   const [row] = await db.select({ accountId: projectsView.accountId }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
   if (!row) return NO_PERSON;
   const actor = actorForUser(userId, row.accountId, { mfaAal: 'aal2' });
   const target = { type: 'project' as const, id: projectId };
-  const [fileRead, agent, skill] = await Promise.all([
+  const [fileRead, agent, skill, stored] = await Promise.all([
     authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, target),
     objectRuleFor(actor, projectId, 'agent'),
     objectRuleFor(actor, projectId, 'skill'),
+    general ? personGeneralAccess(actor, projectId) : undefined,
   ]);
   const print = async (rule: ObjectRule, type: 'agent' | 'skill') => objectRulePrint(rule, rule.everyUsable ? [] : (await loadObjectGrants(projectId, type)).keys());
   return {
@@ -395,7 +423,14 @@ async function personRule(projectId: string, userId: string | null): Promise<Per
     agent,
     skill,
     objects: `${await print(agent, 'agent')}|${await print(skill, 'skill')}`,
+    ...(stored ? { general: stored } : {}),
   };
+}
+
+/** The general access of the person `actor` acts as (A2.12): the rows that reach them, manage for an owner or admin. */
+async function personGeneralAccess(actor: ReturnType<typeof actorForUser>, projectId: string): Promise<GeneralAccess> {
+  const [rows, audience] = await Promise.all([listGeneralAccess(projectId), configAudienceOf(actor, projectId)]);
+  return generalAccessFor(audience, rows);
 }
 
 /**
@@ -431,8 +466,8 @@ async function agentMayReadFiles(projectId: string, agent: string, serviceAccoun
  *   (Q5); the file read caps them as the raw read routes cap its session.
  * - an owner: IAM's answers for the person ({@link personRule}).
  */
-async function loadViewFacts(projectId: string, principal: ViewPrincipal): Promise<Pick<ConfigViewFacts, 'grants' | 'person' | 'agentFileRead'>> {
-  if (principal.kind === 'owner') return { grants: [], person: await personRule(projectId, principal.userId), agentFileRead: null };
+async function loadViewFacts(projectId: string, principal: ViewPrincipal, general = false): Promise<Pick<ConfigViewFacts, 'grants' | 'person' | 'agentFileRead'>> {
+  if (principal.kind === 'owner') return { grants: [], person: await personRule(projectId, principal.userId, general), agentFileRead: null };
   const serviceAccountId = await agentServiceAccount(projectId, principal.agent);
   const [grants, agentFileRead] = await Promise.all([agentGrants(projectId, serviceAccountId), agentMayReadFiles(projectId, principal.agent, serviceAccountId)]);
   return { grants, person: null, agentFileRead };
@@ -454,7 +489,7 @@ export async function loadConfigView(project: ViewProject, variant: ConfigReleas
   const principal = viewPrincipalOf(variant, owner);
   if (!principal || !viewModeOn(project)) return null;
   // Read now, never memoized here (#14190): a grant or IAM write moves the key at the next load.
-  const facts = await loadViewFacts(project.projectId, principal);
+  const facts = await loadViewFacts(project.projectId, principal, generalAccessOn(project.metadata));
   return viewOf({ root: project.manifestPath ?? 'kortix.yaml', principal, ...facts });
 }
 

@@ -852,6 +852,20 @@ interface PrincipalRecord {
   projectSystemRoleIds: ReadonlyMap<string, string[]>;
   /** Actions from NON-system (account-authored) roles. */
   customActions: CustomAction[];
+  /**
+   * The NON-system roles held, once each per (role, scope): what a config
+   * general access row (`principal_type = 'role'`, Drive-style Access Plan
+   * AD40) is matched against ({@link configAudienceOf}). Read by the
+   * custom-actions query: a custom role with no action is not held here.
+   */
+  customRoles: CustomRoleHeld[];
+}
+
+/** A custom role the principal holds, and where its assignment applies. */
+export interface CustomRoleHeld {
+  roleId: string;
+  scopeType: string;
+  scopeId: string | null;
 }
 
 /**
@@ -949,6 +963,7 @@ async function resolvePrincipalUncached(
     retryTransientDatabaseRead(async () =>
       db
         .select({
+          roleId: roleAssignments.roleId,
           scopeType: roleAssignments.scopeType,
           scopeId: roleAssignments.scopeId,
           roleScopeType: iamRoles.scopeType,
@@ -1008,6 +1023,11 @@ async function resolvePrincipalUncached(
       action: storedAction(r.action),
     };
   });
+  const customRoles = new Map<string, CustomRoleHeld>();
+  for (const [i, r] of customRows.entries()) {
+    const { scopeType, scopeId } = customActions[i]!;
+    customRoles.set(`${r.roleId}|${scopeType}|${scopeId ?? ''}`, { roleId: r.roleId, scopeType, scopeId });
+  }
 
   if (accountRoleKey !== null) {
     return {
@@ -1020,6 +1040,7 @@ async function resolvePrincipalUncached(
       groupIds: groupRows.map((g) => g.groupId),
       projectSystemRoleIds,
       customActions,
+      customRoles: [...customRoles.values()],
     };
   }
 
@@ -1049,6 +1070,7 @@ async function resolvePrincipalUncached(
     groupIds: [],
     projectSystemRoleIds,
     customActions,
+    customRoles: [...customRoles.values()],
   };
 }
 
@@ -1304,6 +1326,46 @@ export async function workspaceRoleFor(actor: Actor, workspaceId: string): Promi
   if (customRoleAllows(rec, 'project', 'project.read', { type: 'project', id })) return 'member';
   return null;
 }
+
+/**
+ * Who the acting principal of `actor` is for a config general access row
+ * (Drive-style Access Plan AD40, AD43), in project `projectId`:
+ * - `reaches`: it reaches the project (`authorize` allows `project.read`, so
+ *   every gate of the engine holds: the key scope, the token's workspace,
+ *   SSO, account MFA, a closing workspace). A `project` row reaches it. False:
+ *   no general row reaches it, and it manages nothing.
+ * - `ownerOrAdmin`: a workspace owner or admin, a super-admin, or an operator
+ *   acting as the account: it manages every config path (AD43).
+ * - `roleIds`: the roles it holds there, a `role` row's audience: its
+ *   project system roles (direct or through a team), the project `manager`
+ *   role an owner or admin holds implicitly, and its custom roles of account
+ *   scope or of this project.
+ * Reads the memos IAM already holds for the request (`resolvePrincipal`, the
+ * system roles); no new query.
+ */
+export async function configAudienceOf(actor: Actor, projectId: string): Promise<ConfigAudience> {
+  const reach = await authorize(actor, 'project.read', { type: 'project', id: projectId });
+  if (!reach.allowed) return NO_CONFIG_AUDIENCE;
+  if (reach.reason === 'super_admin' || reach.reason === 'impersonation') return { reaches: true, ownerOrAdmin: true, roleIds: new Set() };
+  const rec = await resolvePrincipal(actingPrincipal(actor), actor.accountId);
+  if (!rec) return NO_CONFIG_AUDIENCE;
+  const roleIds = new Set(rec.projectSystemRoleIds.get(projectId) ?? []);
+  if (isImplicitManager(rec.accountRoleKey)) {
+    const manager = (await loadSystemRoles()).byKey.get('project:manager');
+    if (manager) roleIds.add(manager.roleId);
+  }
+  for (const held of rec.customRoles) if (held.scopeType === 'account' || held.scopeId === projectId) roleIds.add(held.roleId);
+  return { reaches: true, ownerOrAdmin: isImplicitManager(rec.accountRoleKey), roleIds };
+}
+
+/** {@link configAudienceOf}'s answer. */
+export interface ConfigAudience {
+  reaches: boolean;
+  ownerOrAdmin: boolean;
+  roleIds: ReadonlySet<string>;
+}
+
+const NO_CONFIG_AUDIENCE: ConfigAudience = { reaches: false, ownerOrAdmin: false, roleIds: new Set() };
 
 /** Test hook: drop the principal + object-grant memos. */
 export function clearAuthorizeCaches(): void {

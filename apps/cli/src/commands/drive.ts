@@ -55,21 +55,29 @@ Subcommands:
   mv <from> <to>                    Move or rename a file or folder.
   rm <path> [-r]                    Delete a file, or a folder with -r.
   access <path>                     Show who has access to a path: each share
-                                    with its id, and on a config path the role
-                                    rule (general access). Access Kortix gives
-                                    has no id and no share to stop: /Project
-                                    follows the repository.
+                                    with its id, and on a config path its
+                                    general access. Access Kortix gives has no
+                                    id and no share to stop: /Project follows
+                                    the repository.
   share <path> --agent <name> | --user <email|id> | --team <name|id>
         [--level read|write|manage] Give an agent, a person or a team access
                                     (default: read). An agent's sessions mount
                                     a Files folder shared with it.
-  unshare <path> <grantId>          Stop one share (the id from \`access\`).
+  share <path> --everyone | --role <key|id> [--level read|write|manage]
+                                    Set a config path's general access: what
+                                    everyone in the workspace gets there, or
+                                    what everyone with a role gets on /Agents,
+                                    /Skills or /Config.
+  unshare <path> <grantId>          Stop one share or general access row (the
+                                    id from \`access\`).
 
 Options:
   -r, --recursive    rm: delete a folder and everything in it.
   --agent <name>     share: one of the workspace's agents.
   --user <email|id>  share: a person of the workspace.
   --team <name|id>   share: a team of the account.
+  --role <key|id>    share: a workspace role (manager, or a custom role's key).
+  --everyone         share: everyone in the workspace (general access).
   --level <level>    share: read (default), write or manage.
   --write            share: the same as --level write.
   --json             Emit the API payload as JSON.
@@ -79,12 +87,14 @@ Options:
 
 Sharing needs manage on the path. A Files folder is shared with agents only: a
 person reaches it through an agent they may use. Where Drive-style access is
-on, a config path is also shared with a person or a team. A config change on a
-path you may only read is not saved: it becomes a suggestion that a person
-with write accepts (kortix cr ls --suggestions), and the command prints its
-change request and exits 3. Nothing is shared with the whole workspace.
-Sharing from inside a session works only in your own private session, and
-never on a config path.
+on, a config path is also shared with a person or a team, and its general
+access says what everyone in the workspace, or everyone with a role, gets
+there. Workspace owners and admins manage every config path. A config change
+on a path you may only read is not saved: it becomes a suggestion that a
+person with write accepts (kortix cr ls --suggestions), and the command
+prints its change request and exits 3. A Files folder is not shared with the
+whole workspace. Sharing from inside a session works only in your own
+private session, and never on a config path.
 `;
 
 /** Paths in Files are absolute: `Agents/sales/x` means `/Agents/sales/x`. */
@@ -111,6 +121,7 @@ export async function runDrive(argv: string[]): Promise<number> {
   let user: string | undefined;
   let team: string | undefined;
   let agent: string | undefined;
+  let role: string | undefined;
   let level: string | undefined;
   let everyone = false;
   let write = false;
@@ -122,6 +133,7 @@ export async function runDrive(argv: string[]): Promise<number> {
     user = takeFlagValue(rest, ['--user']);
     team = takeFlagValue(rest, ['--team']);
     agent = takeFlagValue(rest, ['--agent']);
+    role = takeFlagValue(rest, ['--role']);
     level = takeFlagValue(rest, ['--level']);
     everyone = takeFlagBool(rest, ['--everyone']);
     write = takeFlagBool(rest, ['--write']);
@@ -132,7 +144,7 @@ export async function runDrive(argv: string[]): Promise<number> {
   }
   const [a, b] = rest.filter((x) => !x.startsWith('-'));
   // A share's usage errors exit 2 before any call.
-  const share = sub === 'share' ? shareRequest({ agent, user, team, everyone, write, level }) : null;
+  const share = sub === 'share' ? shareRequest({ agent, user, team, role, everyone, write, level }) : null;
   if (share && !a) return missing('a folder path');
   if (share && 'error' in share) return fail(share.error);
   const ctx = await resolveProjectContext({ projectArg: projectFlag, hostArg: hostFlag });
@@ -188,7 +200,9 @@ export async function runDrive(argv: string[]): Promise<number> {
           if (!share || 'error' in share || !a) return 2;
           const principal = await resolveSharePrincipal(id, share.kind, share.value);
           refused = { ...refused, principal };
-          const result = await shareFolder(id, { path: abs(a), principalType: principal.type, principalId: principal.id, level: share.level });
+          // The workspace's general access names no principal id.
+          const who = principal.type === 'workspace' ? { principalType: principal.type } : { principalType: principal.type, principalId: principal.id };
+          const result = await shareFolder(id, { path: abs(a), ...who, level: share.level });
           return done(result, `Shared ${terminalName(abs(a))} with ${sharedWith(principal)} (${share.level})`);
         }
         case 'unshare':
@@ -263,15 +277,28 @@ async function driveAccess(driveId: string, path: string, json: boolean): Promis
     return 0;
   }
   process.stdout.write(`  ${C.dim}${view.path} · your access: ${view.access}${C.reset}\n`);
-  // A config path (`path_access` on): the role rule, and the kind of each grant beside its label.
-  if (view.generalAccess) process.stdout.write(`  ${generalAccessLine(view.generalAccess)}\n`);
+  // A config path of a workspace that stores general access (A2.12): its rows, then each grant.
+  if (view.general) {
+    process.stdout.write(`  General access (workspace owners and admins manage every config path):\n`);
+    for (const r of view.general) {
+      const from = r.inherited ? ` ${C.faded}(from ${r.path})${C.reset}` : '';
+      process.stdout.write(`  ${pad(GENERAL_KIND[r.principalType] ?? 'role', 8)} ${pad(terminalName(r.label), 32)} ${pad(r.level, 7)} ${C.faded}${r.grantId}${C.reset}${from}\n`);
+    }
+  }
+  // A config path (`path_access` on) before general access is stored: the role rule.
+  else if (view.generalAccess) process.stdout.write(`  ${generalAccessLine(view.generalAccess)}\n`);
+  const configPath = !!view.general || !!view.generalAccess;
+  const width = view.general ? 8 : 7;
   for (const g of view.grants) {
     const from = g.inherited ? ` ${C.faded}(from ${g.path})${C.reset}` : '';
-    const kind = view.generalAccess ? `${pad(GRANT_KIND[g.principalType], 7)} ` : '';
+    const kind = configPath ? `${pad(GRANT_KIND[g.principalType], width)} ` : '';
     process.stdout.write(`  ${kind}${pad(g.label, 32)} ${pad(g.level, 7)} ${C.faded}${g.grantId ?? derivedFrom(g)}${C.reset}${from}\n`);
   }
   return 0;
 }
+
+/** The word `drive access` prints for a general access row's audience. */
+const GENERAL_KIND: Record<string, string> = { workspace: 'everyone', role: 'role' };
 
 /**
  * Why a grant Kortix derives (`grantId: null`) exists, printed in place of its

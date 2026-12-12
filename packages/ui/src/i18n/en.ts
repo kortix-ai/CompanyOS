@@ -1886,7 +1886,8 @@ const catalog = {
       "revertTitle": "Revert change request #{number}?",
       "revertDescription": "A new commit on {branch} takes back what this change request merged. Later commits stay.",
       "revertedToast": "Change request #{number} reverted",
-      "revertFailed": "Could not revert the change request."
+      "revertFailed": "Could not revert the change request.",
+      "suggestionChanged": "This suggestion changed: review it again before you accept it."
     }
   },
   "agents": {
@@ -7897,7 +7898,8 @@ const catalog = {
     "toolsAgentSharedSet": "{agent} uses the rule set \"{set}\". Changes here apply to every agent on it.",
     "toolsSummaryOutsideRole": "{count} outside its role",
     "toolsGroupOutsideRole": "{count} outside its role",
-    "toolsNotInRoleShort": "Not in role"
+    "toolsNotInRoleShort": "Not in role",
+    "toolsAgentRulesInYaml": "{agent}'s rules here are set in {file}. Edit that file to change them."
   },
   "connectMcp": {
     "title": "Connect Kortix over MCP",
@@ -13493,6 +13495,7 @@ const catalog = {
     "unsaved": "Unsaved",
     "changedCount": "{count, plural, one {# tool changed} other {# tools changed}}",
     "saved": "{count, plural, one {Rule saved.} other {# rules saved.}}",
+    "suggested": "Sent as a suggestion",
     "switchTitle": "{count, plural, one {Discard # unsaved change?} other {Discard # unsaved changes?}}",
     "switchBody": "Another rule set opens. Save first to keep what you changed here.",
     "discardAndSwitch": "Discard and switch",
@@ -13667,6 +13670,7 @@ const catalog = {
     "saveFailed": "Could not save the access",
     "given": "{agent} can now use {account}",
     "levelSaved": "Access to {account} saved",
+    "suggested": "Sent as a suggestion",
     "removed": "Access to {account} removed",
     "customizeTitle": "Tools {agent} may run on {account} ({connector})",
     "customizeDescription": "Allow, Ask or Block per tool. A tool marked Default follows the connector's default rules. A workspace rule always wins.",
@@ -13694,7 +13698,9 @@ const catalog = {
     "giveAccess": "Give access",
     "connectorAccessDescription": "Who may use each {connector} account, and what each agent may do with it.",
     "accountNoAgents": "No agent uses this account yet",
-    "giveAgentNoneAccount": "Every agent already uses {account}."
+    "giveAgentNoneAccount": "Every agent already uses {account}.",
+    "declaredTitle": "Set in {file}",
+    "declaredOwnRules": "{count, plural, one {Own rules · # rule} other {Own rules · # rules}}"
   },
   "agentChannels": {
     "title": "Channels",

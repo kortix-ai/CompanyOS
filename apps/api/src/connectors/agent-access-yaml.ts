@@ -35,6 +35,7 @@ import { db } from '../shared/db';
 import type { AgentAccessInput } from './agent-access';
 import { connectorEntries } from './manifest-policies';
 import { mutateProjectConnectorManifest } from './manifest-mutation';
+import { isPrototypeKey, ownValue } from './request-names';
 
 /**
  * The 409 of an access write that YAML cannot express. Today one case: the
@@ -216,6 +217,8 @@ export async function setAgentConnectorAccessInYaml(input: {
   giver: { userId: string } | null | undefined;
   saverUserId: string;
 }): Promise<SetAgentAccessInYamlResult> {
+  // The block's `accounts[slug]` and `policy_sets[slug]` are written by this slug: never a key of Object.prototype.
+  if (isPrototypeKey(input.slug)) return fail(404, 'connector_not_found', `No connector "${input.slug}" in this workspace.`);
   const [connector] = await db
     .select({ connectorId: connectors.connectorId, slug: connectors.slug })
     .from(connectors)
@@ -273,9 +276,9 @@ export async function setAgentConnectorAccessInYaml(input: {
     input.accountId,
     `the access of agent ${input.agentName} on ${connector.slug} was being saved`,
     (manifest) => {
-      const agents = tableOf(manifest.raw.agents);
-      const block = agents ? tableOf(agents[input.agentName]) : null;
-      if (!agents || !block) return fail(404, 'agent_not_found', `No agent "${input.agentName}" in kortix.yaml.`);
+      // An own key of `agents` only: an inherited name (`__proto__`) is no agent, and the write never reaches the prototype.
+      const block = tableOf(ownValue(tableOf(manifest.raw.agents), input.agentName));
+      if (!block) return fail(404, 'agent_not_found', `No agent "${input.agentName}" in kortix.yaml.`);
       // A set reference resolves only to a set the connector declares, or to the agent's own inline set (AD41).
       const declared = declaredSets(manifest, connector.slug);
       const inlineKey = keyFor(tableOf(block.policy_sets) ?? {}, connector.slug);

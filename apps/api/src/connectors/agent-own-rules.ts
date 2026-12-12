@@ -23,15 +23,21 @@ import type { ConfigWriterRef, ConnectorPolicySpec } from '../projects/surface';
 import { canonicalConnectorAlias } from '../shared/connector-alias';
 import { mutateProjectConnectorManifest, type CrudResult, type EditableManifest, type ManifestMutationResult } from './manifest-mutation';
 import { cleanRules, connectorEntries } from './manifest-policies';
+import { isPrototypeKey, isRequestAgentName, ownValue } from './request-names';
 
 /** The 409 of creating an agent's own set where it runs under a shared set: an access change replaces that. */
 export const AGENT_SET_ASSIGNED_CODE = 'agent_policy_set_assigned';
 
-/** The agent an `@<agent>` set name names, or null for any other name. */
+/**
+ * The agent an `@<agent>` set name names, or null for any other name: a
+ * name that is no agent name of the manifest, or a key of Object.prototype
+ * (`@__proto__`, `@constructor`, `@prototype`). The route then answers it as
+ * any set name that is not one (400 `invalid_policy_set_name`).
+ */
 export function agentOfOwnSet(name: string | null | undefined): string | null {
   if (!name?.startsWith(AGENT_OWN_POLICY_SET_PREFIX)) return null;
-  const agent = name.slice(AGENT_OWN_POLICY_SET_PREFIX.length).trim();
-  return agent.length > 0 && !agent.includes('/') ? agent : null;
+  const agent = name.slice(AGENT_OWN_POLICY_SET_PREFIX.length);
+  return isRequestAgentName(agent) ? agent : null;
 }
 
 type Table = Record<string, unknown>;
@@ -39,11 +45,18 @@ const tableOf = (value: unknown): Table | null => (value !== null && typeof valu
 
 const refuse = (status: number, code: string, error: string, extra: Table = {}) => ({ ok: false as const, status, code, error, body: { error, code, ...extra } });
 
-/** The agent's block and its `policy_sets` key for connector `slug`, or the refusal: no agent, an undeclared connector, one that carries no set. */
+/**
+ * The agent's block and its `policy_sets` key for connector `slug`, or the
+ * refusal: no agent, an undeclared connector, one that carries no set. The
+ * block is an own key of `agents` only: an inherited name (`__proto__`)
+ * is no agent. A slug that is a key of Object.prototype is no connector,
+ * so the write of `policy_sets[slug]` never reaches the prototype.
+ */
 function target(manifest: EditableManifest, slug: string, agent: string): { block: Table; key: string | null } | ReturnType<typeof refuse> {
-  const block = tableOf(tableOf(manifest.raw.agents)?.[agent]);
+  const block = tableOf(ownValue(tableOf(manifest.raw.agents), agent));
   if (!block) return refuse(404, 'agent_not_found', `No agent "${agent}" in kortix.yaml.`);
   const wanted = canonicalConnectorAlias(slug);
+  if (isPrototypeKey(wanted)) return refuse(404, 'connector_not_found', 'connector not found');
   if (!isBuiltInConnector(wanted)) {
     const entry = connectorEntries(manifest).find((candidate) => typeof candidate?.slug === 'string' && canonicalConnectorAlias(candidate.slug.trim()) === wanted);
     if (!entry) return refuse(404, 'connector_not_found', 'connector not found');

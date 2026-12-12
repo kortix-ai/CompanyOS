@@ -25,12 +25,16 @@
  * - A 200 save records `connector.agent_access.set` (the database path's
  *   fields plus the config version id); a 202 suggestion records none.
  * - A direct write of `agent_connector_access` is reverted by the next sync.
+ * - A request name that is a key of Object.prototype (`__proto__`,
+ *   `constructor`, `prototype`) as an agent or an `@<agent>` set: the routes
+ *   answer 4xx (an invalid set name 400, an agent 404), the services answer
+ *   404 `agent_not_found`, and Object.prototype gains no key. Both flags.
  * - `path_access` off: the access route writes the database as before, and
  *   `@<agent>` names answer 400 as before.
  *
  * Every fixture is synthetic.
  */
-import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
 
 const { call } = await import('./helpers/config-volume-write-refusal');
@@ -44,6 +48,10 @@ const { config } = await import('../config');
 const sync = await import('../connectors/sync');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+const { systemConfigWriter } = await import('../projects/surface');
+const ownRules = await import('../connectors/agent-own-rules');
+const { setAgentConnectorAccessInYaml } = await import('../connectors/agent-access-yaml');
+const { agentOwnSetIn } = await import('../connectors/manifest-policies');
 
 const fake = fakePlatinum();
 const fx = heldChangeFixtures(fake, { prefix: 'kortix-rules-write-' });
@@ -402,4 +410,79 @@ describe('path_access off: the routes answer as before', () => {
     const create = await call(w, 'PUT', `/v1/connectors/projects/${w.projectId}/connectors/${CRM}/policy-sets/@alpha`, {});
     expect([create.status, create.body.code]).toEqual([400, 'invalid_policy_set_name']);
   });
+});
+
+/** The own keys of Object.prototype, sorted: a request that writes onto it adds one (Strix, PR4b). */
+const prototypeKeys = () => Object.getOwnPropertyNames(Object.prototype).sort();
+const PROTOTYPE_KEYS = prototypeKeys();
+/** Every key a request added to Object.prototype goes, after the assertion saw it: a red run does not poison the next test. */
+afterEach(() => {
+  for (const key of prototypeKeys()) if (!PROTOTYPE_KEYS.includes(key)) delete (Object.prototype as Record<string, unknown>)[key];
+});
+function prototypeUntouched(): void {
+  expect(({} as Record<string, unknown>).policy_sets).toBeUndefined();
+  expect(({} as Record<string, unknown>).accounts).toBeUndefined();
+  expect(prototypeKeys()).toEqual(PROTOTYPE_KEYS);
+}
+const PROTOTYPE_NAMES = ['__proto__', 'constructor', 'prototype'];
+
+describe('a name of Object.prototype never reaches it: the routes', () => {
+  for (const pathAccess of [true, false]) {
+    test(`path_access ${pathAccess ? 'on' : 'off'}: policy-sets/@<name> PUT and DELETE, policies ?policy_set=@<name> PUT and GET, and the access PUT for agent <name> answer 4xx; the files stay`, async () => {
+      const { w, shared } = await world(pathAccess);
+      const head = fx.headOf(w);
+      // Object.prototype first: a red run shows the key a request added, then the answer.
+      const answers = async (name: string, slug: string, method: string, path: string, body?: unknown) => {
+        const answer = await call(w, method, path, body);
+        prototypeUntouched();
+        return [name, slug, method, answer.status, answer.body.code];
+      };
+      for (const name of PROTOTYPE_NAMES) {
+        for (const slug of [CRM, 'kortix']) {
+          const base = `/v1/connectors/projects/${w.projectId}/connectors/${slug}`;
+          expect(await answers(name, slug, 'PUT', `${base}/policy-sets/@${name}`, { description: 'Synthetic' })).toEqual([name, slug, 'PUT', 400, 'invalid_policy_set_name']);
+          expect(await answers(name, slug, 'PUT', `${base}/policies?policy_set=@${name}`, { policies: [{ match: 'send_*', action: 'block' }] })).toEqual([name, slug, 'PUT', 400, 'invalid_policy_set_name']);
+          expect(await answers(name, slug, 'GET', `${base}/policies?policy_set=@${name}`)).toEqual([name, slug, 'GET', 400, 'invalid_policy_set_name']);
+          expect(await answers(name, slug, 'DELETE', `${base}/policy-sets/@${name}`)).toEqual([name, slug, 'DELETE', 404, 'policy_set_not_found']);
+        }
+        const access = await call(w, 'PUT', `/v1/connectors/projects/${w.projectId}/agents/${name}/access/${CRM}`, { accounts: [{ connection_id: shared, policy_set: null }] });
+        prototypeUntouched();
+        expect([name, access.status, access.body]).toEqual([name, 404, { error: `No agent "${name}" in kortix.yaml.`, code: 'agent_not_found' }]);
+      }
+      expect(fx.headOf(w)).toBe(head);
+      expect(alphaFile(w)).toBe(ALPHA);
+    });
+  }
+});
+
+describe('a name of Object.prototype never reaches it: the services (an own key of `agents` only)', () => {
+  for (const pathAccess of [true, false]) {
+    test(`path_access ${pathAccess ? 'on' : 'off'}: the own-set writes and the access write for agent <name> answer 404 agent_not_found, the own-set read finds none`, async () => {
+      const { w, shared } = await world(pathAccess);
+      const head = fx.headOf(w);
+      const writer = systemConfigWriter(w.accountId);
+      // Object.prototype first: a red run shows the key the call added, then the answer.
+      const answer = async (name: string, slug: string, what: string, run: () => Promise<{ ok: boolean; status?: number; code?: string; body?: Record<string, unknown> }>) => {
+        const result = await run();
+        prototypeUntouched();
+        return [name, slug, what, result.ok, result.status, result.code ?? result.body?.code];
+      };
+      const rules = [{ match: 'send_*', action: 'block' as const }];
+      for (const name of PROTOTYPE_NAMES) {
+        for (const slug of [CRM, 'kortix']) {
+          expect(await answer(name, slug, 'upsert', () => ownRules.upsertAgentOwnPolicySet(w.projectId, w.accountId, slug, name, 'Synthetic', rules, writer))).toEqual([name, slug, 'upsert', false, 404, 'agent_not_found']);
+          expect(await answer(name, slug, 'rules', () => ownRules.setAgentOwnPolicies(w.projectId, w.accountId, slug, name, rules, writer))).toEqual([name, slug, 'rules', false, 404, 'agent_not_found']);
+          expect(await answer(name, slug, 'delete', () => ownRules.deleteAgentOwnPolicySet(w.projectId, w.accountId, slug, name, writer))).toEqual([name, slug, 'delete', false, 404, 'agent_not_found']);
+        }
+        const access = () =>
+          setAgentConnectorAccessInYaml({ projectId: w.projectId, accountId: w.accountId, agentName: name, slug: CRM, entries: [{ connection_id: shared, policy_set: null }], writer, giver: null, saverUserId: w.owner });
+        expect(await answer(name, CRM, 'access', access)).toEqual([name, CRM, 'access', false, 404, 'agent_not_found']);
+        // A manifest whose `agents` inherits the name: only an own agent block is read.
+        const inherited = { raw: { agents: Object.create({ [name]: { policy_sets: { [CRM]: { policies: [] } } } }) as Record<string, unknown> } };
+        expect([name, agentOwnSetIn(inherited, CRM, name)]).toEqual([name, null]);
+      }
+      expect(fx.headOf(w)).toBe(head);
+      expect(alphaFile(w)).toBe(ALPHA);
+    });
+  }
 });

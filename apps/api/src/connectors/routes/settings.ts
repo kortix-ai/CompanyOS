@@ -1,7 +1,7 @@
 /** Admin routes: sync, per-connector settings and policies, and project policies. */
 import { type OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import type { Context } from 'hono';
-import { policySetNameError } from '@kortix/manifest-schema';
+import { agentOwnPolicySetName, policySetNameError } from '@kortix/manifest-schema';
 import { auth, errors, json } from '../../openapi';
 import { HELD_CHANGE_RESPONSE } from '../../projects/surface';
 import { areValidConditions, isValidMatcher } from '@kortix/manifest-schema';
@@ -426,13 +426,14 @@ function policySetQueryOf(c: Context): { name: string } | { error: string; code:
  * (`assertAgentFileManager`): a person who does not see the agent gets 404,
  * and the save decides between a save and a suggestion. Null: no `@` name, or
  * the flag off (the route answers as before: one more read of the project row
- * for an `@` name, the same answer).
+ * for an `@<agent>` name, the same answer).
  */
 async function ownSetOf(
   c: Context,
   projectId: string,
   name: string | undefined,
 ): Promise<{ agent: string; set: string } | { refused: { status: 403 | 404; body: { error: string; code?: string } } } | null> {
+  // A name that is no agent name, or a key of Object.prototype (`@__proto__`), is null: the route refuses it as a set name.
   const agent = agentOfOwnSet(name?.trim());
   if (!agent) return null;
   const row = await loadRow(projectId);
@@ -440,7 +441,7 @@ async function ownSetOf(
   const gate = await assertAgentFileManager(c, projectId, agent);
   if (!gate) return { refused: { status: 403, body: { error: 'forbidden' } } };
   if (gate.level === 'none') return { refused: { status: 404, body: { error: `No agent "${agent}" in kortix.yaml.`, code: 'agent_not_found' } } };
-  return { agent, set: name!.trim() };
+  return { agent, set: agentOwnPolicySetName(agent) };
 }
 
 function crudResponse(

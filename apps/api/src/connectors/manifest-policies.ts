@@ -6,6 +6,7 @@ import { normalizeConditions } from './policy';
 import { canonicalConnectorAlias } from '../shared/connector-alias';
 import { loadRow, mutateProjectConnectorManifest, type CrudResult } from './manifest-mutation';
 import { platformConnectorEntry } from './kortix-agent/host';
+import { ownValue } from './request-names';
 
 const CONNECTOR_POLICY_ACTIONS: readonly ConnectorPolicyAction[] = [
   'always_run',
@@ -105,7 +106,8 @@ export async function getConnectorPoliciesFromManifest(
 /** Agent `agent`'s own set on connector `slug`, inline in its block (`policy_sets.<slug>` as a table, AD41), else null. */
 export function agentOwnSetIn(manifest: { raw: Record<string, unknown> }, slug: string, agent: string): Record<string, unknown> | null {
   const agents = manifest.raw.agents;
-  const block = agents && typeof agents === 'object' && !Array.isArray(agents) ? (agents as Record<string, unknown>)[agent] : null;
+  // An own key of `agents` only: an inherited name (`__proto__`, `constructor`) is no agent.
+  const block = agents && typeof agents === 'object' && !Array.isArray(agents) ? ownValue(agents as Record<string, unknown>, agent) : null;
   const sets = block && typeof block === 'object' && !Array.isArray(block) ? (block as Record<string, unknown>).policy_sets : null;
   if (!sets || typeof sets !== 'object' || Array.isArray(sets)) return null;
   const wanted = canonicalConnectorAlias(slug);

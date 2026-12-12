@@ -17,6 +17,7 @@ import { setAgentConnectorAccessInYaml } from '../agent-access-yaml';
 import { agentAccessView } from '../agent-access-view';
 import { assertAgentFileManager } from '../http-principal';
 import { manifestAgentGrantsOf } from '../manifest-policies';
+import { isRequestAgentName } from '../request-names';
 import type { ConnectorRouterDeps } from '../router';
 import { OpaqueSchema, ProjectParam, ProjectSlugParam } from './shared';
 
@@ -136,6 +137,9 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
+      // A name no agent can have (the manifest's agent name rule, or a key of Object.prototype such as `__proto__`):
+      // the answer of an agent that does not exist, before any lookup by it.
+      if (!isRequestAgentName(agentName)) return c.json({ error: `No agent "${agentName}" in kortix.yaml.`, code: 'agent_not_found' }, 404);
       // The agent's permission lines (AD13, M4): manage on its file `/Agents/<name>.yaml`. `project.agent.write`
       // gives it; with `path_access` on, the person's level on the file decides (A2.11, A7.4).
       const gate = await assertAgentFileManager(c, projectId, agentName);

@@ -774,31 +774,38 @@ async function takenPersonalFolderNames(drive: DriveRow, userId: string): Promis
 }
 
 /**
- * The folder exists on the drive's volume. A folder under `/Users` is made only as someone's own
- * (people cannot make one there), so one that exists was someone's, whatever the database says.
- * A drive with no volume yet has none. A storage error other than "not found" throws: no name is
- * given while the volume cannot answer.
+ * Whether the folder exists on the drive's volume. A folder under `/Users` is made only as someone's
+ * own (people cannot make one there), so one that exists was someone's, whatever the database says.
+ * "Not found" and a drive with no volume yet: `free`. Any other storage answer: `unknown` (logged
+ * once per folder made: the caller asks each name once).
  */
-async function personalFolderOnVolume(drive: DriveRow, path: string): Promise<boolean> {
+async function personalFolderOnVolume(drive: DriveRow, path: string): Promise<'free' | 'taken' | 'unknown'> {
   try {
-    return await readDriveVolume(drive, async (volume) => !!(await statVolumeFile(volume, path)), () => false);
+    return await readDriveVolume(drive, async (volume) => ((await statVolumeFile(volume, path)) ? 'taken' : 'free'), () => 'free' as const);
   } catch (err) {
-    if (err instanceof DriveStorageError && err.status === 404) return false;
-    throw err;
+    if (err instanceof DriveStorageError && err.status === 404) return 'free';
+    logger.warn('[drives] own folder name: the volume did not answer; the person\'s id names the folder', {
+      driveId: drive.driveId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return 'unknown';
   }
 }
 
 /**
  * The first of `<base>`, `<base>-2`, … that is not `taken` and not on the volume; `seen` keeps the
- * volume's answers. `askVolume` false: the database decides alone (an id that is no user, which the
- * grant refuses before any storage call, as before).
+ * volume's answers. `<base>-<user id>`, which no one else can have had, when the volume cannot
+ * answer or after {@link PERSONAL_FOLDER_VOLUME_CHECKS} names it holds: a storage error never
+ * blocks a person's folder and never gives a name the volume could not clear. `askVolume` false:
+ * the database decides alone (an id that is no user, which the grant refuses before any storage
+ * call, as before).
  */
 async function freePersonalFolderName(
   drive: DriveRow,
   userId: string,
   base: string,
   taken: ReadonlySet<string>,
-  seen: Map<string, boolean>,
+  seen: Map<string, 'free' | 'taken' | 'unknown'>,
   askVolume: boolean,
 ): Promise<string> {
   let looked = 0;
@@ -811,7 +818,9 @@ async function freePersonalFolderName(
       if (looked++ >= PERSONAL_FOLDER_VOLUME_CHECKS) return `${base}-${userId}`;
       seen.set(key, await personalFolderOnVolume(drive, `${USERS_DIR}/${name}`));
     }
-    if (!seen.get(key)) return name;
+    const answer = seen.get(key);
+    if (answer === 'free') return name;
+    if (answer === 'unknown') return `${base}-${userId}`;
   }
 }
 
@@ -821,7 +830,7 @@ async function freePersonalFolderName(
  * A name that ever belonged to someone else is never given again, whatever happened to that person
  * (removed, left, deprovisioned, deleted, their rows cascaded away): a grant row names it, the audit
  * trail shows it as someone's own folder, or it exists on the volume. The next free `<name>-<n>` is
- * given instead.
+ * given instead; `<name>-<user id>` when the volume cannot answer.
  *
  * Picking a free name and granting it is one step per drive: a transaction
  * holding the drive's advisory lock re-reads the grants before choosing, so two
@@ -834,7 +843,7 @@ export async function ensurePersonalFolder(drive: DriveRow, userId: string, gran
   if (existing) return existing;
   const [person] = (await db.execute(sql`SELECT email FROM auth.users WHERE id = ${userId}::uuid`)) as unknown as Array<{ email: string | null }>;
   const base = personalFolderName(person?.email ?? null, userId);
-  const seen = new Map<string, boolean>();
+  const seen = new Map<string, 'free' | 'taken' | 'unknown'>();
   if (person) await freePersonalFolderName(drive, userId, base, await takenPersonalFolderNames(drive, userId), seen, true);
   return withDbTransaction(async () => {
     await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`drive-personal-folder:${drive.driveId}`}, 0))`);

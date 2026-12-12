@@ -10,7 +10,9 @@
  * - the folder exists on the drive's volume.
  * Each case below removes every trace but one, then a newcomer with the same
  * email handle asks for a folder: they get `<name>-2`, and the departed
- * person's files stay out of their reach. Every fixture is synthetic.
+ * person's files stay out of their reach. When the volume cannot answer, the
+ * folder is named with the person's id (no one else can have had it), and
+ * nothing blocks. Every fixture is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { accountMembers, accountMemberships, accounts, projects } from '@kortix/db';
@@ -22,6 +24,7 @@ import { insertIntoView } from './helpers/compat-views';
 
 /** The fake volume: every path a write stored; a folder exists when a stored path is in it. */
 const stored = new Map<string, string>();
+let outageStats = 0;
 const exists = (path: string) => stored.has(path) || [...stored.keys()].some((p) => p.startsWith(`${path}/`));
 mock.module('../drives/volumes', () => ({
   ...realVolumes,
@@ -39,6 +42,11 @@ mock.module('../drives/volumes', () => ({
   },
   listVolumeFilesPage: async () => ({ entries: [], next_cursor: null }),
   statVolumeFile: async (_v: string, path: string) => {
+    // A storage outage for one handle: Platinum answers 503 (the volumes module's DriveStorageError).
+    if (path.startsWith('/Users/reuse-outage-')) {
+      outageStats += 1;
+      throw new realVolumes.DriveStorageError(503, 'Drive storage is unavailable, try again shortly', 'unavailable');
+    }
     if (stored.has(path)) return { path, type: 'file', size: stored.get(path)!.length, mtime: 1 };
     if (exists(path)) return { path, type: 'dir', size: 0, mtime: 1 };
     throw new realVolumes.DriveStorageError(404, 'not found');
@@ -159,6 +167,18 @@ describe('a new member never gets a folder that belonged to someone else', () =>
     await dropTrail(gone.folder);
     const newcomer = await member(`${gone.handle}@other.example.test`);
     expect(await ensurePersonalFolder(gone.drive, newcomer.id)).toBe(`${gone.folder}-2`);
+  });
+
+  test('the volume cannot answer: the person still gets a folder, named with their id', async () => {
+    const handle = `reuse-outage-${crypto.randomUUID().slice(0, 6)}`;
+    const person = await member(`${handle}@example.test`);
+    const res = await as(person.token, `/v1/drives?projectId=${PROJECT}`);
+    expect(res.status).toBe(200);
+    const folder = `/Users/${handle}-${person.id}`;
+    expect(((await res.json()) as { drives: Array<{ personalFolder: string | null }> }).drives[0]?.personalFolder).toBe(folder);
+    expect((await as(person.token, content(`${folder}/notes.md`), { method: 'PUT', body: 'mine' })).status).toBe(200);
+    // Asked once (before the lock); under the lock the answer is reused, so the warning is logged once.
+    expect(outageStats).toBe(1);
   });
 
   test('a name with no trace is given as it is', async () => {

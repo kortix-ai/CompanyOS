@@ -73,7 +73,7 @@ import {
   stripSystemPtyText,
 } from './message-parsing';
 import { ActivityBurst, LiveStepsContext, burstDrawsRow } from '../turn/activity-burst';
-import { TurnWorkFold, WorkFoldContext } from '../turn/turn-work-accordion';
+import { TurnWorkFold, WORK_FOLD_REVEAL, WorkFoldContext } from '../turn/turn-work-accordion';
 import { CompactionFailedRow, CompactionMarker, compactionReset } from '../turn/compaction-card';
 import { ExpandableOutput } from '../turn/expandable-output';
 import { isPlanWriteTool } from '../turn/plan-anchor';
@@ -1949,7 +1949,7 @@ function TurnToolBlocks(
                   />
                 )}
                 {/* Folded work stays mounted, hidden: a toggle remounts nothing. */}
-                <div className={cn('min-w-0', isWork && !workOpen && 'hidden')}>
+                <div className={cn('min-w-0', isWork && (workOpen ? WORK_FOLD_REVEAL : 'hidden'))}>
                   {/* A run of steps names what it did ("Ran 9 commands, read 2 files"). */}
                   <WorkFoldContext.Provider value={segment.kind !== 'text'}>{node}</WorkFoldContext.Provider>
                 </div>

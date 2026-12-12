@@ -3732,6 +3732,17 @@
       "notStarted": "Nije pokrenut",
       "notStartedSentence": "Kortix nije mogao da pokrene ovog kolegu. Ništa nije pokrenuto.",
       "policyBlocked": "Блокирано правилима овог радног простора. Замоли администратора радног простора да то дозволи."
+    },
+    "web": {
+      "searched": "Pretražio veb",
+      "searching": "Pretražuje veb",
+      "read": "Pročitao",
+      "reading": "Čita",
+      "fetched": "Preuzeo",
+      "fetching": "Preuzima",
+      "results": "Rezultati",
+      "searches": "{count, plural, one {# pretraga} few {# pretrage} other {# pretraga}}",
+      "pages": "{count, plural, one {# stranica} few {# stranice} other {# stranica}}"
     }
   },
   "agentRunLimit": {
@@ -28700,7 +28711,15 @@
     "artifactSlides": "Слајдови",
     "artifactPdf": "PDF",
     "artifactCanvas": "Platno",
-    "artifactUpdated": "Ažurirano {date}"
+    "artifactUpdated": "Ažurirano {date}",
+    "cardPullRequest": "Pull request",
+    "cardIssue": "Issue",
+    "cardCommit": "Commit",
+    "cardLinearIssue": "Linear issue",
+    "cardGithubUser": "GitHub nalog",
+    "cardGithubRepo": "Repozitorijum",
+    "openIn": "Otvori u {app}",
+    "copyLink": "Kopiraj link"
   },
   "subscriptionUsage": {
     "fiveHour": "5 sati",

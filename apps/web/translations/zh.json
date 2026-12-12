@@ -3732,6 +3732,17 @@
       "notStarted": "未启动",
       "notStartedSentence": "Kortix 无法启动这位同事。没有运行任何内容。",
       "policyBlocked": "已被此工作区的策略阻止。请让工作区管理员允许它。"
+    },
+    "web": {
+      "searched": "已搜索网页",
+      "searching": "正在搜索网页",
+      "read": "已读取",
+      "reading": "正在读取",
+      "fetched": "已获取",
+      "fetching": "正在获取",
+      "results": "结果",
+      "searches": "{count, plural, other {# 次搜索}}",
+      "pages": "{count, plural, other {# 个页面}}"
     }
   },
   "agentRunLimit": {
@@ -28700,7 +28711,15 @@
     "artifactSlides": "幻灯片",
     "artifactPdf": "PDF",
     "artifactCanvas": "画布",
-    "artifactUpdated": "更新于 {date}"
+    "artifactUpdated": "更新于 {date}",
+    "cardPullRequest": "拉取请求",
+    "cardIssue": "议题",
+    "cardCommit": "提交",
+    "cardLinearIssue": "Linear 议题",
+    "cardGithubUser": "GitHub 账户",
+    "cardGithubRepo": "代码仓库",
+    "openIn": "在 {app} 中打开",
+    "copyLink": "复制链接"
   },
   "subscriptionUsage": {
     "fiveHour": "5 小时",

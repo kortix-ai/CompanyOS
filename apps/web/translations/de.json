@@ -3732,6 +3732,17 @@
       "notStarted": "Nicht gestartet",
       "notStartedSentence": "Kortix konnte diesen Kollegen nicht starten. Es lief nichts.",
       "policyBlocked": "Durch die Richtlinie dieses Workspaces blockiert. Bitte einen Workspace-Admin, es zu erlauben."
+    },
+    "web": {
+      "searched": "Im Web gesucht",
+      "searching": "Sucht im Web",
+      "read": "Gelesen",
+      "reading": "Liest",
+      "fetched": "Abgerufen",
+      "fetching": "Ruft ab",
+      "results": "Ergebnisse",
+      "searches": "{count, plural, one {# Suche} other {# Suchen}}",
+      "pages": "{count, plural, one {# Seite} other {# Seiten}}"
     }
   },
   "agentRunLimit": {
@@ -28700,7 +28711,15 @@
     "artifactSlides": "Folien",
     "artifactPdf": "PDF",
     "artifactCanvas": "Leinwand",
-    "artifactUpdated": "Aktualisiert am {date}"
+    "artifactUpdated": "Aktualisiert am {date}",
+    "cardPullRequest": "Pull Request",
+    "cardIssue": "Issue",
+    "cardCommit": "Commit",
+    "cardLinearIssue": "Linear-Issue",
+    "cardGithubUser": "GitHub-Konto",
+    "cardGithubRepo": "Repository",
+    "openIn": "In {app} öffnen",
+    "copyLink": "Link kopieren"
   },
   "subscriptionUsage": {
     "fiveHour": "5 Stunden",

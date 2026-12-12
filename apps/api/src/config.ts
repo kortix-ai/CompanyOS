@@ -2060,12 +2060,22 @@ export const config = {
   },
 
   /**
-   * Managed PI can be reached: a Platinum URL and key for it (MANAGED_PI_API_URL /
-   * MANAGED_PI_API_KEY, each falling back to PLATINUM_API_URL / PLATINUM_API_KEY).
-   * Enough to remove, stop and read existing Managed PI sessions, whatever the switch says.
+   * Where Managed PI is called, for the `managed_pi` provider only. The override is a
+   * pair: either MANAGED_PI_API_URL or MANAGED_PI_API_KEY set means both come from
+   * MANAGED_PI_* (one of them missing is no target, never a Platinum key sent to
+   * another host). Neither set: PLATINUM_API_URL / PLATINUM_API_KEY. Nothing else
+   * reads the overrides.
    */
+  managedPiTarget(): { url: string; key: string } | null {
+    const override = !!(this.MANAGED_PI_API_URL || this.MANAGED_PI_API_KEY);
+    const url = override ? this.MANAGED_PI_API_URL : this.PLATINUM_API_URL;
+    const key = override ? this.MANAGED_PI_API_KEY : this.PLATINUM_API_KEY;
+    return url && key ? { url: url.replace(/\/+$/, ''), key } : null;
+  },
+
+  /** Managed PI can be reached (`managedPiTarget`): enough to remove, stop and read its sessions, whatever the switch says. */
   isManagedPiConfigured(): boolean {
-    return !!(this.MANAGED_PI_API_KEY || this.PLATINUM_API_KEY) && !!(this.MANAGED_PI_API_URL || this.PLATINUM_API_URL);
+    return this.managedPiTarget() !== null;
   },
 
   /** Managed PI can be used for sessions here: configured, and the kill switch (KORTIX_MANAGED_PI=off) not off. */

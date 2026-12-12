@@ -36,7 +36,7 @@ export function getProvider(name: ProviderName): SandboxProvider {
       // Constructed whenever Managed PI is configured, the kill switch included:
       // the switch stops new use (selection, runsProvider), not cleanup.
       if (!config.isManagedPiConfigured()) {
-        throw new Error('Managed PI is not configured here: it needs MANAGED_PI_API_URL/KEY or PLATINUM_API_URL/KEY.');
+        throw new Error('Managed PI is not configured here: it needs MANAGED_PI_API_URL and MANAGED_PI_API_KEY, or PLATINUM_API_URL and PLATINUM_API_KEY.');
       }
       provider = new ManagedPiProvider();
       break;

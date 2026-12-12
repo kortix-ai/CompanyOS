@@ -8,6 +8,7 @@ import { invalidateTemplateCache } from '../snapshots/templates';
 import { registerAuthorizationMatrix, type AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
 import { createLocalGitUpstream } from './helpers/local-git-upstream';
 import * as delivery from '../projects/surface';
+import * as inProcess from '../shared/in-process-caller';
 
 // Approval queues a durable resume; do not start a cloud daemon in this suite.
 const resume = spyOn(delivery, 'drainSessionLifecycleQueue').mockResolvedValue({ claimed: 0, succeeded: 0, failed: 0, queued: 0, released: 0 });
@@ -73,11 +74,27 @@ async function template(cell: AuthorizationMatrixCell, operation: string) {
     expect(observations).toHaveLength(start);
     expect((await cell.resolve(id, cell.decision)).status).toBe(cell.role === 'none' ? 403 : 200);
     if (cell.role !== 'none') {
-      await cell.runHeldCall(id);
+      // Observe the actual replay response before its nested data is redacted
+      // for storage; do not substitute a new request as the approving person.
+      const run = inProcess.runInProcess;
+      let replay: { status: number; body: unknown } | undefined;
+      const observe = spyOn(inProcess, 'runInProcess').mockImplementation(async (request, caller) => {
+        const result = await run(request, caller);
+        if (caller.approvedExecutionId === id) replay = { status: result.status, body: await result.clone().json() };
+        return result;
+      });
+      try { await cell.runHeldCall(id); } finally { observe.mockRestore(); }
       expect(await cell.held(id)).toMatchObject(cell.decision === 'deny' ? { state: 'cancelled' } : allowed
         ? { state: 'ok', outcome: { output_preview: expect.stringContaining(`"status":${status}`) } }
         : { state: 'error', outcome: { message: expect.stringContaining('answered HTTP 403') } });
       ran = cell.decision === 'approve' && allowed;
+      if (ran) {
+        expect(replay?.status).toBe(status);
+        expect(replay?.body).toMatchObject(reconcile
+          ? { started: 0, templates: expect.arrayContaining([expect.objectContaining({ slug, state: 'ready', providers: [{ provider: 'platinum', state: 'active', started: false }] })]) }
+          : { slug, template_id: create ? expect.any(String) : templateId, ...(create ? {} : { status: 'started', providers: ['platinum'] }) });
+      } else if (cell.decision === 'deny') expect(replay).toBeUndefined();
+      else expect(replay?.status).toBe(403);
     }
   } else {
     expect(response.status).toBe(allowed ? status : 403);

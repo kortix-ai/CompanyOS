@@ -218,10 +218,16 @@ describe('row text', () => {
     expect(shortAge('2026-11-20T12:00:00.000Z', now)).toBe('3w');
     expect(shortAge('2026-12-11T12:05:00.000Z', now)).toBe('now');
     expect(shortAge(null, now)).toBe('');
-    // The units come from the locale, not from English literals.
-    expect(shortAge('2026-12-11T11:51:00.000Z', now, 'de')).toBe('9min');
-    expect(shortAge('2026-12-11T11:59:40.000Z', now, 'de')).toBe('jetzt');
-    expect(shortAge('2026-12-09T12:00:00.000Z', now, 'fr')).toBe('2j');
+  });
+
+  test('uses the requested locale for narrow age units and now', () => {
+    // ICU versions disagree on abbreviations (e.g. "9min" and "9 Min.").
+    const germanMinutes = new Intl.NumberFormat('de', { style: 'unit', unit: 'minute', unitDisplay: 'narrow' });
+    const germanNow = new Intl.RelativeTimeFormat('de', { numeric: 'auto', style: 'narrow' });
+    const frenchDays = new Intl.NumberFormat('fr', { style: 'unit', unit: 'day', unitDisplay: 'narrow' });
+    expect(shortAge('2026-12-11T11:51:00.000Z', now, 'de')).toBe(germanMinutes.format(9));
+    expect(shortAge('2026-12-11T11:59:40.000Z', now, 'de')).toBe(germanNow.format(0, 'second'));
+    expect(shortAge('2026-12-09T12:00:00.000Z', now, 'fr')).toBe(frenchDays.format(2));
   });
 
   test('a quick-add title folds whitespace and caps the length', () => {

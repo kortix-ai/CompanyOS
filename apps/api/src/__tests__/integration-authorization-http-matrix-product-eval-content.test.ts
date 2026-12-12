@@ -40,7 +40,9 @@ registerAuthorizationMatrix('product-eval-content', Object.fromEntries(operation
         expect(upstream.tip()).toBe(commit);
         expect(await db.select().from(evalJobs).where(eq(evalJobs.projectId, cell.projectId))).toEqual(before);
       };
-      const allowed = (cell.role !== 'none' || cell.caller === 'service-account') && !(operation === 'evals.jobs.create' && cell.caller === 'cron');
+      const repoRead = operation.startsWith('evals.tasks.');
+      const canReadRepo = cell.caller !== 'service-account' && !((cell.caller === 'person' || cell.caller === 'my-kortix') && cell.role === 'member');
+      const allowed = (cell.role !== 'none' || cell.caller === 'service-account') && (!repoRead || canReadRepo) && !(operation === 'evals.jobs.create' && cell.caller === 'cron');
       const response = await cell.request(operation, input);
       if (cell.sessionCaller && cell.policy === 'deny') {
         expect(response.status).toBe(403);
@@ -71,7 +73,7 @@ registerAuthorizationMatrix('product-eval-content', Object.fromEntries(operation
         }
       } else {
         expect(response.status, operation).toBe(403);
-        if (cell.caller === 'cron') expect(await response.json()).toMatchObject({ code: 'agent_boundary', operation });
+        if (repoRead && cell.role !== 'none') expect(await response.json()).toMatchObject({ code: 'project_role_insufficient', action: 'project.file.read' });
       }
       await unchanged();
     } finally { upstream.remove(); }

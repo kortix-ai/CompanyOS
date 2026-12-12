@@ -44,8 +44,10 @@ registerAuthorizationMatrix('product-memory', Object.fromEntries(Object.entries(
     const drive = await ensureProjectDrive(cell.accountId, cell.projectId);
     const root = cell.caller === 'service-account' ? '/Users/no-personal-folder/Memory/mykortix' : `${await ensurePersonalFolder(drive, userId)}/Memory/mykortix`;
     volume.put(`${root}/tone.md`, seed);
+    const seededPage = volume.files.get(`${root}/tone.md`);
+    if (!seededPage) throw new Error('Missing synthetic memory page');
     const input = operation === 'memory.pages.update'
-      ? { ...contract.input, body: { base_version: volume.files.get(`${root}/tone.md`)!.mtime, body: 'Updated synthetic preference.' } }
+      ? { ...contract.input, body: { base_version: seededPage.mtime, body: 'Updated synthetic preference.' } }
       : contract.input;
     const before = new Map(volume.files);
     const allowed = !(cell.role === 'none' && cell.caller !== 'service-account') &&

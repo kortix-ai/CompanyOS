@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect } from 'bun:test';
-import { creditCodes, creditLedger, enterpriseContracts, impersonationGrants, platformSettings, providerEvents, sessionSandboxes } from '@kortix/db';
+import { creditCodes, creditLedger, enterpriseContracts, impersonationGrants, platformSettings, projectSessions, providerEvents, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { PROVIDER_DISTRIBUTION_KEY } from '../platform/services/provider-balancer';
 import { PROVIDER_FALLBACK_KEY, refreshRuntimeSettings } from '../platform/services/runtime-settings';
@@ -17,6 +17,8 @@ const contractId = crypto.randomUUID();
 const grantId = crypto.randomUUID();
 const code = `ADMIN-MATRIX-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 const name = 'admin-matrix-target';
+// A complete UTC day with exactly our one seeded session, separate from today’s matrix setup.
+const activityAt = new Date(Date.now() - 24 * 60 * 60_000);
 
 beforeAll(async () => {
   localTestDatabaseUrl();
@@ -24,6 +26,7 @@ beforeAll(async () => {
   operator = await seedMatrixOperator(target.account_id, cleanup => { removeIdentity = cleanup; });
   const { id } = operator;
   const sessionId = await seedSession(target, id);
+  await db.update(projectSessions).set({ createdAt: activityAt }).where(eq(projectSessions.sessionId, sessionId));
   await db.insert(sessionSandboxes).values({ sandboxId, sessionId, accountId: target.account_id, projectId: target.project_id, provider: 'platinum', status: 'active' });
   await db.insert(creditLedger).values({ id: entryId, accountId: target.account_id, type: 'usage', amount: '-1.5', metadata: { ledger_type: 'llm_debit' } });
   await db.insert(enterpriseContracts).values({ id: contractId, accountId: target.account_id, status: 'ended', licenseUsd: '17', creditsUsd: '3', collection: 'manual' });
@@ -91,7 +94,12 @@ const reads: Record<string, Read> = {
   },
   'admin.analytics.activity.get': {
     input: () => ({ query: { days: '7' } }),
-    check: body => expect(body).toMatchObject({ days: expect.arrayContaining([expect.objectContaining({ sessionsCreated: expect.any(Number) })]), summary: { sessionsLast7d: expect.any(Number), totalProjects: expect.any(Number) } }),
+    check: body => expect(body).toMatchObject({
+      days: expect.arrayContaining([expect.objectContaining({
+        date: activityAt.toISOString().slice(0, 10), sessionsCreated: 1, activeAccounts: 1, activeUsers: 1, activeProjects: 1,
+      })]),
+      summary: { sessionsLast7d: 1, sessionsPrev7d: 0, wau: 1, mau: 1 },
+    }),
   },
   'admin.analytics.usage.get': {
     input: () => ({ query: { days: '7' } }),

@@ -321,7 +321,7 @@ export async function listChatMessages(chatId: string, query: BotMessagesQuery):
  * for any other caller; `404 bot_not_found` when the session is no chat
  * session or run of a Bot in this workspace, or `kortix_bot` is off there.
  */
-async function ownSessionChat(project: ProjectRow, actor: BotActor, sessionId: string): Promise<ChatOfSession> {
+export async function ownSessionChat(project: ProjectRow, actor: BotActor, sessionId: string): Promise<ChatOfSession> {
   if (!actor.sessionId || actor.sessionId !== sessionId) throw botForbidden("Only the session's own token reads or posts its chat.");
   const chat = await agentChatOfSession(sessionId, project.projectId);
   if (!chat || !chat.flagOn) throw new AgentBotError(404, 'bot_not_found', 'This session is not an agent chat or one of its tasks.');

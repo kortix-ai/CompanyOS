@@ -30054,28 +30054,26 @@
       "waitsElsewhere": "{count, plural, one {# Anfrage wartet außerhalb dieses Chats} other {# Anfragen warten außerhalb dieses Chats}}",
       "openAsk": "Öffnen",
       "votedWaiting": "{count, plural, one {Über # Frage abgestimmt · wartet auf andere} other {Über # Fragen abgestimmt · wartet auf andere}}",
-      "reminder": "Erinnerung · {time}",
-      "reminderRecurring": "Wiederkehrende Erinnerung · {time}",
+      "reminder": "Erinnerung",
+      "reminderRecurring": "Wiederkehrende Erinnerung",
       "remindMe": "Erinnere mich",
       "remindIn1Hour": "In 1 Stunde",
       "remindLaterToday": "Später heute",
       "remindTomorrow": "Morgen",
       "remindPrompt": "Erinnere mich an: {text}",
       "reminderSet": "Erinnerung für {time} gesetzt",
-      "reminderFailed": "Die Erinnerung wurde nicht gesetzt",
-      "postedCaption": "{name} · {age} gepostet",
-      "postWriting": "{name} · schreibt"
+      "reminderFailed": "Die Erinnerung wurde nicht gesetzt"
     },
     "panel": {
       "label": "Details zu {name}",
-      "title": "Details",
       "close": "Schließen",
       "unsaved": "Ungespeicherte Änderungen",
       "discard": "Verwerfen",
       "save": "Speichern",
       "browser": "Browser",
       "files": "Dateien",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Werkzeuge und Ordner"
     },
     "tabs": {
       "work": "Aufgaben",
@@ -30307,9 +30305,7 @@
       },
       "open": "Aufgabe {title} öffnen, {status}",
       "planning": "Schritte werden geplant…",
-      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}",
-      "stepOf": "Schritt {current} von {total}",
-      "openWorkingSession": "Arbeitssitzung öffnen"
+      "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
     }
   },
   "botTasks": {
@@ -30318,6 +30314,7 @@
     "tabsLabel": "Aufgabenansichten",
     "tabs": {
       "all": "Alle",
+      "suggested": "Vorschläge",
       "scheduled": "Geplant"
     },
     "groups": {
@@ -30363,12 +30360,28 @@
     },
     "empty": {
       "title": "Noch keine Aufgaben",
-      "description": "Aufgaben, die deine Agenten übernehmen, erscheinen hier.",
-      "action": "Aufgabe hinzufügen"
+      "description": "Füge oben eine Aufgabe hinzu oder starte mit einem Vorschlag.",
+      "viewSuggestions": "Vorschläge ansehen"
     },
     "emptyScheduled": {
       "title": "Nichts geplant",
       "description": "Aufgaben mit Uhrzeit und Erinnerungen erscheinen hier."
+    },
+    "suggested": {
+      "ask": "Aufgaben vorschlagen",
+      "askBot": "Weitere Aufgaben vorschlagen",
+      "looking": "{bot} sucht nach Aufgaben…",
+      "lookingIn": "{bot} sieht {apps} durch…",
+      "emptyTitle": "Noch keine Vorschläge",
+      "emptyDescription": "Bitte {bot}, in deinen verbundenen Apps nach Arbeit zu suchen.",
+      "noneTitle": "Gerade nichts vorzuschlagen",
+      "noneDescription": "{bot} nennt den Grund im Chat.",
+      "noAppsTitle": "Keine App verbunden",
+      "noAppsDescription": "Verbinde eine App, damit {bot} Arbeit für dich findet.",
+      "connect": "App verbinden",
+      "start": "Starten",
+      "startTask": "„{title}“ starten",
+      "dismiss": "„{title}“ verwerfen"
     },
     "loadFailed": "Aufgaben wurden nicht geladen",
     "loadFailedDescription": "Prüfe die Verbindung und versuche es erneut.",
@@ -30382,7 +30395,6 @@
       "markDone": "Als erledigt markieren",
       "rename": "Umbenennen",
       "renameLabel": "Aufgabentitel",
-      "openSession": "Sitzung öffnen",
       "reopen": "Wieder öffnen",
       "archive": "Archivieren",
       "remindMe": "Erinnere mich",
@@ -30416,7 +30428,13 @@
       "reopenFailed": "Die Aufgabe wurde nicht wieder geöffnet",
       "replyFailed": "Die Antwort wurde nicht gesendet",
       "reminderSet": "Erinnerung für {time} gesetzt",
-      "reminderFailed": "Die Erinnerung wurde nicht gesetzt"
+      "reminderFailed": "Die Erinnerung wurde nicht gesetzt",
+      "started": "Aufgabe gestartet",
+      "startFailed": "Die Aufgabe wurde nicht gestartet",
+      "dismissFailed": "Der Vorschlag wurde nicht verworfen",
+      "dismissed": "Vorschlag verworfen",
+      "suggestFailed": "Die Anfrage hat {bot} nicht erreicht",
+      "suggestLimit": "Starte oder verwirf zuerst einen Vorschlag"
     }
   },
   "gitHosting": {

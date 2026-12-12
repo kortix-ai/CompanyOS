@@ -6,7 +6,10 @@
  *   one-to-one chat, and that the chat is a stored DM: the last message of a
  *   turn is posted for it (`messages.ts`, `autoPostTurnReply`), anything
  *   earlier is posted with `kortix board post`, and `kortix board history` reads
- *   it back. kortixd adds it to the system prompt after the agent's own
+ *   it back. It also names `kortix board remind`, the one way a Bot sets a
+ *   reminder on its own chat (`reminders.ts`): the general reminder routes
+ *   ask `workspace.session.start`, which a Bot's list can leave out.
+ *   kortixd adds it to the system prompt after the agent's own
  *   prompt, which it never replaces. At most `AGENT_CHAT_NOTE_MAX` chars.
  * - The chat version (`agentChatVersion`): a stamp of what the chat session
  *   was booted with (the note, and the agent's name, prompt and model pin).
@@ -31,7 +34,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 4;
+const AGENT_CHAT_NOTE_REVISION = 5;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -71,7 +74,7 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     '- Each message is 1-3 short sentences in plain words. No headings, no preamble, no restating the request, no "Let me know if…".',
     '- A blank line separates messages: each paragraph is its own chat bubble.',
     "- Reply in the person's language.",
-    '- A quick task (a reminder, a lookup, one change): do it, then send ONE line with the outcome. Never announce what you will do.',
+    '- A quick task (a reminder, a lookup, one change): do it yourself in this turn, then send ONE line with the outcome. Never announce what you will do, and never start a background task for it.',
     '- Tools, sub-agents and your reasoning are invisible to the person. Never narrate them.',
     '- No tables and no long lists in the chat. Anything longer goes in a file.',
     '- Never claim work you did not do. If something failed, say so in one line.',
@@ -87,6 +90,10 @@ export function agentChatNote(input: AgentChatNoteInput): string {
       : input.driveEnabled
         ? ['- This workspace has no Drive storage: files stay in this session\'s `/workspace` only. Say so when you hand one over.']
         : ['- Your own Drive folder is turned off: files stay in this session\'s `/workspace` only. Say so when you hand one over.']),
+    '- A reminder ("remind me in 30 min", "every Friday at 3"): run `kortix board remind "<what to tell them then>" --in 30m` (or `--at <ISO time>`, `--every 1d`, `--cron "<expr>" --timezone <tz>`). Then one line that says when in the person\'s own words ("Set. I\'ll remind you in 30 minutes."), never a UTC clock time. `kortix board remind ls` lists them; `kortix board remind cancel <id>` removes one.',
+    '- If the command says triggers are paused, say the reminder is saved and does not fire until they resume triggers. Never say it will fire.',
+    '- When a reminder fires, its text arrives as a message. Send ONE short line with the reminder, nothing else.',
+    '- Work you see but the person did not ask for: do not start it. Offer it with `kortix board suggest "<verb-first title>" --detail "<one line: why it matters now and where>"`. It shows in their Tasks panel; nothing runs until they start it.',
     '- When you need a decision, ask it with the `question` tool, with the options as short answers. One question at a time.',
     '- Your question shows in this chat and in the person\'s Needs you list. Never point them to a Review inbox.',
     ...(mounted

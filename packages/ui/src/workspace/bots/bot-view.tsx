@@ -5,13 +5,12 @@ import { qk, useBot, useBotChat, useBotRuns, useNeedsYou, useSession } from '@ko
 import { CaretLeftIcon, GearSixIcon, ListChecksIcon, SidebarSimpleIcon } from '@phosphor-icons/react';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
 import { uiRoutes } from '../../lib/routes';
-import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
@@ -83,6 +82,9 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
   return <BotChat projectId={projectId} bot={bot.data} chat={chat} layout={layout} />;
 }
 
+/** The Bot header's row: the session bar's height on the desktop title bar's row, without the bar's rule. */
+const BOT_BAR = 'kx-titlebar-row kx-capability-titlebar flex h-11 shrink-0 items-center';
+
 /**
  * A Bot page before its Bot loads: an empty bar of the header's height, then
  * the chat's spinner, so the spinner sits where every later loading stage
@@ -91,7 +93,7 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
 export function BotLoadingShell() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className={cn(SESSION_BAR_CLASS, 'kx-titlebar-row kx-capability-titlebar px-2')} />
+      <div className={cn(BOT_BAR, 'px-2')} />
       <ChatLoading />
     </div>
   );
@@ -323,6 +325,7 @@ function BotLayout({
   const canConfigure = canOpenAgentEditorDialog(bot);
   // The gear opens the agent editor on General; a viewer who may not configure the agent has no gear.
   const openSettings = canConfigure ? () => setSettingsPane('general') : undefined;
+  const connectApps = useMemo(() => (canConfigure ? () => setSettingsPane('connections') : undefined), [canConfigure, setSettingsPane]);
   const setTab = useCallback(
     (next: BotPanelTab) => {
       setTabState(next);
@@ -347,7 +350,7 @@ function BotLayout({
     [],
   );
 
-  // `?pane=tasks` (a task card's header, a link): the details open on Tasks, over a file if one held the panel.
+  // `?pane=tasks` (a task's chip in the chat, a link): the details open on Tasks, over a file if one held the panel.
   // The task itself (`?task=`) is the Tasks view's own URL state.
   const params = useUiSearchParams();
   const pathname = useUiPathname();
@@ -371,7 +374,21 @@ function BotLayout({
   const leavePane = useCallback(() => {
     if (pane) navigate(pathname, { replace: true });
   }, [pane, navigate, pathname]);
+  // The last element that held focus outside the panel (a task's chip, the header's Tasks button, the composer):
+  // closing the panel hands focus back to it, so the keyboard never lands on nothing.
+  const beforePanel = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const onFocus = (event: FocusEvent) => {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target && !target.closest('[data-bot-panel]')) beforePanel.current = target;
+    };
+    document.addEventListener('focusin', onFocus);
+    return () => document.removeEventListener('focusin', onFocus);
+  }, []);
   const closeDetails = useCallback(() => {
+    const focused = document.activeElement;
+    const inPanel = !focused || focused === document.body || !!focused.closest('[data-bot-panel]');
+    if (inPanel && beforePanel.current?.isConnected) beforePanel.current.focus({ preventScroll: true });
     setDetailsOpen(false);
     leavePane();
   }, [setDetailsOpen, leavePane]);
@@ -479,7 +496,7 @@ function BotLayout({
             {mode === 'file' ? (
               <SessionDetailPanel />
             ) : (
-              <BotPanel projectId={projectId} bot={bot} tab={tab} onTabChange={changeTab} onClose={closeDetails} />
+              <BotPanel projectId={projectId} bot={bot} tab={tab} onTabChange={changeTab} onClose={closeDetails} onConnectApps={connectApps} />
             )}
           </ResizablePanel>
         </>
@@ -533,11 +550,11 @@ function BotHeader({
   const botsHref = uiRoutes().bots?.(projectId);
   const sidebar = useOptionalSidebar();
   return (
-    // The session page's bar (`SESSION_BAR_CLASS`): its rule meets the rule under the right
-    // panel's Terminal, browser or file header as one line. `kx-titlebar-row` clears the
-    // desktop window controls, as on the session header.
+    // The session page's bar height, without its rule: the messages dissolve under the bar
+    // (the conversation's top fade). `kx-titlebar-row` clears the desktop window controls,
+    // as on the session header.
     <div
-      className={cn(SESSION_BAR_CLASS, 'kx-titlebar-row kx-capability-titlebar relative gap-2 px-2')}
+      className={cn(BOT_BAR, 'relative gap-2 px-2')}
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2 px-1">

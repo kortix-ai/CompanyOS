@@ -12,6 +12,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it to `unshareFolder`. The API omitted the key for such a grant before; it now sends `null`.
   Code that passes `grant.grantId` to `unshareFolder` unchecked stops compiling: check it first.
 
+### Added (Bot task suggestions; flag `kortix_bot`)
+- `requestBotSuggestions(workspaceId, botId)`, on the client
+  `kortix.workspace(id).bots.tasks.requestSuggestions(botId)`, with the type
+  `BotSuggestionsRequestResponse` (`{ requested, apps }`): asks a Bot what it can do now from its
+  connected apps. `apps` names them; `requested: false` means the Bot holds none and nothing is
+  queued. `useRequestBotSuggestions` then takes its wait back.
+- `BotTaskView` gains `suggested` (`listBotTasks({ view: 'suggested' })`: the tasks a Bot
+  suggested that the caller has not started or dismissed). `BotTaskCounts` gains the optional
+  `suggested`. `updateBotTask` with `{ state: 'started' }` starts a suggestion and
+  `{ state: 'archived' }` dismisses it. `BotTaskUpdateInput.state` gains `suggested`: it undoes
+  a dismissal, and `useUpdateBotTask` puts the suggestion back in the suggested lists at once.
+- React: `useRequestBotSuggestions`, `useBotSuggestionsRequestedAt` and `BOT_SUGGESTIONS_WAIT_MS`.
+  `useBotTasks` takes `view: 'suggested'`; `useUpdateBotTask` moves a started suggestion to the
+  open lists at once.
+
 ### Added (Bot tasks; flag `kortix_bot`)
 - `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`, on the client
   `kortix.workspace(id).bots.tasks.{list, get, create, update}`, with the types `BotTask`,

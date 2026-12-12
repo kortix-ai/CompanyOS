@@ -142,6 +142,15 @@ registerAuthorizationMatrix('automations-bots', {
     await contract(cell, 'bots.tasks.update', { params: { taskId: task.taskId }, body: { title: 'Renamed synthetic task' } }, { task_id: task.taskId, title: 'Renamed synthetic task' }, 200, true);
     expect((await db.select().from(agentChatTasks).where(eq(agentChatTasks.taskId, task.taskId)))[0]?.title).toBe(!cell.sessionCaller && (cell.role !== 'none' || cell.caller === 'service-account') ? 'Renamed synthetic task' : 'Original synthetic task');
   },
+  // The fixture workspace has no connected app: the answer is 200 and nothing is queued.
+  'bots.suggestions.request': async cell => {
+    if (cell.caller !== 'service-account') return contract(cell, 'bots.suggestions.request', { params: { botId: 'fixture-agent' } }, { requested: false, apps: [] }, 200, true);
+    // A person only: the request goes to the Bot as that person.
+    await prepare(cell);
+    const response = await cell.request('bots.suggestions.request', { params: { botId: 'fixture-agent' } });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'bot_forbidden' });
+  },
   'bots.list': async cell => contract(cell, 'bots.list', {}, { bots: expect.arrayContaining([expect.objectContaining(bot)]) }),
   'bots.get': async cell => contract(cell, 'bots.get', { params: { botId: 'fixture-agent' } }, bot),
   'bots.runs.all': async cell => contract(cell, 'bots.runs.all', {}, { runs: [] }),

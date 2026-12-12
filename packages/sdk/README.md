@@ -450,7 +450,7 @@ The REST function is `listBotMessages(workspaceId, botId, { before, limit, q })`
 
 ```ts
 const tasks = kortix.workspace(workspaceId).bots.tasks;
-const { tasks: open, counts } = await tasks.list({ view: 'open' }); // counts: { needs_you, ready, working, scheduled }
+const { tasks: open, counts } = await tasks.list({ view: 'open' }); // counts: { needs_you, ready, working, scheduled, suggested }
 const task = await tasks.create('release-helper', { task_id: generateSessionId(), title: 'Draft the weekly update' }); // status 'working'; idempotent on task_id
 const detail = await tasks.get(task.task_id); // + report, outputs, reminders, open_ask_ids; never boots the box
 await tasks.update(task.task_id, { state: 'done' }); // or 'archived', 'started' (re-open), or { title }
@@ -458,7 +458,22 @@ await tasks.update(task.task_id, { state: 'done' }); // or 'archived', 'started'
 
 The REST functions are `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`. Refusals: 404 `bot_task_not_found`, 409 `bot_task_limit` (with `retry_at`), 409 `bot_task_exists`, 400 `bot_invalid`. A task that is ready for review is also a `task_ready` item in Needs you.
 
+**Suggestions.** A Bot suggests tasks from what is open in its connected connectors (issues, pull requests, mail, calendar, tickets). A suggestion is a task with `state: 'suggested'`, `origin: 'suggestion'` and no session. Nothing runs until the caller starts it.
+
+```ts
+await tasks.requestSuggestions('release-helper'); // { requested: true, apps: ['Tracker'] }: the Bot records up to 3 in the next minute or two
+// { requested: false, apps: [] }: the Bot holds no connected app, so nothing is queued
+const { tasks: suggested, counts } = await tasks.list({ view: 'suggested' }); // counts.suggested: how many wait
+await tasks.update(suggested[0].task_id, { state: 'started' }); // starts it in its own session: status 'working'
+await tasks.update(suggested[1].task_id, { state: 'archived' }); // dismisses it
+await tasks.update(suggested[1].task_id, { state: 'suggested' }); // undoes the dismissal
+```
+
+The REST function is `requestBotSuggestions(workspaceId, botId)`. A repeat within a minute is the same request. Refusals: 409 `bot_suggestion_limit` (the chat already holds 10 suggestions), 409 `bot_task_limit` with `retry_at` on a start (it stays a suggestion), and 400 `bot_invalid` for `{ state: 'done' }` on a suggestion. `{ state: 'suggested' }` undoes a dismissal: only a dismissed suggestion that was never started returns to the list (400 `bot_invalid` for any other task, 409 `bot_suggestion_limit` when the chat is full). `counts.suggested` is absent from an older server: read it as 0.
+
 React: `useBotTasks(workspaceId, { view, botId })` (re-reads every 5 s while a task works or needs you, else every 60 s; paused in a background tab), `useBotTaskCounts(workspaceId)` (the same cache, counts only), `useBotTask(workspaceId, taskId)` (never calls `/start`), `usePrefetchBotTask(workspaceId)` / `prefetchBotTask(queryClient, workspaceId, taskId)` (hover intent), `useCreateBotTask(workspaceId, botId)`, `useUpdateBotTask(workspaceId)`, `useBotTaskReply(workspaceId, taskId)` with `useBotTaskReplies(workspaceId, taskId)` (the reply bubbles), and `useCreateSessionReminder(workspaceId, sessionId)`. Every write is optimistic and rolls back on a refusal.
+
+Suggestions in React: `useBotTasks(workspaceId, { view: 'suggested', botId })` lists them. `useUpdateBotTask(workspaceId)` starts one (`{ state: 'started' }`: it leaves the suggested lists and joins the open lists at once, as `working`) or dismisses it (`{ state: 'archived' }`); `{ state: 'suggested' }` is the Undo of a dismissal this page made (the suggestion returns to the suggested lists at once, first). `useRequestBotSuggestions(workspaceId, botId)` asks the Bot for more: the suggested lists then re-read every 5 s for `BOT_SUGGESTIONS_WAIT_MS` (2 minutes), and `useBotSuggestionsRequestedAt(workspaceId, botId)` serves the time of that request for a "looking" state.
 
 **Retired in v1.** Archive, unarchive, the inbox, channels, members and iMessage answer `410 bot_route_retired`. Their functions and hooks stay exported, unchanged, and carry `@deprecated`.
 

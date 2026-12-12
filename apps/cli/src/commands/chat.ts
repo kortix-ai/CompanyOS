@@ -55,6 +55,13 @@ Subcommands:
                             text from stdin. kortix chat post and kortix chat send are the same.
   history                   Read the chat, oldest first: the newest messages,
                             or the ones before --before.
+  remind "<text>"           Set a reminder on this chat: at that time you run
+                            again with the text. Give --in, --at, --every or
+                            --cron. remind ls lists the reminders; remind
+                            cancel <id> removes one.
+  suggest "<title>"         Suggest a task to the person. It shows in their
+                            tasks; nothing runs until they start it. Add
+                            --detail with why it matters now and where.
 
 Options:
   <agent>                   history, outside a session: the agent's slug.
@@ -63,6 +70,13 @@ Options:
   --limit <n>               history: messages per page, 1 to 200 (default 50).
   --before <seq>            history: only messages before this one.
   --search <text>           history: only messages that contain this text.
+  --in <duration>           remind: fire once after this long: 30s, 10m, 2h, 1d.
+  --at <iso>                remind: fire once at this instant (ISO 8601).
+  --every <duration>        remind: repeat on this period (at least 5m).
+  --cron "<expr>"           remind: repeat on a cron expression. --timezone
+                            <tz> names its IANA timezone (default UTC).
+  --detail <text>           suggest: one line: why it matters now and where
+                            (assigned to you, due Friday, in the issue tracker).
   --workspace <id>          Workspace (default: the session's, or linked).
   --host <name>             Operate against a non-default Kortix host.
   --json                    Machine-readable output.
@@ -74,6 +88,8 @@ Examples:
   kortix board post - < summary.md
   kortix board history --search invoice
   kortix board history ledger --limit 20
+  kortix board remind "Remind them to call the vendor." --in 2h
+  kortix board suggest "Review pull request 12" --detail "You are the reviewer; it is open since Monday."
 `;
 
 /** The workspace flag every route here exists behind. */
@@ -152,7 +168,7 @@ function wholeNumber(raw: string, min: number, max: number): number | null {
 }
 
 /** The session this CLI runs in: KORTIX_SESSION_ID, else the session the sandbox token belongs to. */
-async function ownSessionId(hostArg: string | undefined): Promise<{ sessionId: string; projectId?: string } | null> {
+export async function ownSessionId(hostArg: string | undefined): Promise<{ sessionId: string; projectId?: string } | null> {
   const fromEnv = process.env.KORTIX_SESSION_ID?.trim();
   if (fromEnv) return { sessionId: fromEnv };
   // A shell started outside the session's own process tree has the token (the
@@ -171,6 +187,14 @@ async function ownSessionId(hostArg: string | undefined): Promise<{ sessionId: s
 export async function runChat(argv: string[]): Promise<number> {
   const verb = argv[0] ?? '';
   const rest = argv.slice(1);
+  // `kortix board remind`: the agent's own reminders (chat-remind.ts).
+  if (verb === 'remind' && !rest.some((arg) => arg === '-h' || arg === '--help')) {
+    return (await import('./chat-remind.ts')).runBoardRemind(rest);
+  }
+  // `kortix board suggest`: the agent suggests a task to the person (chat-suggest.ts).
+  if (verb === 'suggest' && !rest.some((arg) => arg === '-h' || arg === '--help')) {
+    return (await import('./chat-suggest.ts')).runBoardSuggest(rest);
+  }
   // After `--` every word is text, a leading dash too.
   const separator = rest.indexOf('--');
   const tail = separator < 0 ? [] : rest.splice(separator).slice(1);
@@ -178,7 +202,7 @@ export async function runChat(argv: string[]): Promise<number> {
     process.stdout.write(HELP);
     return 0;
   }
-  if (verb !== 'post' && verb !== 'send' && verb !== 'history') return fail(`Unknown subcommand ${verb}. Run kortix board --help.`);
+  if (verb !== 'post' && verb !== 'send' && verb !== 'history' && verb !== 'remind') return fail(`Unknown subcommand ${verb}. Run kortix board --help.`);
   const isPost = verb === 'post' || verb === 'send';
   let flags: { files: string[]; limit?: string; before?: string; search?: string; project?: string; host?: string };
   let json = false;

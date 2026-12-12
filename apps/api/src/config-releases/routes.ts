@@ -317,14 +317,18 @@ export function registerConfigReleaseRoutes(): void {
         // Loaded on use: projects/surface reaches back here through the session
         // code (the import cycle desired.ts names for base-tip).
         const sessionAccess = isDaemon
-          ? await (await import('../projects/surface')).refreshSessionRepositoryAccess({
-              sessionId,
-              projectId,
-              accountId: project.accountId,
-              agentName: session.agentName,
-              createdBy: session.createdBy,
-              metadata: session.metadata,
-            })
+          ? await (await import('../projects/surface')).refreshSessionRepositoryAccess(
+              {
+                sessionId,
+                projectId,
+                accountId: project.accountId,
+                agentName: session.agentName,
+                createdBy: session.createdBy,
+                metadata: session.metadata,
+              },
+              // View mode first, from the row read here: in view mode no roster read decides (M1).
+              { project },
+            )
           : repositoryAccessFromSessionMetadata(session.metadata);
         const repositoryAccess = sessionAccess && humanMayReadFiles;
         const desired = await resolveDesiredRelease({

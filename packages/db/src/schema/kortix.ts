@@ -4648,6 +4648,13 @@ export interface AgentGrant {
    *  not define blocks that connector (`policy_set_missing`). Read through
    *  `agentPolicySet` (apps/api iam/agent-scope.ts). JSON only, no column. */
   policySets?: Record<string, string>;
+  /** Connector slug (canonical) → a digest of what the agent's block says of
+   *  its rules there beyond a set name: its own set written inline (the set
+   *  `@<agent>`) and its `accounts` list. ABSENT when the block has neither,
+   *  so every other grant is unchanged. Compared by the grant ceiling
+   *  (apps/api `changedPolicySet`): an edit of an inline rule or an account
+   *  is a rule-set change, as a set swap is. Never read at call time. */
+  policyDigests?: Record<string, string>;
   /**
    * The agent's access rows (`agent_connector_access`): per connector, the
    * accounts it may run as, each with its rule set. Joined onto the grant

@@ -1,20 +1,20 @@
 'use client';
 
 import { ApiError, type Bot, type DriveEntry } from '@kortix/sdk';
-import { FileTextIcon, FolderSimpleIcon, GlobeSimpleIcon, TerminalIcon } from '@phosphor-icons/react';
+import { CaretLeftIcon, DotsThreeIcon, FileTextIcon, FolderSimpleIcon, FolderSimpleUserIcon, GlobeSimpleIcon, TerminalIcon } from '@phosphor-icons/react';
+import { Fragment } from 'react';
 
 import { useDriveAvailability, useDriveFolder, useProjectDrive } from '../../files/drives/use-drives';
 import { driveFolderHref } from '../../files/drives/drive-path-param';
 import { useTranslations } from '../../i18n';
-import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
 import { cn } from '../../lib/utils';
 import { Close } from '../../icons/close';
 import { Button } from '../../primitives/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
 import { ErrorState } from '../../primitives/error-state';
 import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
-import { UiLink as Link } from '../../providers/ui-provider';
+import { UiLink as Link, useUiSearchParams } from '../../providers/ui-provider';
 import { useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { TasksView } from './tasks/tasks-view';
 
@@ -32,14 +32,17 @@ function parentPath(path: string): string {
   return at > 0 ? path.slice(0, at) : '/';
 }
 
+/** The panel's one header row: the bar's height without a rule, on the desktop title bar's row. */
+const PANEL_BAR = 'kx-titlebar-row relative flex h-11 shrink-0 items-center gap-1 px-2';
+
 /**
- * The Bot's details, on the right of its DM: what the Bot is for, then Tasks
- * (the viewer's tasks with this Bot, the Tasks page's view in its stack
- * layout: the list, and a task's detail in its place) and Folder (its own
- * Drive folder, where the workspace has Drive and the Bot keeps one). With
- * no Folder there is no tab bar: the panel is the tasks. The header opens the
- * chat's Browser, Files and Terminal here. The Bot's configuration lives in
- * the agent editor dialog the header's gear opens, not here.
+ * The Bot's panel, on the right of its DM: the viewer's tasks with this Bot
+ * (the Tasks page's view in its stack layout: the list, and a task's detail
+ * in its place). One header row at a time: "Tasks" over the list, the task's
+ * own header over a task, "Folder" over the Bot's Drive folder. The list's ⋯
+ * opens the chat's Browser, Files and Terminal here, and the Folder (where
+ * the workspace has Drive and the Bot keeps one). The Bot's configuration
+ * lives in the agent editor dialog the header's gear opens, not here.
  */
 export function BotPanel({
   projectId,
@@ -47,21 +50,27 @@ export function BotPanel({
   tab,
   onTabChange,
   onClose,
+  onConnectApps,
 }: {
   projectId: string;
   bot: Bot;
   tab: BotPanelTab;
   onTabChange: (tab: BotPanelTab) => void;
   onClose: () => void;
+  /** Opens the agent editor on Connections. Absent: the viewer may not configure the Bot. */
+  onConnectApps?: () => void;
 }) {
   const t = useTranslations('botPage.panel');
   const tTabs = useTranslations('botPage');
   const tPage = useTranslations('bots.page');
+  const tTasks = useTranslations('botTasks.detail');
   // Files only where the workspace has Drive and the Bot keeps its own folder (My Kortix keeps none).
   const drive = useDriveAvailability(projectId);
   const filesShown = drive.enabled && !bot.builtin && !!bot.drive_path;
   const current: BotPanelTab = tab === 'folder' && filesShown ? 'folder' : 'tasks';
-  const tasks = <TasksView projectId={projectId} layout="stack" scope={{ botId: bot.bot_id }} />;
+  // An open task (`?task=`) brings its own header: the panel draws none above it.
+  const params = useUiSearchParams();
+  const taskOpen = current === 'tasks' && !!params?.get('task');
   // The chat's computer, as on a session page: its browser, its files (the Bot's folder is
   // /drives/agent), its terminal. Each opens in this panel's place.
   const computer = useOptionalSessionPanel();
@@ -72,46 +81,72 @@ export function BotPanel({
         { key: 'terminal', label: t('terminal'), icon: <TerminalIcon />, open: () => computer.openTerminal() },
       ]
     : [];
+  // The ⋯ menu: the computer's tools, then the Bot's own folder under a rule.
+  const menu = filesShown ? [...tools, { key: 'folder', label: tPage('files.tab'), icon: <FolderSimpleUserIcon />, open: () => onTabChange('folder') }] : tools;
+  const close = (
+    <Hint label={t('close')} side="bottom">
+      <Button variant="ghost" size="icon" aria-label={t('close')} onClick={onClose}>
+        <Close />
+      </Button>
+    </Hint>
+  );
 
   return (
-    <aside aria-label={t('label', { name: bot.name })} className="bg-background relative flex min-h-0 w-full flex-1 flex-col">
-      {/* The chat's bar (`SESSION_BAR_CLASS`): the two rules meet as one line. */}
-      <div className={cn(SESSION_BAR_CLASS, 'kx-titlebar-row relative gap-2 px-2')}>
-        <div className="flex min-w-0 flex-1 items-center px-3">
-          <h2 className="text-sm font-medium">{t('title')}</h2>
+    <aside data-bot-panel aria-label={t('label', { name: bot.name })} className="bg-background relative flex min-h-0 w-full flex-1 flex-col">
+      {taskOpen ? null : (
+        <div className={PANEL_BAR}>
+          {current === 'folder' ? (
+            <Hint label={tTasks('back')} side="bottom">
+              <Button variant="ghost" size="icon" aria-label={tTasks('back')} onClick={() => onTabChange('tasks')}>
+                <CaretLeftIcon />
+              </Button>
+            </Hint>
+          ) : null}
+          {/* The bar's `px-2` plus `px-1`: the title starts on the edge of the tabs and the add field below it. */}
+          <h2 className={cn('min-w-0 flex-1 truncate text-sm font-medium', current !== 'folder' && 'px-1')}>
+            {current === 'folder' ? tPage('files.tab') : tTabs('tabs.work')}
+          </h2>
+          {current === 'tasks' && menu.length > 0 ? (
+            <DropdownMenu>
+              <Hint label={t('more')} side="bottom">
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={t('more')}>
+                    <DotsThreeIcon weight="bold" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </Hint>
+              <DropdownMenuContent align="end">
+                {menu.map((item, index) => (
+                  <Fragment key={item.key}>
+                    {item.key === 'folder' && index > 0 ? <DropdownMenuSeparator /> : null}
+                    <DropdownMenuItem onSelect={item.open}>
+                      {item.icon}
+                      {item.label}
+                    </DropdownMenuItem>
+                  </Fragment>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {close}
         </div>
-        {tools.map((tool) => (
-          <Hint key={tool.key} label={tool.label} side="bottom">
-            <Button variant="ghost" size="icon" aria-label={tool.label} onClick={tool.open}>
-              {tool.icon}
-            </Button>
-          </Hint>
-        ))}
-        <Hint label={t('close')} side="bottom">
-          <Button variant="ghost" size="icon" aria-label={t('close')} onClick={onClose}>
-            <Close />
-          </Button>
-        </Hint>
-      </div>
-      {/* The header already shows the Bot's mark and name: only what it is for. */}
-      {bot.description ? <p className="text-muted-foreground line-clamp-2 shrink-0 px-5 pt-4 pb-1 text-sm text-pretty">{bot.description}</p> : null}
-      {filesShown && bot.drive_path ? (
-        <Tabs value={current} onValueChange={(next) => onTabChange(next as BotPanelTab)} className="min-h-0 flex-1 gap-0">
-          {/* Section tabs on a hairline; `px-5` puts the first label on the panel's content edge. */}
-          <TabsList type="underline" className="border-border shrink-0 justify-start border-b px-5">
-            <TabsTrigger value="tasks">{tTabs('tabs.work')}</TabsTrigger>
-            <TabsTrigger value="folder">{tPage('files.tab')}</TabsTrigger>
-          </TabsList>
-          {/* Tasks fills the pane: the list scrolls, a task's detail keeps its composer at the bottom. */}
-          <TabsContent value="tasks" className="flex min-h-0 flex-1 flex-col">
-            {tasks}
-          </TabsContent>
-          <TabsContent value="folder" className="min-h-0 flex-1 overflow-y-auto">
-            <BotFiles projectId={projectId} bot={bot} path={bot.drive_path} />
-          </TabsContent>
-        </Tabs>
+      )}
+      {current === 'folder' && bot.drive_path ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <BotFiles projectId={projectId} bot={bot} path={bot.drive_path} />
+        </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col">{tasks}</div>
+        // Tasks fills the pane: the list scrolls, a task's detail keeps its composer at the bottom.
+        <div className="flex min-h-0 flex-1 flex-col">
+          <TasksView
+            projectId={projectId}
+            layout="stack"
+            scope={{ botId: bot.bot_id }}
+            detailTrailing={close}
+            detailHeaderClassName="kx-titlebar-row"
+            onConnectApps={onConnectApps}
+          />
+        </div>
       )}
     </aside>
   );

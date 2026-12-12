@@ -430,11 +430,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const onReply = canChat ? startReply : undefined;
   // What the busy turn does now ("Reading files..."), under the live reply. Empty: the rotating working labels.
   const statusText = liveReply?.activity || undefined;
-  // The Bot's name captions its posts in the DM only: a chat drawn from the session log stays as it was.
-  const agentName = dmMode ? bot.name : undefined;
   const groupProps = useMemo(
-    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, onReply, senderName, agentName }),
-    [enter, workHref, runtimeSessionId, session.sessionId, onReply, senderName, agentName],
+    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, onReply, senderName }),
+    [enter, workHref, runtimeSessionId, session.sessionId, bot.bot_id, onReply, senderName],
   );
 
   // A chat with older sessions draws them at once: a session just switched has no log yet
@@ -477,6 +475,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // messages scroll under it, and the column's bottom padding keeps the last one clear.
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+        {/* The top fade: the page colour under the header, clear where the first message rests
+            (the column's top padding), so messages dissolve as they scroll under the header. */}
+        <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-0 z-10 h-6 bg-linear-to-b to-transparent" />
         <div ref={scrollRef} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
             <div className={cn(COLUMN, 'pt-6 pb-40')}>

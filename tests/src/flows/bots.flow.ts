@@ -14,7 +14,11 @@
  * turn-end post need a delivered turn: proven against real Postgres in
  * `apps/api/src/__tests__/integration-bot-messages.test.ts`. The concurrent-open rule (one session for two opens)
  * is proven against real Postgres in
- * `apps/api/src/__tests__/integration-agent-bots.test.ts`.
+ * `apps/api/src/__tests__/integration-agent-bots.test.ts`. A suggestion is
+ * recorded, listed and dismissed here; starting one needs a task session and
+ * asking for more needs a chat session that takes a prompt: both are proven
+ * against real Postgres in
+ * `apps/api/src/__tests__/integration-bot-suggestions.test.ts`.
  */
 import { createHmac } from 'node:crypto';
 import {
@@ -23,6 +27,7 @@ import {
   BotRunListResponseSchema,
   BotRunSchema,
   BotSchema,
+  BotSuggestionCreateResponseSchema,
   BotTaskDetailSchema,
   BotTaskListResponseSchema,
   BotTaskSchema,
@@ -54,6 +59,11 @@ const ROUTES = [
   'GET /v1/projects/:projectId/bot-tasks',
   'GET /v1/projects/:projectId/bot-tasks/:taskId',
   'PATCH /v1/projects/:projectId/bot-tasks/:taskId',
+  'POST /v1/projects/:projectId/bots/:botId/suggestions',
+  'POST /v1/projects/:projectId/sessions/:sessionId/chat-suggestions',
+  'POST /v1/projects/:projectId/sessions/:sessionId/chat-reminders',
+  'GET /v1/projects/:projectId/sessions/:sessionId/chat-reminders',
+  'DELETE /v1/projects/:projectId/sessions/:sessionId/chat-reminders/:reminderId',
   'GET /v1/projects/:projectId/bots/:botId/messages',
   'POST /v1/projects/:projectId/sessions/:sessionId/chat-messages',
   'GET /v1/projects/:projectId/sessions/:sessionId/chat-messages',
@@ -86,6 +96,10 @@ const TASK = `${TASKS}/:taskId`;
 const BOT_TASKS = `${BOT}/tasks`;
 const BOT_MESSAGES = `${BOT}/messages`;
 const CHAT_MESSAGES = '/v1/workspaces/:projectId/sessions/:sessionId/chat-messages';
+const BOT_SUGGESTIONS = `${BOT}/suggestions`;
+const CHAT_SUGGESTIONS = '/v1/workspaces/:projectId/sessions/:sessionId/chat-suggestions';
+const CHAT_REMINDERS = '/v1/workspaces/:projectId/sessions/:sessionId/chat-reminders';
+const CHAT_REMINDER = `${CHAT_REMINDERS}/:reminderId`;
 
 const MANIFEST = [
   'project:',
@@ -124,6 +138,8 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       const anySession = { ...params, sessionId: crypto.randomUUID() };
       (await world.owner.get(CHAT_MESSAGES, { params: anySession })).status(403).body().has('$.code', 'feature_disabled');
       (await world.owner.post(CHAT_MESSAGES, { text: 'Off' }, { params: anySession })).status(403).body().has('$.code', 'feature_disabled');
+      (await world.owner.post(BOT_SUGGESTIONS, {}, { params: ledger })).status(403).body().has('$.code', 'feature_disabled');
+      (await world.owner.post(CHAT_SUGGESTIONS, { suggestion_id: crypto.randomUUID(), title: 'Off' }, { params: anySession })).status(403).body().has('$.code', 'feature_disabled');
     });
 
     await ctx.step('an anonymous caller → 401', async () => {
@@ -337,16 +353,16 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       if (rows.length !== 1) throw new Error(`task rows ${rows.length}`);
     });
 
-    await ctx.step('GET /bot-tasks: the task is working with its current step, counts {working: 1}; ?bot filters; another person lists none; ?view=bad → 400', async () => {
+    await ctx.step('GET /bot-tasks: the task is working with its current step, counts {working: 1, suggested: 0}; ?bot filters; another person lists none; ?view=bad → 400', async () => {
       const res = (await asMember.get(TASKS, { params })).status(200);
-      res.body().schema(BotTaskListResponseSchema).has('$.counts', { needs_you: 0, ready: 0, working: 1, scheduled: 0 });
+      res.body().schema(BotTaskListResponseSchema).has('$.counts', { needs_you: 0, ready: 0, working: 1, scheduled: 0, suggested: 0 });
       const tasks = res.json<BotTaskListResponse>().tasks;
       if (tasks.length !== 1 || tasks[0]!.task_id !== taskId || tasks[0]!.status !== 'working' || tasks[0]!.current_step !== 'Total them') {
         throw new Error(`tasks ${JSON.stringify(tasks)}`);
       }
       (await asMember.get(`${TASKS}?bot=ledger`, { params })).status(200).body().has('$.tasks[0].task_id', taskId);
       (await asMember.get(`${TASKS}?bot=team-desk`, { params })).status(200).body().has('$.tasks', []);
-      (await world.owner.get(TASKS, { params })).status(200).body().has('$.tasks', []).has('$.counts', { needs_you: 0, ready: 0, working: 0, scheduled: 0 });
+      (await world.owner.get(TASKS, { params })).status(200).body().has('$.tasks', []).has('$.counts', { needs_you: 0, ready: 0, working: 0, scheduled: 0, suggested: 0 });
       (await asMember.get(`${TASKS}?view=bad`, { params })).status(400).body().has('$.code', 'bot_invalid');
       (await asMember.get(`${TASKS}?limit=0`, { params })).status(400).body().has('$.code', 'bot_invalid');
     });
@@ -372,7 +388,7 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       const res = (await asMember.patch(TASK, { state: 'done' }, { params: tp })).status(200);
       res.body().schema(BotTaskSchema).has('$.state', 'done').has('$.status', 'done').has('$.archived_at', null);
       if (!res.json<{ done_at: string | null }>().done_at) throw new Error('done_at not set');
-      (await asMember.get(TASKS, { params })).status(200).body().has('$.tasks', []).has('$.counts', { needs_you: 0, ready: 0, working: 0, scheduled: 0 });
+      (await asMember.get(TASKS, { params })).status(200).body().has('$.tasks', []).has('$.counts', { needs_you: 0, ready: 0, working: 0, scheduled: 0, suggested: 0 });
       (await asMember.get(`${TASKS}?view=done`, { params })).status(200).body().has('$.tasks[0].task_id', taskId).has('$.tasks[0].status', 'done');
     });
 
@@ -389,6 +405,88 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       (await asMember.get(TASKS, { params })).status(200).body().has('$.tasks', []);
       (await asMember.get(`${TASKS}?view=done`, { params })).status(200).body().has('$.tasks', []);
       (await asMember.get(TASK, { params: tp })).status(200).body().has('$.status', 'archived');
+    });
+
+    // Suggestions: the Bot records one with its session token; the person starts or dismisses it.
+    const suggestionId = crypto.randomUUID();
+    const sp = { ...params, taskId: suggestionId };
+    const suggestion = { suggestion_id: suggestionId, title: ' Review the open invoices ', brief: 'List the invoices past their due date.' };
+    // A session of the same agent that belongs to no chat.
+    const stray = await world.mintAgentSession({ agent: 'ledger', launcher: member });
+    await ctx.step("POST /sessions/<chat>/chat-suggestions: a person's token → 403 bot_forbidden; another session's token → 403; a session in no chat → 404 bot_not_found; bad input → 400 bot_invalid; the chat session's own token → 201 a suggested task with no session", async () => {
+      (await asMember.post(CHAT_SUGGESTIONS, suggestion, { params: chatPath })).status(403).body().has('$.code', 'bot_forbidden');
+      (await stray.client.post(CHAT_SUGGESTIONS, suggestion, { params: chatPath })).status(403).body().has('$.code', 'bot_forbidden');
+      (await stray.client.post(CHAT_SUGGESTIONS, suggestion, { params: { ...params, sessionId: stray.sessionId } })).status(404).body().has('$.code', 'bot_not_found');
+      (await chatSession.client.post(CHAT_SUGGESTIONS, { suggestion_id: 'not-a-uuid', title: 'x' }, { params: chatPath })).status(400).body().has('$.code', 'bot_invalid');
+      (await chatSession.client.post(CHAT_SUGGESTIONS, { suggestion_id: crypto.randomUUID(), title: '   ' }, { params: chatPath })).status(400).body().has('$.code', 'bot_invalid');
+      (await chatSession.client.post(CHAT_SUGGESTIONS, suggestion, { params: chatPath }))
+        .status(201).body().schema(BotSuggestionCreateResponseSchema)
+        .has('$.created', true).has('$.task.kind', 'task').has('$.task.task_id', suggestionId).has('$.task.bot_id', 'ledger')
+        .has('$.task.title', 'Review the open invoices').has('$.task.origin', 'suggestion')
+        .has('$.task.state', 'suggested').has('$.task.status', 'suggested').has('$.task.session_id', null);
+    });
+
+    await ctx.step('a retry with the same suggestion_id → 200 created false; the same title with a new id → 200 the same task; one suggestion row in the table', async () => {
+      (await chatSession.client.post(CHAT_SUGGESTIONS, suggestion, { params: chatPath }))
+        .status(200).body().schema(BotSuggestionCreateResponseSchema).has('$.created', false).has('$.task.task_id', suggestionId);
+      (await chatSession.client.post(CHAT_SUGGESTIONS, { suggestion_id: crypto.randomUUID(), title: 'review the open invoices!' }, { params: chatPath }))
+        .status(200).body().has('$.created', false).has('$.task.task_id', suggestionId).has('$.task.title', 'Review the open invoices');
+      const { rows } = await world.db.query("SELECT 1 FROM kortix.agent_chat_tasks WHERE chat_id = $1 AND state = 'suggested'", [chatIds[0]]);
+      if (rows.length !== 1) throw new Error(`suggestion rows ${rows.length}`);
+    });
+
+    await ctx.step('GET /bot-tasks?view=suggested lists it with counts.suggested 1; the open view does not; the detail reads its brief; another person lists none', async () => {
+      const res = (await asMember.get(`${TASKS}?view=suggested`, { params })).status(200);
+      res.body().schema(BotTaskListResponseSchema).has('$.counts.suggested', 1);
+      const tasks = res.json<BotTaskListResponse>().tasks;
+      if (tasks.length !== 1 || tasks[0]!.task_id !== suggestionId || tasks[0]!.status !== 'suggested') throw new Error(`suggested ${JSON.stringify(tasks)}`);
+      (await asMember.get(`${TASKS}?view=suggested&bot=team-desk`, { params })).status(200).body().has('$.tasks', []);
+      (await asMember.get(TASKS, { params })).status(200).body().has('$.tasks', []).has('$.counts.suggested', 1);
+      (await asMember.get(TASK, { params: sp }))
+        .status(200).body().schema(BotTaskDetailSchema).has('$.status', 'suggested').has('$.brief', 'List the invoices past their due date.').has('$.session_id', null);
+      (await world.owner.get(`${TASKS}?view=suggested`, { params })).status(200).body().has('$.tasks', []).has('$.counts.suggested', 0);
+      (await world.owner.get(TASK, { params: sp })).status(404).body().has('$.code', 'bot_task_not_found');
+    });
+
+    await ctx.step("PATCH a suggestion: {state: done} → 400 bot_invalid; a session token → 403; another person → 404; {state: started} → the task session create error passes through and it stays a suggestion with no session", async () => {
+      (await asMember.patch(TASK, { state: 'done' }, { params: sp })).status(400).body().has('$.code', 'bot_invalid');
+      (await chatSession.client.patch(TASK, { state: 'started' }, { params: sp })).status(403);
+      (await world.owner.patch(TASK, { state: 'started' }, { params: sp })).status(404).body().has('$.code', 'bot_task_not_found');
+      const res = await asMember.patch(TASK, { state: 'started' }, { params: sp });
+      if (res.statusCode < 400) throw new Error(`a suggestion started (${res.statusCode}) with no sandbox`);
+      const { rows } = await world.db.query<{ state: string; session_id: string | null }>('SELECT state, session_id FROM kortix.agent_chat_tasks WHERE task_id = $1', [suggestionId]);
+      if (rows.length !== 1 || rows[0]!.state !== 'suggested' || rows[0]!.session_id !== null) throw new Error(`suggestion row ${JSON.stringify(rows)}`);
+    });
+
+    await ctx.step('PATCH {state: archived} dismisses it → 200 status archived; view=suggested lists none with counts.suggested 0', async () => {
+      (await asMember.patch(TASK, { state: 'archived' }, { params: sp }))
+        .status(200).body().schema(BotTaskSchema).has('$.state', 'archived').has('$.status', 'archived').has('$.session_id', null);
+      (await asMember.get(`${TASKS}?view=suggested`, { params })).status(200).body().has('$.tasks', []).has('$.counts.suggested', 0);
+    });
+
+    await ctx.step('PATCH {state: suggested} brings the dismissed suggestion back (Undo) → 200 status suggested; view=suggested lists it again', async () => {
+      (await asMember.patch(TASK, { state: 'suggested' }, { params: sp })).status(200).body().schema(BotTaskSchema).has('$.state', 'suggested').has('$.status', 'suggested');
+      (await asMember.get(`${TASKS}?view=suggested`, { params })).status(200).body().has('$.tasks[0].task_id', suggestionId).has('$.counts.suggested', 1);
+      (await asMember.patch(TASK, { state: 'archived' }, { params: sp })).status(200);
+    });
+
+    await ctx.step('POST /bots/:botId/suggestions: a session token → 403; an agent that is no Bot → 404 bot_not_found; a Bot with no connected app → 200 requested false, nothing queued', async () => {
+      (await chatSession.client.post(BOT_SUGGESTIONS, {}, { params: ledger })).status(403);
+      (await asMember.post(BOT_SUGGESTIONS, {}, { params: { ...params, botId: 'helper' } })).status(404).body().has('$.code', 'bot_not_found');
+      (await asMember.post(BOT_SUGGESTIONS, {}, { params: ledger })).status(200).body().has('$.requested', false).has('$.apps', []);
+    });
+
+    // Reminders: the chat session sets one on itself (`kortix board remind`), lists it and cancels it.
+    await world.setFeature('reminders', true);
+    await ctx.step("POST /sessions/<chat>/chat-reminders: a person's token → 403; the chat session's own token → 201 with a next fire; GET lists it and the Scheduled view shows it; DELETE → 200 and the list is empty", async () => {
+      (await asMember.post(CHAT_REMINDERS, { prompt: 'Stretch', in: '10m' }, { params: chatPath })).status(403);
+      const created = (await chatSession.client.post(CHAT_REMINDERS, { prompt: 'Stretch', in: '10m' }, { params: chatPath })).status(201);
+      const reminderId = created.json<{ id: string }>().id;
+      if (!reminderId) throw new Error('reminder id not set');
+      (await chatSession.client.get(CHAT_REMINDERS, { params: chatPath })).status(200).body().has('$.reminders[0].id', reminderId);
+      (await asMember.get(`${TASKS}?view=scheduled`, { params })).status(200).body().has('$.tasks[0].kind', 'reminder').has('$.tasks[0].task_id', reminderId);
+      (await chatSession.client.del(CHAT_REMINDER, { params: { ...chatPath, reminderId } })).status(200).body().has('$.ok', true);
+      (await chatSession.client.get(CHAT_REMINDERS, { params: chatPath })).status(200).body().has('$.reminders', []);
     });
   } finally {
     // Cascades to agent_chat_runs.

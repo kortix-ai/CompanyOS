@@ -2,6 +2,7 @@ import type { BotTask } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import {
+  differentFrom,
   groupOf,
   groupTasks,
   nextAfterRemoval,
@@ -13,6 +14,13 @@ import {
   shortAge,
   statusTone,
   stepTask,
+  botAnsweredSince,
+  newestBotPost,
+  SUGGESTION_ANSWER_SETTLE_MS,
+  SUGGESTION_QUIET_MS,
+  suggestionAppList,
+  suggestionReason,
+  suggestionWaitOver,
   taskKeyAction,
   tasksUrl,
   taskThread,
@@ -180,6 +188,7 @@ describe('URL state', () => {
   test('reads ?task, ?view and ?bot; anything else is the default', () => {
     expect(readTasksUrl(params('task=t1&view=scheduled&bot=ledger'))).toEqual({ taskId: 't1', tab: 'scheduled', doneOpen: false, botId: 'ledger' });
     expect(readTasksUrl(params('view=done'))).toEqual({ taskId: null, tab: 'all', doneOpen: true, botId: null });
+    expect(readTasksUrl(params('view=suggested'))).toEqual({ taskId: null, tab: 'suggested', doneOpen: false, botId: null });
     expect(readTasksUrl(params('view=nonsense&task='))).toEqual({ taskId: null, tab: 'all', doneOpen: false, botId: null });
   });
 
@@ -190,6 +199,7 @@ describe('URL state', () => {
     );
     expect(tasksUrl('/workspaces/p/bot/ledger?pane=tasks&task=old', { taskId: 'new' })).toBe('/workspaces/p/bot/ledger?pane=tasks&task=new');
     expect(tasksUrl('/workspaces/p/tasks?task=t1', { doneOpen: true })).toBe('/workspaces/p/tasks?view=done');
+    expect(tasksUrl('/workspaces/p/bot/ledger?pane=tasks&view=scheduled', { tab: 'suggested' })).toBe('/workspaces/p/bot/ledger?pane=tasks&view=suggested');
   });
 
   test('a URL read back gives the same state', () => {
@@ -300,5 +310,68 @@ describe('j/k and the pager', () => {
         { kind: 'task', task_id: 't2' },
       ] as Pick<BotTask, 'kind' | 'task_id'>[]),
     ).toEqual(['t1', 't2']);
+  });
+});
+
+describe('suggestions', () => {
+  test('a line that only repeats the title is dropped (case, spacing and a closing full stop aside)', () => {
+    expect(differentFrom('Reply to the review', ' reply to  the review. ')).toBeNull();
+    expect(differentFrom('Reply to the review', 'Two comments wait since Monday')).toBe('Two comments wait since Monday');
+    expect(differentFrom('Reply to the review', null)).toBeNull();
+  });
+
+  test('the reason is the first line of the brief that says more than the title', () => {
+    expect(suggestionReason({ title: 'Fix the login test', brief: '\n  It failed 3 runs in a row.\nSteps: …' })).toBe('It failed 3 runs in a row.');
+    expect(suggestionReason({ title: 'Fix the login test', brief: 'Fix the login test.' })).toBeNull();
+    expect(suggestionReason({ title: 'Fix the login test', brief: '' })).toBeNull();
+  });
+
+  test('the wait ends a quiet interval after the last new suggestion, or after the full wait with none', () => {
+    const wait = 120_000;
+    expect(suggestionWaitOver(1_000, 0, 1_000 + wait, wait)).toBe(false);
+    expect(suggestionWaitOver(1_000, 0, 1_001 + wait, wait)).toBe(true);
+    // The list grew 5 s after the request: the wait now ends on the quiet interval, not the full wait.
+    expect(suggestionWaitOver(1_000, 6_000, 6_000 + SUGGESTION_QUIET_MS, wait)).toBe(false);
+    expect(suggestionWaitOver(1_000, 6_000, 6_001 + SUGGESTION_QUIET_MS, wait)).toBe(true);
+    // Growth from before the request does not count.
+    expect(suggestionWaitOver(10_000, 6_000, 40_000, wait)).toBe(false);
+  });
+
+  test('the wait ends one list read after the Bot answered in its chat, whatever the list did', () => {
+    const wait = 120_000;
+    // Answered 9 s after the request with nothing new: over 6 s later, not after the full wait.
+    expect(suggestionWaitOver(1_000, 0, 10_000 + SUGGESTION_ANSWER_SETTLE_MS, wait, 10_000)).toBe(false);
+    expect(suggestionWaitOver(1_000, 0, 10_001 + SUGGESTION_ANSWER_SETTLE_MS, wait, 10_000)).toBe(true);
+    // The list grew, then the Bot answered: the answer ends it before the quiet interval does.
+    expect(suggestionWaitOver(1_000, 8_000, 10_001 + SUGGESTION_ANSWER_SETTLE_MS, wait, 10_000)).toBe(true);
+    // An answer from before the request is not this request's.
+    expect(suggestionWaitOver(20_000, 0, 30_000, wait, 10_000)).toBe(false);
+  });
+
+  test('the Bot answered when it posted after its newest post at the request, at the time of the request', () => {
+    const at = (iso: string) => Date.parse(iso);
+    const messages = [
+      { author: 'person', seq: 1, created_at: '2026-12-12T09:00:00.000Z' },
+      { author: 'agent', seq: 2, created_at: '2026-12-12T09:00:05.000Z' },
+      { author: 'person', seq: 3, created_at: '2026-12-12T09:10:00.000Z' },
+    ];
+    expect(newestBotPost(messages)).toEqual({ seq: 2, at: at('2026-12-12T09:00:05.000Z') });
+    expect(newestBotPost([messages[0]!])).toBeNull();
+    const requestedAt = at('2026-12-12T09:10:30.000Z');
+    // Nothing new since the request.
+    expect(botAnsweredSince(newestBotPost(messages), 2, requestedAt)).toBe(false);
+    expect(botAnsweredSince(null, 0, requestedAt)).toBe(false);
+    // The answer: a later post, stored around the request (the server's clock may run behind).
+    expect(botAnsweredSince({ seq: 4, at: at('2026-12-12T09:10:41.000Z') }, 2, requestedAt)).toBe(true);
+    expect(botAnsweredSince({ seq: 4, at: at('2026-12-12T09:10:10.000Z') }, 2, requestedAt)).toBe(true);
+    // History that loaded after the request (the chat had no page yet): old posts are no answer.
+    expect(botAnsweredSince({ seq: 2, at: at('2026-12-12T09:00:05.000Z') }, 0, requestedAt)).toBe(false);
+  });
+
+  test('the looking line names three connected apps, then counts the rest', () => {
+    expect(suggestionAppList([])).toBe('');
+    expect(suggestionAppList(['Tracker'])).toBe('Tracker');
+    expect(suggestionAppList(['Tracker', 'Mail', 'Calendar'])).toBe('Tracker, Mail, Calendar');
+    expect(suggestionAppList(['Tracker', 'Mail', 'Calendar', 'CRM', 'Chat'])).toBe('Tracker, Mail, Calendar +2');
   });
 });

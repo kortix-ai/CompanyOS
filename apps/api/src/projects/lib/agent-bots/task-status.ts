@@ -11,7 +11,10 @@ export interface BotTaskStatusFacts {
   archivedAt: Date | null;
   /** The status of the task's run; null when it has no run yet (its session is being created). */
   runStatus: 'running' | 'done' | 'failed' | null;
-  /** When the task was written, and the time of the read: a task with no run past the grace is failed. */
+  /**
+   * When the task was written (a suggestion: when the person started it), and the time of the read:
+   * a task with no run past the grace is failed.
+   */
   createdAt: Date;
   now: Date;
   /** An open ask (question, permission, approval, access) on the task session. */

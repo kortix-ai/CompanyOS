@@ -30037,28 +30037,26 @@
       "waitsElsewhere": "{count, plural, one {# demande attend hors de cette discussion} other {# demandes attendent hors de cette discussion}}",
       "openAsk": "Ouvrir",
       "votedWaiting": "{count, plural, one {Vote sur # question · en attente des autres} other {Vote sur # questions · en attente des autres}}",
-      "reminder": "Rappel · {time}",
-      "reminderRecurring": "Rappel récurrent · {time}",
+      "reminder": "Rappel",
+      "reminderRecurring": "Rappel récurrent",
       "remindMe": "Me rappeler",
       "remindIn1Hour": "Dans 1 heure",
       "remindLaterToday": "Plus tard aujourd’hui",
       "remindTomorrow": "Demain",
       "remindPrompt": "Rappelle-moi : {text}",
       "reminderSet": "Rappel prévu à {time}",
-      "reminderFailed": "Le rappel n’a pas été créé",
-      "postedCaption": "{name} · a publié {age}",
-      "postWriting": "{name} · écrit"
+      "reminderFailed": "Le rappel n’a pas été créé"
     },
     "panel": {
       "label": "Détails de {name}",
-      "title": "Détails",
       "close": "Fermer",
       "unsaved": "Modifications non enregistrées",
       "discard": "Annuler",
       "save": "Enregistrer",
       "browser": "Navigateur",
       "files": "Fichiers",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Outils et dossier"
     },
     "tabs": {
       "work": "Tâches",
@@ -30290,9 +30288,7 @@
       },
       "open": "Ouvrir la tâche {title}, {status}",
       "planning": "Planification des étapes…",
-      "earlierSteps": "{count, plural, one {# étape précédente} other {# étapes précédentes}}",
-      "stepOf": "Étape {current} sur {total}",
-      "openWorkingSession": "Ouvrir la session de travail"
+      "earlierSteps": "{count, plural, one {# étape précédente} other {# étapes précédentes}}"
     }
   },
   "botTasks": {
@@ -30301,6 +30297,7 @@
     "tabsLabel": "Vues des tâches",
     "tabs": {
       "all": "Toutes",
+      "suggested": "Suggérées",
       "scheduled": "Planifiées"
     },
     "groups": {
@@ -30346,12 +30343,28 @@
     },
     "empty": {
       "title": "Aucune tâche pour l’instant",
-      "description": "Les tâches prises en charge par vos agents s’affichent ici.",
-      "action": "Ajouter une tâche"
+      "description": "Ajoutez une tâche ci-dessus ou partez d’une suggestion.",
+      "viewSuggestions": "Voir les suggestions"
     },
     "emptyScheduled": {
       "title": "Rien de planifié",
       "description": "Les tâches avec une heure et les rappels s’affichent ici."
+    },
+    "suggested": {
+      "ask": "Suggérer des tâches",
+      "askBot": "Suggérer d’autres tâches",
+      "looking": "{bot} cherche des tâches…",
+      "lookingIn": "{bot} parcourt {apps}…",
+      "emptyTitle": "Aucune suggestion pour l’instant",
+      "emptyDescription": "Demandez à {bot} de chercher du travail dans vos apps connectées.",
+      "noneTitle": "Rien à suggérer pour l’instant",
+      "noneDescription": "{bot} dit pourquoi dans le chat.",
+      "noAppsTitle": "Aucune app connectée",
+      "noAppsDescription": "Connectez une app pour que {bot} trouve du travail pour vous.",
+      "connect": "Connecter une app",
+      "start": "Démarrer",
+      "startTask": "Démarrer « {title} »",
+      "dismiss": "Ignorer « {title} »"
     },
     "loadFailed": "Les tâches ne se sont pas chargées",
     "loadFailedDescription": "Vérifiez la connexion, puis réessayez.",
@@ -30365,7 +30378,6 @@
       "markDone": "Marquer comme terminée",
       "rename": "Renommer",
       "renameLabel": "Titre de la tâche",
-      "openSession": "Ouvrir la session",
       "reopen": "Rouvrir",
       "archive": "Archiver",
       "remindMe": "Me le rappeler",
@@ -30399,7 +30411,13 @@
       "reopenFailed": "La tâche n’a pas été rouverte",
       "replyFailed": "La réponse n’a pas été envoyée",
       "reminderSet": "Rappel prévu pour {time}",
-      "reminderFailed": "Le rappel n’a pas été créé"
+      "reminderFailed": "Le rappel n’a pas été créé",
+      "started": "Tâche démarrée",
+      "startFailed": "La tâche n’a pas démarré",
+      "dismissFailed": "La suggestion n’a pas été ignorée",
+      "dismissed": "Suggestion ignorée",
+      "suggestFailed": "La demande n’est pas parvenue à {bot}",
+      "suggestLimit": "Démarrez ou ignorez d’abord une suggestion"
     }
   },
   "gitHosting": {

@@ -278,10 +278,13 @@ export async function mergeChangeRequest(
     /** Merge although the secret check flags what the change adds (409 `CR_SECRET_DETECTED`). A person only. */
     allow_secrets?: boolean;
     /**
-     * A person's suggestion: the revision the caller read
-     * (`heldConfigChangeOf(cr).revision`). A later write of its author makes a
+     * A held change with a revision (a person's suggestion; a session's held
+     * change with `path_access` on): the revision the caller read
+     * (`heldConfigChangeOf(cr).revision`). A later write that joins it makes a
      * new revision; merging another answers 409 `suggestion_changed`, nothing
-     * merged. Ignored for any other request.
+     * merged. With `path_access` on it is required: without it, 400
+     * `expected_revision_required`. Send the revision the person saw, never one
+     * read again just before the merge. Ignored for any other request.
      */
     expected_revision?: number;
   },
@@ -430,6 +433,13 @@ export interface HeldConfigChangeRequirements {
   actions: string[];
   agents: string[];
   skills: string[];
+  /**
+   * The skill folders an accepter must read (`/Skills/<name>`, or `/Skills`
+   * for a list that gives an agent every skill): the suggestion adds those
+   * skills to an agent's list (AD39). Absent from an API before 2026-12-11,
+   * and when it adds none.
+   */
+  reads?: string[];
 }
 
 /** A held config change's record: `metadata.held_change` of its change request, typed. */
@@ -440,13 +450,13 @@ export interface HeldConfigChange {
   base: string;
   /** Who it is written as, and is saved as when accepted. */
   author: { kind: string; id: string | null; label: string };
-  /** Why it waits: `automerge`, `config_level_insufficient`, `removal_needs_manage` (AD37), or another check's code ({@link ConfigHoldReasonCode}). */
+  /** Why it waits: `automerge`, `config_level_insufficient`, `removal_needs_manage` (AD37), `skill_not_readable` (AD39), or another check's code ({@link ConfigHoldReasonCode}). */
   reason: ConfigHoldReasonCode;
   /** That check's sentence; null for `automerge`. */
   detail: string | null;
   /** Set once merged: the config version its accept saved. */
   version_id?: string;
-  /** A person's suggestion: 1 when held, one more at each write that joins it. Pass it to `mergeChangeRequest` as `expected_revision`. */
+  /** A person's suggestion, and a session's held change with `path_access` on: 1 when held (or when the flag turns on), one more at each write that joins it. Pass it to `mergeChangeRequest` as `expected_revision`. */
   revision?: number;
   /** A person's suggestion: what accepting it asks. */
   requires?: HeldConfigChangeRequirements;
@@ -481,14 +491,15 @@ function requirementsOf(raw: unknown): HeldConfigChangeRequirements | null {
   const actions = strings(r.actions);
   const agents = strings(r.agents);
   const skills = strings(r.skills);
-  if (!Array.isArray(r.paths) || !actions || !agents || !skills) return null;
+  const reads = r.reads === undefined ? undefined : strings(r.reads);
+  if (!Array.isArray(r.paths) || !actions || !agents || !skills || reads === null) return null;
   const paths: HeldConfigChangeRequirements['paths'] = [];
   for (const p of r.paths as unknown[]) {
     const entry = p as { tree?: unknown; need?: unknown } | null;
     if (!entry || typeof entry.tree !== 'string' || (entry.need !== 'write' && entry.need !== 'manage')) return null;
     paths.push({ tree: entry.tree, need: entry.need });
   }
-  return { paths, actions, agents, skills };
+  return { paths, actions, agents, skills, ...(reads ? { reads } : {}) };
 }
 
 /**
@@ -552,10 +563,17 @@ export async function listConfigSuggestions(
  * - `removal_needs_manage` (403): it removes what another person, team or
  *   agent holds a grant on, and the accepter lacks manage there (AD37);
  *   `action` as above.
+ * - `skill_not_readable` (403): it adds a skill to an agent's list, and the
+ *   accepter does not read that skill (AD39, `requires.reads`); `action` is
+ *   `project.file.read`.
  * - `CR_HELD_NEEDS_PERSON` (403): only a person accepts it; a session, a
  *   service account or a bot key never does.
- * - `suggestion_changed` (409): its author wrote again since the revision the
+ * - `suggestion_changed` (409): a write joined it since the revision the
  *   caller read; `revision` is the one it is at. Read it again.
+ * - `expected_revision_required` (400): with `path_access` on, an accept of a
+ *   held change with a revision names the revision the caller read
+ *   (`expected_revision`); `revision` is the one it is at. Read it, then
+ *   accept with that revision.
  * - `MERGE_CONFLICT` (409): another write changed `conflicts` since it was held. Reject it.
  * - `CR_HELD_MERGE_BUSY` (409): another person is accepting it right now.
  * - `CR_HELD_FILES_GONE` (409): it is closed; its files are gone.
@@ -564,8 +582,10 @@ export async function listConfigSuggestions(
 export const CONFIG_SUGGESTION_REFUSAL_CODES = [
   'config_level_insufficient',
   'removal_needs_manage',
+  'skill_not_readable',
   'CR_HELD_NEEDS_PERSON',
   'suggestion_changed',
+  'expected_revision_required',
   'MERGE_CONFLICT',
   'CR_HELD_MERGE_BUSY',
   'CR_HELD_FILES_GONE',
@@ -578,9 +598,9 @@ export type ConfigSuggestionRefusalCode = (typeof CONFIG_SUGGESTION_REFUSAL_CODE
 export interface ConfigSuggestionRefusal {
   code: ConfigSuggestionRefusalCode;
   status?: number;
-  /** `config_level_insufficient`, `removal_needs_manage`: the workspace action of the path short of its need. */
+  /** `config_level_insufficient`, `removal_needs_manage`: the workspace action of the path short of its need; `skill_not_readable`: `project.file.read`. */
   action?: string;
-  /** `suggestion_changed`: the revision the suggestion is at now. */
+  /** `suggestion_changed`, `expected_revision_required`: the revision the suggestion is at now. */
   revision?: number;
   /** `MERGE_CONFLICT`: the config paths another write changed. */
   conflicts?: string[];

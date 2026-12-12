@@ -21,6 +21,7 @@ import {
   type DriveAccessRefusal,
   type FolderAccessView,
   type FolderGeneralAccess,
+  type FolderGrant,
 } from './drives';
 import { CONFIG_HOLD_REASON_CODES, type ConfigChangeHeld, type ConfigHoldReasonCode } from './config-versions';
 
@@ -87,6 +88,36 @@ test('a config path lists its config grants and the role rule as general access'
   expect((await getFolderAccess(D, '/Sales')).generalAccess).toBeUndefined();
 });
 
+test('general access says what everyone else gets: none in /Skills and /Config for a plain member, read in /Agents', async () => {
+  const skills: FolderGeneralAccess = { action: 'project.skill.write', level: 'write', others: 'none' };
+  respond(200, { path: '/Skills/triage', access: 'none', grantable: true, grants: [], generalAccess: skills });
+  const view = await getFolderAccess(D, '/Skills/triage');
+  expect(view.generalAccess?.others).toBe('none');
+  const others: FolderGeneralAccess['others'][] = ['read', 'none'];
+  expect(others).toContain(view.generalAccess!.others);
+});
+
+test('a grant Kortix derives (the caller’s /Project level, which follows repository access) has grantId null: only a grant with an id is unshared', async () => {
+  respond(200, {
+    path: '/Project',
+    access: 'read',
+    grantable: false,
+    grants: [
+      { grantId: null, path: '/Project', inherited: false, system: true, principalType: 'user', principalId: PERSON, label: 'ana@example.test', level: 'read' },
+      { grantId: 'g-stored', path: '/Project', inherited: false, system: false, principalType: 'agent', principalId: 'sa-1', label: 'helper', level: 'write' },
+    ],
+  });
+  const view = await getFolderAccess(D, '/Project');
+  const ids: Array<FolderGrant['grantId']> = view.grants.map((g) => g.grantId);
+  expect(ids).toEqual([null, 'g-stored']);
+  // @ts-expect-error a grant may have no id: check it before passing it to `unshareFolder`.
+  const unchecked: string = view.grants[0]!.grantId;
+  expect(unchecked).toBeNull();
+  respond(204, null);
+  for (const g of view.grants) if (g.grantId !== null) await unshareFolder(D, g.grantId);
+  expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual([`http://test.local/drives/${D}/access/g-stored`]);
+});
+
 test('a config path is shared with a person, a team or an agent: the body names the principal as the API takes it', async () => {
   respond(200, { grantId: 'g-new' });
   for (const [principalType, principalId] of [['user', PERSON], ['group', TEAM], ['agent', 'drafter']] as const) {
@@ -111,14 +142,21 @@ test('every sharing and config tree refusal reads as one typed value', async () 
       expected: { code: 'share_needs_manage', status: 403, message: 'You cannot change who has access to this path' },
     },
     {
-      // An API before share_needs_manage names no code for it; nor for a write below write: the SDK names it.
+      // A write below write: the API's code (from 2026-12-11).
+      call: () => moveDriveFile(D, '/Sales/a.md', '/Sales/b.md'),
+      status: 403,
+      body: { error: true, message: 'You can only view this folder', status: 403, code: 'level_insufficient' },
+      expected: { code: 'level_insufficient', status: 403, message: 'You can only view this folder' },
+    },
+    {
+      // An API before share_needs_manage names no code for it; nor one before 2026-12-11 for a write below write: the SDK names it.
       call: () => unshareFolder(D, 'g-1'),
       status: 403,
       body: { error: true, message: 'You cannot change who has access to this folder', status: 403 },
       expected: { code: 'level_insufficient', status: 403, message: 'You cannot change who has access to this folder' },
     },
     {
-      // A person or a team on a Files folder, or anywhere while `path_access` is off: the validation 400 on principalType.
+      // A person or a team anywhere while `path_access` is off: the validation 400 on principalType.
       call: () => shareFolder(D, { path: '/Sales', principalType: 'group', principalId: TEAM, level: 'read' }),
       status: 400,
       body: {
@@ -158,6 +196,13 @@ test('every sharing and config tree refusal reads as one typed value', async () 
       status: 400,
       body: { error: true, message: 'Kortix manages who reaches /Project.', status: 400, code: 'project_folder_not_shareable' },
       expected: { code: 'project_folder_not_shareable', status: 400, message: 'Kortix manages who reaches /Project.' },
+    },
+    {
+      // A person or a team in /Project while `path_access` is on: its people's access is their repository access.
+      call: () => shareFolder(D, { path: '/Project/docs', principalType: 'user', principalId: PERSON, level: 'write' }),
+      status: 409,
+      body: { error: true, message: '/Project follows repository access.', status: 409, code: 'project_folder_follows_repository' },
+      expected: { code: 'project_folder_follows_repository', status: 409, message: '/Project follows repository access.' },
     },
     {
       call: () => unshareFolder(D, 'g1'),
@@ -207,6 +252,7 @@ test('the refusal codes are exactly the listed ones; any other error is not an a
       'key_scope_insufficient',
       'level_insufficient',
       'principal_not_accepted',
+      'project_folder_follows_repository',
       'project_folder_not_shareable',
       'session_cannot_share',
       'share_needs_manage',
@@ -307,4 +353,19 @@ test('an AD37 hold (a removal of what another principal holds a grant on) reads 
   const code: ConfigHoldReasonCode | undefined = held?.reason?.code;
   expect(code).toBe('removal_needs_manage');
   expect(CONFIG_HOLD_REASON_CODES).toContain('removal_needs_manage');
+});
+
+test('an AD39 hold (a skill added to an agent that the writer does not read) reads with its own reason code', async () => {
+  const ad39: ConfigChangeHeld = {
+    ...HELD,
+    reason: {
+      code: 'skill_not_readable',
+      text: 'Saving this change needs read on /Skills/vault; the writer has none there. The change adds skill "vault" to agent "writer".',
+    },
+  };
+  respond(202, ad39);
+  const held = driveWriteHeld(await caught(uploadDriveFile(D, '/Agents/writer.yaml', new Blob(['agents: {}\n']))));
+  const code: ConfigHoldReasonCode | undefined = held?.reason?.code;
+  expect(code).toBe('skill_not_readable');
+  expect(CONFIG_HOLD_REASON_CODES).toContain('skill_not_readable');
 });

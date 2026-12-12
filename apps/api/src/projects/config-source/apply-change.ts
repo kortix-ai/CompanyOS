@@ -41,8 +41,11 @@
  *
  * Volume: the checks run on every save attempt, against the head that
  * attempt saves on (attempt 1: `base`). Both stores: before = the config at
- * that version, after = that version plus the change. In this order (the
- * merge's checks, `change-request-merge.ts`):
+ * that version, after = that version plus the change. First, once, with
+ * `path_access` on: a caller without `project.file.read` changes only a path
+ * a level opens (`unreadPathRefusal`), or the change answers 403 as the read
+ * of that path does, before any read of the volume, never held. Then, in
+ * this order (the merge's checks, `change-request-merge.ts`):
  * 1. Config paths: a path that is workspace content (`memory/`,
  *    `apps/<slug>/`), or that is no config path (`isConfigPath`, with the
  *    manifest names and the references of before and after): 400
@@ -108,10 +111,12 @@
  *
  * After the save: store the compile record of the new version, record the
  * path index (the writer's author and message replace what a path-index fill
- * recorded first), then `notifyConfigVersionSaved` and the steps a merge's
- * moved base runs that read the config (`afterConfigVersionSaved`: template
- * prebuilds, pi package bundles, the connector reconcile). A failure here is
- * logged and never undoes the save. A `noop` answer (the change equals the head) writes
+ * recorded first), start the steps a merge's moved base runs that read the
+ * config (`afterConfigVersionSaved`: template prebuilds, pi package bundles,
+ * the connector reconcile), keep the config grants in line (`path_access`
+ * on, or a seeded workspace), then `notifyConfigVersionSaved`: after the
+ * grants, so the boxes converge onto views that hold them (trap T36). A
+ * failure here is logged and never undoes the save. A `noop` answer (the change equals the head) writes
  * nothing; the outcome says so (`noop: true`).
  *
  * `guard` (volume only): the paths the change relies on without naming them,
@@ -215,6 +220,7 @@ import {
   configWriteAction,
   configWriteTargets,
   decideWrite,
+  fileReadRefusal,
   loadConfigPrincipal,
   loadConfigWriteFacts,
   pathAccessReconcilePending,
@@ -231,6 +237,10 @@ import {
   listConfigGrants,
   ownLevelTreePath,
   REMOVAL_OF_SHARED_NEEDS_MANAGE,
+  SKILL_NOT_READABLE,
+  skillClosedFor,
+  skillsAdded,
+  unreadSkill,
   writeLevel,
   type ConfigAccessFacts,
   type SuggestionRequirements,
@@ -269,7 +279,7 @@ import { withProjectGitAuth } from '../lib/git';
 import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
-import { configReferences, isConfigPath, isContentPath, promptFileAgents } from './config-paths';
+import { configReferences, isConfigPath, isContentPath, levelOpensPath, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
@@ -802,6 +812,31 @@ async function volumeVersionView(cv: ConfigVolume, at: string, bounds: ReadBound
   };
 }
 
+/**
+ * A write follows the read rule (`path_access` on, Drive-style Access Plan
+ * A4.5): without `project.file.read` a caller reads only a path a level
+ * opens (`levelOpensPath`, the served manifest's rules: the Files tree, the
+ * raw file routes and history ask the same test), and writes no other path.
+ * Such a change answers 403 with the reason IAM gave the read
+ * (`project_role_insufficient` for a member) and the action
+ * `project.file.read`, as `files/content` answers the read of that path:
+ * nothing saved, never held (no suggestion, no agent hold), whether the file
+ * exists or not. Null when every changed path is opened by its name alone
+ * (no query), or the caller reads files (one IAM answer); else the served
+ * manifest's rules decide (`levelReadRules`: one indexed read and the
+ * manifest).
+ */
+async function unreadPathRefusal(actor: Actor, project: ConfigStoreProject, planned: PlannedChange): Promise<ConfigChangeRefused | null> {
+  const paths = changedPaths(planned);
+  if (paths.every((path) => levelOpensPath(path, { manifestPath: project.manifestPath ?? null }))) return null;
+  const refusal = await fileReadRefusal(actor, project.projectId);
+  if (!refusal) return null;
+  // Loaded on use: the served manifest's reader imports the config store, which imports this module.
+  const { levelReadRules } = await import('../lib/config-volume-head');
+  const rules = await levelReadRules(project);
+  return paths.every((path) => levelOpensPath(path, rules)) ? null : deny(refusal.action, refusal.verdict);
+}
+
 /** 400 `config_change_too_large` for a compile past its pages or its bytes (`listing_too_large`); null for any other error. */
 function listingRefusal(err: unknown): ConfigChangeRefused | null {
   if (!(err instanceof DriveStorageError && err.code === CONFIG_LISTING_TOO_LARGE_CODE)) return null;
@@ -818,6 +853,11 @@ async function applyToVolume(
   opts: ApplyConfigChangeOptions,
 ): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
   const manifestPath = project.manifestPath ?? null;
+  const access = await pathAccessState(project);
+  // `path_access` on: a path no level opens is written only with `project.file.read`, before any answer that names a
+  // stored path (a missing remove, check 1), so a refusal never tells a file that exists from one that does not.
+  const unread = access?.on ? await unreadPathRefusal(actor, project, planned) : null;
+  if (unread) return unread;
   const bounds: ReadBounds = { maxListPages: CONFIG_LIST_MAX_PAGES, ...(opts.signal ? { signal: opts.signal } : {}) };
   const base = await volumeVersionView(cv, change.base, bounds);
   const atBase = await statesAt(base, changedPaths(planned));
@@ -830,7 +870,6 @@ async function applyToVolume(
   // `path_access` on (the volume serves the workspace): check 2 asks the Drive-style resolver. The principal and the
   // config grants that reach it are read once per request, by the first check with a path to decide.
   let loading: ReturnType<NonNullable<ConfigPrincipalLoader>> | undefined;
-  const access = await pathAccessState(project);
   const loadPrincipal = access ? () => (loading ??= loadConfigPrincipal(actor, project.projectId).then((p) => ({ ...p, seeded: access.seeded }))) : null;
   const principal: ConfigPrincipalLoader = access?.on ? loadPrincipal : null;
   let on: VersionView = base;
@@ -874,9 +913,12 @@ async function applyToVolume(
     if (result.status === 'applied') {
       // `noop`: Platinum kept the head, which equals the change; nothing new to record.
       if (result.version.id !== on.id) {
-        await afterSave(cv, result, record, planned, manifestPath, opts);
+        // The texts before the save are the base's only when the save landed on the base.
+        await afterSave(cv, result, record, planned, manifestPath, opts, on.id === base.id ? atBase : null);
         // `path_access` on, or a seeded workspace with it off: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
         if (loadPrincipal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, loadPrincipal, access, { planned, atBase, before, compiled, manifestPath });
+        // After the grants (trap T36): the fan-out reads each box's view, so one notice carries the version and its grants.
+        notifyConfigVersionSaved(cv.projectId!, result.version.id, 'config-change');
       }
       return { ...result, noop: result.version.id === on.id };
     }
@@ -1348,7 +1390,9 @@ interface AccessInput {
  * `SUGGESTION_ACCEPT_LEVEL` (AD17). The first path below its need refuses
  * the change (`config_level_insufficient`, 403 naming the missing level and
  * the path; `removal_needs_manage` when the need is AD37's): held whole for a
- * caller with a hold rule (AD8). Then check 3,
+ * caller with a hold rule (AD8). Then each skill the change adds to an
+ * agent's list needs read on it (AD39, {@link skillReadRefusal}:
+ * `skill_not_readable`, held the same way). Then check 3,
  * origin-aware: the entry of an agent declared in its own file asks no
  * section action; every other section and field does.
  */
@@ -1398,7 +1442,45 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   const levelOf = (path: string) => (sections.has(path) ? sectionFileLevel(principal.kind, automerge) : writeLevel(path, facts));
   const short = decideWrite(needs, levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
   if (short) return { refused: levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after)), access: true, holdable: short.level !== 'none' };
+  // AD39: read on each skill the change adds to an agent's list, at any level the writer has. Held like a level refusal.
+  const unread = await skillReadRefusal(input, root, async (action) => {
+    await asked(action);
+    return verdicts.get(action)!.allowed;
+  });
+  if (unread) return { refused: unread, access: true, holdable: true };
   return sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root));
+}
+
+/**
+ * Decision AD39 (Drive-style Access Plan A7.5): 403 `skill_not_readable` for
+ * the first skill the change adds to an agent's list (`skillsAdded`: by the
+ * merged manifest at each side, so an agent file, the root manifest and an
+ * imported file count alike) that the writer does not read
+ * (`unreadSkill`: its rule at the skill folder, its config grants, IAM's
+ * skill rule), naming the skill, the agent and the level; null when it reads
+ * each. Reads nothing when the change adds no skill; else IAM's answers for
+ * the skill write action and `project.file.read` (`verdictOf`, asked once
+ * each) and IAM's skill rule, once.
+ */
+async function skillReadRefusal(input: AccessInput, root: string, verdictOf: (action: string) => Promise<boolean>): Promise<ConfigChangeRefused | null> {
+  const added = skillsAdded(input.before.manifest?.content ?? null, input.after.manifest?.content ?? null);
+  if (added.length === 0) return null;
+  const { kind, grants, seeded, keyScopes } = input.principal;
+  const unread = await unreadSkill(
+    added.map((a) => a.tree),
+    { kind, root, grants, ...(seeded ? { seeded } : {}), keyScopes: keyScopes ?? null, may: verdictOf, closed: skillClosedFor(input.actor, input.project.projectId) },
+  );
+  if (!unread) return null;
+  const skill = added.find((a) => a.tree === unread.tree)!;
+  const what =
+    skill.agent === '*'
+      ? ' The skills the change gives its agents are not known: its manifest does not read.'
+      : skill.skill === '*'
+        ? ` The change gives agent "${skill.agent}" every skill, those registered later too.`
+        : ` The change adds skill "${skill.skill}" to agent "${skill.agent}".`;
+  return refused(403, SKILL_NOT_READABLE, `Saving this change needs read on ${unread.tree}; the writer has ${unread.level} there.${what}`, {
+    action: PROJECT_ACTIONS.PROJECT_FILE_READ,
+  });
 }
 
 /** The root manifest's path, from the compiled sides, else the project's, else `kortix.yaml`. */
@@ -1459,7 +1541,8 @@ function agentFileRefusal(planned: PlannedChange, atBase: Map<string, FileState 
  * ({@link sectionActionsOf}, origin-aware), and the agents and skills whose
  * files it writes by the config at both sides, and the agent of each agent
  * file it writes (`resourcesWritten`, as PR5's read scope hides them). A side
- * whose config cannot decide them names every agent and skill (`*`).
+ * whose config cannot decide them names every agent and skill (`*`). AD39:
+ * the skill folders it adds to an agent's list (`reads`, `skillsAdded`).
  */
 async function suggestionRequirements(
   before: CompiledVersion,
@@ -1486,8 +1569,10 @@ async function suggestionRequirements(
     declared = null;
   }
   const resources = declared ? resourcesWritten(declared, changedPaths(planned), root) : { agents: ['*'], skills: ['*'] };
+  // AD39: read on each skill the change adds to an agent's list.
+  const reads = skillsAdded(before.manifest?.content ?? null, after.manifest?.content ?? null).map((a) => a.tree);
   // Joined onto none: each tree path once, at the most its changes need.
-  return joinRequirements({ paths: [], actions: [], agents: [], skills: [] }, { paths, actions, ...resources });
+  return joinRequirements({ paths: [], actions: [], agents: [], skills: [] }, { paths, actions, ...resources, ...(reads.length > 0 ? { reads } : {}) });
 }
 
 /**
@@ -1507,7 +1592,9 @@ function sectionFiles(before: CompiledVersion, after: CompiledVersion, root: str
  * remove needs (`configWriteTargets`) at write, and a written or removed
  * agent file manage when the permission lines of an agent it declares change
  * (AD13; its own text at the base against the change's, compared per agent;
- * a file never read fails closed).
+ * a file never read fails closed). The skills list is no permission line
+ * (M4): write changes it, and a skill it adds asks read on that skill
+ * (AD39, {@link skillReadRefusal}).
  */
 function writeNeeds(planned: PlannedChange, sections: Set<string>, root: string, atBase: Map<string, FileState | null>): WriteNeed[] {
   const needs: WriteNeed[] = [];
@@ -1775,7 +1862,7 @@ function validationRefusal(compiled: CompiledVersion): ConfigChangeRefused | nul
   return verdict.valid ? null : invalid(verdict.issues);
 }
 
-/** The after-save steps: the compile record, the path index, the notify, the steps that read the config. Each failure is logged; none undoes the save. */
+/** The after-save steps: the compile record, the path index, the steps that read the config. Each failure is logged; none undoes the save. The caller sends the notice after the grants (T36). */
 async function afterSave(
   cv: ConfigVolume,
   result: ConfigChangeApplied,
@@ -1783,6 +1870,8 @@ async function afterSave(
   planned: PlannedChange,
   manifestPath: string | null,
   opts: ApplyConfigChangeOptions,
+  /** Each changed path's state in the version the save landed on; null when that is not the change's base (unknown). */
+  atBase: Map<string, FileState | null> | null,
 ): Promise<void> {
   const projectId = cv.projectId!;
   const version = result.version;
@@ -1797,10 +1886,16 @@ async function afterSave(
   await recordVersionPaths(projectId, version.id, changedPaths(planned), version.author, version.message, new Date(version.created_at), { replaceAttribution: true }).catch(
     log('recording the path index'),
   );
-  notifyConfigVersionSaved(projectId, version.id, 'config-change');
+  // The notice of the version (`notifyConfigVersionSaved`) follows the grants the save keeps in line, in the caller (T36).
   // What a merge's moved base runs that reads the config (P4.5): template prebuilds, pi package bundles, the connector reconcile.
+  // Each file's text at the base and in the change: an agent file feeds the steps when its connector keys change (A1.6).
+  const texts = (path: string) => {
+    const state = atBase?.get(path);
+    if (state === undefined) return undefined;
+    return { before: state === null ? null : (state[0] ?? undefined), after: planned.files.find((f) => f.path === path)?.content ?? null };
+  };
   void import('../lib/config-version-effects')
-    .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned)))
+    .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned), texts))
     .catch(log('starting the after-version steps'));
 }
 

@@ -269,6 +269,17 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // `kortix.yaml`, as the agent editor does. Opening a chat and its read mark stay open.
   { re: /^\/v1\/projects\/[^/]+\/bots$/, methods: ['POST'] },
   { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+$/, methods: ['PATCH'] },
+  // A Bot task is the person's own work: an add starts a session that acts as them, and
+  // Mark as done / Archive / Rename change what they see. Reading their tasks stays open.
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+\/tasks$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/bot-tasks\/[^/]+$/, methods: ['PATCH'] },
+  // Asking a Bot for suggestions sends it a message as the person, and the Bot then works in their connected tools.
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+\/suggestions$/, methods: ['POST'] },
+  // A post to a Bot chat's DM speaks to the person as their agent. Only a session token posts, and a grant
+  // never rides one; refused here too, so no act-as ever writes it. Reading the DM stays open.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/chat-messages$/, methods: ['POST'] },
+  // A suggestion is the agent's own word to the person, as a post is: only a session token records one.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/chat-suggestions$/, methods: ['POST'] },
   { re: /^\/v1\/projects\/[^/]+\/default-agent$/ },
   { re: /^\/v1\/projects\/[^/]+\/skills(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/config\/export(\/|$)/ },

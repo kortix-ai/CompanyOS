@@ -1,4 +1,4 @@
-import { areValidConditions, isValidMatcher, MAX_POLICY_SETS_PER_CONNECTOR, MAX_RULES_PER_POLICY_SET, OWN_POLICY_SET_REF, POLICY_SETS_UNSUPPORTED_PROVIDERS, policySetNameError } from '@kortix/manifest-schema';
+import { AGENT_OWN_POLICY_SET_PREFIX, areValidConditions, isValidMatcher, MAX_POLICY_SETS_PER_CONNECTOR, MAX_RULES_PER_POLICY_SET, OWN_POLICY_SET_REF, POLICY_SETS_UNSUPPORTED_PROVIDERS, policySetNameError } from '@kortix/manifest-schema';
 import type { AgentGrant } from '@kortix/db';
 import { ConfigVolumeNoManifestError, synthesizeBlankManifest, type DefaultMode, type ProjectPolicySpec, configReaderAt, extractProjectPolicies, projectPoliciesToManifestEntries, projectPolicySettingsToManifest, type ConnectorPolicyAction, type ConnectorPolicySpec, extractConnectors, extractAgents, grantsByAgent, loadManifestForEdit, type ConfigWriterRef } from '../projects/surface';
 import { type RulesMatrix, rulesMatrix } from './agent-rules-matrix';
@@ -89,6 +89,11 @@ export async function getConnectorPoliciesFromManifest(
   if (!row) return null;
   const manifest = await readRulesManifest(row);
   if (!manifest) return { policies: [], ...(policySet ? { policySetFound: false } : {}) };
+  // An agent's own set (`@<agent>`, AD41): inline in its block, read only with path_access on (the route asks it).
+  if (policySet?.startsWith(AGENT_OWN_POLICY_SET_PREFIX)) {
+    const set = agentOwnSetIn(manifest, slug, policySet.slice(AGENT_OWN_POLICY_SET_PREFIX.length));
+    return { policies: rulesFromManifest(set?.policies), policySetFound: set !== null };
+  }
   const entry = connectorEntries(manifest).find((c) => c?.slug === slug);
   if (!entry) return null;
   if (!policySet) return { policies: rulesFromManifest(entry.policies) };
@@ -97,8 +102,20 @@ export async function getConnectorPoliciesFromManifest(
   return { policies: rulesFromManifest(set?.policies), policySetFound: set !== undefined };
 }
 
+/** Agent `agent`'s own set on connector `slug`, inline in its block (`policy_sets.<slug>` as a table, AD41), else null. */
+export function agentOwnSetIn(manifest: { raw: Record<string, unknown> }, slug: string, agent: string): Record<string, unknown> | null {
+  const agents = manifest.raw.agents;
+  const block = agents && typeof agents === 'object' && !Array.isArray(agents) ? (agents as Record<string, unknown>)[agent] : null;
+  const sets = block && typeof block === 'object' && !Array.isArray(block) ? (block as Record<string, unknown>).policy_sets : null;
+  if (!sets || typeof sets !== 'object' || Array.isArray(sets)) return null;
+  const wanted = canonicalConnectorAlias(slug);
+  const key = Object.keys(sets).find((candidate) => canonicalConnectorAlias(candidate.trim()) === wanted);
+  const set = key === undefined ? null : (sets as Record<string, unknown>)[key];
+  return set && typeof set === 'object' && !Array.isArray(set) ? (set as Record<string, unknown>) : null;
+}
+
 /** Validate an API rule list. Returns the clean manifest rules or a 400. */
-function cleanRules(
+export function cleanRules(
   policies: ConnectorPolicySpec[],
 ): { ok: true; rules: Record<string, unknown>[] } | { ok: false; error: string; status: 400 } {
   if (!Array.isArray(policies)) return { ok: false, error: '`policies` must be an array', status: 400 };

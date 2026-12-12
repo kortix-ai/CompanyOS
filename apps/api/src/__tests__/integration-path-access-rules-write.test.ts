@@ -1,0 +1,306 @@
+/**
+ * Integration test (real Postgres, the real app, Platinum faked at `fetch`):
+ * with `path_access` on, every rule change writes the agent's YAML
+ * (Drive-style Access Plan A7.4, owner decision M3).
+ *
+ * - `PUT .../agents/:agent/access/:slug` changes `accounts` (and a built-in
+ *   connector's `policy_sets`) in `agents/<name>.yaml` through the config
+ *   save: manage on the file saves it (200, the access row follows), write
+ *   makes the person's suggestion (202, the file unchanged until a manager
+ *   accepts it), a person who does not see the agent gets 404, a non-owner
+ *   giving a private account 403 `account_owner_only` (AD51). An account
+ *   name two accounts share: 409 `agent_access_in_yaml`.
+ * - AD52: the owner of a private account who has write suggests it; a
+ *   manager who is not its owner accepts: saved, the row appears. The same
+ *   suggestion written with a workspace key (not the person's full
+ *   identity): the manager's accept is 403. An agent session's suggestion
+ *   still needs the owner (integration-path-access-account-owner, test 2).
+ * - The policy set routes that name `@<agent>` write the agent's own set
+ *   inline in its file, and the `@<agent>` set and rows follow.
+ * - A direct write of `agent_connector_access` is reverted by the next sync.
+ * - `path_access` off: the access route writes the database as before, and
+ *   `@<agent>` names answer 400 as before.
+ *
+ * Every fixture is synthetic.
+ */
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import type { Workspace } from './helpers/config-volume-write-refusal';
+
+const { call } = await import('./helpers/config-volume-write-refusal');
+const { fakePlatinum } = await import('./helpers/fake-config-volume');
+const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
+const { allowConfigGrants, personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
+const { and, eq, sql } = await import('drizzle-orm');
+const { agentConnectorAccess, connectorConnections, connectorPolicySets, connectors, projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const { config } = await import('../config');
+const sync = await import('../connectors/sync');
+const { createAccountToken } = await import('../repositories/account-tokens');
+const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+
+const fake = fakePlatinum();
+const fx = heldChangeFixtures(fake, { prefix: 'kortix-rules-write-' });
+const saved = { configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
+// The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
+const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-path-access-rules-write');
+  fake.install();
+  config.KORTIX_CONFIG_VOLUMES = '';
+  config.KORTIX_PATH_ACCESS = '';
+  setNoticeBatchHoldForTests(60_000);
+  await allowConfigGrants();
+});
+afterAll(() => {
+  config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+  config.KORTIX_PATH_ACCESS = saved.pathAccess;
+  sleep.mockRestore();
+  fake.uninstall();
+  fx.remove();
+});
+
+const CRM = 'synthetic-crm';
+const ROOT = `default_agent: alpha
+imports:
+  - agents/
+connectors:
+  - slug: ${CRM}
+    provider: mcp
+    url: http://127.0.0.1:9/mcp
+    policy_sets:
+      read-only:
+        policies:
+          - match: delete_*
+            action: block
+project:
+  name: Synthetic
+`;
+const ALPHA = `agents:\n  alpha:\n    description: Synthetic.\n    tools: "*"\n    kortix_permissions: []\n    connectors: [${CRM}]\n    secrets: []\n`;
+const CONFIG: Record<string, string> = { 'kortix.yaml': ROOT, 'agents/alpha.yaml': ALPHA };
+/** A person who changes connectors and reads files, and no agent: their level on the agent's file decides. */
+const CONNECTOR_PERSON = ['project.read', 'project.file.read', 'project.connector.write'];
+
+/**
+ * A workspace served from its volume with `path_access` as given, its CRM
+ * synced, a shared account, and `writer`: a person with write on
+ * `/Agents/alpha.yaml` who owns the private account. The account ids.
+ */
+async function world(pathAccess = true) {
+  const w = await fx.workspace('on', { main: CONFIG, volume: CONFIG });
+  await db
+    .update(projects)
+    .set({ metadata: { experimental: { config_volume: true, change_request_automerge: true, ...(pathAccess ? { path_access: true } : {}) } } })
+    .where(eq(projects.projectId, w.projectId));
+  await sync.syncProjectConnectors(w.projectId, w.accountId);
+  const [crm] = await db.select({ id: connectors.connectorId }).from(connectors).where(and(eq(connectors.projectId, w.projectId), eq(connectors.slug, CRM)));
+  const writer = await personWithId(w, { actions: CONNECTOR_PERSON }, 'rules-writer');
+  await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: writer.userId }, 'write');
+  const account = async (label: string, ownerId: string | null) => {
+    const [row] = await db
+      .insert(connectorConnections)
+      .values({ accountId: w.accountId, projectId: w.projectId, connectorId: crm!.id, ownerType: ownerId ? 'member' : 'project', ownerId, label, status: 'active' })
+      .returning({ id: connectorConnections.connectionId });
+    return row!.id;
+  };
+  return { w, writer, crmId: crm!.id, shared: await account('Shared inbox', null), private: await account('Private inbox', writer.userId), account };
+}
+
+const accessPath = (w: Workspace, slug = CRM) => `/v1/connectors/projects/${w.projectId}/agents/alpha/access/${slug}`;
+const putAccess = (w: Workspace, token: string, accounts: Array<{ connection_id: string | null; policy_set: string | null; default?: boolean }>, slug = CRM) =>
+  call({ ...w, token }, 'PUT', accessPath(w, slug), { accounts });
+
+/** The project's access rows as `agent account set default`, sorted. */
+async function accessRows(w: Workspace): Promise<string[]> {
+  const rows = await db
+    .select({ agent: agentConnectorAccess.agentName, label: connectorConnections.label, set: agentConnectorAccess.policySet, isDefault: agentConnectorAccess.isDefault })
+    .from(agentConnectorAccess)
+    .leftJoin(connectorConnections, eq(connectorConnections.connectionId, agentConnectorAccess.connectionId))
+    .where(eq(agentConnectorAccess.projectId, w.projectId));
+  return rows.map((r) => `${r.agent} ${r.label ?? '-'} ${r.set ?? 'base'}${r.isDefault ? ' default' : ''}`).sort();
+}
+
+/** Waits until `done()` holds, at most `ms` of real time: the access sync after a save runs after the answer. */
+async function until(done: () => boolean | Promise<boolean>, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await done())) {
+    if (Date.now() > end) throw new Error(`not done within ${ms} ms`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+const rowsAre = (w: Workspace, want: string[]) => until(async () => JSON.stringify(await accessRows(w)) === JSON.stringify(want));
+const alphaFile = (w: Workspace) => fx.fileAtHead(w, 'agents/alpha.yaml') ?? '';
+const merge = (w: Workspace, token: string, crId: string) => call({ ...w, token }, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), { expected_revision: 1 });
+
+describe('path_access on: the access route writes the agent YAML, and levels decide', () => {
+  test('manage saves (200, the file and the row); write suggests (202, nothing saved until a manager accepts); a non-owner private account 403; a shared name 409', async () => {
+    const { w, writer, shared, private: privateId, account } = await world();
+
+    const savedAnswer = await putAccess(w, w.token, [{ connection_id: shared, policy_set: 'read-only' }]);
+    expect([savedAnswer.status, savedAnswer.body.ok]).toEqual([200, true]);
+    expect(savedAnswer.body.accounts).toEqual([{ slug: CRM, connectionId: shared, policySet: 'read-only', isDefault: true }]);
+    expect(alphaFile(w)).toContain(`accounts:\n      ${CRM}:\n        - account: Shared inbox\n          policy_set: read-only\n`);
+    expect(fx.fileAtHead(w, 'kortix.yaml')).toBe(ROOT);
+    await rowsAre(w, ['alpha Shared inbox read-only default']);
+
+    // A person with write on the file: their suggestion, the file and the rows unchanged.
+    const head = fx.headOf(w);
+    const suggested = await putAccess(w, writer.bearer, [{ connection_id: shared, policy_set: null }]);
+    expect([suggested.status, suggested.body.held, (suggested.body.reason as { code: string }).code]).toEqual([202, true, 'config_level_insufficient']);
+    expect(fx.headOf(w)).toBe(head);
+    await sync.syncProjectConnectors(w.projectId, w.accountId);
+    expect(await accessRows(w)).toEqual(['alpha Shared inbox read-only default']);
+    const accepted = await merge(w, w.token, (suggested.body.change_request as { cr_id: string }).cr_id);
+    expect(accepted.status).toBe(200);
+    expect(alphaFile(w)).toContain(`accounts:\n      ${CRM}:\n        - account: Shared inbox\n`);
+    expect(alphaFile(w)).not.toContain('policy_set: read-only');
+    await rowsAre(w, ['alpha Shared inbox base default']);
+
+    // AD51 unchanged: the workspace owner is not the private account's owner.
+    const notOwner = await putAccess(w, w.token, [{ connection_id: shared, policy_set: null }, { connection_id: privateId, policy_set: null }]);
+    expect([notOwner.status, notOwner.body.code]).toEqual([403, 'account_owner_only']);
+    // The access route's own refusals, before any save.
+    expect((await putAccess(w, w.token, [{ connection_id: shared, policy_set: 'nope' }])).body.code).toBe('policy_set_missing');
+    expect((await putAccess(w, w.token, [{ connection_id: shared, policy_set: '@beta' }])).body.code).toBe('policy_set_missing');
+    expect((await putAccess(w, w.token, [{ connection_id: shared, policy_set: '@alpha' }])).body.code).toBe('policy_set_missing');
+    expect((await putAccess(w, w.token, [{ connection_id: crypto.randomUUID(), policy_set: null }])).body.code).toBe('account_not_found');
+    // Two accounts whose names differ only in a space: the file names an account by its name, trimmed, so YAML cannot say which.
+    const twin = await account('Twin inbox', null);
+    await account(' Twin inbox', null);
+    const ambiguous = await putAccess(w, w.token, [{ connection_id: twin, policy_set: null }]);
+    expect([ambiguous.status, ambiguous.body.code]).toEqual([409, 'agent_access_in_yaml']);
+    expect(String(ambiguous.body.error)).toContain('Rename one of them');
+    expect(fx.fileAtHead(w, 'agents/alpha.yaml')).toBe(alphaFile(w));
+    await rowsAre(w, ['alpha Shared inbox base default']);
+
+    // [] takes the connector's accounts out of the file: the row goes.
+    expect((await putAccess(w, w.token, [])).status).toBe(200);
+    expect(alphaFile(w)).not.toContain('accounts:');
+    await rowsAre(w, []);
+  });
+
+  test('a person who does not see the agent (general access on, no row, no grant) gets 404, as for an agent that does not exist', async () => {
+    const { w, shared } = await world();
+    await db
+      .update(projects)
+      .set({ metadata: sql`${projects.metadata} || '{"path_access_seed": {"general": true}}'::jsonb` })
+      .where(eq(projects.projectId, w.projectId));
+    const stranger = await personWithId(w, { actions: CONNECTOR_PERSON }, 'rules-stranger');
+    const hidden = await putAccess(w, stranger.bearer, [{ connection_id: shared, policy_set: null }]);
+    expect([hidden.status, hidden.body]).toEqual([404, { error: 'No agent "alpha" in kortix.yaml.', code: 'agent_not_found' }]);
+    const missing = await call({ ...w, token: stranger.bearer }, 'PUT', `/v1/connectors/projects/${w.projectId}/agents/nobody/access/${CRM}`, { accounts: [] });
+    expect([missing.status, missing.body]).toEqual([404, { error: 'No agent "nobody" in kortix.yaml.', code: 'agent_not_found' }]);
+    // The agent's own set, through the policy set routes: the same 404.
+    const ownSet = await call({ ...w, token: stranger.bearer }, 'GET', `/v1/connectors/projects/${w.projectId}/connectors/${CRM}/policies?policy_set=@alpha`);
+    expect([ownSet.status, ownSet.body.code]).toEqual([404, 'agent_not_found']);
+  });
+});
+
+describe('AD52: a manager accepts a private account its owner suggested as the person', () => {
+  test("the owner (write) suggests their account; a manager who is not the owner accepts: 200 and the row. Written with a workspace key: the manager's accept is 403", async () => {
+    const { w, writer, private: privateId } = await world();
+    const suggested = await putAccess(w, writer.bearer, [{ connection_id: privateId, policy_set: null }]);
+    expect([suggested.status, suggested.body.held]).toEqual([202, true]);
+    const crId = (suggested.body.change_request as { cr_id: string }).cr_id;
+    expect(alphaFile(w)).toBe(ALPHA);
+    const accepted = await merge(w, w.token, crId);
+    expect(accepted.status).toBe(200);
+    expect(alphaFile(w)).toContain(`- account: Private inbox\n          owner: ${writer.userId}\n`);
+    await rowsAre(w, ['alpha Private inbox base default']);
+
+    // The owner's workspace key is not their full identity: its suggestion gives no private account of theirs.
+    const key = await createAccountToken({ accountId: w.accountId, userId: writer.userId, projectId: w.projectId, name: 'synthetic-rules-key', scopes: { permissions: [...CONNECTOR_PERSON, 'project.file.write', 'project.agent.write'] } });
+    const keyAnswer = await putAccess(w, key.secretKey, [{ connection_id: privateId, policy_set: 'read-only' }]);
+    expect([keyAnswer.status, keyAnswer.body.code]).toEqual([403, 'account_owner_only']);
+    // The same change as a Files save with the key: held at the level, its record without the author's identity.
+    const viaFiles = await call({ ...w, token: key.secretKey }, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base: fx.headOf(w),
+      message: 'synthetic: private account rules',
+      files: [{ path: 'agents/alpha.yaml', content: alphaFile(w).replace(`owner: ${writer.userId}\n`, `owner: ${writer.userId}\n          policy_set: read-only\n`) }],
+      removes: [],
+    });
+    expect([viaFiles.status, viaFiles.body.held]).toEqual([202, true]);
+    const refused = await merge(w, w.token, (viaFiles.body.change_request as { cr_id: string }).cr_id);
+    expect([refused.status, refused.body.code]).toEqual([403, 'account_owner_only']);
+    await sync.syncProjectConnectors(w.projectId, w.accountId);
+    expect(await accessRows(w)).toEqual(['alpha Private inbox base default']);
+  });
+});
+
+describe("path_access on: the policy set routes write an agent's own set inline in its file", () => {
+  test('create, rules, read, give to an account (own), delete (409 while in use), the built-in connector, and a suggestion at write', async () => {
+    const { w, writer, shared, crmId } = await world();
+    const setPath = (slug: string) => `/v1/connectors/projects/${w.projectId}/connectors/${slug}/policy-sets/@alpha`;
+    const rulesPath = (slug: string) => `/v1/connectors/projects/${w.projectId}/connectors/${slug}/policies?policy_set=@alpha`;
+    const storedSet = async (connectorId: string) =>
+      (await db.select({ policies: connectorPolicySets.policies }).from(connectorPolicySets).where(and(eq(connectorPolicySets.connectorId, connectorId), eq(connectorPolicySets.name, '@alpha'))))[0]?.policies ?? null;
+
+    const created = await call(w, 'PUT', setPath(CRM), { description: 'Synthetic own rules' });
+    expect([created.status, created.body.created]).toEqual([200, true]);
+    expect(alphaFile(w)).toContain(`policy_sets:\n      ${CRM}:\n        description: Synthetic own rules\n        policies: []\n`);
+    expect(fx.fileAtHead(w, 'kortix.yaml')).toBe(ROOT);
+    await until(async () => (await storedSet(crmId)) !== null);
+
+    const rules = [{ match: 'send_*', action: 'require_approval' }];
+    expect((await call(w, 'PUT', rulesPath(CRM), { policies: rules })).status).toBe(200);
+    expect(alphaFile(w)).toContain('- match: send_*\n            action: require_approval\n');
+    await until(async () => JSON.stringify(await storedSet(crmId)) === JSON.stringify(rules));
+    const read = await call(w, 'GET', rulesPath(CRM));
+    expect([read.status, read.body.policy_set, read.body.policies]).toEqual([200, '@alpha', rules]);
+
+    // Given to an account: `own` in the file, `@alpha` in the row.
+    expect((await putAccess(w, w.token, [{ connection_id: shared, policy_set: '@alpha' }])).status).toBe(200);
+    expect(alphaFile(w)).toContain('- account: Shared inbox\n          policy_set: own\n');
+    await rowsAre(w, ['alpha Shared inbox @alpha default']);
+    const inUse = await call(w, 'DELETE', setPath(CRM));
+    expect([inUse.status, inUse.body.code]).toEqual([409, 'policy_set_in_use']);
+
+    // A person with write on the file: a suggestion, nothing saved.
+    const head = fx.headOf(w);
+    const suggested = await call({ ...w, token: writer.bearer }, 'PUT', rulesPath(CRM), { policies: [] });
+    expect([suggested.status, suggested.body.held]).toEqual([202, true]);
+    expect(fx.headOf(w)).toBe(head);
+
+    expect((await putAccess(w, w.token, [{ connection_id: shared, policy_set: null }])).status).toBe(200);
+    expect((await call(w, 'DELETE', setPath(CRM))).status).toBe(200);
+    expect(alphaFile(w)).not.toContain('policy_sets:');
+    await until(async () => (await storedSet(crmId)) === null);
+    await rowsAre(w, ['alpha Shared inbox base default']);
+
+    // The built-in connector: the inline set is what the agent runs under; deleting it returns it to the base rules.
+    expect((await call(w, 'PUT', setPath('kortix'), {})).status).toBe(200);
+    expect(alphaFile(w)).toContain('policy_sets:\n      kortix:\n        policies: []\n');
+    await rowsAre(w, ['alpha - @alpha default', 'alpha Shared inbox base default']);
+    expect((await putAccess(w, w.token, [{ connection_id: null, policy_set: '@alpha' }], 'kortix')).status).toBe(200);
+    await rowsAre(w, ['alpha - @alpha default', 'alpha Shared inbox base default']);
+    expect((await call(w, 'DELETE', setPath('kortix'))).status).toBe(200);
+    await rowsAre(w, ['alpha Shared inbox base default']);
+  });
+});
+
+describe('path_access on: drift repair', () => {
+  test('a direct write of agent_connector_access is reverted by the next sync', async () => {
+    const { w, shared, crmId, private: privateId } = await world();
+    expect((await putAccess(w, w.token, [{ connection_id: shared, policy_set: null }])).status).toBe(200);
+    await rowsAre(w, ['alpha Shared inbox base default']);
+    await db.insert(agentConnectorAccess).values({ projectId: w.projectId, agentName: 'alpha', connectorId: crmId, connectionId: privateId, policySet: null, isDefault: false, grantedBy: null });
+    await db.update(agentConnectorAccess).set({ policySet: 'read-only' }).where(and(eq(agentConnectorAccess.projectId, w.projectId), eq(agentConnectorAccess.connectionId, shared)));
+    expect(await accessRows(w)).toEqual(['alpha Private inbox base', 'alpha Shared inbox read-only default']);
+    await sync.syncProjectConnectors(w.projectId, w.accountId, { sweep: true });
+    expect(await accessRows(w)).toEqual(['alpha Shared inbox base default']);
+  });
+});
+
+describe('path_access off: the routes answer as before', () => {
+  test('the access route writes the database and not the file; an `@<agent>` set name answers 400', async () => {
+    const { w, shared } = await world(false);
+    const answer = await putAccess(w, w.token, [{ connection_id: shared, policy_set: 'read-only' }]);
+    expect([answer.status, answer.body.accounts]).toEqual([200, [{ slug: CRM, connectionId: shared, policySet: 'read-only', isDefault: true }]]);
+    expect(alphaFile(w)).toBe(ALPHA);
+    expect(await accessRows(w)).toEqual(['alpha Shared inbox read-only default']);
+    const own = await call(w, 'PUT', `/v1/connectors/projects/${w.projectId}/connectors/${CRM}/policies?policy_set=@alpha`, { policies: [] });
+    expect([own.status, own.body.code]).toEqual([400, 'invalid_policy_set_name']);
+    const create = await call(w, 'PUT', `/v1/connectors/projects/${w.projectId}/connectors/${CRM}/policy-sets/@alpha`, {});
+    expect([create.status, create.body.code]).toEqual([400, 'invalid_policy_set_name']);
+  });
+});

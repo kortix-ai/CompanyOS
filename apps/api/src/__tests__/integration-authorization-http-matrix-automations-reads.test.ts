@@ -74,7 +74,7 @@ async function readContract(cell: AuthorizationMatrixCell, operation: string, in
           : { state: 'ok', outcome: { upstream_status: 200, output_preview: expect.stringContaining('"status":200') } });
     }
   } else {
-    if (cell.sessionCaller && sessionRefusal && (cell.role !== 'none' || operation === 'automations.get')) {
+    if (cell.sessionCaller && sessionRefusal && (cell.role !== 'none' || cell.caller !== 'my-kortix')) {
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ code: sessionRefusal });
       return;

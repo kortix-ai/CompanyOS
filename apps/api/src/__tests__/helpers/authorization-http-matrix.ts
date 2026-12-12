@@ -132,6 +132,20 @@ function cellFor(caller: Caller, role: Role, policy: Policy, seeded: Awaited<Ret
 
 export type AuthorizationMatrixCell = ReturnType<typeof cellFor>;
 
+export async function requireRegisteredRequest(
+  cell: AuthorizationMatrixCell,
+  operation: string,
+  contract: (cell: AuthorizationMatrixCell) => Promise<void>,
+) {
+  let requested = false;
+  await contract({ ...cell, request: async (id, input) => {
+    const response = await cell.request(id, input);
+    if (id === operation) requested = true;
+    return response;
+  } });
+  expect(requested, `${operation} must execute its registered HTTP operation`).toBe(true);
+}
+
 /** One suite file, one migrated DB and one independent verdict artifact. */
 export function registerAuthorizationMatrix(
   shard: string,
@@ -180,12 +194,7 @@ export function registerAuthorizationMatrix(
         result.result = 'fail';
         const contract = contracts[result.operation];
         if (!contract) throw new Error(`Missing authorization contract: ${result.operation}`);
-        let requested = false;
-        await contract({ ...cell, request: (id, input) => {
-          if (id === result.operation) requested = true;
-          return cell.request(id, input);
-        } });
-        expect(requested, `${result.operation} must execute its registered HTTP operation`).toBe(true);
+        await requireRegisteredRequest(cell, result.operation, contract);
         result.result = 'pass';
       }
     });

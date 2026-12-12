@@ -1,5 +1,5 @@
 import { expect } from 'bun:test';
-import { registerAuthorizationMatrix, type AuthorizationMatrixCell, type Caller, type Role } from './helpers/authorization-http-matrix';
+import { registerAuthorizationMatrix, requireRegisteredRequest, type AuthorizationMatrixCell, type Caller, type Role } from './helpers/authorization-http-matrix';
 
 // The registry supplies method, route and family, not the expected result.
 // This table names valid synthetic workspace reads and their positive controls.
@@ -14,6 +14,13 @@ const contracts = Object.fromEntries(Object.entries(reads).map(([operation, outp
   operation,
     async (cell: AuthorizationMatrixCell) => {
       const { caller, role, policy, sessionCaller, decision, resolve, held, runHeldCall, approvalId, request } = cell;
+      if (operation === 'workspaces.get' && caller === 'person' && role === 'owner' && policy === 'allow') {
+        const missing = `${operation} must execute its registered HTTP operation`;
+        await expect(requireRegisteredRequest(cell, operation, async () => {})).rejects.toThrow(missing);
+        await expect(requireRegisteredRequest(cell, operation, async ({ request: probe }) => {
+          await expect(probe(operation, { query: { notARegistryParameter: 'example' } })).rejects.toThrow('notARegistryParameter');
+        })).rejects.toThrow(missing);
+      }
       const read = await request(operation);
       // Person bearer and standalone service account do not run agent policy.
       if (sessionCaller && policy === 'deny') {

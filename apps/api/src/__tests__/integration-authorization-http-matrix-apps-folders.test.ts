@@ -1,7 +1,8 @@
-import { expect, mock } from 'bun:test';
+import { afterAll, beforeAll, expect, mock } from 'bun:test';
 import { artifactFolders, sessionLifecycleCommands } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { db } from '../shared/db';
+import { installFakePlatinum, removeFakePlatinum } from './helpers/config-import';
 import type { AuthorizationMatrixCell } from './helpers/authorization-http-matrix';
 
 // The real approval settlement persists its resume command. Only delivery is
@@ -10,6 +11,11 @@ mock.module('../projects/session-lifecycle/drain', () => ({
   drainSessionLifecycleQueue: async () => ({ claimed: 0, succeeded: 0, failed: 0, queued: 0, released: 0 }),
 }));
 const { registerAuthorizationMatrix } = await import('./helpers/authorization-http-matrix');
+
+// Artifact authorization requires Drive storage to be configured even for metadata.
+// This fixture configures an inert local provider; no remote request is needed.
+beforeAll(installFakePlatinum);
+afterAll(removeFakePlatinum);
 
 const operations = ['artifacts.types.list', 'artifacts.folders.list', 'artifacts.folders.create', 'artifacts.folders.update', 'artifacts.folders.delete'];
 const contracts = Object.fromEntries(operations.map(operation => [operation, async (cell: AuthorizationMatrixCell) => {

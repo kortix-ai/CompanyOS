@@ -361,17 +361,20 @@ export function registerProjectInvitesRoutes(): void {
     const [invite] = await db
       .select({
         inviteId: accountInvitations.inviteId,
-        accountId: accountInvitations.accountId,
         email: accountInvitations.email,
         initialRole: accountInvitations.initialRole,
         acceptedAt: accountInvitations.acceptedAt,
         bootstrapGrants: accountInvitations.bootstrapGrants,
       })
       .from(accountInvitations)
-      .where(eq(accountInvitations.inviteId, inviteId))
+      .where(and(
+        eq(accountInvitations.inviteId, inviteId),
+        eq(accountInvitations.accountId, loaded.row.accountId),
+        sql`${accountInvitations.bootstrapGrants} @> ${JSON.stringify([{ project_id: projectId }])}::jsonb`,
+      ))
       .limit(1);
 
-    if (!invite || invite.accountId !== loaded.row.accountId) {
+    if (!invite) {
       return c.json({ error: 'Invitation not found' }, 404);
     }
     if (invite.acceptedAt) {
@@ -392,7 +395,7 @@ export function registerProjectInvitesRoutes(): void {
       await db
         .delete(accountInvitations)
         .where(eq(accountInvitations.inviteId, inviteId));
-      await revokePendingAssignments(loaded.row.accountId, inviteEmail);
+      await revokePendingAssignments(loaded.row.accountId, inviteEmail, projectId);
       return c.json({ ok: true, invitation_cancelled: true });
     }
 

@@ -1,5 +1,5 @@
 import type { BotLiveReply, BotMessage, BotRun, SessionLogBlock, SessionLogMessage } from '@kortix/sdk';
-import { fileTagBlocks, parseBotSender, removeSpans } from '@kortix/shared';
+import { fileTagBlocks, isBotHandoff, parseBotSender, removeSpans } from '@kortix/shared';
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { conversationItems, messageTime, taskReports, withTasks, type ConversationItem } from './bot-conversation-items';
@@ -15,8 +15,8 @@ import { conversationItems, messageTime, taskReports, withTasks, type Conversati
  *   stored   one item per DM message: a person bubble, or a Bot post (a `bot`
  *            item with `post: 'stored'` and the files it carries)
  *   extras   what the DM does not store, from the session log, by time:
- *            reminders that fired, failed replies, the files the Bot showed
- *            (`show`), and task cards (`withTasks`)
+ *            reminders that fired, reminders the Bot set, failed replies,
+ *            the files the Bot showed (`show`), and task chips (`withTasks`)
  *   pending  the viewer's sends the DM does not hold yet, where their rows land
  *   live     the reply the chat session's turn writes now (`botLiveReply`),
  *            until a post carries it: then that post takes the live item's
@@ -94,7 +94,30 @@ export function dmItem(message: BotMessage): ConversationItem {
 }
 
 /** The log items the DM does not store: they join the DM by time. */
-const EXTRA_KINDS = new Set<ConversationItem['kind']>(['reminder', 'failed', 'result']);
+const EXTRA_KINDS = new Set<ConversationItem['kind']>(['reminder', 'remind', 'failed', 'result']);
+
+/**
+ * Where the legacy history ends: the first stored message. When that message
+ * is the Bot's answer to a request the chat never shows (a handoff brief: a
+ * request for suggestions, a report), the history ends at the request: what
+ * the Bot wrote while it worked on it belongs to that answer, and the DM draws
+ * the answer only. Pure.
+ */
+export function legacyEnd(messages: readonly BotMessage[], thread: readonly SessionLogMessage[]): string | null {
+  const first = messages[0];
+  if (!first) return null;
+  if (first.author !== 'agent') return first.created_at;
+  const end = Date.parse(first.created_at);
+  let request: SessionLogMessage | null = null;
+  for (const message of thread) {
+    if (message.role !== 'user' || message.kind !== 'turn') continue;
+    if (Date.parse(messageTime(message.created_at)) > end) break;
+    request = message;
+  }
+  if (!request) return first.created_at;
+  const raw = request.blocks.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
+  return isBotHandoff(raw.trimStart()) ? messageTime(request.created_at) : first.created_at;
+}
 
 export interface DmConversationInput {
   /** The stored DM read so far, oldest first (`useBotMessages`). */
@@ -143,10 +166,12 @@ export function dmConversation(input: DmConversationInput): DmConversation {
   const all = conversationItems(thread);
   // A failed model call the turn is still retrying is not a failed reply yet.
   const log = busy && all[all.length - 1]?.kind === 'failed' ? all.slice(0, -1) : all;
-  const legacy = cutoff ? log.filter((item) => beforeDm(item.at, cutoff)) : [];
+  // The turn that answers a hidden request is the DM's, never the history's.
+  const edge = legacyEnd(messages, thread);
+  const legacy = cutoff ? log.filter((item) => beforeDm(item.at, edge)) : [];
   // A failed reply names the session log's message: in the DM, Retry answers the nearest prompt above it.
   const extras = log
-    .filter((item) => EXTRA_KINDS.has(item.kind) && !beforeDm(item.at, first))
+    .filter((item) => EXTRA_KINDS.has(item.kind) && !beforeDm(item.at, edge))
     .map((item): ConversationItem => {
       if (item.kind !== 'failed' || !item.prompt) return item;
       const { prompt: _named, ...rest } = item;

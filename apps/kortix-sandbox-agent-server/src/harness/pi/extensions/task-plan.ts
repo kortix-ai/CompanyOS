@@ -22,7 +22,12 @@
  *
  * | Tool | Call |
  * | --- | --- |
- * | `schedule` | `POST /v1/workspaces/:id/sessions/:self/reminders` (`{ prompt, in | at | every | cron, timezone? }`) → `201` reminder |
+ * | `schedule` | `POST /v1/workspaces/:id/sessions/:self/chat-reminders` (`{ prompt, in | at | every | cron, timezone? }`) → `201` reminder |
+ *
+ * `chat-reminders` is the Bot's own reminder route: it takes the session's own token and no
+ * `workspace.session.start`, so a Bot with a short `kortix_permissions` list still sets it.
+ * A workspace whose triggers are paused stores the reminder and answers `scheduling.paused`:
+ * the tool says so, and the task never claims the reminder will fire.
  *
  * Registered only on a Bot task with a control plane (runtime.ts `multiAgentExtensions`).
  */
@@ -68,8 +73,9 @@ const SCHEDULE_DESCRIPTION =
 
 /** The one rule a Bot task with `schedule` reads: a task that names a time sets its reminder and ends the turn. */
 export const SCHEDULE_RULE =
-  `When the task names a time, call ${SCHEDULE_TOOL}, set the current step to 'Send the reminder at <local time>', ` +
-  'say the absolute time in one line, and end the turn.'
+  `When the task names a time, call ${SCHEDULE_TOOL}, set the current step to 'Send the reminder', ` +
+  "answer in ONE line that says when in the person's own words (\"Set. I'll remind you in 30 seconds.\"), and end the turn. " +
+  'Never give a UTC clock time. When the reminder fires, do what the note says and answer in one short line.'
 
 /** The system prompt section a Bot task reads every turn: the plan comes first. */
 export const TASK_PLAN_SECTION =
@@ -182,6 +188,10 @@ export async function updatePlan(plane: ControlPlane | null, raw: unknown, signa
 
 const WHEN_KEYS = ['in', 'at', 'every', 'cron'] as const
 
+/** What the task reads when its reminder is stored in a workspace that pauses triggers. */
+export const PAUSED_NOTE =
+  'The reminder is saved, but triggers are paused for this workspace, so it does not fire. Tell the person that in one line. Do not say it will fire. Only a person resumes triggers.'
+
 /** The reminder body the model's call makes, or the reason it is refused before any call. Pure. */
 export function scheduleBody(raw: unknown): { body: Record<string, string> } | { error: string } {
   const params = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
@@ -201,19 +211,30 @@ export async function scheduleReminder(plane: ControlPlane | null, raw: unknown,
   if (!plane) return failure(SCHEDULE_TOOL, 'create', 'Reminder not set', { kind: 'failed', message: 'This session has no Kortix control plane, so it cannot set a reminder.' })
   let answer
   try {
-    answer = await callApi(plane, 'POST', sessionPath(plane.projectId, plane.sessionId, '/reminders'), parsed.body, signal)
+    answer = await callApi(plane, 'POST', sessionPath(plane.projectId, plane.sessionId, '/chat-reminders'), parsed.body, signal)
   } catch (err) {
     return failure(SCHEDULE_TOOL, 'create', 'Reminder not set', { kind: 'failed', message: `The Kortix API could not be reached: ${err instanceof Error ? err.message : String(err)}` })
   }
   if (answer.status !== 201 && answer.status !== 200) return failure(SCHEDULE_TOOL, 'create', 'Reminder not set', { kind: errorKind(answer.status), message: apiErrorMessage(answer, 'The reminder was not set') })
-  const reminder = (answer.body ?? {}) as { id?: unknown; next_fire_at?: unknown; every?: unknown; cron?: unknown }
+  const reminder = (answer.body ?? {}) as { id?: unknown; next_fire_at?: unknown; every?: unknown; cron?: unknown; scheduling?: { paused?: unknown; exempt?: unknown } | null }
   const next = typeof reminder.next_fire_at === 'string' ? reminder.next_fire_at : null
   const repeats = typeof reminder.every === 'string' || typeof reminder.cron === 'string'
+  const data = { reminder_id: typeof reminder.id === 'string' ? reminder.id : null, next_fire_at: next, recurring: repeats }
+  // Stored, but the workspace pauses its triggers: it does not fire until a person resumes them.
+  if (reminder.scheduling?.paused === true && reminder.scheduling.exempt !== true) {
+    return {
+      ok: true,
+      tool: SCHEDULE_TOOL,
+      action: 'create',
+      card: { title: 'Reminder saved, triggers paused', subtitle: 'It does not fire until a person resumes triggers', status: 'done' },
+      data: { ...data, paused: true, note: PAUSED_NOTE },
+    }
+  }
   return {
     ok: true,
     tool: SCHEDULE_TOOL,
     action: 'create',
     card: { title: 'Reminder set', subtitle: next ? `${repeats ? 'Next' : 'At'} ${next}` : 'Set', status: 'done' },
-    data: { reminder_id: typeof reminder.id === 'string' ? reminder.id : null, next_fire_at: next, recurring: repeats },
+    data,
   }
 }

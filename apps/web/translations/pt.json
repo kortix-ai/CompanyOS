@@ -30033,28 +30033,26 @@
       "waitsElsewhere": "{count, plural, one {# pedido aguarda fora desta conversa} other {# pedidos aguardam fora desta conversa}}",
       "openAsk": "Abrir",
       "votedWaiting": "{count, plural, one {Votou em # pergunta · aguardando os outros} other {Votou em # perguntas · aguardando os outros}}",
-      "reminder": "Lembrete · {time}",
-      "reminderRecurring": "Lembrete recorrente · {time}",
+      "reminder": "Lembrete",
+      "reminderRecurring": "Lembrete recorrente",
       "remindMe": "Lembrar-me",
       "remindIn1Hour": "Em 1 hora",
       "remindLaterToday": "Mais tarde hoje",
       "remindTomorrow": "Amanhã",
       "remindPrompt": "Lembre-me de: {text}",
       "reminderSet": "Lembrete definido para {time}",
-      "reminderFailed": "O lembrete não foi criado",
-      "postedCaption": "{name} · publicou {age}",
-      "postWriting": "{name} · escrevendo"
+      "reminderFailed": "O lembrete não foi criado"
     },
     "panel": {
       "label": "Detalhes de {name}",
-      "title": "Detalhes",
       "close": "Fechar",
       "unsaved": "Alterações não salvas",
       "discard": "Descartar",
       "save": "Salvar",
       "browser": "Navegador",
       "files": "Arquivos",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Ferramentas e pasta"
     },
     "tabs": {
       "work": "Tarefas",
@@ -30286,9 +30284,7 @@
       },
       "open": "Abrir a tarefa {title}, {status}",
       "planning": "Planejando as etapas…",
-      "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}",
-      "stepOf": "Etapa {current} de {total}",
-      "openWorkingSession": "Abrir sessão de trabalho"
+      "earlierSteps": "{count, plural, one {# etapa anterior} other {# etapas anteriores}}"
     }
   },
   "botTasks": {
@@ -30297,6 +30293,7 @@
     "tabsLabel": "Visualizações de tarefas",
     "tabs": {
       "all": "Todas",
+      "suggested": "Sugeridas",
       "scheduled": "Agendadas"
     },
     "groups": {
@@ -30342,12 +30339,28 @@
     },
     "empty": {
       "title": "Ainda não há tarefas",
-      "description": "As tarefas que seus agentes assumem aparecem aqui.",
-      "action": "Adicionar uma tarefa"
+      "description": "Adicione uma tarefa acima ou comece por uma sugestão.",
+      "viewSuggestions": "Ver sugestões"
     },
     "emptyScheduled": {
       "title": "Nada agendado",
       "description": "Tarefas com horário e lembretes aparecem aqui."
+    },
+    "suggested": {
+      "ask": "Sugerir tarefas",
+      "askBot": "Sugerir mais tarefas",
+      "looking": "{bot} está procurando tarefas…",
+      "lookingIn": "{bot} está a ver {apps}…",
+      "emptyTitle": "Ainda não há sugestões",
+      "emptyDescription": "Peça a {bot} para procurar trabalho nos seus apps conectados.",
+      "noneTitle": "Nada a sugerir no momento",
+      "noneDescription": "{bot} diz o motivo no chat.",
+      "noAppsTitle": "Nenhuma app ligada",
+      "noAppsDescription": "Ligue uma app para que {bot} encontre trabalho para si.",
+      "connect": "Ligar uma app",
+      "start": "Iniciar",
+      "startTask": "Iniciar “{title}”",
+      "dismiss": "Dispensar “{title}”"
     },
     "loadFailed": "As tarefas não carregaram",
     "loadFailedDescription": "Verifique a conexão e tente novamente.",
@@ -30361,7 +30374,6 @@
       "markDone": "Marcar como concluída",
       "rename": "Renomear",
       "renameLabel": "Título da tarefa",
-      "openSession": "Abrir sessão",
       "reopen": "Reabrir",
       "archive": "Arquivar",
       "remindMe": "Lembrar-me",
@@ -30395,7 +30407,13 @@
       "reopenFailed": "A tarefa não foi reaberta",
       "replyFailed": "A resposta não foi enviada",
       "reminderSet": "Lembrete para {time}",
-      "reminderFailed": "O lembrete não foi criado"
+      "reminderFailed": "O lembrete não foi criado",
+      "started": "Tarefa iniciada",
+      "startFailed": "A tarefa não foi iniciada",
+      "dismissFailed": "A sugestão não foi dispensada",
+      "dismissed": "Sugestão dispensada",
+      "suggestFailed": "O pedido não chegou a {bot}",
+      "suggestLimit": "Inicie ou dispense uma sugestão primeiro"
     }
   },
   "gitHosting": {

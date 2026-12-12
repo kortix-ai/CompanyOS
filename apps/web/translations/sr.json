@@ -30033,28 +30033,26 @@
       "waitsElsewhere": "{count, plural, one {# zahtev čeka van ovog četa} few {# zahteva čekaju van ovog četa} other {# zahteva čeka van ovog četa}}",
       "openAsk": "Otvori",
       "votedWaiting": "{count, plural, one {Glasali ste o # pitanju · čeka se na ostale} few {Glasali ste o # pitanja · čeka se na ostale} other {Glasali ste o # pitanja · čeka se na ostale}}",
-      "reminder": "Подсетник · {time}",
-      "reminderRecurring": "Понављајући подсетник · {time}",
+      "reminder": "Подсетник",
+      "reminderRecurring": "Понављајући подсетник",
       "remindMe": "Подсети ме",
       "remindIn1Hour": "За 1 сат",
       "remindLaterToday": "Касније данас",
       "remindTomorrow": "Сутра",
       "remindPrompt": "Подсети ме на: {text}",
       "reminderSet": "Подсетник постављен за {time}",
-      "reminderFailed": "Подсетник није постављен",
-      "postedCaption": "{name} · објавио {age}",
-      "postWriting": "{name} · пише"
+      "reminderFailed": "Подсетник није постављен"
     },
     "panel": {
       "label": "Детаљи за {name}",
-      "title": "Detalji",
       "close": "Zatvori",
       "unsaved": "Nesačuvane izmene",
       "discard": "Odbaci",
       "save": "Sačuvaj",
       "browser": "Pregledač",
       "files": "Datoteke",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Алати и фасцикла"
     },
     "tabs": {
       "work": "Задаци",
@@ -30286,9 +30284,7 @@
       },
       "open": "Отвори задатак {title}, {status}",
       "planning": "Планирање корака…",
-      "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}",
-      "stepOf": "Корак {current} од {total}",
-      "openWorkingSession": "Отвори радну сесију"
+      "earlierSteps": "{count, plural, one {# ранији корак} few {# ранија корака} other {# ранијих корака}}"
     }
   },
   "botTasks": {
@@ -30297,6 +30293,7 @@
     "tabsLabel": "Приказ задатака",
     "tabs": {
       "all": "Сви",
+      "suggested": "Предложени",
       "scheduled": "Заказани"
     },
     "groups": {
@@ -30342,12 +30339,28 @@
     },
     "empty": {
       "title": "Још нема задатака",
-      "description": "Задаци које ваши агенти преузму приказују се овде.",
-      "action": "Додај задатак"
+      "description": "Додајте задатак изнад или почните од предлога.",
+      "viewSuggestions": "Прикажи предлоге"
     },
     "emptyScheduled": {
       "title": "Ништа није заказано",
       "description": "Задаци са временом и подсетници приказују се овде."
+    },
+    "suggested": {
+      "ask": "Предложи задатке",
+      "askBot": "Предложи још задатака",
+      "looking": "{bot} тражи задатке…",
+      "lookingIn": "{bot} pregleda {apps}…",
+      "emptyTitle": "Још нема предлога",
+      "emptyDescription": "Затражите од {bot} да потражи посао у повезаним апликацијама.",
+      "noneTitle": "Тренутно нема предлога",
+      "noneDescription": "{bot} каже зашто у ћаскању.",
+      "noAppsTitle": "Nijedna aplikacija nije povezana",
+      "noAppsDescription": "Povežite aplikaciju da bi {bot} našao posao za vas.",
+      "connect": "Poveži aplikaciju",
+      "start": "Покрени",
+      "startTask": "Покрени „{title}”",
+      "dismiss": "Одбаци „{title}”"
     },
     "loadFailed": "Задаци се нису учитали",
     "loadFailedDescription": "Проверите везу, па покушајте поново.",
@@ -30361,7 +30374,6 @@
       "markDone": "Означи као урађено",
       "rename": "Преименуј",
       "renameLabel": "Наслов задатка",
-      "openSession": "Отвори сесију",
       "reopen": "Поново отвори",
       "archive": "Архивирај",
       "remindMe": "Подсети ме",
@@ -30395,7 +30407,13 @@
       "reopenFailed": "Задатак није поново отворен",
       "replyFailed": "Одговор није послат",
       "reminderSet": "Подсетник за {time}",
-      "reminderFailed": "Подсетник није постављен"
+      "reminderFailed": "Подсетник није постављен",
+      "started": "Задатак је покренут",
+      "startFailed": "Задатак није покренут",
+      "dismissFailed": "Предлог није одбачен",
+      "dismissed": "Предлог је одбачен",
+      "suggestFailed": "Захтев није стигао до {bot}",
+      "suggestLimit": "Прво покрените или одбаците неки предлог"
     }
   },
   "gitHosting": {

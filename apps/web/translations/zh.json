@@ -30033,28 +30033,26 @@
       "waitsElsewhere": "{count, plural, other {# 个请求在此聊天之外等待}}",
       "openAsk": "打开",
       "votedWaiting": "{count, plural, other {已对 # 个问题投票 · 等待其他人}}",
-      "reminder": "提醒 · {time}",
-      "reminderRecurring": "重复提醒 · {time}",
+      "reminder": "提醒",
+      "reminderRecurring": "重复提醒",
       "remindMe": "提醒我",
       "remindIn1Hour": "1 小时后",
       "remindLaterToday": "今天稍晚",
       "remindTomorrow": "明天",
       "remindPrompt": "提醒我：{text}",
       "reminderSet": "已设置 {time} 的提醒",
-      "reminderFailed": "提醒未能设置",
-      "postedCaption": "{name} · {age}发布",
-      "postWriting": "{name} · 正在输入"
+      "reminderFailed": "提醒未能设置"
     },
     "panel": {
       "label": "{name} 的详情",
-      "title": "详情",
       "close": "关闭",
       "unsaved": "未保存的更改",
       "discard": "放弃",
       "save": "保存",
       "browser": "浏览器",
       "files": "文件",
-      "terminal": "终端"
+      "terminal": "终端",
+      "more": "工具和文件夹"
     },
     "tabs": {
       "work": "任务",
@@ -30286,9 +30284,7 @@
       },
       "open": "打开任务 {title}，{status}",
       "planning": "正在规划步骤…",
-      "earlierSteps": "{count, plural, one {# 个之前的步骤} other {# 个之前的步骤}}",
-      "stepOf": "第 {current} 步，共 {total} 步",
-      "openWorkingSession": "打开工作会话"
+      "earlierSteps": "{count, plural, one {# 个之前的步骤} other {# 个之前的步骤}}"
     }
   },
   "botTasks": {
@@ -30297,6 +30293,7 @@
     "tabsLabel": "任务视图",
     "tabs": {
       "all": "全部",
+      "suggested": "建议",
       "scheduled": "已安排"
     },
     "groups": {
@@ -30342,12 +30339,28 @@
     },
     "empty": {
       "title": "还没有任务",
-      "description": "你的智能体承接的任务会显示在这里。",
-      "action": "添加任务"
+      "description": "在上方添加任务，或从建议开始。",
+      "viewSuggestions": "查看建议"
     },
     "emptyScheduled": {
       "title": "没有安排",
       "description": "带时间的任务和提醒会显示在这里。"
+    },
+    "suggested": {
+      "ask": "建议任务",
+      "askBot": "推荐更多任务",
+      "looking": "{bot} 正在寻找任务…",
+      "lookingIn": "{bot} 正在查看 {apps}…",
+      "emptyTitle": "还没有建议",
+      "emptyDescription": "让 {bot} 在已连接的应用中寻找工作。",
+      "noneTitle": "暂时没有可建议的任务",
+      "noneDescription": "{bot} 会在聊天中说明原因。",
+      "noAppsTitle": "尚未连接应用",
+      "noAppsDescription": "连接一个应用，{bot} 就能为你找到工作。",
+      "connect": "连接应用",
+      "start": "开始",
+      "startTask": "开始“{title}”",
+      "dismiss": "忽略“{title}”"
     },
     "loadFailed": "任务未能加载",
     "loadFailedDescription": "请检查连接后重试。",
@@ -30361,7 +30374,6 @@
       "markDone": "标记为完成",
       "rename": "重命名",
       "renameLabel": "任务标题",
-      "openSession": "打开会话",
       "reopen": "重新打开",
       "archive": "归档",
       "remindMe": "提醒我",
@@ -30395,7 +30407,13 @@
       "reopenFailed": "任务未能重新打开",
       "replyFailed": "回复未能发送",
       "reminderSet": "已设置 {time} 的提醒",
-      "reminderFailed": "提醒未能设置"
+      "reminderFailed": "提醒未能设置",
+      "started": "任务已开始",
+      "startFailed": "任务未能开始",
+      "dismissFailed": "建议未能忽略",
+      "dismissed": "建议已忽略",
+      "suggestFailed": "请求未送达 {bot}",
+      "suggestLimit": "请先开始或忽略一条建议"
     }
   },
   "gitHosting": {

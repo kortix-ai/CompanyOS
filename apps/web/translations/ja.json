@@ -30033,28 +30033,26 @@
       "waitsElsewhere": "{count, plural, other {#件のリクエストがこのチャットの外で待っています}}",
       "openAsk": "開く",
       "votedWaiting": "{count, plural, other {#件の質問に投票済み · 他のメンバーを待っています}}",
-      "reminder": "リマインダー · {time}",
-      "reminderRecurring": "繰り返しリマインダー · {time}",
+      "reminder": "リマインダー",
+      "reminderRecurring": "繰り返しリマインダー",
       "remindMe": "リマインド",
       "remindIn1Hour": "1時間後",
       "remindLaterToday": "今日のあとで",
       "remindTomorrow": "明日",
       "remindPrompt": "リマインド: {text}",
       "reminderSet": "{time} にリマインダーを設定しました",
-      "reminderFailed": "リマインダーを設定できませんでした",
-      "postedCaption": "{name} · {age}に投稿",
-      "postWriting": "{name} · 入力中"
+      "reminderFailed": "リマインダーを設定できませんでした"
     },
     "panel": {
       "label": "{name} の詳細",
-      "title": "詳細",
       "close": "閉じる",
       "unsaved": "未保存の変更",
       "discard": "破棄",
       "save": "保存",
       "browser": "ブラウザ",
       "files": "ファイル",
-      "terminal": "ターミナル"
+      "terminal": "ターミナル",
+      "more": "ツールとフォルダー"
     },
     "tabs": {
       "work": "タスク",
@@ -30286,9 +30284,7 @@
       },
       "open": "タスク「{title}」を開く、{status}",
       "planning": "手順を計画しています…",
-      "earlierSteps": "{count, plural, one {以前のステップ#件} other {以前のステップ#件}}",
-      "stepOf": "ステップ {current} / {total}",
-      "openWorkingSession": "作業セッションを開く"
+      "earlierSteps": "{count, plural, one {以前のステップ#件} other {以前のステップ#件}}"
     }
   },
   "botTasks": {
@@ -30297,6 +30293,7 @@
     "tabsLabel": "タスクの表示",
     "tabs": {
       "all": "すべて",
+      "suggested": "提案",
       "scheduled": "予定"
     },
     "groups": {
@@ -30342,12 +30339,28 @@
     },
     "empty": {
       "title": "タスクはまだありません",
-      "description": "エージェントが引き受けたタスクがここに表示されます。",
-      "action": "タスクを追加"
+      "description": "上でタスクを追加するか、提案から始めましょう。",
+      "viewSuggestions": "提案を見る"
     },
     "emptyScheduled": {
       "title": "予定はありません",
       "description": "時刻付きのタスクとリマインダーがここに表示されます。"
+    },
+    "suggested": {
+      "ask": "タスクを提案",
+      "askBot": "タスクをさらに提案",
+      "looking": "{bot}がタスクを探しています…",
+      "lookingIn": "{bot} が {apps} を確認しています…",
+      "emptyTitle": "提案はまだありません",
+      "emptyDescription": "{bot}に、接続済みのアプリで仕事を探すよう頼みます。",
+      "noneTitle": "今は提案がありません",
+      "noneDescription": "{bot}がチャットで理由を伝えます。",
+      "noAppsTitle": "接続済みのアプリはありません",
+      "noAppsDescription": "アプリを接続すると、{bot} が作業を見つけます。",
+      "connect": "アプリを接続",
+      "start": "開始",
+      "startTask": "「{title}」を開始",
+      "dismiss": "「{title}」を閉じる"
     },
     "loadFailed": "タスクを読み込めませんでした",
     "loadFailedDescription": "接続を確認して、もう一度お試しください。",
@@ -30361,7 +30374,6 @@
       "markDone": "完了にする",
       "rename": "名前を変更",
       "renameLabel": "タスクのタイトル",
-      "openSession": "セッションを開く",
       "reopen": "再開",
       "archive": "アーカイブ",
       "remindMe": "リマインド",
@@ -30395,7 +30407,13 @@
       "reopenFailed": "タスクを再開できませんでした",
       "replyFailed": "返信を送信できませんでした",
       "reminderSet": "{time}にリマインドします",
-      "reminderFailed": "リマインダーを設定できませんでした"
+      "reminderFailed": "リマインダーを設定できませんでした",
+      "started": "タスクを開始しました",
+      "startFailed": "タスクを開始できませんでした",
+      "dismissFailed": "提案を閉じられませんでした",
+      "dismissed": "提案を閉じました",
+      "suggestFailed": "依頼が{bot}に届きませんでした",
+      "suggestLimit": "先に提案を開始するか閉じてください"
     }
   },
   "gitHosting": {

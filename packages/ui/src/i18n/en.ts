@@ -13032,28 +13032,26 @@ const catalog = {
       "waitsElsewhere": "{count, plural, one {# ask waits outside this chat} other {# asks wait outside this chat}}",
       "openAsk": "Open",
       "votedWaiting": "{count, plural, one {Voted on # question · waiting for others} other {Voted on # questions · waiting for others}}",
-      "reminder": "Reminder · {time}",
-      "reminderRecurring": "Recurring reminder · {time}",
+      "reminder": "Reminder",
+      "reminderRecurring": "Recurring reminder",
       "remindMe": "Remind me",
       "remindIn1Hour": "In 1 hour",
       "remindLaterToday": "Later today",
       "remindTomorrow": "Tomorrow",
       "remindPrompt": "Remind me about: {text}",
       "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set",
-      "postedCaption": "{name} · posted {age}",
-      "postWriting": "{name} · writing"
+      "reminderFailed": "The reminder was not set"
     },
     "panel": {
       "label": "{name} details",
-      "title": "Details",
       "close": "Close",
       "unsaved": "Unsaved changes",
       "discard": "Discard",
       "save": "Save",
       "browser": "Browser",
       "files": "Files",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "more": "Tools and folder"
     },
     "tabs": {
       "work": "Tasks",
@@ -13285,9 +13283,7 @@ const catalog = {
       },
       "open": "Open task {title}, {status}",
       "planning": "Planning the steps…",
-      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}",
-      "stepOf": "Step {current} of {total}",
-      "openWorkingSession": "Open working session"
+      "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
     }
   },
   "botTasks": {
@@ -13296,6 +13292,7 @@ const catalog = {
     "tabsLabel": "Task views",
     "tabs": {
       "all": "All",
+      "suggested": "Suggested",
       "scheduled": "Scheduled"
     },
     "groups": {
@@ -13341,12 +13338,28 @@ const catalog = {
     },
     "empty": {
       "title": "No tasks yet",
-      "description": "Tasks your agents take on show up here.",
-      "action": "Add a task"
+      "description": "Add a task above, or start from a suggestion.",
+      "viewSuggestions": "View suggestions"
     },
     "emptyScheduled": {
       "title": "Nothing scheduled",
       "description": "Timed tasks and reminders show up here."
+    },
+    "suggested": {
+      "ask": "Suggest tasks",
+      "askBot": "Suggest more tasks",
+      "looking": "{bot} is looking for tasks…",
+      "lookingIn": "{bot} is looking through {apps}…",
+      "emptyTitle": "No suggestions yet",
+      "emptyDescription": "Ask {bot} to look for work in your connected apps.",
+      "noneTitle": "Nothing to suggest right now",
+      "noneDescription": "{bot} says why in the chat.",
+      "noAppsTitle": "No app connected",
+      "noAppsDescription": "Connect an app so {bot} can find work for you.",
+      "connect": "Connect an app",
+      "start": "Start",
+      "startTask": "Start “{title}”",
+      "dismiss": "Dismiss “{title}”"
     },
     "loadFailed": "Tasks did not load",
     "loadFailedDescription": "Check the connection, then try again.",
@@ -13360,8 +13373,7 @@ const catalog = {
       "markDone": "Mark as done",
       "rename": "Rename",
       "renameLabel": "Task title",
-      "openSession": "Open session",
-      "reopen": "Re-open",
+      "reopen": "Reopen",
       "archive": "Archive",
       "remindMe": "Remind me",
       "remind": {
@@ -13391,10 +13403,16 @@ const catalog = {
       "addFailed": "The task was not added",
       "limit": "Too many tasks started. Try again at {time}.",
       "renameFailed": "The task was not renamed",
-      "reopenFailed": "The task was not re-opened",
+      "reopenFailed": "The task was not reopened",
       "replyFailed": "The reply was not sent",
       "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set"
+      "reminderFailed": "The reminder was not set",
+      "started": "Task started",
+      "startFailed": "The task was not started",
+      "dismissFailed": "The suggestion was not dismissed",
+      "dismissed": "Suggestion dismissed",
+      "suggestFailed": "The request did not reach {bot}",
+      "suggestLimit": "Start or dismiss a suggestion first"
     }
   },
   "gitHosting": {

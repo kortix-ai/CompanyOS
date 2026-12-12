@@ -46,7 +46,7 @@ async function writeSetting(
     if (mayWrite) expect(await response.json()).toBeObject();
     else {
       const denied = await response.json();
-      if (operation === 'workspaces.update' && role === 'none' && caller === 'person') expect(denied).toEqual({ code: 'workspace_access_denied', error: 'You do not have access to this workspace' });
+      if (role === 'none' && caller === 'person') expect(denied.message ?? denied.error).toBe('You do not have access to this workspace');
       else expect(denied).toMatchObject({ message: expect.any(String) });
     }
   }

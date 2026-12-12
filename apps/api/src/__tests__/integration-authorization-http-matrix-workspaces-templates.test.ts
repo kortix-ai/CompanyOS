@@ -15,7 +15,8 @@ afterAll(() => { config.ALLOWED_SANDBOX_PROVIDERS = allowedProviders; upstream.r
 
 async function mutate(cell: AuthorizationMatrixCell, operation: string, remove: boolean) {
   const templateId = crypto.randomUUID();
-  await db.insert(sandboxTemplates).values({ templateId, projectId: cell.projectId, accountId: cell.accountId, slug: 'matrix', name: 'Before', image: 'alpine:3.21', source: 'ui', provider: 'platinum', isShared: false });
+  const slug = remove ? 'matrix-delete' : 'matrix-update';
+  await db.insert(sandboxTemplates).values({ templateId, projectId: cell.projectId, accountId: cell.accountId, slug, name: 'Before', image: 'alpine:3.21', source: 'ui', provider: 'platinum', isShared: false });
   const stored = () => db.select({ name: sandboxTemplates.name }).from(sandboxTemplates).where(eq(sandboxTemplates.templateId, templateId));
   const { caller, role, policy, sessionCaller, request, approvalId, held, resolve, decision, runHeldCall } = cell;
   const allowed = ['named-agent', 'child', 'cron'].includes(caller) || (caller !== 'service-account' && (role === 'owner' || role === 'manager'));
@@ -40,7 +41,7 @@ async function mutate(cell: AuthorizationMatrixCell, operation: string, remove: 
     }
   } else {
     expect(response.status).toBe(allowed ? remove ? 204 : 200 : 403);
-    if (allowed && !remove) expect(await response.json()).toEqual({ template_id: templateId, slug: 'matrix', build_status: 'started', providers: [] });
+    if (allowed && !remove) expect(await response.json()).toEqual({ template_id: templateId, slug, build_status: 'started', providers: [] });
     changed = allowed;
   }
   expect(await stored()).toEqual(changed ? remove ? [] : [{ name: 'After' }] : [{ name: 'Before' }]);

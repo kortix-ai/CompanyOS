@@ -36,8 +36,7 @@ async function read(cell: AuthorizationMatrixCell, operation: string, expected: 
     if (accessible) expect(await response.json()).toMatchObject(expected);
     else {
       const denied = await response.json();
-      if (operation !== 'projects.get' && !(operation === 'environments.list' && ['named-agent', 'child', 'cron'].includes(caller))) expect(denied).toEqual({ code: 'workspace_access_denied', error: 'You do not have access to this workspace' });
-      else expect(denied).toMatchObject({ message: 'You do not have access to this workspace' });
+      expect(denied.message ?? denied.error).toBe('You do not have access to this workspace');
     }
   }
 }

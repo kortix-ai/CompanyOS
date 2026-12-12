@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { installOperationExecutor, signCaller, verifyCaller } from '../../shared/in-process-caller';
 import type { CatalogOperation } from '../../shared/operation-registry';
-import { MAX_STREAM_TEXT, STREAM_WINDOW_MS, operationInputSchema, operationRequest, operationTool } from './kortix';
-import type { AgentToolContext } from './tool';
+import { MAX_EVENT_TEXT, MAX_STREAM_TEXT, STREAM_WINDOW_MS, operationInputSchema, operationRequest, operationTool } from './kortix';
+import { ToolInputError, type AgentToolContext } from './tool';
 
 const secretsSet: CatalogOperation = {
   operation: { id: 'secrets.set', action: 'project.secret.write', exposure: 'agent', method: 'POST', summary: 'Set a secret', tags: [] },
@@ -151,6 +151,43 @@ describe('a text/event-stream answer', () => {
     const frames = data.split('\n\n');
     expect(frames.pop()).toBe('');
     expect(frames.at(-1)).toStartWith(`id: ${stream.last_event_id}\ndata: {"n":${frames.length - 1},`);
+    expect(cancelled).toBe(true);
+  });
+
+  test('a first event larger than the cap is answered whole, so its id moves the cursor on', async () => {
+    let cancelled = false;
+    // A legal event: its data is within the event log's 256 KiB, its frame past the cap.
+    const big = `id: 9.1\ndata: {"pad":"${'x'.repeat(256_100)}"}\n\n`;
+    const call = run(sse(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(': tail after 9.0\n\n'));
+        controller.enqueue(encoder.encode(big));
+        controller.enqueue(encoder.encode('id: 9.2\ndata: {"next":true}\n\n'));
+      },
+      cancel: () => { cancelled = true; },
+    })));
+    expect(big.length).toBeGreaterThan(MAX_STREAM_TEXT);
+    expect(await call.result).toEqual({
+      status: 200,
+      data: `: tail after 9.0\n\n${big}`,
+      stream: { complete: false, last_event_id: '9.1', note: expect.any(String) },
+    });
+    expect(cancelled).toBe(true);
+  });
+
+  test('an event larger than any call answers is a tool error, and the tail is cancelled', async () => {
+    let cancelled = false;
+    let started = false;
+    const call = run(sse(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(encoder.encode(started ? 'x'.repeat(65_536) : 'id: 9.1\ndata: "'));
+        started = true;
+      },
+      cancel: () => { cancelled = true; },
+    })));
+    const error = await call.result.then(() => null, (cause: unknown) => cause);
+    expect(error).toBeInstanceOf(ToolInputError);
+    expect(String(error)).toContain(`more than ${MAX_EVENT_TEXT} characters`);
     expect(cancelled).toBe(true);
   });
 });

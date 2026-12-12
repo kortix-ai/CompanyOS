@@ -18,13 +18,35 @@ const IN_PROCESS_ORIGIN = 'http://kortix.in-process';
 const MAX_ERROR_TEXT = 2_000;
 /** How long a call reads a `text/event-stream` answer: a live tail never ends by itself. */
 export const STREAM_WINDOW_MS = 10_000;
-/** The most stream text a call keeps. */
+/** The most stream text a call keeps of a run of frames. */
 export const MAX_STREAM_TEXT = 256_000;
+/**
+ * The largest first event a call still answers whole when it alone passes
+ * MAX_STREAM_TEXT: 4x the event log's 256 KiB data limit, so a legal event fits.
+ */
+export const MAX_EVENT_TEXT = 1_048_576;
+
+/** The text through its last whole frame. */
+const wholeFrames = (text: string) => /^[\s\S]*\n\n/.exec(text)?.[0] ?? '';
+
+/**
+ * What an open stream answers: its whole frames within MAX_STREAM_TEXT. When
+ * those hold no event (`id:`) but an event started, the cap never cuts it: the
+ * frames through that first event, whole, so its id is a cursor to read on
+ * from; null while it still arrives.
+ */
+function openStreamText(text: string): string | null {
+  const capped = wholeFrames(text.slice(0, MAX_STREAM_TEXT));
+  const event = text.search(/^id:/m);
+  if (event === -1 || /^id:/m.test(capped)) return capped;
+  const end = text.indexOf('\n\n', event);
+  return end === -1 ? null : text.slice(0, end + 2);
+}
 
 /**
  * Read an SSE body until it ends, STREAM_WINDOW_MS pass or MAX_STREAM_TEXT
- * arrive, then cancel it: the route's cancel closes its tail. An open stream
- * keeps only whole frames, so its last `id:` is a cursor to read on from.
+ * arrive (MAX_EVENT_TEXT for a first event larger than that), then cancel it:
+ * the route's cancel closes its tail.
  */
 async function readStream(body: ReadableStream<Uint8Array>, sleep: (ms: number) => Promise<void>): Promise<{ text: string; complete: boolean }> {
   const reader = body.getReader();
@@ -32,16 +54,22 @@ async function readStream(body: ReadableStream<Uint8Array>, sleep: (ms: number) 
   const window = sleep(STREAM_WINDOW_MS).then(() => null);
   let text = '';
   try {
-    while (text.length < MAX_STREAM_TEXT) {
+    while (text.length < MAX_STREAM_TEXT || (openStreamText(text) === null && text.length < MAX_EVENT_TEXT)) {
       const chunk = await Promise.race([reader.read(), window]);
       if (!chunk) break;
       if (chunk.done) return { text: text + decoder.decode(), complete: true };
       text += decoder.decode(chunk.value, { stream: true });
     }
-    return { text: /^[\s\S]*\n\n/.exec(text.slice(0, MAX_STREAM_TEXT))?.[0] ?? '', complete: false };
   } finally {
     await reader.cancel().catch(() => undefined);
   }
+  const kept = openStreamText(text);
+  if (kept !== null) return { text: kept, complete: false };
+  if (text.length >= MAX_EVENT_TEXT) {
+    throw new ToolInputError(`The stream sent one event of more than ${MAX_EVENT_TEXT} characters, more than a call answers. Read it on the HTTP route (EventSource, \`kortix events tail\`).`);
+  }
+  // The window ended inside the first event: no event is whole yet.
+  return { text: wholeFrames(text.slice(0, MAX_STREAM_TEXT)), complete: false };
 }
 
 /** The tool input: path and query parameters as properties, the JSON body as `body`. */
@@ -121,7 +149,7 @@ export function operationTool(op: CatalogOperation): AgentTool<never> {
           stream: {
             complete: false,
             last_event_id: [...text.matchAll(/^id: ?(.*)$/gm)].at(-1)?.[1] ?? null,
-            note: `A live stream: this is what it sent in the first ${STREAM_WINDOW_MS / 1000} s, then the call closed it. Pass last_event_id as the operation's cursor to read on.`,
+            note: `A live stream: this is what it sent in the first ${STREAM_WINDOW_MS / 1000} s, then the call closed it. Pass last_event_id as the operation's cursor to read on (null: no whole event arrived; call it again with the same cursor).`,
           },
         };
       }

@@ -487,7 +487,10 @@ and the session resumes). No second engine.
   server reads it for 10 s (at most 256,000 characters), then cancels the
   body, so the route closes its tail. The result is `{ status, data: <the
   whole frames read>, stream: { complete: false, last_event_id, note } }`;
-  the next call passes `last_event_id` as the operation's cursor. A stream
+  the next call passes `last_event_id` as the operation's cursor. The cap
+  never cuts the first event: a legal event (256 KiB of data) larger than
+  the cap is answered whole, up to 1,048,576 characters; a larger one is a
+  tool error, never a null cursor that replays the same frame. A stream
   that ends inside the window answers `{ status, data }` like any body. A
   held call's approved run gets the same finite result. A live tail stays
   on the HTTP route (`EventSource`, `kortix events tail`).

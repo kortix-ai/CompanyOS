@@ -191,6 +191,12 @@ export function createS3Bucket(
       return { data: null, error: failure(err) };
     }
   }
+  // An endpoint that ignores If-None-Match (publishOnceMode) gets a read
+  // first: an existing object answers the 409 an atomic refusal would. Not
+  // atomic, so the callers' read-back check stays the last word.
+  async function absent(key: string): Promise<void> {
+    if (await store.head(key)) throw Object.assign(new Error('object exists'), { name: 'PreconditionFailed', $metadata: { httpStatusCode: 412 } });
+  }
   const get = (path: string, caller?: AbortSignal) =>
     store.client().send(new GetObjectCommand({ Bucket: store.bucket, Key: safeObjectKey(path) }), signal(caller));
 
@@ -198,6 +204,9 @@ export function createS3Bucket(
     upload: (path, body, opts = {}) =>
       attempt(async () => {
         const key = safeObjectKey(path);
+        // Supabase's `upsert: false` refuses an existing object; 412 maps to its 409.
+        const conditional = !opts.upsert && store.publishOnce() === 'if-none-match';
+        if (!opts.upsert && !conditional) await absent(key);
         await store.client().send(
           new PutObjectCommand({
             Bucket: store.bucket,
@@ -205,8 +214,7 @@ export function createS3Bucket(
             Body: body,
             ContentType: opts.contentType ?? 'application/octet-stream',
             ...(opts.cacheControl ? { CacheControl: `max-age=${opts.cacheControl}` } : {}),
-            // Supabase's `upsert: false` refuses an existing object; 412 maps to its 409.
-            ...(opts.upsert ? {} : { IfNoneMatch: '*' }),
+            ...(conditional ? { IfNoneMatch: '*' } : {}),
           }),
           signal(),
         );
@@ -298,8 +306,12 @@ export function createS3Bucket(
             signal(),
           );
         }
+        // Sign If-None-Match only where the endpoint enforces it; elsewhere the
+        // key must be free when the URL is handed out.
+        const conditional = opts.createOnly === true && store.publishOnce() === 'if-none-match';
+        if (opts.createOnly && !conditional) await absent(key);
         // The SDK hoists these into the query string unless told to sign them as headers.
-        const signed = ['content-type', 'content-length', ...(opts.createOnly ? ['if-none-match'] : [])];
+        const signed = ['content-type', 'content-length', ...(conditional ? ['if-none-match'] : [])];
         const signedUrl = await getSignedUrl(
           store.presignClient(),
           new PutObjectCommand({
@@ -307,14 +319,14 @@ export function createS3Bucket(
             Key: key,
             ...(opts.contentType ? { ContentType: opts.contentType } : {}),
             ...(opts.contentLength !== undefined ? { ContentLength: opts.contentLength } : {}),
-            ...(opts.createOnly ? { IfNoneMatch: '*' } : {}),
+            ...(conditional ? { IfNoneMatch: '*' } : {}),
           }),
           { expiresIn: SIGNED_UPLOAD_TTL_SECONDS, signableHeaders: new Set(signed), unhoistableHeaders: new Set(signed) },
         );
         // `content-length` is the client's to send (a browser sets it from the body).
         const headers: Record<string, string> = {
           ...(opts.contentType ? { 'content-type': opts.contentType } : {}),
-          ...(opts.createOnly ? { 'if-none-match': '*' } : {}),
+          ...(conditional ? { 'if-none-match': '*' } : {}),
         };
         return { signedUrl, headers };
       }),

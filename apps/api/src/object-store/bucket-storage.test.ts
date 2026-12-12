@@ -78,9 +78,15 @@ function s3Error(name: string, httpStatusCode: number): Error {
   return error;
 }
 
-function fakeBucket(answers: Array<unknown | Error>) {
+function fakeBucket(answers: Array<unknown | Error>, endpoint?: string) {
   const { client, sent } = fakeClient(answers);
-  const store = new ObjectStore(() => ({ name: 'test', bucket: 'files' }), { client });
+  const presignClient = new S3Client({
+    region: 'test-region-1',
+    endpoint: 'https://public.example.test',
+    forcePathStyle: true,
+    credentials: { accessKeyId: 'synthetic-access-key', secretAccessKey: 'synthetic-secret-key' },
+  });
+  const store = new ObjectStore(() => ({ name: 'test', bucket: 'files', ...(endpoint ? { endpoint } : {}) }), { client, presignClient });
   return { bucket: createS3Bucket(store, { publicBase: 'https://objects.example.test' }), sent };
 }
 
@@ -275,6 +281,29 @@ describe('Supabase answer shapes', () => {
     await bucket.upload('p/s/a', new Uint8Array([1]), { upsert: true, cacheControl: '3600' });
     expect(sent[1]!.input.IfNoneMatch).toBeUndefined();
     expect(sent[1]!.input.CacheControl).toBe('max-age=3600');
+  });
+
+  test('an endpoint that ignores If-None-Match is read first, and an existing object answers 409', async () => {
+    const endpoint = 'https://ref.example.test/storage/v1/s3';
+    const { bucket, sent } = fakeBucket([{ ContentLength: 1 }, s3Error('NotFound', 404), {}], endpoint);
+    const refused = await bucket.upload('p/s/a', new Uint8Array([2]), { upsert: false });
+    expect(refused.error).toMatchObject({ status: 409, statusCode: '409' });
+    expect(sent.map((c) => c.name)).toEqual(['HeadObjectCommand']);
+    const created = await bucket.upload('p/s/b', new Uint8Array([2]), { upsert: false });
+    expect(created.error).toBeNull();
+    expect(sent.map((c) => c.name)).toEqual(['HeadObjectCommand', 'HeadObjectCommand', 'PutObjectCommand']);
+    expect(sent[2]!.input.IfNoneMatch).toBeUndefined();
+  });
+
+  test('a create-only upload URL on such an endpoint is refused for an existing key and signs no ignored header', async () => {
+    const endpoint = 'https://ref.example.test/storage/v1/s3';
+    const { bucket } = fakeBucket([{ ContentLength: 1 }, s3Error('NotFound', 404)], endpoint);
+    const taken = await bucket.createSignedUploadUrl('a/taken', { contentType: 'text/plain', createOnly: true });
+    expect(taken.error).toMatchObject({ status: 409 });
+    const free = await bucket.createSignedUploadUrl('a/free', { contentType: 'text/plain', createOnly: true });
+    expect(free.error).toBeNull();
+    expect(free.data!.headers).toEqual({ 'content-type': 'text/plain' });
+    expect(new URL(free.data!.signedUrl).searchParams.get('X-Amz-SignedHeaders')).not.toContain('if-none-match');
   });
 
   test('download resolves to a typed Blob, a stream on request, and a missing object is 404', async () => {

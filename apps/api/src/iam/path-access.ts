@@ -1575,9 +1575,9 @@ export const SUGGESTION_ACCEPT_LEVEL: 'write' | 'manage' = 'write';
 export const REMOVAL_OF_SHARED_NEEDS_MANAGE = true;
 
 /**
- * Design question (Drive-style Access Plan A2.12, AD37, AD40): whether a
- * stored general access row counts for AD37 as a grant of another
- * principal. A row below a top folder goes when its path goes, as a grant
+ * Decision AD46 (default taken 2026-12-12, follows AD37; Drive-style Access
+ * Plan A2.12, AD40): a stored general access row counts for AD37 as a grant
+ * of another principal. A row below a top folder goes when its path goes, as a grant
  * there does (config-source/config-grant-upkeep.ts), and it reaches other
  * people: everyone in the workspace, or a role's holders. True (fail
  * closed): a removal that clears such a row needs manage there, as for

@@ -5,7 +5,7 @@ updated: 2026-12-12
 
 # Decision log
 
-Every decision of the plan, in one place. `M1` to `M5` are owner decisions (Marko, 2026-12-10). `AD1` to `AD45` are plan decisions. A later decision that changes an earlier one names it, and the earlier row says so. The task tracker stays on the Miro board (see `README.md`).
+Every decision of the plan, in one place. `M1` to `M5` are owner decisions (Marko, 2026-12-10). `AD1` to `AD46` are plan decisions. A later decision that changes an earlier one names it, and the earlier row says so. The task tracker stays on the Miro board (see `README.md`).
 
 | Id | Decision | State | Note |
 |---|---|---|---|
@@ -59,3 +59,4 @@ Every decision of the plan, in one place. `M1` to `M5` are owner decisions (Mark
 | AD43 | Owners and admins keep manage on every config path; a role with a write action but no `project.file.read` gets write; an agent's IAM role and Bot capabilities stay; Files keeps its rules (`project.write`, Bot folders, `/Project`) | Decided | Default taken, stated to the user 2026-12-11. A separate Files PR handles Files. Task A2.12 (PR6f). |
 | AD44 | Creating a new agent needs manage on its file (inherited from `/Agents`); with write it is a suggestion a manager accepts | Decided | Decided by Dimitrije on 2026-12-12 (recommended). Reason: the author of a new agent gets manage on it, so write must not create one. Keeps AD13/M4 as built (a new agent's lines are permission lines). Shown in DRIVE-10. Task A2.12 (PR6f). |
 | AD45 | General access on `/Agents` applies only to the agents a person may use; an agent IAM closes stays hidden until it is shared with them | Decided | Decided by Dimitrije on 2026-12-12 (recommended). Reason: general rows sit in the rule slot (Design B), so the agent use scope still narrows them and only a grant opens a closed agent. Shown in DRIVE-10. Task A2.12 (PR6f). |
+| AD46 | A general access row below a top folder counts as another principal's grant for AD37: a removal that clears one needs manage; from write it is held | Decided | Default taken (follows AD37), 2026-12-12. A general row goes with its path, as a grant there does (PR6f round 2), and it reaches other people, so a writer must not drop it by removing the file. Owners and admins remove at write. `GENERAL_ROW_REMOVAL_NEEDS_MANAGE` (iam/path-access.ts). Task A2.12 (PR6f). |

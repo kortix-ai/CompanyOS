@@ -4,6 +4,7 @@
  * workspace content (plan task P6.1).
  */
 import { describe, expect, test } from 'bun:test';
+import { KORTIX_JSON_SCHEMA, readEvalSuites, resolveManifestImports } from '@kortix/manifest-schema';
 import { configPathClass, configPathsByName, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, manifestReferences, type ConfigPathRules } from './config-paths';
 
 const classes = (paths: string[], rules?: ConfigPathRules) => Object.fromEntries(paths.map((p) => [p, configPathClass(p, rules)]));
@@ -242,8 +243,8 @@ describe('configReferences', () => {
   });
 });
 
-describe('contentDeclarations (Drive-style Access Plan AD49)', () => {
-  /** Every key the reference walk reads, each naming workspace content (`memory/`, `apps/<slug>/`). */
+describe('manifestReferences: every manifest key that names a repository file or folder (AD49)', () => {
+  /** Every key the walk reads, each naming workspace content (`memory/`, `apps/<slug>/`). */
   const everyKey = {
     agents: { writer: { prompt_file: 'memory/prompts/writer.md' } },
     commands: { ship: { prompt_file: 'memory/notes.md' } },
@@ -251,56 +252,161 @@ describe('contentDeclarations (Drive-style Access Plan AD49)', () => {
     tools: { lookup: 'apps/site/x.ts' },
     environments: { base: { dockerfile: 'memory/base.containerfile' } },
     connectors: [{ slug: 'crm', provider: 'openapi', spec: 'memory/crm.json' }],
+    extensions: { audit: { pi: 'memory/ext.ts' }, pkg: { pi: { source: 'apps/site/ext', extensions: ['*.ts'] } }, npm: { pi: 'npm:synthetic-ext@1.0.0' } },
+    evals: {
+      nightly: { config: 'memory/job.yaml' },
+      inline: { tasks: ['memory/tasks', { path: 'apps/site/tasks' }], datasets: [{ path: 'memory/datasets' }, { name: 'synthetic/registry', version: '1' }] },
+      remote: { tasks: [{ path: 'tasks', git_url: 'https://example.test/tasks.git' }] },
+    },
+    sandboxes: [{ slug: 'old', dockerfile: 'memory/old.containerfile' }],
+    sandbox: { templates: [{ slug: 'older', dockerfile: 'apps/site/older.containerfile' }] },
   };
   const imports = ['memory/extra.yaml'];
-  const named = (raw: Record<string, unknown>, files: string[] = []) => {
-    const refs = configReferences(raw, files);
-    return [...refs.files, ...refs.folders].sort();
+  const legacy = 'memory/opencode';
+  const paths = (refs: ReadonlyArray<{ path: string }>) => [...new Set(refs.map((r) => r.path))].sort();
+
+  test('reads every key, keyed by the name of its entry: a list entry by its slug, so a reorder keeps the key', () => {
+    expect(manifestReferences(everyKey, imports, legacy).map(({ key, path }) => `${key} ${path}`).sort()).toEqual([
+      'agents.writer.prompt_file memory/prompts/writer.md',
+      'commands.ship.prompt_file memory/notes.md',
+      'connectors.crm.spec memory/crm.json',
+      'environments.base.dockerfile memory/base.containerfile',
+      'evals.inline.datasets memory/datasets',
+      'evals.inline.tasks apps/site/tasks',
+      'evals.inline.tasks memory/tasks',
+      'evals.nightly.config memory/job.yaml',
+      'extensions.audit.pi memory/ext.ts',
+      'extensions.pkg.pi apps/site/ext',
+      'imports memory/extra.yaml',
+      'opencode.config_dir memory/opencode',
+      'sandbox.templates.older.dockerfile apps/site/older.containerfile',
+      'sandboxes.old.dockerfile memory/old.containerfile',
+      'skills.all apps',
+      'skills.hidden apps/site/skills/hidden',
+      'skills.vault memory/skills/vault',
+      'tools.lookup apps/site/x.ts',
+    ]);
+  });
+
+  test('configReferences classifies the sections it always did, from the same walk: its output does not move', () => {
+    const refs = configReferences(everyKey, imports);
+    expect([...refs.files].sort()).toEqual(['apps/site/x.ts', 'memory/base.containerfile', 'memory/crm.json', 'memory/extra.yaml', 'memory/notes.md', 'memory/prompts/writer.md']);
+    expect([...refs.folders].sort()).toEqual(['apps', 'apps/site/skills/hidden', 'memory/skills/vault']);
+  });
+
+  test('contentDeclarations keeps each content (key, path) pair of the walk: every path the walk reads, when each is content', () => {
+    const declared = contentDeclarations(everyKey, imports, legacy);
+    expect(paths(declared)).toEqual(paths(manifestReferences(everyKey, imports, legacy)));
+    expect(declared.map(({ key, path }) => `${key} ${path}`)).toEqual(manifestReferences(everyKey, imports, legacy).map(({ key, path }) => `${key} ${path}`).sort());
+  });
+
+  test('a manifest that names config too declares only its content pairs; one that names no content declares nothing', () => {
+    const mixed = {
+      agents: { writer: { prompt_file: 'guides/writer.md' }, noter: { prompt_file: './memory/prompt.md' } },
+      commands: { ship: { prompt_file: 'memory/prompt.md' } },
+      skills: { research: 'library/research' },
+      extensions: { audit: { pi: 'extensions/audit.ts' } },
+      evals: { nightly: { config: 'evals/job.yaml' } },
+    };
+    expect(contentDeclarations(mixed).map(({ key, path }) => `${key} ${path}`)).toEqual(['agents.noter.prompt_file memory/prompt.md', 'commands.ship.prompt_file memory/prompt.md']);
+    expect(contentDeclarations({})).toEqual([]);
+    expect(contentDeclarations({ ...mixed, agents: {}, commands: {} }, ['agents/team.yaml'])).toEqual([]);
+  });
+
+  /**
+   * Every string field of the manifest JSON schema that names a repository
+   * path: its pattern guards a `..` segment (each repository path pattern
+   * does), or its description says "repository path", "repository folder" or
+   * "folder path". As `a.*.b[*].c`.
+   */
+  function schemaPathFields(): string[] {
+    const out = new Set<string>();
+    type Node = Record<string, any>;
+    // `\.\.` (the repository, prompt and tool patterns, `relativePathSchema`) or `\.{1,2}` (the import pattern).
+    const guardsTraversal = (node: Node) => [node.pattern, node.not?.pattern].some((p) => typeof p === 'string' && /\\\.(\\\.|\{1,2\})/.test(p));
+    const saysPath = (node: Node) => typeof node.description === 'string' && /repository (path|folder)|folder path/i.test(node.description);
+    const visit = (node: Node | undefined, at: string, depth: number) => {
+      if (!node || typeof node !== 'object' || depth > 40) return;
+      const isString = node.type === 'string' || typeof node.pattern === 'string' || typeof node.not?.pattern === 'string';
+      if (isString && (guardsTraversal(node) || saysPath(node))) out.add(at.slice(1));
+      for (const [name, child] of Object.entries(node.properties ?? {})) visit(child as Node, `${at}.${name}`, depth + 1);
+      for (const child of Object.values(node.patternProperties ?? {})) visit(child as Node, `${at}.*`, depth + 1);
+      if (node.additionalProperties && typeof node.additionalProperties === 'object') visit(node.additionalProperties, `${at}.*`, depth + 1);
+      if (node.items) visit(node.items, `${at}[*]`, depth + 1);
+      for (const key of ['oneOf', 'anyOf', 'allOf']) for (const child of (node[key] as Node[] | undefined) ?? []) visit(child, at, depth + 1);
+    };
+    visit(KORTIX_JSON_SCHEMA as Node, '', 0);
+    return [...out].sort();
+  }
+
+  /** The path fields no config reader reads, each with why. A field here is never a config declaration. */
+  const NOT_CONFIG: Record<string, string> = {
+    'apps.*.path': 'an App source folder: workspace content by design',
+    'apps.*.dockerfile': 'an App build file: workspace content by design',
+    'apps.*.root': 'an App source folder: workspace content by design',
+    'apps.*.output_dir': 'an App build output: workspace content by design',
+    'extensions.*.opencode': 'deprecated: selects nothing, every session runs pi',
+    'spaces.*.tabs[*].path': 'the Files folder a Space tab opens: no reader loads it as config',
   };
 
-  test('the walk reads these keys, one reference each: a new key fails here until the fixture above names it', () => {
-    // `commands.ship.prompt_file` → `commands.*.prompt_file`; `connectors[0].spec` → `connectors[*].spec`; a folder ends in `/`.
-    const shapes = manifestReferences(everyKey, imports).map(({ key, folder }) => `${key.replace(/^(\w+)\.[^.]+/, '$1.*').replace(/\[\d+\]/, '[*]')}${folder ? '/' : ''}`);
-    expect([...new Set(shapes)].sort()).toEqual([
+  /** A manifest with `value` at schema field `field` (`a.*.b[*].c`): each `*` an entry named `sentinel`, each `[*]` a one-entry list. */
+  function at(field: string, value: string): Record<string, unknown> {
+    const segments = field.replace(/\[\*\]/g, '.[]').split('.');
+    const build = (rest: string[]): unknown => {
+      if (rest.length === 0) return value;
+      const [head, ...tail] = rest;
+      if (head === '[]') return [build(tail)];
+      return { [head === '*' ? 'sentinel' : head!]: build(tail) };
+    };
+    return build(segments) as Record<string, unknown>;
+  }
+
+  test('the schema-driven pin: the walk reads every repository path field of the manifest schema but the ones NOT_CONFIG names', async () => {
+    const fields = schemaPathFields();
+    // The exclusions are real fields: a renamed field cannot hide behind a stale entry.
+    expect(Object.keys(NOT_CONFIG).filter((field) => !fields.includes(field))).toEqual([]);
+    const missed: string[] = [];
+    for (const field of fields.filter((f) => !(f in NOT_CONFIG))) {
+      const sentinel = `memory/sentinel/${field.replace(/[^a-z0-9]+/gi, '-')}.yaml`;
+      const raw = at(field, sentinel);
+      // Imports reach the walk as the files the real resolver reads for them.
+      let importFiles: string[] = [];
+      if (field.startsWith('imports')) {
+        const read: string[] = [];
+        const resolved = await resolveManifestImports({ path: 'kortix.yaml', raw, revision: null }, {
+          list: async (path) => [{ path: path.replace(/\/$/, ''), revision: null }],
+          read: async (path) => (read.push(path), 'skills: {}\n'),
+        });
+        importFiles = resolved.files.slice(1).map((file) => file.path);
+        expect(read).toEqual([sentinel]);
+      }
+      if (!manifestReferences(raw, importFiles).some((ref) => ref.path === sentinel)) missed.push(field);
+    }
+    expect(missed).toEqual([]);
+    // The fields the schema names today, so a reader of this test sees what the pin covers.
+    expect(fields.filter((f) => !(f in NOT_CONFIG))).toEqual([
       'agents.*.prompt_file',
       'commands.*.prompt_file',
       'connectors[*].spec',
       'environments.*.dockerfile',
-      'imports',
-      'skills.*/',
+      'evals.*.config',
+      'evals.*.datasets[*].path',
+      'evals.*.tasks[*].path',
+      'extensions.*.pi',
+      'extensions.*.pi.source',
+      'imports[*]',
+      'sandbox.templates[*].dockerfile',
+      'sandboxes[*].dockerfile',
+      'skills.*',
       'tools.*',
     ]);
   });
 
-  test('is every path configReferences reads, when each names workspace content: a key the walk adds is covered', () => {
-    expect(contentDeclarations(everyKey, imports)).toEqual(named(everyKey, imports));
-    expect(contentDeclarations(everyKey, imports)).toEqual([
-      'apps',
-      'apps/site/skills/hidden',
-      'apps/site/x.ts',
-      'memory/base.containerfile',
-      'memory/crm.json',
-      'memory/extra.yaml',
-      'memory/notes.md',
-      'memory/prompts/writer.md',
-      'memory/skills/vault',
-    ]);
-  });
-
-  test('keeps only the content paths of a manifest that names config too', () => {
-    const mixed = {
-      ...everyKey,
-      agents: { writer: { prompt_file: 'guides/writer.md' }, noter: { prompt_file: './memory/prompt.md' } },
-      skills: { research: 'library/research', vault: 'memory/skills/vault' },
-      tools: { lookup: 'lib/lookup.ts' },
-      connectors: [{ slug: 'web', provider: 'openapi', spec: 'https://example.test/openapi.json' }, { slug: 'crm', provider: 'openapi', spec: 'specs/crm.json' }],
-    };
-    expect(contentDeclarations(mixed, ['agents/team.yaml'])).toEqual(named(mixed, ['agents/team.yaml']).filter((path) => path.startsWith('memory/') || path.startsWith('apps/')));
-    expect(contentDeclarations(mixed, ['agents/team.yaml'])).toEqual(['memory/base.containerfile', 'memory/notes.md', 'memory/prompt.md', 'memory/skills/vault']);
-  });
-
-  test('a manifest that names no content declares nothing', () => {
-    expect(contentDeclarations({})).toEqual([]);
-    expect(contentDeclarations({ agents: { writer: { prompt_file: 'guides/writer.md' } }, commands: { ship: { prompt_file: 'commands/ship.md' } }, tools: { lookup: 'lib/lookup.ts' } }, ['agents/team.yaml'])).toEqual([]);
+  test('the eval reader names no repository path the walk misses', () => {
+    for (const suite of readEvalSuites(everyKey.evals)) {
+      const named = [suite.configPath, ...[...((suite.config.tasks as Array<{ path?: string; git_url?: string }> | undefined) ?? []), ...((suite.config.datasets as Array<{ path?: string; git_url?: string }> | undefined) ?? [])].filter((s) => !s.git_url).map((s) => s.path)].filter((p): p is string => !!p);
+      const walked = manifestReferences({ evals: { [suite.name]: (everyKey.evals as Record<string, unknown>)[suite.name] } }).map((ref) => ref.path);
+      expect({ suite: suite.name, missed: named.filter((path) => !walked.includes(path)) }).toEqual({ suite: suite.name, missed: [] });
+    }
   });
 });

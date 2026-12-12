@@ -204,7 +204,11 @@ export function promptFileAgents(raw: Record<string, unknown>): Map<string, stri
   return owners;
 }
 
-/** A repository path a manifest key names: the key (`commands.ship.prompt_file`), the path, and whether it names a folder (a skill). */
+/**
+ * A repository path a manifest key names: the key (`commands.ship.prompt_file`,
+ * a list entry by its `slug`: `connectors.crm.spec`), the path, and whether
+ * it names a folder or may name one (a skill, a pi package, eval tasks).
+ */
 export interface ConfigReference {
   key: string;
   path: string;
@@ -212,53 +216,88 @@ export interface ConfigReference {
 }
 
 /**
- * Every repository path a merged manifest document (`raw`, imports resolved)
- * names, with the key that names it, plus the imported files themselves
- * (`importFiles`, key `imports`): `prompt_file` of agents and commands, skill
- * folders, tool modules, environment `dockerfile`s, and connector `spec`s.
- * A value that is not a repository path (a URL, `..`) names nothing. The one
- * walk of {@link configReferences} and {@link contentDeclarations}: a key the
- * manifest names a file with is added here, and both read it.
+ * The sections whose references {@link configReferences} classifies as config
+ * paths (Config Volume Plan P3.2). The git import adds the eval suites, the
+ * template Dockerfiles and the legacy folder with their readers' own
+ * resolvers (config-source/git-import.ts `referencesAt`).
  */
-export function manifestReferences(raw: Record<string, unknown>, importFiles: readonly string[] = []): ConfigReference[] {
+const CLASSIFIED_SECTIONS = new Set(['imports', 'agents', 'commands', 'skills', 'tools', 'environments', 'connectors']);
+
+/**
+ * Every repository path a merged manifest document (`raw`, imports resolved)
+ * names, with the key that names it: the imported files (`importFiles`, key
+ * `imports`), the `prompt_file` of agents and commands, skill folders, tool
+ * modules, environment and template `dockerfile`s, connector `spec`s, pi
+ * package sources of extensions (a path, or `{ source }`), eval suite
+ * `config` files and `tasks` / `datasets` folders, and a legacy manifest's
+ * OpenCode folder (`legacyOpencodeDir`). A value that is not a repository
+ * path (a URL, an `npm:` pin, `..`, a remote eval source) names nothing. The
+ * one walk of {@link configReferences} and {@link contentDeclarations}; the
+ * schema-driven test (config-paths.test.ts) fails when a repository path
+ * field of the manifest schema is missing here.
+ */
+export function manifestReferences(raw: Record<string, unknown>, importFiles: readonly string[] = [], legacyOpencodeDir: string | null = null): ConfigReference[] {
   const out: ConfigReference[] = [];
   const add = (key: string, value: unknown, folder = false) => {
     const path = referencePath(value);
     if (path) out.push({ key, path, folder });
   };
   const entries = (value: unknown) => Object.entries(table(value) ?? {});
+  /** A list's entries by name: the `slug`, else the index (a reorder keeps a slug's key). */
+  const named = (value: unknown) => list(value).map((entry, index) => [typeof table(entry)?.slug === 'string' ? (table(entry)!.slug as string) : String(index), table(entry)] as const);
   for (const path of importFiles) add('imports', path);
   for (const key of ['agents', 'commands']) for (const [name, entry] of entries(raw[key])) add(`${key}.${name}.prompt_file`, table(entry)?.prompt_file);
   for (const [name, value] of entries(raw.skills)) add(`skills.${name}`, value, true);
   for (const [name, value] of entries(raw.tools)) add(`tools.${name}`, value);
   for (const [name, entry] of entries(raw.environments)) add(`environments.${name}.dockerfile`, table(entry)?.dockerfile);
-  list(raw.connectors).forEach((entry, index) => add(`connectors[${index}].spec`, table(entry)?.spec));
+  for (const [name, entry] of named(raw.connectors)) add(`connectors.${name}.spec`, entry?.spec);
+  for (const [name, entry] of entries(raw.extensions)) {
+    const pi = table(entry)?.pi;
+    add(`extensions.${name}.pi`, table(pi) ? table(pi)!.source : pi, true);
+  }
+  for (const [name, entry] of entries(raw.evals)) {
+    const suite = table(entry);
+    add(`evals.${name}.config`, suite?.config);
+    for (const kind of ['tasks', 'datasets']) {
+      const sources = typeof suite?.[kind] === 'string' ? [suite[kind]] : list(suite?.[kind]);
+      // A remote source (`git_url`) is a path in another repository.
+      for (const source of sources) if (!table(source)?.git_url) add(`evals.${name}.${kind}`, table(source) ? table(source)!.path : source, true);
+    }
+  }
+  for (const [slug, entry] of named(raw.sandboxes)) add(`sandboxes.${slug}.dockerfile`, entry?.dockerfile);
+  for (const [slug, entry] of named(table(raw.sandbox)?.templates)) add(`sandbox.templates.${slug}.dockerfile`, entry?.dockerfile);
+  if (legacyOpencodeDir) add('opencode.config_dir', legacyOpencodeDir, true);
   return out;
 }
 
 /**
- * The workspace content paths (`memory/`, `apps/<slug>/`, {@link isContentPath})
- * a merged manifest document (`raw`, its imported files `importFiles`)
- * declares as config: each path of {@link manifestReferences} that is
- * content, and a skill folder whose files are content (`memory/skills/x`,
- * `apps/site`, `apps`). Sorted, each once. The rule of Drive-style Access
- * Plan AD49 (config-source/apply-change.ts `contentDeclarationRefusal`).
+ * The declarations of workspace content (`memory/`, `apps/<slug>/`,
+ * {@link isContentPath}) a merged manifest document (`raw`, its imported files
+ * `importFiles`, a legacy manifest's `legacyOpencodeDir`) makes: each
+ * {@link manifestReferences} pair whose path is content, or names a folder
+ * whose files are (`memory/skills/x`, `apps/site`, `apps`). Sorted by key,
+ * then path. The rule of Drive-style Access Plan AD49: a key that newly reads
+ * content is refused, also when another key reads the same path already
+ * (config-source/apply-change.ts `contentDeclarationRefusal`).
  */
-export function contentDeclarations(raw: Record<string, unknown>, importFiles: readonly string[] = []): string[] {
+export function contentDeclarations(raw: Record<string, unknown>, importFiles: readonly string[] = [], legacyOpencodeDir: string | null = null): ConfigReference[] {
   const content = ({ path, folder }: ConfigReference) => isContentPath(path) || (folder && isContentPath(`${path}/skill/SKILL.md`));
-  return [...new Set(manifestReferences(raw, importFiles).filter(content).map((ref) => ref.path))].sort();
+  return manifestReferences(raw, importFiles, legacyOpencodeDir)
+    .filter(content)
+    .sort((a, b) => (a.key === b.key ? a.path.localeCompare(b.path) : a.key < b.key ? -1 : 1));
 }
 
 /**
- * The files and folders of {@link manifestReferences}: what a merged manifest
- * document names (`raw`, imports resolved), plus the imported files
- * themselves (`importFiles`). The eval suites, the legacy conversion,
- * Postman specs and template rows are added by the git half of the import
- * with their readers' own resolvers.
+ * The files and folders of {@link manifestReferences} in the sections it
+ * classifies (`CLASSIFIED_SECTIONS`): what a merged manifest document names
+ * (`raw`, imports resolved), plus the imported files themselves
+ * (`importFiles`).
  */
 export function configReferences(raw: Record<string, unknown>, importFiles: readonly string[] = []): { files: Set<string>; folders: Set<string> } {
   const files = new Set<string>();
   const folders = new Set<string>();
-  for (const { path, folder } of manifestReferences(raw, importFiles)) (folder ? folders : files).add(path);
+  for (const { key, path, folder } of manifestReferences(raw, importFiles)) {
+    if (CLASSIFIED_SECTIONS.has(key.split('.')[0]!)) (folder ? folders : files).add(path);
+  }
   return { files, folders };
 }

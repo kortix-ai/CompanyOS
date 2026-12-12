@@ -222,6 +222,9 @@ describe('a declaration that names workspace content (AD49)', () => {
   });
 });
 
+/** `root` with `entry` added to its top-level map `key`, which it adds when the root has none. */
+const section = (root: string, key: string, entry: string) => (root.includes(`\n${key}:\n`) ? root.replace(`\n${key}:\n`, `\n${key}:\n${entry}`) : `${root}${key}:\n${entry}`);
+
 /** One root change per key the manifest names a file with, each naming workspace content; the content it names. */
 const KEY_CASES: Array<[key: string, edit: (root: string) => string, path: string]> = [
   ['an import', (root) => root.replace('  - agents/\n', '  - agents/\n  - memory/extra.yaml\n'), 'memory/extra.yaml'],
@@ -229,6 +232,10 @@ const KEY_CASES: Array<[key: string, edit: (root: string) => string, path: strin
   ['a tool', (root) => `${root}tools:\n  lookup: apps/site/x.ts\n`, 'apps/site/x.ts'],
   ["an environment's dockerfile", (root) => `${root}environments:\n  base:\n    dockerfile: memory/base.containerfile\n`, 'memory/base.containerfile'],
   ["a connector's spec", (root) => root.replace('connectors:\n', 'connectors:\n  - slug: synthetic-crm\n    provider: openapi\n    spec: memory/crm.json\n'), 'memory/crm.json'],
+  ["an extension's pi path", (root) => section(root, 'extensions', '  audit:\n    pi: memory/ext.ts\n'), 'memory/ext.ts'],
+  ["an extension's pi source (the map form)", (root) => section(root, 'extensions', '  bundle:\n    pi:\n      source: apps/site/ext\n'), 'apps/site/ext'],
+  ["an eval suite's config", (root) => section(root, 'evals', '  nightly:\n    config: memory/job.yaml\n'), 'memory/job.yaml'],
+  ["an eval suite's tasks", (root) => section(root, 'evals', '  inline:\n    tasks: memory/tasks\n'), 'memory/tasks'],
 ];
 /** The content files {@link KEY_CASES} name, beside CONTENT. */
 const KEY_CONTENT: Record<string, string> = {
@@ -236,6 +243,10 @@ const KEY_CONTENT: Record<string, string> = {
   'apps/site/x.ts': 'export default async function lookup() {\n  return "synthetic";\n}\n',
   'memory/base.containerfile': 'FROM ubuntu:24.04\n',
   'memory/crm.json': '{"openapi":"3.0.0","info":{"title":"synthetic","version":"1"},"paths":{}}\n',
+  'memory/ext.ts': 'export default function synthetic() {}\n',
+  'apps/site/ext/index.ts': 'export default function synthetic() {}\n',
+  'memory/job.yaml': 'tasks:\n  - path: memory/tasks\n',
+  'memory/tasks/one/task.toml': 'version = "1.0"\n',
 };
 /** The root with every case of {@link KEY_CASES} applied. */
 const everyKeyRoot = (root: string) => KEY_CASES.reduce((text, [, edit]) => edit(text), root);
@@ -271,5 +282,42 @@ describe('AD49 covers every key the manifest names a file or folder with', () =>
     const r = await rootChange(w, root, 'synthetic: name content');
     expect([r.status, r.body.status ?? null, r.body.code ?? null]).toEqual([200, 'applied', null]);
     expect(fx.fileAtHead(w, 'kortix.yaml')).toBe(root);
+  });
+});
+
+describe('AD49 compares declarations, not paths: a new reader of declared content is refused', () => {
+  /** A seeded workspace whose head declares CONTENT (agent `secret` reads memory/secret.md), landed by another writer. */
+  async function declared() {
+    const w = await workspaceAt('seeded', { ...CONFIG, ...CONTENT });
+    await landDeclarations(w);
+    return w;
+  }
+
+  test('a second agent whose prompt_file is memory/secret.md, which agent secret declares: 400 config_path_invalid naming it, nothing saved', async () => {
+    const w = await declared();
+    const head = fx.headOf(w);
+    const r = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base: head, message: 'synthetic: a second reader', files: [{ path: 'agents/second.yaml', content: promptAgent('second', 'memory/secret.md') }], removes: [],
+    });
+    expect([r.status, r.body.code, r.body.paths]).toEqual([400, 'config_path_invalid', ['memory/secret.md']]);
+    expect([fx.headOf(w), fx.fileAtHead(w, 'agents/second.yaml')]).toEqual([head, null]);
+  });
+
+  test('a command whose prompt_file is memory/secret.md: 400 config_path_invalid naming it, nothing saved', async () => {
+    const w = await declared();
+    const head = fx.headOf(w);
+    const root = fx.fileAtHead(w, 'kortix.yaml')!;
+    const r = await rootChange(w, `${root}commands:\n  ship:\n    description: Synthetic.\n    prompt_file: memory/secret.md\n`, 'synthetic: a command reads it');
+    expect([r.status, r.body.code, r.body.paths]).toEqual([400, 'config_path_invalid', ['memory/secret.md']]);
+    expect(fx.headOf(w)).toBe(head);
+  });
+
+  test("the declaring agent's own file, edited with its prompt_file kept: 200 applied", async () => {
+    const w = await declared();
+    const r = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base: fx.headOf(w), message: 'synthetic: edit secret', files: [{ path: 'agents/secret.yaml', content: promptAgent('secret', 'memory/secret.md').replace('Synthetic.', 'Edited.') }], removes: [],
+    });
+    expect([r.status, r.body.status, r.body.code ?? null]).toEqual([200, 'applied', null]);
+    expect(fx.fileAtHead(w, 'agents/secret.yaml')).toContain('description: Edited.');
   });
 });

@@ -1184,30 +1184,36 @@ function configPathRefusal(
 
 /**
  * Check 1 with `path_access` on (Drive-style Access Plan AD49): the change
- * names no workspace content (`memory/`, `apps/<slug>/`) as config with any
- * key that names a file or folder: an import, a `prompt_file` of an agent or
- * a command, a skill folder, a tool, an environment `dockerfile`, a connector
- * `spec` (`contentDeclarations`, one walk with `configReferences`). Content
- * is never config: the switch refuses an agent prompt declared before it with the same code
- * (agent-split.ts), and the read scope hides it by the agent's or the skill's
- * name before the content rule (`SCOPE_HIDES_BEFORE_CONTENT`). Only a
- * declaration `before` does not hold refuses: a head declared before this rule
- * saves its other changes. Each side's merged manifest, read whether or not it
- * validates (check 6 refuses an invalid one); one that does not read declares
- * nothing. 400 `config_path_invalid` naming each new declaration; null when there is none.
+ * makes no new declaration of workspace content (`memory/`, `apps/<slug>/`)
+ * as config: no key that names a file or folder (`contentDeclarations`, the
+ * walk of `manifestReferences`: imports, the `prompt_file` of agents and
+ * commands, skills, tools, `dockerfile`s, connector `spec`s, extension pi
+ * sources, eval suite files, a legacy OpenCode folder) newly reads content.
+ * A declaration is a (key, path) pair: a new reader of a path another key
+ * declares already (a second agent, a command) is refused too. Content is
+ * never config: the switch refuses an agent prompt declared before it with
+ * the same code (agent-split.ts), and the read scope hides it by the agent's
+ * or the skill's name before the content rule (`SCOPE_HIDES_BEFORE_CONTENT`).
+ * Only a pair `before` does not hold refuses: a head declared before this
+ * rule saves its other changes. Each side's merged manifest, read whether or
+ * not it validates (check 6 refuses an invalid one); one that does not read
+ * declares nothing. 400 `config_path_invalid` naming each path of a new pair;
+ * null when there is none.
  */
 function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion): ConfigChangeRefused | null {
   const declared = (compiled: CompiledVersion) => {
     const raw = parsedManifest(compiled);
-    return raw && typeof raw === 'object' ? contentDeclarations(raw, compiled.manifest?.imports?.files.map((f) => f.path) ?? []) : [];
+    if (!raw || typeof raw !== 'object') return [];
+    const imports = compiled.manifest?.imports?.files.map((f) => f.path) ?? [];
+    return contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null).map(({ key, path }) => ({ pair: `${key}\u0000${path}`, path }));
   };
-  const had = new Set(declared(before));
-  const added = declared(after).filter((path) => !had.has(path));
+  const had = new Set(declared(before).map(({ pair }) => pair));
+  const added = [...new Set(declared(after).flatMap(({ pair, path }) => (had.has(pair) ? [] : [path])))].sort();
   if (!added.length) return null;
   return refused(
     400,
     'config_path_invalid',
-    'A config change may not name workspace content (memory/, apps/<name>/) as an import, a prompt_file, a skill, a tool, a dockerfile or a connector spec: workspace content is never config.',
+    'A config change may not name workspace content (memory/, apps/<name>/) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite. A new key may not read content that another key reads either: workspace content is never config.',
     { paths: added },
   );
 }

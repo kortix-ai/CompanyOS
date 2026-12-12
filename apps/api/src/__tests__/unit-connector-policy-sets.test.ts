@@ -410,6 +410,47 @@ describe('an agent\'s own set, inline in its block (AD41): stored and granted as
     expect(block.policy_sets).toEqual({ email: 'quiet' });
   });
 
+  test('round 2: the grant compares an inline set and an accounts list by content: a rule, the description or an account changed is a set change; formatting is not', () => {
+    const grantOf = (support: Record<string, unknown>) => grantFromLoadedAgents('support', extractAgents(manifestOf({ agents: { support }, connectors: MANIFEST.connectors })))!;
+    const block = { policies: [{ match: 'send_*', action: 'block' }] };
+    const strict = grantOf({ connectors: ['gmail'], policy_sets: { gmail: block } });
+    const loose = grantOf({ connectors: ['gmail'], policy_sets: { gmail: { policies: [{ match: 'send_*', action: 'always_run' }] } } });
+    expect([strict.policySets, loose.policySets]).toEqual([{ gmail: '@support' }, { gmail: '@support' }]);
+    expect(changedPolicySet(strict, loose)).toBe('gmail');
+    expect(changedPolicySet(strict, grantOf({ connectors: ['gmail'], policy_sets: { gmail: { ...block, description: 'Now looser' } } }))).toBe('gmail');
+    expect(changedPolicySet(strict, grantOf({ connectors: ['gmail'], policy_sets: { gmail: { policies: [{ action: 'block', match: 'send_*' }] } } }))).toBeNull();
+    // A respelling of one connector (`email`, `kortix_email`) is no change; another connector is.
+    const on = (key: string) => grantOf({ connectors: ['email'], policy_sets: { [key]: block } });
+    expect(changedPolicySet(on('email'), on('kortix_email'))).toBeNull();
+    expect(on('email').policyDigests).toEqual({ kortix_email: expect.any(String) });
+    expect(changedPolicySet(strict, on('email'))).toBe('gmail');
+    const team = (set: string) => grantOf({ connectors: ['gmail'], accounts: { gmail: [{ account: 'Team', policy_set: set }] } });
+    expect(changedPolicySet(team('read_only'), team('outreach'))).toBe('gmail');
+    expect(changedPolicySet(grantOf({ connectors: ['gmail'] }), team('read_only'))).toBe('gmail');
+    expect(changedPolicySet(team('read_only'), team('read_only'))).toBeNull();
+    // No inline set and no accounts: the grant is today's, key for key.
+    expect('policyDigests' in grantOf({ connectors: ['gmail'], policy_sets: { gmail: 'read_only' } })).toBe(false);
+  });
+
+  test('round 2: an agent writer that loosens an inline rule, or changes accounts, escalates as a set swap does; removing such an agent too', async () => {
+    const grantOf = (support: Record<string, unknown>) => grantFromLoadedAgents('support', extractAgents(manifestOf({ agents: { support }, connectors: MANIFEST.connectors })))!;
+    const writer = grant({ agent: 'helper', permissions: 'all', connectors: 'all' });
+    const run = (before: AgentGrant, after: AgentGrant | null) =>
+      findGrantEscalation({
+        writer,
+        writerMayPerform: async () => true,
+        allPermissions: [],
+        before: new Map([['support', before]]),
+        after: new Map(after ? [['support', after]] : []),
+      });
+    const kortix = (action: string) => grantOf({ policy_sets: { kortix: { policies: [{ match: '@agents', action }] } } });
+    expect(await run(kortix('block'), kortix('always_run'))).toEqual({ target: 'support', dimension: 'policy_sets', item: 'kortix' });
+    expect(await run(kortix('block'), kortix('block'))).toBeNull();
+    const team = (set: string) => grantOf({ connectors: ['gmail'], accounts: { gmail: [{ account: 'Team', policy_set: set }] } });
+    expect(await run(team('read_only'), team('outreach'))).toEqual({ target: 'support', dimension: 'policy_sets', item: 'gmail' });
+    expect(await run(team('read_only'), null)).toEqual({ target: 'support', dimension: 'policy_sets', item: 'gmail' });
+  });
+
   test('accounts references: a rename rewrites them, the "who uses it" list counts them, `own` is never a declared set\'s reference', () => {
     const block = {
       accounts: {

@@ -28,6 +28,10 @@ export interface AgentSpec {
    *  Dropping a bad entry would fall back to the base rules, which fails open.
    *  Null-prototype object; see `readAgentPolicySets`. */
   policySets?: Record<string, string>;
+  /** Canonical connector slug → a digest of the agent's inline set and
+   *  `accounts` list there (`readAgentPolicyDigests`), compared by the grant
+   *  ceiling. Absent when the block has neither. */
+  policyDigests?: Record<string, string>;
   /** Kortix permissions (project-scoped iam actions). `[]` = none (default). */
   permissions: GrantSet;
   /** Project-secret IDENTIFIERS (project_secrets.identifier, not raw env-var

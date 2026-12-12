@@ -72,6 +72,10 @@ const CONTENT_FILES = { [MEMORY]: '# Synthetic memory\n', [APP]: '<p>synthetic a
 /** A branch that changes the same four files another way: a merge preview of `content` into it conflicts on all. */
 const CONTENT_RIVAL = { [MEMORY]: '# Rival memory\n', [APP]: '<p>rival app</p>\n', [SKILL]: skill(6), [MANIFEST]: `${ROSTER}\n# Rival edit\n` };
 const CONTENT_PATHS = [APP, MANIFEST, MEMORY, SKILL];
+/** Two branches that add agent files b and c another way each: a merge preview of one into the other conflicts on both. */
+const agentFile = (name: string, v: string) => `agents:\n  ${name}:\n    description: Synthetic ${name} ${v}.\n    tools: "*"\n    kortix_permissions: []\n    connectors: []\n    secrets: []\n`;
+const AGENTS_OURS = { 'agents/b.yaml': agentFile('b', 'ours'), 'agents/c.yaml': agentFile('c', 'ours') };
+const AGENTS_THEIRS = { 'agents/b.yaml': agentFile('b', 'theirs'), 'agents/c.yaml': agentFile('c', 'theirs') };
 
 const SEED = { path_access_seed: { version: `vc_${'1'.padStart(26, '0')}`, at: '2026-12-11T00:00:00.000Z' } };
 const VIEW = { experimental: { config_volume: true, path_access: true }, ...SEED };
@@ -145,7 +149,7 @@ beforeAll(async () => {
 
   w = await fx.workspace('on', {
     main: { 'kortix.yaml': ROSTER, ...V1_FILES },
-    branches: { change: V2_FILES, rival: RIVAL_FILES, content: CONTENT_FILES, contentRival: CONTENT_RIVAL },
+    branches: { change: V2_FILES, rival: RIVAL_FILES, content: CONTENT_FILES, contentRival: CONTENT_RIVAL, agentsOurs: AGENTS_OURS, agentsTheirs: AGENTS_THEIRS },
     volume: { 'kortix.yaml': ROSTER, ...V1_FILES },
   });
 
@@ -930,5 +934,39 @@ describe('view mode: every change request answer names no path, agent or skill i
       expect([route, status, record]).toEqual([route, 200, { paths: ['/Agents/b.yaml'], agents: ['b'], skills: [], reads: [], detail: null }]);
       expect([route, ['docs/open.md', 'c.yaml', 'notes'].filter((name) => text.includes(name))]).toEqual([route, []]);
     }
+  });
+});
+
+describe('a merge preview names no conflict on a file of an agent IAM closes to its reader', () => {
+  test('agents/b.yaml and agents/c.yaml conflict: a member with a grant on agent b alone sees the files its diff names (b in view mode); the owner sees both', async () => {
+    const { upsertResourceGrant } = await import('../iam');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'b', principalType: 'member', principalId: member.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const [{ next }] = (await db.execute(sql`select coalesce(max(number), 0) + 1 as next from kortix.change_requests where project_id = ${w.projectId}`)) as unknown as Array<{ next: number }>;
+    const [cr] = await db
+      .insert(changeRequests)
+      .values({ accountId: w.accountId, projectId: w.projectId, number: Number(next), title: 'Synthetic agents', baseRef: 'agentsTheirs', headRef: 'agentsOurs', createdBy: member.userId })
+      .returning({ crId: changeRequests.crId });
+    /** The preview's conflicts and the diff's files as `token`, each `[status, sorted paths]`. */
+    const readsAs = async (token: string) => {
+      const [preview, diff] = await Promise.all([
+        call(fx.as(w, token), 'GET', fx.changeRequestsPath(w, `/${cr!.crId}/merge-preview`)),
+        call(fx.as(w, token), 'GET', fx.changeRequestsPath(w, `/${cr!.crId}/diff`)),
+      ]);
+      return {
+        conflicts: [preview.status, Array.isArray(preview.body.conflicts) ? [...(preview.body.conflicts as string[])].sort() : null],
+        diff: [diff.status, ((diff.body.files ?? []) as Array<{ path: string }>).map((f) => f.path).sort()],
+      };
+    };
+    const both = ['agents/b.yaml', 'agents/c.yaml'];
+    // View mode: IAM closes agent c to the member, by name. The preview names what the diff names: b.
+    await setMetadata(VIEW);
+    expect(await readsAs(member.token)).toEqual({ conflicts: [200, ['agents/b.yaml']], diff: [200, ['agents/b.yaml']] });
+    expect(await readsAs(w.token)).toEqual({ conflicts: [200, both], diff: [200, both] });
+    // Flag off: the scope hides an agent the manifest declares, and kortix.yaml declares neither b nor c. The preview
+    // still names what the diff names.
+    await setMetadata(OFF);
+    expect(await readsAs(member.token)).toEqual({ conflicts: [200, both], diff: [200, both] });
+    expect(await readsAs(w.token)).toEqual({ conflicts: [200, both], diff: [200, both] });
   });
 });

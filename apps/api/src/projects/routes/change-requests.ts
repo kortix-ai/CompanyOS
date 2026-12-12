@@ -54,7 +54,8 @@ import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
 import { resourceDenierAtRef } from '../lib/project-resources';
 import { viewHeldRecordHides, viewHistoryHides, withViewHides } from '../lib/workspace-git-access';
-import { normalizeString } from '../lib/serializers';
+import { normalizeString, type ProjectRow } from '../lib/serializers';
+import type { Actor } from '../../iam/actor';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
 import { deliverThroughQueue } from '../session-lifecycle';
@@ -79,6 +80,18 @@ import { workspaceIdParam } from '../../shared/route-params';
  * a 400. A branch the caller may not open gets exactly this answer.
  */
 const BRANCH_NOT_FOUND_ANSWER = { error: 'fatal: Needed a single revision' } as const;
+
+/**
+ * What a history read of a git change request leaves out for the caller of
+ * `loaded`: an agent or skill file outside its scope at the commits read
+ * (both ends and their merge base, `resourceDenierAtRef`, the file routes'
+ * rule), and in view mode a file below read at its level (`viewHides`,
+ * `viewHistoryHides`). The diff and the merge preview ask it alike.
+ */
+function crHideAt(loaded: { actor: Actor; row: ProjectRow }, viewHides: ((path: string) => boolean) | null): DiffHideAt {
+  return async ({ base, head, mergeBase }) =>
+    withViewHides(await resourceDenierAtRef({ actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row }, async () => [base, head, mergeBase]), viewHides);
+}
 
 /**
  * Refresh the CR's cached head/base SHAs against the live git tips. Used by
@@ -929,14 +942,7 @@ export function registerChangeRequestsRoutes(): void {
       // An agent or skill file outside the caller's scope is left out of `files`,
       // the counts and the patch, under its new or its old name, at the head's
       // paths and at those of both ends and their merge base (the file routes' rule).
-      const hideAt: DiffHideAt = async ({ base, head, mergeBase }) =>
-        withViewHides(
-          await resourceDenierAtRef(
-            { actor: loaded.actor, projectId, row: loaded.row },
-            async () => [base, head, mergeBase],
-          ),
-          viewHides,
-        );
+      const hideAt = crHideAt(loaded, viewHides);
 
       try {
         const useSnapshot = cr.status === 'merged' && cr.baseCommitSha && cr.headCommitSha;
@@ -1007,7 +1013,10 @@ export function registerChangeRequestsRoutes(): void {
           cr.baseRef,
           cr.headRef,
         );
-        return c.json(viewHides ? { ...preview, conflicts: preview.conflicts.filter((path) => !viewHides(path)) } : preview);
+        // A conflict on an agent or skill file outside the caller's scope is left out too, at both ends and their
+        // merge base: the diff's rule (`crHideAt`), so the two name the same files.
+        const hidden = await crHideAt(loaded, viewHides)({ base: preview.base_sha, head: preview.head_sha, mergeBase: preview.merge_base });
+        return c.json(hidden ? { ...preview, conflicts: preview.conflicts.filter((path) => !hidden.isDenied(path)) } : preview);
       } catch (error) {
         rethrowDatabaseError(error);
         return c.json(

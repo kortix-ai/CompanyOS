@@ -26,6 +26,8 @@
  *
  * `chat-reminders` is the Bot's own reminder route: it takes the session's own token and no
  * `workspace.session.start`, so a Bot with a short `kortix_permissions` list still sets it.
+ * A session that is no Bot chat or task gets `403` or `404` there and the tool then calls
+ * `…/sessions/:self/reminders`, as before.
  * A workspace whose triggers are paused stores the reminder and answers `scheduling.paused`:
  * the tool says so, and the task never claims the reminder will fire.
  *
@@ -212,6 +214,10 @@ export async function scheduleReminder(plane: ControlPlane | null, raw: unknown,
   let answer
   try {
     answer = await callApi(plane, 'POST', sessionPath(plane.projectId, plane.sessionId, '/chat-reminders'), parsed.body, signal)
+    // Not a Bot's own chat or task (a delegate, a plain session, the flag off): the session's general reminder route.
+    if (answer.status === 403 || answer.status === 404) {
+      answer = await callApi(plane, 'POST', sessionPath(plane.projectId, plane.sessionId, '/reminders'), parsed.body, signal)
+    }
   } catch (err) {
     return failure(SCHEDULE_TOOL, 'create', 'Reminder not set', { kind: 'failed', message: `The Kortix API could not be reached: ${err instanceof Error ? err.message : String(err)}` })
   }

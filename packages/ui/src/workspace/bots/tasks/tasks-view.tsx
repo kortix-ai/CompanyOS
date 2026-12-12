@@ -216,16 +216,18 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
   const when = useTaskWhen();
   const suggestions = suggested.data?.tasks ?? [];
   const suggestedCount = suggested.data ? suggestions.length : (open.data?.counts.suggested ?? 0);
-  const askBot = addBotId ? (botOf.get(addBotId) ?? null) : null;
-  const request = useRequestBotSuggestions(projectId, addBotId ?? '');
+  // The Bot whose suggestions the list shows is the one asked: the panel's Bot, else the filter, else the quick-add Bot.
+  const askBotId = scoped ?? botFilter ?? addBotId;
+  const askBot = askBotId ? (botOf.get(askBotId) ?? null) : null;
+  const request = useRequestBotSuggestions(projectId, askBotId ?? '');
   // The SDK keeps when this page asked and re-reads the list from then; a refusal takes the time back.
   // In one Bot's panel its chat is beside the list: the Bot's answer there ends the wait. Cache only: the chat reads it.
-  const chat = useBotMessages(projectId, scoped ? addBotId : null, { enabled: false });
+  const chat = useBotMessages(projectId, scoped ? askBotId : null, { enabled: false });
   const newestPost = useMemo(() => newestBotPost(chat.messages), [chat.messages]);
-  const wait = useSuggestionWait(useBotSuggestionsRequestedAt(projectId, addBotId).data, suggestedCount, newestPost);
+  const wait = useSuggestionWait(useBotSuggestionsRequestedAt(projectId, askBotId).data, suggestedCount, newestPost);
   // What the server said to the last request: the apps the Bot looks through, or that it holds none.
   const [asked, setAsked] = useState<{ botId: string; requested: boolean; apps: string[] } | null>(null);
-  const answer = asked && asked.botId === addBotId ? asked : null;
+  const answer = asked && asked.botId === askBotId ? asked : null;
   const connectApps = useMemo(
     () =>
       onConnectApps
@@ -238,9 +240,9 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
     [onConnectApps],
   );
   const ask = useCallback(() => {
-    if (!addBotId) return;
+    if (!askBotId) return;
     request.mutate(undefined, {
-      onSuccess: (result) => setAsked({ botId: addBotId, requested: result.requested, apps: result.apps }),
+      onSuccess: (result) => setAsked({ botId: askBotId, requested: result.requested, apps: result.apps }),
       onError: (error) => {
         // The chat already holds the most suggestions it keeps: the person clears one first.
         if (error instanceof ApiError && error.code === 'bot_suggestion_limit') return errorToast(t('toast.suggestLimit'));
@@ -248,7 +250,7 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
       },
     });
     if (tab !== 'suggested') navigate(hrefOf({ tab: 'suggested', taskId: null, doneOpen: false }), { replace: true });
-  }, [addBotId, askBot, request, tab, navigate, hrefOf, t]);
+  }, [askBotId, askBot, request, tab, navigate, hrefOf, t]);
   const startSuggestion = useCallback(
     (task: BotTask) =>
       update.mutate(

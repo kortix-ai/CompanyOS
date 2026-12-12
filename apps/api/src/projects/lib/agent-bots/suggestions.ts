@@ -187,7 +187,12 @@ export async function recordBotSuggestion(
   });
   const task = await readChatTask(project, chat.chatId, written.taskId);
   if (!task) throw botTaskNotFound();
-  return { task, created: written.created, agentName: chat.agentName };
+  // A repeat names the row it matched and no more: that row may be another run's task, whose
+  // brief, steps and report this session did not write.
+  const shown: BotTask = written.created
+    ? task
+    : { ...task, brief: '', steps: [], current_step: null, summary: null, session_id: null, run_id: null, next_at: null };
+  return { task: shown, created: written.created, agentName: chat.agentName };
 }
 
 /**

@@ -141,6 +141,26 @@ describe('schedule', () => {
     expect(await scheduleReminder(null, { note: 'x', in: '1m' })).toMatchObject({ ok: false, error: { kind: 'failed' } })
   })
 
+  test("a session that is no Bot chat is refused there: the tool sets the reminder on the session's general route", async () => {
+    const paths: string[] = []
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = new URL(req.url).pathname
+        paths.push(path)
+        if (path.endsWith('/chat-reminders')) return Response.json({ error: 'This session is not an agent chat or one of its tasks.', code: 'bot_not_found' }, { status: 404 })
+        return Response.json({ id: 'reminder.def', next_fire_at: '2026-12-11T16:04:00.000Z', every: null, cron: null }, { status: 201 })
+      },
+    })
+    try {
+      const plane = { apiUrl: `http://127.0.0.1:${server.port}/v1`, projectId: 'p1', token: 'tok', sessionId: 's-delegate' }
+      expect(await scheduleReminder(plane, { note: 'Check the build', in: '10m' })).toMatchObject({ ok: true, card: { title: 'Reminder set' }, data: { reminder_id: 'reminder.def' } })
+      expect(paths).toEqual(['/v1/workspaces/p1/sessions/s-delegate/chat-reminders', '/v1/workspaces/p1/sessions/s-delegate/reminders'])
+    } finally {
+      server.stop(true)
+    }
+  })
+
   test('a successful schedule call counts as a wake-up for follow-through; a failed one does not', () => {
     const call = { role: 'assistant', content: [{ type: 'toolCall', id: 't1', name: 'schedule', arguments: { note: 'x', in: '30s' } }] }
     expect(setWakeUp([{ role: 'user', content: 'remind me in 30 sec' }, call])).toBe(true)

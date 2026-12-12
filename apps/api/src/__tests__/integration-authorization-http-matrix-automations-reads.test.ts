@@ -52,12 +52,22 @@ afterAll(() => { for (const id of ['composio', 'channel', 'mcp']) setEventSource
 
 type Input = NonNullable<Parameters<AuthorizationMatrixCell['request']>[1]>;
 
-async function readContract(cell: AuthorizationMatrixCell, operation: string, input: Input, output: object, sessionRefusal: string | null = null) {
+// replica-local: each serial matrix cell owns a fresh project. Read contracts
+// do not change these fixture grants, so seed them once per project.
+const preparedProjects = new Set<string>();
+
+async function prepare(cell: AuthorizationMatrixCell) {
+  if (preparedProjects.has(cell.projectId)) return;
   if (cell.sessionCaller && cell.caller !== 'my-kortix') {
     const id = await ensureAgentServiceAccount({ accountId: cell.accountId, projectId: cell.projectId, agentName: 'fixture-agent' });
     await assignRole(SYSTEM_ACTOR, cell.accountId, { principal: { type: 'service_account', id }, roleKey: 'member', scope: { type: 'project', id: cell.projectId }, source: 'seed' });
   }
   await grantBotToWorkspace({ accountId: cell.accountId, projectId: cell.projectId, slug: 'fixture-agent', grantedBy: cell.userId });
+  preparedProjects.add(cell.projectId);
+}
+
+async function readContract(cell: AuthorizationMatrixCell, operation: string, input: Input, output: object, sessionRefusal: string | null = null) {
+  await prepare(cell);
   const response = await cell.request(operation, input);
   if (cell.sessionCaller && cell.policy === 'deny') {
     expect(response.status, operation).toBe(403);

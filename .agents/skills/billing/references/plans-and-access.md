@@ -175,8 +175,10 @@ runs and new workspaces stay on Free.
 - What: hosted Checkout (`startSignupTrial`, billing.write) for the $50 plan
   with `trial_period_days: 7` (`SIGNUP_TRIAL` in `tiers.ts`), the card
   required, subscription metadata `signup_trial: "true"`, and the terms on
-  the pay button ("No charge today. After 7 days, $50 a month until you
-  cancel."). A retry from any page or locale reuses the account's open trial
+  the pay button ("No charge today. The trial includes 500 credits. After 7
+  days, $50 a month for 5,000 credits a month until you cancel."). The line
+  item is the plan the trial renews into (quantity 5,000), so the terms name
+  the trial's own 500 credits apart from it. A retry from any page or locale reuses the account's open trial
   Checkout (Stripe expires an open one after 24 h), so a second tab or a
   retry after a cancel never opens a second subscription.
 - While it trials (`status: trialing`, the marker set): the plan is
@@ -194,6 +196,19 @@ runs and new workspaces stay on Free.
   leftover, the usual one-month rollover). A cancel during the trial ends
   the subscription at its end and the account reverts to Free; a failed
   first charge follows the usual past-due path.
+- Converting early (KRTX-5730): during the trial, every amount
+  `POST /v1/billing/plan` takes, the trial's own $50 included, ends the
+  trial now (`trial_end: 'now'`, `pending_if_incomplete`, idempotency key
+  `trial-convert:<sub>:<amount>`). Stripe charges that amount in full and
+  starts the monthly cycle today; a declined card leaves the trial as it
+  was (`payment_pending`). The paid invoice (`subscription_update`, one
+  full-period line) grants like a renewal (`grantPaidPeriod`, keyed on the
+  invoice and the period start), so `setPlan` and `invoice.paid` grant once
+  between them. No plan pick stays inside the trial, so a trial never gets
+  a larger tier for $0. `POST /v1/billing/plan/preview` answers `change:
+  "converted"` with the full amount due now. The Plan card reads "500 trial
+  credits, then 5,000 credits / month" and offers "Upgrade now · pay $50"
+  with the terms before the click, also in the out-of-credits modal.
 - The customer sees it: `subscription.status: "trialing"` and
   `current_period_end` (the first charge); the Plan card reads "Free trial ·
   first charge <date>".

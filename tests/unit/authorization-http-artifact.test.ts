@@ -23,12 +23,12 @@ test('publishes complete evidence and fails on missing, nonpassing or duplicate 
   const output = join(cwd, 'tests/test-results/authorization-http-matrix.json');
   const read = () => JSON.parse(readFileSync(output, 'utf8'));
   const run = () => spawnSync('bun', [script, 'authorization-shards', '2'], { cwd, encoding: 'utf8' });
-  const writeShard = (index: number, operation: string, result = 'pass') => {
+  const writeShard = (index: number, operation: string, result = 'pass', count = 96) => {
     const path = join(cwd, 'authorization-shards', `authorization-http-matrix-${index}`);
     mkdirSync(path, { recursive: true });
     const rows = cases(operation);
     rows[0].result = result;
-    writeFileSync(join(path, 'authorization-http-matrix.json'), JSON.stringify({ inventory, cases: rows }));
+    writeFileSync(join(path, 'authorization-http-matrix.json'), JSON.stringify({ inventory, cases: rows.slice(0, count) }));
   };
   try {
     writeShard(1, 'a.get');
@@ -37,6 +37,9 @@ test('publishes complete evidence and fails on missing, nonpassing or duplicate 
     writeShard(2, 'b.get');
     expect(run().status).toBe(0);
     expect(read()).toMatchObject({ cases: [...cases('a.get'), ...cases('b.get')], missingSuites: [], uncovered: [] });
+    writeShard(2, 'b.get', 'pass', 95);
+    expect(run().status).toBe(1);
+    expect(read().families.b.notRun).toBe(1);
     writeShard(2, 'b.get', 'fail');
     expect(run().status).toBe(1);
     expect(read().families.b.failed).toBe(1);

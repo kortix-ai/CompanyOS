@@ -29,8 +29,10 @@ const report = shards.length ? authorizationHttpReport(shards) : {
 };
 await mkdir('tests/test-results', { recursive: true });
 await writeFile('tests/test-results/authorization-http-matrix.json', JSON.stringify({ ...report, missingSuites }, null, 2));
-if (missingSuites.length || report.cases.some(row => row.result !== 'pass')) {
+const exercised = new Set(report.cases.map(row => row.operation)).size;
+const passed = Object.values(report.families).reduce((sum, family) => sum + family.passed, 0);
+if (missingSuites.length || exercised !== passed) {
   if (missingSuites.length) console.error(`Missing authorization reports: ${missingSuites.join(', ')}`);
-  else console.error('Authorization reports contain nonpassing verdicts');
+  if (exercised !== passed) console.error('Authorization reports contain incomplete or nonpassing verdicts');
   process.exitCode = 1;
 }

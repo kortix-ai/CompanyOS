@@ -3,10 +3,11 @@ import { eq } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { accountsView } from '../workspaces/rows';
 import { registerAuthorizationMatrix } from './helpers/authorization-http-matrix';
-import { accountAdmin, assertIamOperation } from './helpers/authorization-http-matrix-iam';
+import { accountAdmin, assertIamOperation, inherited } from './helpers/authorization-http-matrix-iam';
 
 registerAuthorizationMatrix('iam-oversight-write', { 'iam.session_oversight.update': async (cell) => {
-  const allowed = cell.caller !== 'service-account' && cell.role === 'owner';
+  // Only an acting user owns the workspace; a governed agent's launcher does not.
+  const allowed = inherited(cell) && cell.role === 'owner';
   const ownerRequired = accountAdmin(cell) && !allowed;
   const applied = await assertIamOperation(cell, 'iam.session_oversight.update', { body: { enabled: true } }, {
     allowed, output: { enabled: true },

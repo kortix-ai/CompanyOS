@@ -32,26 +32,55 @@
  * stays (T12).
  *
  * My Kortix is not seeded: it acts as its person, capped at read (OQ1).
+ *
+ * General access (Drive-style Access Plan A2.12, decisions AD38, AD40, AD43):
+ * the first seed that finds no `general` in the marker also writes the
+ * general access rows that hold today's roles (iam/path-access.ts
+ * `generalSeedRows`): the workspace row from the built-in member role, and
+ * a row per top folder for the project manager role and each custom role of
+ * the account where its rule is above the workspace's. Then it writes
+ * `general: true` into the marker, and a person's rule is their stored
+ * general access from then on. A later seed leaves the general rows alone:
+ * after the switch only a person who manages a path changes them. A row of a
+ * role that no longer exists goes with the stale grants. A dry run also
+ * names each person whose stored level would differ from their live rule
+ * ({@link GeneralAccessDiff}).
  */
 import { isMyKortixAgentName } from '@kortix/shared';
 import { toLegacyAction } from '@kortix/shared/workspace-actions';
 import { eq } from 'drizzle-orm';
 import type { AgentGrant } from '@kortix/db';
 import { resolveFeatureFlag } from '../feature-flags/registry';
-import { agentPrincipalMay } from '../iam/authorize';
+import { actorForUser } from '../iam/actor';
+import { agentPrincipalMay, authorize, configAudienceOf } from '../iam/authorize';
 import { PROJECT_ACTIONS } from '../iam/actions';
+import { CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS, isConfigRoleAudience } from '../iam/assignments';
+import { loadSystemRoles } from '../iam/catalog';
+import { accountCustomRoles, roleActionRows } from '../iam/role-read';
 import {
   type AgentSeedLevels,
   agentSeedGrants,
   agentSeedLevels,
   CONFIG_PATH_ACTION_WARNING,
   CONFIG_TREE,
+  CONFIG_TREE_FOLDERS,
+  type GeneralAccessRow,
+  type GeneralSeedRow,
+  generalAccessFor,
+  generalSeedRows,
   levelTreeSources,
+  LIVE_RULE_ACTIONS,
   listConfigGrants,
+  listConfigRows,
+  listGeneralAccess,
+  liveTopLevels,
   PATH_ACCESS_RECONCILE_KEY,
   PATH_ACCESS_SEED_KEY,
+  pathAccessGeneralOf,
   pathAccessSeedOf,
+  type PathLevel,
   pathDecidingActions,
+  personRule,
   removeConfigGrant,
   setConfigGrant,
   treePath,
@@ -61,7 +90,7 @@ import type { FolderGrant } from '../drives/folders';
 import { logger } from '../lib/logger';
 import { activeAgentServiceAccountId, ensureAgentServiceAccount, serviceAccountsAmong } from '../repositories/service-accounts';
 import { groupRows } from '../iam/group-read';
-import { workspaceMembersAmong } from '../iam/membership-read';
+import { accountMemberJoinRows, workspaceMembersAmong } from '../iam/membership-read';
 import { metadataMerge, projectsView, updateProjectRows } from '../workspaces/rows';
 import { agentFilePath } from './agent-files';
 import { AgentSplitRefusedError } from './agent-split';
@@ -88,7 +117,7 @@ export interface PathAccessSeedResult {
   /**
    * Grants of any source deleted as stale ({@link pruneStaleConfigGrants}):
    * on a path the config no longer holds, or to an agent it no longer
-   * declares.
+   * declares; and general access rows on such a path, or of a deleted role.
    */
   pruned: number;
   /** When the workspace was first seeded: this seed's time, or the first seed's for a later one. */
@@ -97,6 +126,22 @@ export interface PathAccessSeedResult {
   reseed: boolean;
   /** False for a dry run: nothing was written, no service account made. */
   applied: boolean;
+  /**
+   * General access (A2.12): the rows this seed wrote, or (dry run) would
+   * write; 0 when the marker has `general` already: only a person who
+   * manages a path changes them after the first seed.
+   */
+  general: { inserted: number; updated: number; deleted: number; kept: number; written: boolean };
+  /** Dry run only: each person whose stored general access would differ from their live rule at a top folder. */
+  generalDiffs?: GeneralAccessDiff[];
+}
+
+/** One person whose stored general access differs from their live rule at a top folder (the dry run's report). */
+export interface GeneralAccessDiff {
+  userId: string;
+  path: string;
+  live: PathLevel;
+  stored: PathLevel;
 }
 
 /** One agent's derived rows: its service account (null in a dry run before it has one) and each (path, level). */
@@ -152,23 +197,129 @@ export async function seedPathAccess(project: ProjectRow, opts: { apply?: boolea
   // The first seed's time stays: a later seed moves only the version (the `/Project` prune keeps what was shared after it).
   const first = pathAccessSeedOf(project.metadata);
   const at = first?.at ?? (opts.now ?? new Date()).toISOString();
+  // General access: derived once, by the first seed that finds no `general` in the marker (AD38).
+  const general = pathAccessGeneralOf(project.metadata) ? null : await deriveGeneralRows(project.accountId);
   const run = async (): Promise<PathAccessSeedResult> => {
     // Checked before any write: a prune that cannot check refuses the switch, and nothing is written.
     const stale = await staleConfigGrants(project, { version, root, agents: new Set(declared.keys()) });
     const counts = await writeSeedRows(project, seeds, apply);
+    const generalCounts = general ? await writeGeneralRows(project, general, apply) : { inserted: 0, updated: 0, deleted: 0, kept: 0, written: false };
     if (apply) {
       await removeGrants(project, stale);
       await updateProjectRows(eq(projectsView.projectId, project.projectId), {
-        metadata: metadataMerge({ [PATH_ACCESS_SEED_KEY]: { version, at } }, [PATH_ACCESS_RECONCILE_KEY]),
+        metadata: metadataMerge({ [PATH_ACCESS_SEED_KEY]: { version, at, general: true } }, [PATH_ACCESS_RECONCILE_KEY]),
       });
     }
-    return { version, agents: seeds.length, ...counts, pruned: stale.length, seededAt: at, reseed: first !== null, applied: apply };
+    const generalDiffs = apply ? undefined : await generalAccessDiffs(project, root, general ?? (await listGeneralAccess(project.projectId)));
+    return {
+      version,
+      agents: seeds.length,
+      ...counts,
+      pruned: stale.length,
+      seededAt: at,
+      reseed: first !== null,
+      applied: apply,
+      general: generalCounts,
+      ...(generalDiffs ? { generalDiffs } : {}),
+    };
   };
   const result = apply ? await withConfigGrantLock(project.projectId, run) : await run();
   logger.info(
-    `[path-access-seed] project ${project.projectId}${apply ? '' : ' (dry run)'}: ${result.agents} agent(s) at ${version}; ${result.inserted} grant(s) added, ${result.updated} changed, ${result.deleted} removed, ${result.kept} kept as a person set them, ${result.pruned} stale grant(s) pruned`,
+    `[path-access-seed] project ${project.projectId}${apply ? '' : ' (dry run)'}: ${result.agents} agent(s) at ${version}; ${result.inserted} grant(s) added, ${result.updated} changed, ${result.deleted} removed, ${result.kept} kept as a person set them, ${result.pruned} stale grant(s) pruned; general access ${result.general.written ? `${result.general.inserted} row(s) added, ${result.general.updated} changed, ${result.general.deleted} removed, ${result.general.kept} kept` : 'stored before, left as it is'}`,
   );
   return result;
+}
+
+/**
+ * The general access rows today's roles give (iam/path-access.ts
+ * `generalSeedRows`): the built-in project member role for the workspace
+ * row; the project manager role and every custom role of the account for
+ * the role rows. Reads the system roles (memoized), the account's custom
+ * roles and each one's actions.
+ */
+async function deriveGeneralRows(accountId: string): Promise<GeneralSeedRow[]> {
+  const [system, custom] = await Promise.all([loadSystemRoles(), accountCustomRoles(accountId)]);
+  const member = system.byKey.get('project:member')?.actions ?? new Set<string>();
+  const audiences = [...CONFIG_ROLE_AUDIENCE_SYSTEM_KEYS].flatMap((key) => {
+    const role = system.byKey.get(`project:${key}`);
+    return role ? [{ roleId: role.roleId, actions: role.actions }] : [];
+  });
+  const customs = await Promise.all(custom.map(async (r) => ({ roleId: r.roleId, actions: new Set((await roleActionRows(r.roleId)).map((a) => a.action)) })));
+  return generalSeedRows(member, [...audiences, ...customs]);
+}
+
+/** The key of a general access row: its audience and its path. */
+const generalKey = (r: Pick<GeneralSeedRow, 'audience' | 'roleId' | 'path'>) => `${r.audience}|${r.roleId ?? ''}|${r.path}`;
+
+/**
+ * Upsert the derived general access rows (`source = 'seed'`), delete the
+ * seed rows no longer derived, and never touch an (audience, path) that
+ * holds a row of another source: a person set it (`manual`).
+ */
+async function writeGeneralRows(project: ProjectRow, rows: readonly GeneralSeedRow[], apply: boolean): Promise<PathAccessSeedResult['general']> {
+  const counts = { inserted: 0, updated: 0, deleted: 0, kept: 0, written: true };
+  const existing = await listGeneralAccess(project.projectId);
+  const at = new Map<string, GeneralAccessRow[]>();
+  for (const r of existing) at.set(generalKey(r), [...(at.get(generalKey(r)) ?? []), r]);
+  const derived = new Set(rows.map(generalKey));
+  for (const row of rows) {
+    const here = at.get(generalKey(row)) ?? [];
+    if (here.some((r) => r.source !== 'seed')) {
+      counts.kept++;
+      continue;
+    }
+    if (here.length === 1 && here[0]!.level === row.level) continue;
+    if (here.length > 0) counts.updated++;
+    else counts.inserted++;
+    if (!apply) continue;
+    await setConfigGrant({
+      accountId: project.accountId,
+      projectId: project.projectId,
+      path: row.path,
+      principal: row.audience === 'workspace' ? { type: 'project', id: project.projectId } : { type: 'role', id: row.roleId! },
+      level: row.level,
+      source: 'seed',
+      grantedBy: null,
+    });
+  }
+  for (const r of existing) {
+    if (r.source !== 'seed' || derived.has(generalKey(r))) continue;
+    counts.deleted++;
+    if (apply) await removeConfigGrant(project.accountId, r.grantId);
+  }
+  return counts;
+}
+
+/**
+ * The dry run's report (A2.12): each person who reaches the workspace whose
+ * stored general access (`rows`, the derived or the stored ones) differs
+ * from their live rule at a top folder (iam/path-access.ts `liveTopLevels`,
+ * IAM asked as the person with a browser login). By design (AD43) two
+ * differences show: a role with a write action and no `project.file.read`
+ * (write now, nothing before), and an owner or admin at `/Skills` and
+ * `/Config` (manage now, write before). Reads IAM's answers per person.
+ */
+async function generalAccessDiffs(
+  project: Pick<ProjectRow, 'accountId' | 'projectId'>,
+  root: string,
+  rows: readonly Pick<GeneralSeedRow, 'audience' | 'roleId' | 'path' | 'level'>[],
+): Promise<GeneralAccessDiff[]> {
+  const members = (await accountMemberJoinRows(project.accountId)).map((r) => r.userId);
+  const people = await workspaceMembersAmong(project.accountId, project.projectId, members);
+  const out: GeneralAccessDiff[] = [];
+  const obj = { type: 'project' as const, id: project.projectId };
+  for (const { user_id: userId } of people) {
+    const actor = actorForUser(userId, project.accountId);
+    const verdicts = await Promise.all(LIVE_RULE_ACTIONS.map((action) => authorize(actor, action, obj)));
+    const held = new Set(LIVE_RULE_ACTIONS.filter((_, i) => verdicts[i]!.allowed));
+    const live = liveTopLevels((action) => held.has(action), root);
+    const general = generalAccessFor(await configAudienceOf(actor, project.projectId), rows);
+    for (const top of CONFIG_TREE_FOLDERS) {
+      const stored = personRule(top, general);
+      if (stored !== live[top]) out.push({ userId, path: top, live: live[top]!, stored });
+    }
+  }
+  return out;
 }
 
 /** Upsert the derived seed rows, delete the stale ones, skip a (principal, path) that holds another source's row. */
@@ -250,16 +401,21 @@ export interface ConfigPruneGround {
  *   (iam/membership-read.ts `workspaceMembersAmong`: an account owner or
  *   admin, any account member of the account's one workspace, a project
  *   role, a project group grant), or to a team the account no longer has.
+ * A stored general access row (A2.12, AD40) is stale on the same path test
+ * as a grant (a top folder's never is), and when its role is gone
+ * ({@link staleGeneralRows}).
  * Throws {@link ConfigGrantPruneUnavailableError} when it cannot check a path
  * (no config volume, or a stat that fails): it never keeps a grant it could
  * not check.
  */
-export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, at: ConfigPruneGround): Promise<FolderGrant[]> {
-  const grants = await listConfigGrants(project.projectId);
-  if (grants.length === 0) return [];
+export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, at: ConfigPruneGround): Promise<Array<Pick<FolderGrant, 'grantId' | 'path'>>> {
+  const { grants, general } = await listConfigRows(project.projectId);
+  const goneRoles = general.length > 0 ? await staleGeneralRows(project, general) : [];
   const tops = new Set<string>(Object.values(CONFIG_TREE));
+  const generalBelow = general.filter((r) => !tops.has(r.path));
+  if (grants.length === 0 && generalBelow.length === 0) return goneRoles;
   const held = new Map<string, boolean>();
-  const paths = [...new Set(grants.map((g) => g.path))].filter((path) => !tops.has(path));
+  const paths = [...new Set([...grants, ...generalBelow].map((g) => g.path))].filter((path) => !tops.has(path));
   const cv = paths.length > 0 ? await findConfigVolume(project.projectId) : null;
   if (paths.length > 0 && !cv) throw new ConfigGrantPruneUnavailableError(new Error('no config volume'));
   // A grant stands on a level tree path: it names a file while any config path of it holds one (`levelTreeSources`:
@@ -278,6 +434,10 @@ export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 
       throw new ConfigGrantPruneUnavailableError(err);
     }
   }
+  const pathGone = (path: string) => !tops.has(path) && !held.get(path);
+  // A general row goes on the grants' path test, or with its role; once.
+  const staleGeneral = [...new Map([...goneRoles, ...generalBelow.filter((r) => pathGone(r.path))].map((r) => [r.grantId, r])).values()];
+  if (grants.length === 0) return staleGeneral;
   const ids = (type: FolderGrant['principalType']) => [...new Set(grants.filter((g) => g.principalType === type).map((g) => g.principalId))];
   const [accounts, people, teams] = await Promise.all([
     serviceAccountsAmong(project.accountId, ids('agent')),
@@ -294,7 +454,29 @@ export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 
     if (account.agentName === null) return false;
     return account.projectId !== project.projectId || (!at.agents.has(account.agentName) && !isMyKortixAgentName(account.agentName));
   };
-  return grants.filter((g) => !!g.grantId && ((!tops.has(g.path) && !held.get(g.path)) || gonePrincipal(g)));
+  return [...grants.filter((g) => !!g.grantId && (pathGone(g.path) || gonePrincipal(g))), ...staleGeneral];
+}
+
+/**
+ * The general access rows of `project` that reach no one any more (A2.12):
+ * a `role` row whose role is no longer one a general row may name
+ * (iam/assignments.ts `isConfigRoleAudience`: the project Manager role, or
+ * a custom role of the account): the role was deleted. The path test
+ * is {@link staleConfigGrants}'s, the same as a grant's: a row on a path the
+ * config no longer holds goes, so a file made again at that path starts
+ * with no row (T16); a top folder's row never goes on its path. The grant
+ * upkeep of a save removes such a row at once (config-source/
+ * config-grant-upkeep.ts); this prune catches the rest (a removal while the
+ * flag was off, a cleanup that failed).
+ */
+async function staleGeneralRows(project: Pick<ProjectRow, 'accountId'>, general: readonly GeneralAccessRow[]): Promise<GeneralAccessRow[]> {
+  const roles = general.filter((r) => r.audience === 'role');
+  if (roles.length === 0) return [];
+  const [system, custom] = await Promise.all([loadSystemRoles(), accountCustomRoles(project.accountId)]);
+  const live = new Set<string>(
+    [...custom, ...[...system.byId.values()].map((r) => ({ ...r, accountId: null }))].filter((r) => isConfigRoleAudience(r, project.accountId)).map((r) => r.roleId),
+  );
+  return roles.filter((r) => !live.has(r.roleId!));
 }
 
 /**
@@ -332,9 +514,10 @@ export async function reconcileConfigGrants(project: Pick<ProjectRow, 'accountId
 }
 
 /** Revoke `grants` that are still live (another write may have taken one already). */
-async function removeGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, grants: readonly FolderGrant[]): Promise<void> {
+async function removeGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, grants: readonly Pick<FolderGrant, 'grantId'>[]): Promise<void> {
   if (grants.length === 0) return;
-  const live = new Set((await listConfigGrants(project.projectId)).map((g) => g.grantId));
+  const { grants: held, general } = await listConfigRows(project.projectId);
+  const live = new Set<string | undefined>([...held.map((g) => g.grantId), ...general.map((r) => r.grantId)]);
   for (const g of grants) if (live.has(g.grantId)) await removeConfigGrant(project.accountId, g.grantId!);
 }
 

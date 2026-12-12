@@ -21,7 +21,9 @@ import {
   type DriveAccessRefusal,
   type FolderAccessView,
   type FolderGeneralAccess,
+  type FolderGeneralAccessRow,
   type FolderGrant,
+  type FolderShareInput,
 } from './drives';
 import { CONFIG_HOLD_REASON_CODES, type ConfigChangeHeld, type ConfigHoldReasonCode } from './config-versions';
 
@@ -130,10 +132,69 @@ test('a config path is shared with a person, a team or an agent: the body names 
   }
 });
 
+test('a config path with stored general access lists its general rows: everyone in the workspace, and a role on a top folder (A2.12)', async () => {
+  const ROLE = '55555555-2222-4333-8444-555555555555';
+  const wire = {
+    path: '/Agents/writer.yaml',
+    access: 'read',
+    grantable: true,
+    grants: [],
+    generalAccess: { action: 'project.agent.write', level: 'manage', others: 'read' },
+    general: [
+      { grantId: 'r1', path: '/Agents', inherited: true, principalType: 'workspace', principalId: null, label: 'Everyone in the workspace', level: 'read', source: 'seed' },
+      { grantId: 'r2', path: '/Agents', inherited: true, principalType: 'role', principalId: ROLE, label: 'Manager', level: 'manage', source: 'manual' },
+    ],
+  };
+  respond(200, wire);
+  const view: FolderAccessView = await getFolderAccess(D, '/Agents/writer.yaml');
+  const rows: FolderGeneralAccessRow[] | undefined = view.general;
+  expect(rows).toEqual(wire.general as FolderGeneralAccessRow[]);
+  // The workspace row names no principal; a role row names the role.
+  const ids: Array<FolderGeneralAccessRow['principalId']> = rows!.map((r) => r.principalId);
+  expect(ids).toEqual([null, ROLE]);
+  const types: Array<FolderGeneralAccessRow['principalType']> = rows!.map((r) => r.principalType);
+  expect(types).toEqual(['workspace', 'role']);
+  // The deprecated role-rule summary still reads as before.
+  expect(view.generalAccess).toEqual({ action: 'project.agent.write', level: 'manage', others: 'read' });
+  // A general row is removed as a grant is: by its id.
+  respond(204, null);
+  await unshareFolder(D, rows![1]!.grantId);
+  expect(calls.at(-1)).toMatchObject({ url: `http://test.local/drives/${D}/access/r2`, method: 'DELETE' });
+
+  // An API before stored general access, or a workspace that stores none yet: no `general`.
+  respond(200, { path: '/Agents', access: 'manage', grantable: true, grants: [], generalAccess: { action: 'project.agent.write', level: 'manage', others: 'read' } });
+  expect((await getFolderAccess(D, '/Agents')).general).toBeUndefined();
+});
+
+test('general access is set for the workspace (no principal id) or for a role (its id): the body names the audience as the API takes it', async () => {
+  const ROLE = '55555555-2222-4333-8444-555555555555';
+  respond(200, { grantId: 'g-general' });
+  const workspace: FolderShareInput = { path: '/Agents', principalType: 'workspace', level: 'write' };
+  expect(await shareFolder(D, workspace)).toEqual({ grantId: 'g-general' });
+  expect(calls.at(-1)).toEqual({ url: `http://test.local/drives/${D}/access`, method: 'PUT', body: { path: '/Agents', principalType: 'workspace', level: 'write' } });
+  const role: FolderShareInput = { path: '/Skills', principalType: 'role', principalId: ROLE, level: 'read' };
+  expect(await shareFolder(D, role)).toEqual({ grantId: 'g-general' });
+  expect(calls.at(-1)!.body).toEqual({ path: '/Skills', principalType: 'role', principalId: ROLE, level: 'read' });
+});
+
 // ─── Typed refusals ─────────────────────────────────────────────────────────
 
 test('every sharing and config tree refusal reads as one typed value', async () => {
   const cases: Array<{ call: () => Promise<unknown>; status: number; body: Record<string, unknown>; expected: DriveAccessRefusal }> = [
+    {
+      // General access before the workspace stores it (A2.12): the API's code.
+      call: () => shareFolder(D, { path: '/Agents', principalType: 'workspace', level: 'write' }),
+      status: 409,
+      body: { error: true, message: 'General access is not stored for this workspace yet.', status: 409, code: 'general_access_not_stored' },
+      expected: { code: 'general_access_not_stored', status: 409, message: 'General access is not stored for this workspace yet.' },
+    },
+    {
+      // A role's general access below a top folder (A2.12): the API's code.
+      call: () => shareFolder(D, { path: '/Agents/writer.yaml', principalType: 'role', principalId: TEAM, level: 'write' }),
+      status: 400,
+      body: { error: true, message: "A role's general access is set on /Agents, /Skills, /Config only.", status: 400, code: 'general_role_top_folder_only' },
+      expected: { code: 'general_role_top_folder_only', status: 400, message: "A role's general access is set on /Agents, /Skills, /Config only." },
+    },
     {
       // Sharing, stopping a share, or moving or deleting a shared folder below manage: the API's code.
       call: () => shareFolder(D, { path: '/Agents/writer.yaml', principalType: 'user', principalId: PERSON, level: 'read' }),
@@ -248,6 +309,8 @@ test('the refusal codes are exactly the listed ones; any other error is not an a
       'config_tree_folder_needs_file',
       'files_move_crosses_config',
       'files_reserved_name_taken',
+      'general_access_not_stored',
+      'general_role_top_folder_only',
       'grantee_not_in_workspace',
       'key_scope_insufficient',
       'level_insufficient',

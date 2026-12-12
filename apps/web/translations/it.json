@@ -2473,7 +2473,8 @@
       "revertTitle": "Annullare la richiesta di modifica #{number}?",
       "revertDescription": "Un nuovo commit su {branch} annulla ciò che questa richiesta di modifica ha unito. I commit successivi restano.",
       "revertedToast": "Richiesta di modifica #{number} annullata",
-      "revertFailed": "Impossibile annullare la richiesta di modifica."
+      "revertFailed": "Impossibile annullare la richiesta di modifica.",
+      "suggestionChanged": "Questo suggerimento è cambiato: rivedilo prima di accettarlo."
     }
   },
   "agents": {
@@ -2730,7 +2731,8 @@
       "scheduledFrom": "→ {amount}/mese dal {date}",
       "compedUntil": "Gratuito fino al {date}, poi Free",
       "compedNote": "Questo workspace mantiene gratuitamente il piano del workspace da cui è stato separato fino al {date}. Poi passa a Free con crediti gratuiti mensili.",
-      "trialEnds": "Prova gratuita · primo addebito il {date}"
+      "trialEnds": "Prova gratuita · primo addebito il {date}",
+      "trialCredits": "{trial} crediti di prova, poi {credits} crediti / mese"
     },
     "topup": {
       "minimum": "La ricarica minima è {amount}.",
@@ -2824,7 +2826,9 @@
         "raiseAction": "Paga {due} ed effettua l’upgrade",
         "cutSummary": "Nessun addebito e nessun rimborso. Piano e crediti restano fino al {date}; da allora paghi {amount} / mese.",
         "cutAction": "Downgrade il {date}",
-        "subscribeSummary": "Paghi {amount} oggi. {credits} crediti vengono aggiunti subito, poi ogni mese."
+        "subscribeSummary": "Paghi {amount} oggi. {credits} crediti vengono aggiunti subito, poi ogni mese.",
+        "convertAction": "Effettua l’upgrade ora · paga {amount}",
+        "convertSummary": "Termina subito la prova gratuita. Paghi {amount} oggi e {credits} crediti vengono aggiunti subito, poi {amount} / mese da oggi."
       },
       "modal": {
         "title": "Scegli il tuo livello di crediti",
@@ -2849,6 +2853,7 @@
         "addLine": "Aggiungi crediti per far continuare i tuoi agenti.",
         "raiseLine": "Aumenta il piano per far continuare i tuoi agenti.",
         "subscribeLine": "Abbonati per far continuare i tuoi agenti.",
+        "convertLine": "Effettua l’upgrade ora per far continuare i tuoi agenti.",
         "switchToMonthly": "Preferisci crediti mensili? Cambia piano",
         "autoTopupRetired": "La ricarica automatica non vale più per questo piano."
       },
@@ -23239,7 +23244,8 @@
     "toolsAgentSharedSet": "{agent} usa il set di regole \"{set}\". Le modifiche valgono per ogni agente che lo usa.",
     "toolsSummaryOutsideRole": "{count} fuori dal suo ruolo",
     "toolsGroupOutsideRole": "{count} fuori dal suo ruolo",
-    "toolsNotInRoleShort": "Fuori dal ruolo"
+    "toolsNotInRoleShort": "Fuori dal ruolo",
+    "toolsAgentRulesInYaml": "Le regole di {agent} qui sono impostate in {file}. Modificale in quel file."
   },
   "connectMcp": {
     "title": "Collega Kortix tramite MCP",
@@ -30599,6 +30605,7 @@
     "unsaved": "Non salvato",
     "changedCount": "{count, plural, one {# strumento modificato} other {# strumenti modificati}}",
     "saved": "{count, plural, one {Regola salvata.} other {# regole salvate.}}",
+    "suggested": "Inviato come suggerimento",
     "switchTitle": "{count, plural, one {Scartare # modifica non salvata?} other {Scartare # modifiche non salvate?}}",
     "switchBody": "Si apre un altro set di regole. Salva prima per mantenere le modifiche fatte qui.",
     "discardAndSwitch": "Scarta e cambia",
@@ -30773,6 +30780,7 @@
     "saveFailed": "Impossibile salvare l'accesso",
     "given": "{agent} ora può usare {account}",
     "levelSaved": "Accesso a {account} salvato",
+    "suggested": "Inviato come suggerimento",
     "removed": "Accesso a {account} rimosso",
     "customizeTitle": "Strumenti che {agent} può eseguire su {account} ({connector})",
     "customizeDescription": "Consenti, Chiedi o Blocca per strumento. Uno strumento contrassegnato come Predefinito segue le regole predefinite del connettore. Una regola del workspace vince sempre.",
@@ -30800,7 +30808,9 @@
     "giveAccess": "Dai accesso",
     "connectorAccessDescription": "Chi può usare ogni account {connector} e cosa può farci ogni agente.",
     "accountNoAgents": "Nessun agente usa ancora questo account",
-    "giveAgentNoneAccount": "Ogni agente usa già {account}."
+    "giveAgentNoneAccount": "Ogni agente usa già {account}.",
+    "declaredTitle": "Impostato in {file}",
+    "declaredOwnRules": "{count, plural, one {Regole proprie · # regola} other {Regole proprie · # regole}}"
   },
   "agentChannels": {
     "title": "Canali",

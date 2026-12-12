@@ -2473,7 +2473,8 @@
       "revertTitle": "変更リクエスト #{number} を取り消しますか？",
       "revertDescription": "{branch} に新しいコミットを追加し、この変更リクエストでマージした内容を取り消します。後のコミットは残ります。",
       "revertedToast": "変更リクエスト #{number} を取り消しました",
-      "revertFailed": "変更リクエストを取り消せませんでした。"
+      "revertFailed": "変更リクエストを取り消せませんでした。",
+      "suggestionChanged": "この提案は変更されました。承認する前にもう一度確認してください。"
     }
   },
   "agents": {
@@ -2730,7 +2731,8 @@
       "scheduledFrom": "→ {date} から {amount}/月",
       "compedUntil": "{date} まで無料、その後は Free",
       "compedNote": "このワークスペースは、分割元のワークスペースのプランを {date} まで無料で引き継ぎます。その後、毎月の無料クレジット付きの Free に移ります。",
-      "trialEnds": "無料トライアル · 初回請求 {date}"
+      "trialEnds": "無料トライアル · 初回請求 {date}",
+      "trialCredits": "トライアル {trial} クレジット、その後は月 {credits} クレジット"
     },
     "topup": {
       "minimum": "最低チャージ額は {amount} です。",
@@ -2824,7 +2826,9 @@
         "raiseAction": "{due}を支払ってアップグレード",
         "cutSummary": "請求も返金もありません。{date}まではプランとクレジットがそのまま残り、その後は{amount} / 月です。",
         "cutAction": "{date}にダウングレード",
-        "subscribeSummary": "本日{amount}をお支払いいただきます。{credits}クレジットがすぐに追加され、以後毎月追加されます。"
+        "subscribeSummary": "本日{amount}をお支払いいただきます。{credits}クレジットがすぐに追加され、以後毎月追加されます。",
+        "convertAction": "今すぐアップグレード · {amount}を支払う",
+        "convertSummary": "無料トライアルを今すぐ終了します。本日{amount}をお支払いいただくと{credits}クレジットがすぐに追加され、以後は本日から毎月{amount}です。"
       },
       "modal": {
         "title": "クレジットのティアを選択",
@@ -2849,6 +2853,7 @@
         "addLine": "クレジットを追加して、エージェントの実行を続けましょう。",
         "raiseLine": "プランを上げて、エージェントの実行を続けましょう。",
         "subscribeLine": "サブスクライブして、エージェントの実行を続けましょう。",
+        "convertLine": "今すぐアップグレードして、エージェントの実行を続けましょう。",
         "switchToMonthly": "月額クレジットをご希望ですか？プランを変更",
         "autoTopupRetired": "このプランでは自動チャージは適用されなくなりました。"
       },
@@ -23239,7 +23244,8 @@
     "toolsAgentSharedSet": "{agent} はルールセット「{set}」を使っています。変更はそれを使うすべてのエージェントに適用されます。",
     "toolsSummaryOutsideRole": "ロール外 {count}",
     "toolsGroupOutsideRole": "ロール外 {count}",
-    "toolsNotInRoleShort": "ロール外"
+    "toolsNotInRoleShort": "ロール外",
+    "toolsAgentRulesInYaml": "ここでの {agent} のルールは {file} で設定されています。変更するにはそのファイルを編集してください。"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -30599,6 +30605,7 @@
     "unsaved": "未保存",
     "changedCount": "{count, plural, other {# 件のツールを変更}}",
     "saved": "{count, plural, other {# 件のルールを保存しました。}}",
+    "suggested": "提案として送信しました",
     "switchTitle": "{count, plural, other {未保存の変更 # 件を破棄しますか？}}",
     "switchBody": "別のルールセットを開きます。ここでの変更を残すには先に保存してください。",
     "discardAndSwitch": "破棄して切り替え",
@@ -30773,6 +30780,7 @@
     "saveFailed": "アクセスを保存できませんでした",
     "given": "{agent} が {account} を使えるようになりました",
     "levelSaved": "{account} へのアクセスを保存しました",
+    "suggested": "提案として送信しました",
     "removed": "{account} へのアクセスを削除しました",
     "customizeTitle": "{agent} が {account}（{connector}）で実行できるツール",
     "customizeDescription": "ツールごとに許可・確認・ブロック。既定と表示されたツールはコネクタの既定ルールに従います。ワークスペースのルールが常に優先されます。",
@@ -30800,7 +30808,9 @@
     "giveAccess": "アクセスを付与",
     "connectorAccessDescription": "{connector} の各アカウントを使える人と、各エージェントがそのアカウントでできること。",
     "accountNoAgents": "このアカウントを使うエージェントはまだいません",
-    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。"
+    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。",
+    "declaredTitle": "{file} で設定",
+    "declaredOwnRules": "{count, plural, other {独自ルール · # 件}}"
   },
   "agentChannels": {
     "title": "チャネル",

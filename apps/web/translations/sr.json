@@ -2473,7 +2473,8 @@
       "revertTitle": "Поништити захтев за измену #{number}?",
       "revertDescription": "Нови комит на {branch} враћа оно што је овај захтев за измену спојио. Каснији комитови остају.",
       "revertedToast": "Захтев за измену #{number} је поништен",
-      "revertFailed": "Захтев за измену није могуће поништити."
+      "revertFailed": "Захтев за измену није могуће поништити.",
+      "suggestionChanged": "Овај предлог се променио: прегледај га поново пре него што га прихватиш."
     }
   },
   "agents": {
@@ -2730,7 +2731,8 @@
       "scheduledFrom": "→ {amount}/мес од {date}",
       "compedUntil": "Без наплате до {date}, затим Free",
       "compedNote": "Овај радни простор задржава без наплате план радног простора из ког је издвојен до {date}. Затим прелази на Free са месечним бесплатним кредитима.",
-      "trialEnds": "Бесплатни пробни период · прва наплата {date}"
+      "trialEnds": "Бесплатни пробни период · прва наплата {date}",
+      "trialCredits": "{trial} пробних кредита, затим {credits} кредита / месец"
     },
     "topup": {
       "minimum": "Минимална допуна је {amount}.",
@@ -2824,7 +2826,9 @@
         "raiseAction": "Плати {due} и надогради",
         "cutSummary": "Без наплате и без повраћаја. План и кредити остају до {date}; од тада плаћате {amount} / месечно.",
         "cutAction": "Смањи план {date}",
-        "subscribeSummary": "Данас плаћате {amount}. {credits} кредита се додаје одмах, а затим сваког месеца."
+        "subscribeSummary": "Данас плаћате {amount}. {credits} кредита се додаје одмах, а затим сваког месеца.",
+        "convertAction": "Надогради сада · плати {amount}",
+        "convertSummary": "Бесплатни пробни период се завршава одмах. Данас плаћате {amount} и {credits} кредита се додаје одмах, а затим {amount} / месец од данас."
       },
       "modal": {
         "title": "Изаберите свој ниво кредита",
@@ -2849,6 +2853,7 @@
         "addLine": "Dodaj kredite da bi tvoji agenti nastavili da rade.",
         "raiseLine": "Povećaj plan da bi tvoji agenti nastavili da rade.",
         "subscribeLine": "Pretplati se da bi tvoji agenti nastavili da rade.",
+        "convertLine": "Надогради сада да би твоји агенти наставили да раде.",
         "switchToMonthly": "Više voliš mesečne kredite? Promeni plan",
         "autoTopupRetired": "Automatska dopuna više ne važi za ovaj plan."
       },
@@ -23239,7 +23244,8 @@
     "toolsAgentSharedSet": "{agent} користи скуп правила \"{set}\". Измене важе за сваког агента на њему.",
     "toolsSummaryOutsideRole": "{count} ван његове улоге",
     "toolsGroupOutsideRole": "{count} ван његове улоге",
-    "toolsNotInRoleShort": "Ван улоге"
+    "toolsNotInRoleShort": "Ван улоге",
+    "toolsAgentRulesInYaml": "Правила агента {agent} овде су подешена у {file}. Измени ту датотеку да би их променио."
   },
   "connectMcp": {
     "title": "Povežite Kortix preko MCP-a",
@@ -30599,6 +30605,7 @@
     "unsaved": "Није сачувано",
     "changedCount": "{count, plural, one {# алат промењен} few {# алата промењена} other {# алата промењено}}",
     "saved": "{count, plural, one {Правило је сачувано.} few {# правила су сачувана.} other {# правила је сачувано.}}",
+    "suggested": "Послато као предлог",
     "switchTitle": "{count, plural, one {Одбацити # несачувану промену?} few {Одбацити # несачуване промене?} other {Одбацити # несачуваних промена?}}",
     "switchBody": "Отвара се други скуп правила. Прво сачувај да задржиш оно што си овде променио.",
     "discardAndSwitch": "Одбаци и пређи",
@@ -30773,6 +30780,7 @@
     "saveFailed": "Није могуће сачувати приступ",
     "given": "{agent} сада може да користи {account}",
     "levelSaved": "Приступ налогу {account} је сачуван",
+    "suggested": "Послато као предлог",
     "removed": "Приступ налогу {account} је уклоњен",
     "customizeTitle": "Алати које {agent} може да покреће на налогу {account} ({connector})",
     "customizeDescription": "Дозволи, Питај или Блокирај по алату. Алат означен као Подразумевано прати подразумевана правила конектора. Правило радног простора увек побеђује.",
@@ -30800,7 +30808,9 @@
     "giveAccess": "Дај приступ",
     "connectorAccessDescription": "Ко може да користи сваки {connector} налог и шта сваки агент сме да ради с њим.",
     "accountNoAgents": "Ниједан агент још не користи овај налог",
-    "giveAgentNoneAccount": "Сваки агент већ користи {account}."
+    "giveAgentNoneAccount": "Сваки агент већ користи {account}.",
+    "declaredTitle": "Подешено у {file}",
+    "declaredOwnRules": "{count, plural, one {Сопствена правила · # правило} few {Сопствена правила · # правила} other {Сопствена правила · # правила}}"
   },
   "agentChannels": {
     "title": "Kanali",

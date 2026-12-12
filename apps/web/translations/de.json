@@ -2473,7 +2473,8 @@
       "revertTitle": "Änderungsanfrage #{number} rückgängig machen?",
       "revertDescription": "Ein neuer Commit auf {branch} nimmt zurück, was diese Änderungsanfrage zusammengeführt hat. Spätere Commits bleiben.",
       "revertedToast": "Änderungsanfrage #{number} rückgängig gemacht",
-      "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden."
+      "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden.",
+      "suggestionChanged": "Dieser Vorschlag hat sich geändert: Prüfe ihn erneut, bevor du ihn annimmst."
     }
   },
   "agents": {
@@ -2730,7 +2731,8 @@
       "scheduledFrom": "→ {amount}/Monat ab {date}",
       "compedUntil": "Kostenlos bis {date}, danach Free",
       "compedNote": "Dieser Workspace behält bis {date} kostenlos den Plan des Workspace, aus dem er abgetrennt wurde. Danach wechselt er zu Free mit monatlichen kostenlosen Credits.",
-      "trialEnds": "Kostenlose Testphase · erste Abbuchung {date}"
+      "trialEnds": "Kostenlose Testphase · erste Abbuchung {date}",
+      "trialCredits": "{trial} Test-Credits, danach {credits} Credits / Monat"
     },
     "topup": {
       "minimum": "Der Mindestbetrag beträgt {amount}.",
@@ -2824,7 +2826,9 @@
         "raiseAction": "{due} zahlen und upgraden",
         "cutSummary": "Keine Zahlung und keine Erstattung. Plan und Credits bleiben bis {date}; danach zahlen Sie {amount} / Monat.",
         "cutAction": "Downgrade am {date}",
-        "subscribeSummary": "Heute {amount} zahlen. {credits} Credits kommen sofort dazu, dann jeden Monat."
+        "subscribeSummary": "Heute {amount} zahlen. {credits} Credits kommen sofort dazu, dann jeden Monat.",
+        "convertAction": "Jetzt upgraden · {amount} zahlen",
+        "convertSummary": "Beendet deine kostenlose Testphase sofort. Heute {amount} zahlen, {credits} Credits kommen sofort dazu, dann {amount} / Monat ab heute."
       },
       "modal": {
         "title": "Wähle deine Credit-Stufe",
@@ -2849,6 +2853,7 @@
         "addLine": "Füge Credits hinzu, damit deine Agents weiterlaufen.",
         "raiseLine": "Erhöhe deinen Plan, damit deine Agents weiterlaufen.",
         "subscribeLine": "Abonniere, damit deine Agents weiterlaufen.",
+        "convertLine": "Upgrade jetzt, damit deine Agents weiterlaufen.",
         "switchToMonthly": "Lieber monatliche Credits? Plan wechseln",
         "autoTopupRetired": "Automatisches Aufladen gilt für diesen Plan nicht mehr."
       },
@@ -23239,7 +23244,8 @@
     "toolsAgentSharedSet": "{agent} nutzt das Regelset \"{set}\". Änderungen gelten für jeden Agenten darauf.",
     "toolsSummaryOutsideRole": "{count} außerhalb seiner Rolle",
     "toolsGroupOutsideRole": "{count} außerhalb seiner Rolle",
-    "toolsNotInRoleShort": "Nicht in der Rolle"
+    "toolsNotInRoleShort": "Nicht in der Rolle",
+    "toolsAgentRulesInYaml": "Die Regeln von {agent} hier sind in {file} festgelegt. Ändere sie in dieser Datei."
   },
   "connectMcp": {
     "title": "Kortix über MCP verbinden",
@@ -30599,6 +30605,7 @@
     "unsaved": "Nicht gespeichert",
     "changedCount": "{count, plural, one {# Tool geändert} other {# Tools geändert}}",
     "saved": "{count, plural, one {Regel gespeichert.} other {# Regeln gespeichert.}}",
+    "suggested": "Als Vorschlag gesendet",
     "switchTitle": "{count, plural, one {# nicht gespeicherte Änderung verwerfen?} other {# nicht gespeicherte Änderungen verwerfen?}}",
     "switchBody": "Ein anderer Regelsatz wird geöffnet. Speichere zuerst, um deine Änderungen hier zu behalten.",
     "discardAndSwitch": "Verwerfen und wechseln",
@@ -30773,6 +30780,7 @@
     "saveFailed": "Der Zugriff konnte nicht gespeichert werden",
     "given": "{agent} kann jetzt {account} nutzen",
     "levelSaved": "Zugriff auf {account} gespeichert",
+    "suggested": "Als Vorschlag gesendet",
     "removed": "Zugriff auf {account} entfernt",
     "customizeTitle": "Tools, die {agent} auf {account} ({connector}) ausführen darf",
     "customizeDescription": "Erlauben, Fragen oder Blockieren pro Tool. Ein Tool mit Standard folgt den Standardregeln des Connectors. Eine Workspace-Regel gewinnt immer.",
@@ -30800,7 +30808,9 @@
     "giveAccess": "Zugriff geben",
     "connectorAccessDescription": "Wer jedes {connector}-Konto nutzen darf und was jeder Agent damit tun darf.",
     "accountNoAgents": "Noch kein Agent nutzt dieses Konto",
-    "giveAgentNoneAccount": "Jeder Agent nutzt {account} bereits."
+    "giveAgentNoneAccount": "Jeder Agent nutzt {account} bereits.",
+    "declaredTitle": "Festgelegt in {file}",
+    "declaredOwnRules": "{count, plural, one {Eigene Regeln · # Regel} other {Eigene Regeln · # Regeln}}"
   },
   "agentChannels": {
     "title": "Kanäle",

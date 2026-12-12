@@ -86,7 +86,12 @@
  *    or to the `default` session (`default_agent`), and leaves no governed
  *    manifest ungoverned (`assertNoGrantEscalationBy`). A side that does not
  *    compile is governed, its default session denied. 403
- *    `agent_grant_escalation`.
+ *    `agent_grant_escalation`. Before it, with `path_access` on: a private
+ *    account an agent's `accounts` gains, or whose rules or default change,
+ *    needs its owner, acting with their full identity (account-owner.ts);
+ *    else 403 `account_owner_only`. An agent session's change is held for a
+ *    person, and the person who merges it must be the owner. A removal, a
+ *    shared account and a system write (the switch's split) need no owner.
  * 5. Secret scan of the lines each file adds over its text at `base`, once,
  *    each file on its own (the per-file check below proves the changed paths
  *    hold the same bytes and mode at every head a retry saves on). 422 `config_secret_detected`;
@@ -281,6 +286,7 @@ import { withProjectGitAuth } from '../lib/git';
 import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
+import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
 import { configReferences, isConfigPath, isContentPath, levelOpensPath, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { pathWithinFolder } from '../../drives/folders';
@@ -670,7 +676,7 @@ async function checkAt(
     }
   };
   const personRefusal = async (): Promise<PersonRefusal | null> => {
-    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains);
+    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains, ownerCaller(actor, opts));
     if (access && !(personHold && access.holdable)) return access;
     return (await otherRefusal()) ?? access;
   };
@@ -1280,6 +1286,7 @@ async function checkChange(
   atBase: Map<string, FileState | null>,
   accept: boolean,
   remains: (folder: string) => Promise<boolean>,
+  owner: OwnerCaller,
 ): Promise<PersonRefusal | null> {
   const projectId = project.projectId;
   const grantsBefore = grantsOf(before);
@@ -1289,6 +1296,12 @@ async function checkChange(
     ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains }, grantsBefore, grantsAfter)
     : await todaysAccessRefusal(before, after, planned, ask, grantsBefore, grantsAfter, manifestPath);
   if (access) return access;
+  // Check 4, `path_access` on: a private account an agent's `accounts` gains needs its owner (account-owner.ts).
+  // Before the ceiling, which refuses every agent's change of `accounts`: a held change names who must accept it.
+  if (principal && owner !== 'system') {
+    const ungivable = ungivablePrivateAccounts(parsedManifest(before), parsedManifest(after), owner);
+    if (ungivable.length > 0) return { refused: accountOwnerRefusal(ungivable), access: false, holdable: false };
+  }
   const credential = actor.credential;
   const governed = credential.kind === 'agent_session' && credential.agentPrincipal === true && credential.agentGrant ? { actor, grant: credential.agentGrant } : null;
   try {
@@ -1301,6 +1314,35 @@ async function checkChange(
     throw err;
   }
   return null;
+}
+
+/**
+ * Who gives a private account in a change (check 4): `system` (Kortix
+ * itself: the switch's split writes the rows the access route already
+ * checked), the person acting with their full identity, or null (an agent
+ * session, an automerge, a credential that is not the person's own).
+ */
+type OwnerCaller = 'system' | { userId: string } | null;
+
+function ownerCaller(actor: Actor, opts: ApplyConfigChangeOptions): OwnerCaller {
+  if (opts.system) return 'system';
+  return !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor) ? { userId: actor.userId } : null;
+}
+
+/** The merged manifest of `compiled`, parsed; null when it does not read (every private entry after it then counts as added). */
+function parsedManifest(compiled: CompiledVersion): Record<string, unknown> | null {
+  try {
+    return compiled.manifest ? parseManifestText(compiled.manifest.content) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 403 `account_owner_only`: the private accounts the change gives that are not the caller's to give. */
+function accountOwnerRefusal(ungivable: readonly PrivateAccountEntry[]): ConfigChangeRefused {
+  const [first] = ungivable;
+  const what = ungivable.length === 1 ? `"${first!.account}" on ${first!.connector} to agent ${first!.agent}` : `${ungivable.length} private accounts to agents`;
+  return refused(403, 'account_owner_only', `Only the person who owns a private account can give it to an agent, or change its rules; this change gives ${what}. Nothing was saved.`);
 }
 
 const deny = (action: string, verdict: Verdict): ConfigChangeRefused => refused(403, verdict.reason ?? 'forbidden', buildDenialError(action, verdict.reason).message, { action });

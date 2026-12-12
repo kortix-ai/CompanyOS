@@ -2473,7 +2473,8 @@
       "revertTitle": "Annuler la demande de modification #{number} ?",
       "revertDescription": "Un nouveau commit sur {branch} retire ce que cette demande de modification a fusionné. Les commits suivants restent.",
       "revertedToast": "Demande de modification #{number} annulée",
-      "revertFailed": "Impossible d’annuler la demande de modification."
+      "revertFailed": "Impossible d’annuler la demande de modification.",
+      "suggestionChanged": "Cette suggestion a changé : relisez-la avant de l’accepter."
     }
   },
   "agents": {
@@ -23243,7 +23244,8 @@
     "toolsAgentSharedSet": "{agent} utilise le jeu de règles \"{set}\". Les changements s'appliquent à chaque agent qui l'utilise.",
     "toolsSummaryOutsideRole": "{count} hors de son rôle",
     "toolsGroupOutsideRole": "{count} hors de son rôle",
-    "toolsNotInRoleShort": "Hors du rôle"
+    "toolsNotInRoleShort": "Hors du rôle",
+    "toolsAgentRulesInYaml": "Les règles de {agent} ici sont définies dans {file}. Modifiez ce fichier pour les changer."
   },
   "connectMcp": {
     "title": "Connecter Kortix via MCP",
@@ -30804,7 +30806,11 @@
     "giveAccess": "Donner l'accès",
     "connectorAccessDescription": "Qui peut utiliser chaque compte {connector}, et ce que chaque agent peut en faire.",
     "accountNoAgents": "Aucun agent n'utilise encore ce compte",
-    "giveAgentNoneAccount": "Chaque agent utilise déjà {account}."
+    "giveAgentNoneAccount": "Chaque agent utilise déjà {account}.",
+    "accessInYaml": "L'accès est défini dans {file}. Modifiez ce fichier pour le changer.",
+    "connectorAccessInYaml": "L'accès de chaque agent est défini dans son propre fichier dans agents/. Modifiez-le là.",
+    "declaredTitle": "Défini dans {file}",
+    "declaredOwnRules": "{count, plural, one {Règles propres · # règle} other {Règles propres · # règles}}"
   },
   "agentChannels": {
     "title": "Canaux",

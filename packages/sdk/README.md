@@ -1702,19 +1702,25 @@ try {
   Each is a change request, read with `heldConfigChangeOf(cr)`:
   - `from`: `person` or `session`;
   - `author`, `reason`, `detail`;
-  - `revision`: a person's suggestion only;
+  - `revision`: a person's suggestion, and a session's held change with
+    `path_access` on; accept at it with `diffWithRevision` (below);
   - `requires`: the level each changed path needs.
 
 ```ts
-import { configSuggestionRefusal } from "@kortix/sdk";
+import { configSuggestionRefusal, isSuggestionReviewStale } from "@kortix/sdk";
 
 const changeRequests = kortix.workspace(workspaceId).changeRequests;
 const { suggestions, next_cursor } = await changeRequests.suggestions(); // open ones; { status, from, path, limit, cursor }
-const { change_request, held } = suggestions[0];
-const files = await changeRequests.diff(change_request.cr_id); // its files and patch
+const { change_request } = suggestions[0];
+// The diff the person reviews, and the revision read before it (never newer than the diff).
+const { diff, revision } = await changeRequests.diffWithRevision(change_request.cr_id);
 try {
-  await changeRequests.merge(change_request.cr_id, { expected_revision: held.revision }); // accept
+  // Accept what the diff shows. No revision (a git change request): no key, body {}.
+  await changeRequests.merge(change_request.cr_id, revision === undefined ? undefined : { expected_revision: revision });
 } catch (err) {
+  if (isSuggestionReviewStale(err)) {
+    // 409 suggestion_changed / 400 expected_revision_required: nothing merged. Read it again; the person reviews it again.
+  }
   const refusal = configSuggestionRefusal(err);
   if (refusal?.code === "config_level_insufficient") {
     // accepting needs write (manage where its change needs manage) on every path it changes

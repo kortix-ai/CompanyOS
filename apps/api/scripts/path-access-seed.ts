@@ -18,6 +18,12 @@
  * nothing and makes no service account. It prints counts per workspace and
  * no name.
  *
+ *   ... --access-move      dry run of the switch's access move (owner decision
+ *                          M5, A1.5) for every workspace with path_access off
+ *                          whose config volume serves it: per workspace, the
+ *                          access rows, how many the switch would move into
+ *                          the agents' files, and what it would refuse, by
+ *                          reason. Writes nothing; counts only.
  * General access (Drive-style Access Plan A2.12): a workspace whose marker has
  * no `general` qualifies too (seeded before general access); the seed writes
  * its general access rows once and sets `general`. A dry run also prints, per
@@ -26,15 +32,16 @@
  */
 import { resolveFeatureFlag } from '../src/feature-flags/registry';
 import { pathAccessGeneralOf, pathAccessSeedOf } from '../src/iam/path-access';
-import { loadProjectRow, seedPathAccess, servedConfigVolumeHead } from '../src/projects/surface';
+import { loadAgentSplit, loadProjectRow, seedPathAccess, servedConfigVolumeHead } from '../src/projects/surface';
 import { db } from '../src/shared/db';
 import { projectsView } from '../src/workspaces/rows';
 
 const args = process.argv.slice(2);
 for (const [i, a] of args.entries()) {
-  if (a === '--apply' || a === '--all' || a === '--project' || args[i - 1] === '--project') continue;
+  if (a === '--apply' || a === '--all' || a === '--access-move' || a === '--project' || args[i - 1] === '--project') continue;
   throw new Error(`unknown arg ${a}`);
 }
+if (args.includes('--access-move') && args.includes('--apply')) throw new Error('--access-move is a dry run: it takes no --apply');
 const apply = args.includes('--apply');
 const reseed = args.includes('--all');
 const projectIndex = args.indexOf('--project');
@@ -43,6 +50,39 @@ if (projectIndex >= 0 && !/^[0-9a-f-]{36}$/i.test(only ?? '')) throw new Error('
 
 const started = Date.now();
 const rows = await db.select({ projectId: projectsView.projectId, metadata: projectsView.metadata }).from(projectsView);
+
+if (args.includes('--access-move')) {
+  const { planAccessMoveDryRun } = await loadAgentSplit();
+  const offs = rows.filter((r) => (!only || r.projectId === only) && resolveFeatureFlag(r.metadata, 'config_volume') && !resolveFeatureFlag(r.metadata, 'path_access'));
+  const total = { workspaces: 0, rows: 0, moved: 0, skipped: 0, refused: 0, failed: 0 };
+  for (const candidate of offs) {
+    const project = await loadProjectRow(candidate.projectId);
+    if (!project) continue;
+    try {
+      const r = await planAccessMoveDryRun(project);
+      if (!r) {
+        process.stdout.write(`  ${candidate.projectId}: skipped, the config volume serves no head\n`);
+        continue;
+      }
+      total.workspaces++;
+      total.rows += r.rows;
+      total.moved += r.moved;
+      total.skipped += r.skipped;
+      if (r.refused) total.refused++;
+      const reasons = Object.entries(r.reasons).map(([reason, n]) => `${reason} ${n}`).join(', ');
+      process.stdout.write(
+        `  ${candidate.projectId}: ${r.rows} access row(s); ${r.refused ? `would refuse ${r.refused}${reasons ? ` (${reasons})` : ''}` : `would move ${r.moved}, inline ${r.inlined} own set(s), skip ${r.skipped} of undeclared agents`}\n`,
+      );
+    } catch (err) {
+      total.failed++;
+      process.stdout.write(`  ${candidate.projectId}: failed, ${err instanceof Error ? err.name : 'error'}\n`);
+    }
+  }
+  process.stdout.write(
+    `\nACCESS MOVE DRY RUN (no writes) in ${((Date.now() - started) / 1000).toFixed(1)} s: ${total.workspaces} workspace(s) with path_access off; ${total.rows} access row(s), ${total.moved} would move, ${total.skipped} skipped; ${total.refused} workspace(s) would refuse; ${total.failed} failed\n`,
+  );
+  process.exit(total.failed ? 1 : 0);
+}
 const candidates = rows.filter(
   (r) => (!only || r.projectId === only) && resolveFeatureFlag(r.metadata, 'path_access') && (reseed || !pathAccessSeedOf(r.metadata) || !pathAccessGeneralOf(r.metadata)),
 );

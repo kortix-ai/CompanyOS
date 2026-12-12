@@ -13,6 +13,7 @@ import {
   loadProjectRow,
   metadataClearSubtreeKey,
   metadataMergeSubtree,
+  refuseMovedAgentAccess,
   settleConfigImportAfterSwitch,
   seedPathAccess,
   splitAgentsForPathAccess,
@@ -65,7 +66,7 @@ export async function writeProjectFeatureFlag(
   await refuseWithoutRequiredFlag(projectId, feature, enabled);
   if (feature === 'config_volume') await flushBeforeConfigVolumeOff(projectId, enabled);
   const switchImport = feature === 'config_volume' ? await importBeforeConfigVolumeOn(projectId, enabled, actorUserId) : null;
-  await splitBeforePathAccessOn(projectId, feature, enabled);
+  const accessHash = await splitBeforePathAccessOn(projectId, feature, enabled);
   // A flag's earlier keys go with every write, so a reset returns it to its default (registry.ts RENAMED_FROM).
   const earlier = RENAMED_FROM[feature] ?? [];
   const metadataExpr =
@@ -83,6 +84,8 @@ export async function writeProjectFeatureFlag(
       .where(eq(projectsView.projectId, projectId))
       .for('update');
     if (!before) return null;
+    // The access rows the split moved into the agents' files are still the rows (M5): else 409, and nothing is written.
+    if (accessHash !== null) await refuseMovedAgentAccess(projectId, accessHash, tx);
     const [updated] = await updateProjectRowsReturning(eq(projectsView.projectId, projectId), { metadata: metadataExpr, updatedAt: sql`date_trunc('milliseconds', now())` }, tx);
     return updated ? { row: updated, previousMetadata: before.metadata } : null;
   });
@@ -164,17 +167,20 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * start to count at the switch. Only those made before the first switch
  * (`path_access_seed.at`): a share made while the flag was on before was
  * made to count. One log line names what the switch deleted.
+ * The split also moves each agent's connector access rows into its file
+ * (M5): it returns the hash of the rows, and the flag write refuses with 409
+ * `agent_split_access_moved` when a row changed since (null: no switch).
  * A write that turns `path_access` off moves nothing back.
  */
-async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
+async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<string | null> {
   // Only these two keys decide what `path_access` resolves to (registry `requires`).
-  if (feature !== 'path_access' && feature !== 'config_volume') return;
+  if (feature !== 'path_access' && feature !== 'config_volume') return null;
   const row = await loadProjectRow(projectId);
-  if (!row || resolveFeatureFlag(row.metadata, 'path_access')) return;
+  if (!row || resolveFeatureFlag(row.metadata, 'path_access')) return null;
   const metadata = metadataAfterWrite(row.metadata, feature, enabled);
-  if (!resolveFeatureFlag(metadata, 'path_access')) return;
+  if (!resolveFeatureFlag(metadata, 'path_access')) return null;
   await refuseReservedDriveNames(projectId, botFoldersInAgents(metadata));
-  await splitAgentsForPathAccess({ ...row, metadata });
+  const split = await splitAgentsForPathAccess({ ...row, metadata });
   const seed = await seedPathAccess({ ...row, metadata });
   // With the flag on, a merge of a session's held change names its revision: each open one gets revision 1.
   const stamped = await stampHeldRevisions(projectId);
@@ -182,8 +188,9 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   // Only what was shared before the first switch: a share made while the flag was on before is the person's choice.
   const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata), seed.reseed ? new Date(seed.seededAt) : null);
   logger.info(
-    `[path-access-switch] project ${projectId}: ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted; ${stamped} open held change(s) given revision 1`,
+    `[path-access-switch] project ${projectId}: ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted; ${stamped} open held change(s) given revision 1; ${split.access.moved} access row(s) in the agents' files, ${split.access.skipped} of agents the config does not declare skipped`,
   );
+  return split.access.hash;
 }
 
 /** `metadata` once `enabled` is written for `feature` (and its earlier keys cleared), as the SQL merge writes it. */

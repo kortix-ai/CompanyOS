@@ -2473,7 +2473,8 @@
       "revertTitle": "¿Revertir la solicitud de cambio #{number}?",
       "revertDescription": "Un nuevo commit en {branch} deshace lo que fusionó esta solicitud de cambio. Los commits posteriores se mantienen.",
       "revertedToast": "Solicitud de cambio #{number} revertida",
-      "revertFailed": "No se pudo revertir la solicitud de cambio."
+      "revertFailed": "No se pudo revertir la solicitud de cambio.",
+      "suggestionChanged": "Esta sugerencia cambió: revísala de nuevo antes de aceptarla."
     }
   },
   "agents": {
@@ -23243,7 +23244,8 @@
     "toolsAgentSharedSet": "{agent} usa el conjunto de reglas \"{set}\". Los cambios aplican a todos los agentes que lo usan.",
     "toolsSummaryOutsideRole": "{count} fuera de su rol",
     "toolsGroupOutsideRole": "{count} fuera de su rol",
-    "toolsNotInRoleShort": "Fuera del rol"
+    "toolsNotInRoleShort": "Fuera del rol",
+    "toolsAgentRulesInYaml": "Las reglas de {agent} aquí se definen en {file}. Edita ese archivo para cambiarlas."
   },
   "connectMcp": {
     "title": "Conecta Kortix por MCP",
@@ -30804,7 +30806,11 @@
     "giveAccess": "Dar acceso",
     "connectorAccessDescription": "Quién puede usar cada cuenta de {connector} y qué puede hacer cada agente con ella.",
     "accountNoAgents": "Ningún agente usa esta cuenta todavía",
-    "giveAgentNoneAccount": "Todos los agentes ya usan {account}."
+    "giveAgentNoneAccount": "Todos los agentes ya usan {account}.",
+    "accessInYaml": "El acceso se define en {file}. Edita ese archivo para cambiarlo.",
+    "connectorAccessInYaml": "El acceso de cada agente se define en su propio archivo en agents/. Edítalo allí.",
+    "declaredTitle": "Definido en {file}",
+    "declaredOwnRules": "{count, plural, one {Reglas propias · # regla} other {Reglas propias · # reglas}}"
   },
   "agentChannels": {
     "title": "Canales",

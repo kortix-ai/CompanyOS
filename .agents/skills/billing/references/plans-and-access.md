@@ -199,7 +199,10 @@ runs and new workspaces stay on Free.
 - Converting early (KRTX-5730): during the trial, every amount
   `POST /v1/billing/plan` takes, the trial's own $50 included, ends the
   trial now (`trial_end: 'now'`, `pending_if_incomplete`, idempotency key
-  `trial-convert:<sub>:<amount>`). Stripe charges that amount in full and
+  `trial-convert:<sub>:<amount>:<the latest invoice it replaces>`, so a
+  superseded or expired attempt never replays its voided payment; a pick
+  of the amount already pending returns that pending payment instead of a
+  new update). Stripe charges that amount in full and
   starts the monthly cycle today; a declined card leaves the trial as it
   was (`payment_pending`). The paid invoice (`subscription_update`, a
   full-period line that starts at or after the trial's end; a $0 update

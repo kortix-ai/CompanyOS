@@ -391,7 +391,7 @@ describe('converting the trial to the paid plan before it ends (KRTX-5730)', () 
       proration_behavior: 'none',
       payment_behavior: 'pending_if_incomplete',
     });
-    expect(updates[0].options).toEqual({ idempotencyKey: 'trial-convert:sub_trial_1:50' });
+    expect(updates[0].options).toEqual({ idempotencyKey: 'trial-convert:sub_trial_1:50:none' });
     expect(fakeWallet.calls.reset.map((row) => [row.amount, row.key.event])).toEqual([[50, 'in_convert_1']]);
     expect(writes).toContainEqual(expect.objectContaining({ stripeSubscriptionStatus: 'active', planMonthlyUsd: '50' }));
     expect(writes).toContainEqual(expect.objectContaining({ lastRenewalPeriodStart: NOW, lastProcessedInvoiceId: 'in_convert_1' }));
@@ -437,6 +437,91 @@ describe('converting the trial to the paid plan before it ends (KRTX-5730)', () 
     expect(result).toEqual({ status: 'payment_pending', monthly_usd: 50, client_secret: 'pi_secret_test' });
     expect(fakeWallet.calls.reset).toHaveLength(0);
     expect(writes).toHaveLength(0);
+  });
+
+  /**
+   * Stripe as `pending_if_incomplete` behaves when the card needs another step:
+   * every new update opens a new invoice and voids the pending one it replaces,
+   * an expired pending update is discarded and its invoice voided, and a
+   * repeated idempotency key replays the first response as it was.
+   */
+  function pendingStripe() {
+    let subscription: any = { ...trialOnCreditsPrice(), latest_invoice: 'in_trial_0', pending_update: null };
+    const invoices = new Map<string, any>();
+    const replies = new Map<string, unknown>();
+    const voidPending = () => {
+      const invoice = invoices.get(subscription.latest_invoice);
+      if (invoice && subscription.pending_update) invoice.status = 'void';
+    };
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => subscription;
+    mockRegistry.stripeClient.subscriptions.update = async (_id: string, params: any, options: any) => {
+      const replay = replies.get(options.idempotencyKey);
+      if (replay) return structuredClone(replay);
+      voidPending();
+      const id = `in_convert_${invoices.size + 1}`;
+      const amount = params.items[0].quantity;
+      const invoice = {
+        id,
+        status: 'open',
+        amount_paid: 0,
+        lines: { data: [{ type: 'subscription', proration: false, amount, quantity: amount, price: { id: resolveCreditsPriceId(), unit_amount: 1 } }] },
+        payment_intent: { id: `pi_${id}`, client_secret: `pi_${id}_secret` },
+      };
+      invoices.set(id, invoice);
+      subscription = { ...subscription, latest_invoice: id, pending_update: { expires_at: NOW + 23 * 3600 } };
+      const reply = { ...subscription, latest_invoice: invoice };
+      replies.set(options.idempotencyKey, structuredClone(reply));
+      return reply;
+    };
+    mockRegistry.stripeClient.invoices.retrieve = async (id: string) => structuredClone(invoices.get(id));
+    return {
+      /** The secret of the payment Stripe would apply the conversion on, or null. */
+      livePayment: () => {
+        const invoice = invoices.get(subscription.latest_invoice);
+        return subscription.pending_update && invoice?.status === 'open' ? invoice.payment_intent.client_secret : null;
+      },
+      expire: () => {
+        voidPending();
+        subscription = { ...subscription, pending_update: null };
+      },
+      invoiceCount: () => invoices.size,
+    };
+  }
+
+  test('a pick after another pending conversion pays the live invoice, never the one Stripe voided (G9)', async () => {
+    trialingAccount();
+    const stripe = pendingStripe();
+
+    await setPlan(planInput(50));
+    await setPlan(planInput(100));
+    const result = await setPlan(planInput(50));
+
+    expect(result).toEqual({ status: 'payment_pending', monthly_usd: 50, client_secret: stripe.livePayment() });
+    expect(stripe.livePayment()).not.toBeNull();
+  });
+
+  test('the same pick after its pending conversion expired opens a new payment, never the voided one (G9)', async () => {
+    trialingAccount();
+    const stripe = pendingStripe();
+
+    await setPlan(planInput(50));
+    stripe.expire();
+    const result = await setPlan(planInput(50));
+
+    expect(stripe.livePayment()).not.toBeNull();
+    expect(result).toEqual({ status: 'payment_pending', monthly_usd: 50, client_secret: stripe.livePayment() });
+  });
+
+  test('a double click or a retry while the conversion waits for payment returns that same payment, no new invoice', async () => {
+    trialingAccount();
+    const stripe = pendingStripe();
+
+    const first = await setPlan(planInput(50));
+    const again = await setPlan(planInput(50));
+
+    expect(again).toEqual(first);
+    expect(again).toEqual({ status: 'payment_pending', monthly_usd: 50, client_secret: stripe.livePayment() });
+    expect(stripe.invoiceCount()).toBe(1);
   });
 
   test('the paid conversion invoice alone (payment confirmed later) grants the plan credits once', async () => {

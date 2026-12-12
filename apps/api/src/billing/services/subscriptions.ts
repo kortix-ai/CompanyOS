@@ -265,9 +265,8 @@ export async function setPlan(params: {
  * End a trial now on `monthlyUsd` a month (KRTX-5730). Stripe bills the whole
  * first period at once and starts the monthly cycle today. The change applies
  * only if that charge succeeds (`pending_if_incomplete`): a declined card
- * leaves the trial as it was. The same request (a double click, a retry)
- * reuses Stripe's first response, and the period grant is keyed on the
- * invoice, so it converts and grants once.
+ * leaves the trial as it was. The period grant is keyed on the invoice, so it
+ * converts and grants once.
  */
 async function convertTrial(params: {
   accountId: string;
@@ -277,25 +276,38 @@ async function convertTrial(params: {
   monthlyUsd: number;
 }) {
   const { accountId, stripe, livePaid, items, monthlyUsd } = params;
+  // Still trialing. Once the payer confirms, `invoice.paid` grants the period
+  // and `customer.subscription.updated` writes the plan.
+  const pending = (invoice: Stripe.Invoice | null) => {
+    const paymentIntent = invoice && typeof invoice.payment_intent === 'object' ? invoice.payment_intent : null;
+    return { status: 'payment_pending' as const, monthly_usd: monthlyUsd, client_secret: paymentIntent?.client_secret ?? null };
+  };
+
+  // A conversion at this amount already waits for payment (a double click, a
+  // retry): its payment, never a new update, which would void the invoice
+  // being paid.
+  const latestInvoiceId = typeof livePaid.latest_invoice === 'string' ? livePaid.latest_invoice : livePaid.latest_invoice?.id;
+  if (livePaid.pending_update && latestInvoiceId) {
+    const open = await stripe.invoices.retrieve(latestInvoiceId, { expand: ['payment_intent'] });
+    const billed = (open.lines?.data ?? [])
+      .filter((line) => line.type === 'subscription' && !line.proration)
+      .map((line) => ({ price: line.price, quantity: line.quantity ?? 1 }));
+    if (open.status === 'open' && monthlyUsdForSubscription({ items: { data: billed } }) === monthlyUsd) return pending(open);
+  }
+
+  // Keyed on the invoice this attempt replaces: Stripe voids that invoice, and
+  // after an expiry or another amount the key is new, so a replay never hands
+  // back a voided payment.
   const updated = await stripe.subscriptions.update(livePaid.id, {
     items,
     trial_end: 'now',
     proration_behavior: 'none',
     payment_behavior: 'pending_if_incomplete',
     expand: ['latest_invoice.payment_intent'],
-  }, { idempotencyKey: `trial-convert:${livePaid.id}:${monthlyUsd}` });
+  }, { idempotencyKey: `trial-convert:${livePaid.id}:${monthlyUsd}:${latestInvoiceId ?? 'none'}` });
 
   const invoice = typeof updated.latest_invoice === 'object' ? updated.latest_invoice : null;
-  if (updated.pending_update || !invoice || invoice.status !== 'paid') {
-    // Still trialing. Once the payer confirms, `invoice.paid` grants the
-    // period and `customer.subscription.updated` writes the plan.
-    const paymentIntent = invoice && typeof invoice.payment_intent === 'object' ? invoice.payment_intent : null;
-    return {
-      status: 'payment_pending' as const,
-      monthly_usd: monthlyUsd,
-      client_secret: paymentIntent?.client_secret ?? null,
-    };
-  }
+  if (updated.pending_update || !invoice || invoice.status !== 'paid') return pending(invoice);
 
   // Paid now. Mirror the plan for the UI; the webhooks converge on the same
   // state and the same invoice-keyed grant.

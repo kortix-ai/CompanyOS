@@ -24,9 +24,8 @@ import {
   RUNTIME_TURNS_CAPABILITY,
 } from '@kortix/api-contract/runtime-relay';
 import { logger } from '../lib/logger';
-import { serviceKeyForExternalId } from '../platform/service-key';
 import { ManagedPiHttpError, managedPiFetch, managedPiJson, type ManagedPiSession } from '../platform/providers/managed-pi/client';
-import { admittedIds, idsOf, logPage, managedPiMessageId, PAGE_MAX, rememberId, sessionPath, upstreamError } from './session';
+import { admittedIds, idsOf, logPage, managedPiServiceKey, managedPiMessageId, PAGE_MAX, rememberId, sessionPath, upstreamError } from './session';
 import { parseSse, sseFrame, StreamTranslator, toSessionLogMessage, type MpMessage } from './translate';
 
 /** The v2 stream's epoch: Managed PI keeps its numbering across sandboxes, so one epoch serves every connection. */
@@ -38,7 +37,7 @@ const INTERRUPT_ANSWER_MS = 3_000;
 async function authorized(externalId: string, header: string | undefined): Promise<boolean> {
   const got = header?.replace(/^Bearer\s+/i, '') ?? '';
   if (!got) return false;
-  const want = await serviceKeyForExternalId(externalId).catch(() => undefined);
+  const want = await managedPiServiceKey(externalId).catch(() => undefined);
   if (!want) return false;
   const a = Buffer.from(got);
   const b = Buffer.from(want);

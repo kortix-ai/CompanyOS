@@ -97,6 +97,21 @@ export async function logPage(
  * from Managed PI, any page, whether or not its sandbox runs. Null when the
  * session is not on Managed PI (the caller reads the stored log).
  */
+/**
+ * The service key of a session on the `managed_pi` provider (`session_sandboxes.config.serviceKey`),
+ * by its Managed PI session id. Undefined for any other provider's row: the adapter
+ * never accepts a box's credential.
+ */
+export async function managedPiServiceKey(externalId: string): Promise<string | undefined> {
+  const [row] = await db
+    .select({ config: sessionSandboxes.config })
+    .from(sessionSandboxes)
+    .where(and(eq(sessionSandboxes.externalId, externalId), eq(sessionSandboxes.provider, 'managed_pi')))
+    .limit(1);
+  const key = (row?.config as Record<string, unknown> | undefined)?.serviceKey;
+  return typeof key === 'string' && key ? key : undefined;
+}
+
 /** The Managed PI session id of a Kortix session on the `managed_pi` provider, else null. */
 export async function managedPiSessionOf(sessionId: string): Promise<string | null> {
   const [row] = await db

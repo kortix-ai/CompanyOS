@@ -708,7 +708,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
     wip: true,
     // Managed PI is a Platinum product: no Platinum, no Managed PI.
     // KORTIX_MANAGED_PI=off is the kill switch.
-    available: () => Boolean(config.PLATINUM_API_KEY) && managedPiSwitch() !== 'off',
+    // The same predicate as selection (config.isManagedPiAvailable): a Platinum URL and key
+    // for Managed PI (MANAGED_PI_API_* or PLATINUM_API_*), and the switch not off.
+    available: () => config.isManagedPiAvailable() && managedPiSwitch() !== 'off',
     platformDefault: () => false,
     // Internal-only while it is experimental: a Kortix operator sets one
     // project's choice (PUT /v1/admin/api/projects/:id/features).

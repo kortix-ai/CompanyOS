@@ -16,6 +16,35 @@ import { DESTRUCTIVE, READ, WRITE, ToolInputError, type AgentTool } from './tool
 const IN_PROCESS_ORIGIN = 'http://kortix.in-process';
 /** The longest response body text a tool error repeats. */
 const MAX_ERROR_TEXT = 2_000;
+/** How long a call reads a `text/event-stream` answer: a live tail never ends by itself. */
+export const STREAM_WINDOW_MS = 10_000;
+/** The most stream text a call keeps. */
+export const MAX_STREAM_TEXT = 256_000;
+
+type StreamRead = { text: string; complete: boolean };
+
+/**
+ * Read an SSE body until it ends, STREAM_WINDOW_MS pass or MAX_STREAM_TEXT
+ * arrive, then cancel it: the route's cancel closes its tail. An open stream
+ * keeps only whole frames, so its last `id:` is a cursor to read on from.
+ */
+async function readStream(body: ReadableStream<Uint8Array>, sleep: (ms: number) => Promise<void>): Promise<StreamRead> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const window = sleep(STREAM_WINDOW_MS).then(() => null);
+  let text = '';
+  try {
+    while (text.length < MAX_STREAM_TEXT) {
+      const chunk = await Promise.race([reader.read(), window]);
+      if (!chunk) break;
+      if (chunk.done) return { text: text + decoder.decode(), complete: true };
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    return { text: /^[\s\S]*\n\n/.exec(text.slice(0, MAX_STREAM_TEXT))?.[0] ?? '', complete: false };
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+}
 
 /** The tool input: path and query parameters as properties, the JSON body as `body`. */
 export function operationInputSchema(op: CatalogOperation): Record<string, unknown> {
@@ -68,7 +97,7 @@ export function operationRequest(op: CatalogOperation, args: Record<string, unkn
   });
 }
 
-function operationTool(op: CatalogOperation): AgentTool<never> {
+export function operationTool(op: CatalogOperation): AgentTool<never> {
   const { operation } = op;
   const summary = operation.summary ?? operation.id;
   return {
@@ -82,14 +111,28 @@ function operationTool(op: CatalogOperation): AgentTool<never> {
         throw new ToolInputError('The kortix connector acts as its caller: call it with an account token (a session, the CLI, an API key).');
       }
       const response = await runInProcess(operationRequest(op, args), ctx.inProcessCaller);
-      const text = await response.text();
+      const { text, complete } =
+        response.body && response.headers.get('content-type')?.startsWith('text/event-stream')
+          ? await readStream(response.body, ctx.sleep)
+          : { text: await response.text(), complete: true };
+      if (!response.ok) throw new ToolInputError(`${operation.id} answered HTTP ${response.status}: ${text.slice(0, MAX_ERROR_TEXT)}`);
+      if (!complete) {
+        return {
+          status: response.status,
+          data: text,
+          stream: {
+            complete: false,
+            last_event_id: [...text.matchAll(/^id: ?(.*)$/gm)].at(-1)?.[1] ?? null,
+            note: `A live stream: this is what it sent in the first ${STREAM_WINDOW_MS / 1000} s, then the call closed it. Pass last_event_id as the operation's cursor to read on.`,
+          },
+        };
+      }
       let data: unknown = text;
       try {
         data = text ? JSON.parse(text) : null;
       } catch {
         // A non-JSON body stays text.
       }
-      if (!response.ok) throw new ToolInputError(`${operation.id} answered HTTP ${response.status}: ${text.slice(0, MAX_ERROR_TEXT)}`);
       return { status: response.status, data };
     },
   };

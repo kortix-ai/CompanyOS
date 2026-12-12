@@ -9769,7 +9769,7 @@ A text over 256 kB is offered whole with the full-text helpers below. `fetchSess
 | `KortixPart` · `KortixPartType` | The union of the parts of a message, keyed by `type`: `text`, `reasoning`, `file`, `tool`, `step-start`, `step-finish`, `snapshot`, `patch`, `agent`, `retry`, `compaction`, `subtask`. |
 | `KortixToolPart` · `KortixToolState` | A tool call: `callID`, `tool` and a `state` whose `status` is `pending`, `running`, `completed` or `error`. |
 | `KortixMessageError` | The error of an assistant message, a union by `name`. |
-| `TURN_ERROR_CODES` · `TurnErrorCode` · `isTurnErrorCode(value)` | Why a turn failed: `auth`, `rate_limit`, `credits`, `context_length`, `output_length`, `aborted`, `unknown`. |
+| `TURN_ERROR_CODES` · `TurnErrorCode` · `isTurnErrorCode(value)` | Why a turn failed: `auth`, `rate_limit`, `credits`, `context_length`, `output_length`, `content_filter`, `aborted`, `unknown`. |
 | `PendingInteractions` · `RuntimePending` | What a session's runtime waits on: statuses, permission requests and questions. `s.pendingRequests()` returns `RuntimePending`. |
 | `RuntimePermissionRequest` · `RuntimePermissionReply` · `RuntimeQuestionRequest` · `RuntimeQuestionAnswer` | A permission request and its reply (`once`, `always`, `reject`) · a question and its answer. |
 

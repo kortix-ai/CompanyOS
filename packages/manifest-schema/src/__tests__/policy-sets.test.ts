@@ -205,7 +205,7 @@ describe('an agent\'s own set, inline in its block (AD41)', () => {
   });
 });
 
-describe('accounts: the accounts an agent runs as (AD42; stored and validated, no effect yet)', () => {
+describe('accounts: the accounts an agent runs as (AD42), validated', () => {
   const OWNER = '00000000-0000-4000-8000-0000000000a1';
   const withAccounts = (body: string, sets = '') => manifest(`${sets}    accounts:\n${body}`);
   const OK = `      gmail:\n        - { account: "Team inbox", policy_set: read_only, default: true }\n        - { account: "Inbox", owner: "${OWNER}" }\n`;

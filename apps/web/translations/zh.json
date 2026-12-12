@@ -2473,7 +2473,8 @@
       "revertTitle": "撤销变更请求 #{number}？",
       "revertDescription": "在 {branch} 上新建一个提交，撤回此变更请求合并的内容。之后的提交会保留。",
       "revertedToast": "变更请求 #{number} 已撤销",
-      "revertFailed": "无法撤销变更请求。"
+      "revertFailed": "无法撤销变更请求。",
+      "suggestionChanged": "此建议已更改：接受前请重新审阅。"
     }
   },
   "agents": {
@@ -2730,7 +2731,8 @@
       "scheduledFrom": "→ 自 {date} 起 {amount}/月",
       "compedUntil": "{date} 前不收费，之后转为免费版",
       "compedNote": "此工作区在 {date} 前免费沿用其拆分来源工作区的套餐，之后转为含每月免费积分的免费版。",
-      "trialEnds": "免费试用 · 首次扣款 {date}"
+      "trialEnds": "免费试用 · 首次扣款 {date}",
+      "trialCredits": "试用 {trial} 积分，之后每月 {credits} 个积分"
     },
     "topup": {
       "minimum": "最低充值金额为 {amount}。",
@@ -2824,7 +2826,9 @@
         "raiseAction": "支付 {due} 并升级",
         "cutSummary": "不收费也不退款。您的套餐和积分保留到 {date}；之后每月支付 {amount}。",
         "cutAction": "于 {date} 降级",
-        "subscribeSummary": "今天支付 {amount}。立即增加 {credits} 积分，之后每月增加。"
+        "subscribeSummary": "今天支付 {amount}。立即增加 {credits} 积分，之后每月增加。",
+        "convertAction": "立即升级 · 支付 {amount}",
+        "convertSummary": "立即结束免费试用。今天支付 {amount}，立即增加 {credits} 积分，之后从今天起每月 {amount}。"
       },
       "modal": {
         "title": "选择你的积分档位",
@@ -2849,6 +2853,7 @@
         "addLine": "添加积分，让你的智能体继续运行。",
         "raiseLine": "升级你的套餐，让你的智能体继续运行。",
         "subscribeLine": "订阅即可让你的智能体继续运行。",
+        "convertLine": "立即升级，让你的智能体继续运行。",
         "switchToMonthly": "更想要每月积分？切换套餐",
         "autoTopupRetired": "此套餐不再适用自动充值。"
       },
@@ -23239,7 +23244,8 @@
     "toolsAgentSharedSet": "{agent} 使用规则集“{set}”。此处的更改适用于使用它的每个智能体。",
     "toolsSummaryOutsideRole": "{count} 个超出其角色",
     "toolsGroupOutsideRole": "{count} 个超出其角色",
-    "toolsNotInRoleShort": "不在角色内"
+    "toolsNotInRoleShort": "不在角色内",
+    "toolsAgentRulesInYaml": "{agent} 在此处的规则在 {file} 中设置。请在该文件中修改。"
   },
   "connectMcp": {
     "title": "通过 MCP 连接 Kortix",
@@ -30800,7 +30806,11 @@
     "giveAccess": "授予访问权限",
     "connectorAccessDescription": "谁可以使用每个 {connector} 账户，以及每个智能体可以用它做什么。",
     "accountNoAgents": "还没有智能体使用此账户",
-    "giveAgentNoneAccount": "每个智能体都已在使用 {account}。"
+    "giveAgentNoneAccount": "每个智能体都已在使用 {account}。",
+    "accessInYaml": "访问权限在 {file} 中设置。请在该文件中修改。",
+    "connectorAccessInYaml": "每个智能体的访问权限在 agents/ 中各自的文件里设置。请在那里修改。",
+    "declaredTitle": "在 {file} 中设置",
+    "declaredOwnRules": "{count, plural, other {自有规则 · # 条规则}}"
   },
   "agentChannels": {
     "title": "渠道",

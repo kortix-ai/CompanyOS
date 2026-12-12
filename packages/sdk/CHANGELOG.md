@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (turn errors: a provider content filter)
+- `TURN_ERROR_CODES` and `TurnErrorCode` gain `content_filter`. The daemon writes it with a
+  `ContentFilterError` when the model provider's content filter stopped the reply. Such a turn is
+  never retried automatically. A `switch` over `TurnErrorCode` with an exhaustive check needs the
+  new case. A transcript served from the session log names it `ContentFilterError` too.
+
 ### Added (stored general access of the config tree; flag `path_access`)
 - `FolderAccessView.general` (`FolderGeneralAccessRow[]`): a config path's stored general access,
   one row for everyone in the workspace (`principalType: 'workspace'`) and one per role that gets
@@ -17,6 +23,27 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `general_role_top_folder_only` (400).
 - `FolderAccessView.generalAccess` is deprecated: with general access stored, the API derives it
   from `general`. `useShareFolder` takes `FolderShareInput & { driveId }`.
+
+### Added (Drive-style access A6.9: accept the revision the reviewer read; flag `path_access`)
+- `getChangeRequestDiffWithRevision(workspaceId, crId, { change_request, head_ref })`, on the client
+  `kortix.workspace(id).changeRequests.diffWithRevision(crId)`, with the type
+  `ChangeRequestDiffWithRevision` (`{ diff, revision? }`): a change request's diff and the revision
+  to accept it at. It reads the change request before the diff (or takes the record the caller read
+  before), so the revision is never newer than the diff. Merge with `{ expected_revision: revision }`
+  only when `revision` is set: a git change request has none, and its merge body stays `{}`.
+- `isSuggestionReviewStale(err)`: true for a merge refused with 409 `suggestion_changed` or 400
+  `expected_revision_required`. Nothing merged: read the change request and its diff again.
+- React: `useChangeRequests(...).merge` reads the change requests again when a merge is refused that
+  way, so `useConfigSuggestions` serves the revision the suggestion is at now.
+
+### Changed (types widened: an agent's own rule set inline, and its accounts; flag `path_access`)
+- `AgentConfigBlock.policy_sets` values are a set name or the agent's own set written inline,
+  `AgentConfigInlinePolicySet` (`{ description?, policies }`; the server grants it as `@<agent>`).
+  Code that reads a value as a `string` stops compiling: check `typeof value === 'string'` first.
+- `AgentConfigBlock.accounts` (new, optional): connector slug → the accounts the agent runs as,
+  `AgentConfigAccount[]` (`{ account, owner?, policy_set?, default? }`; `policy_set: 'own'` names
+  the inline set). Send a read's `policy_sets` and `accounts` back unchanged to keep them; with
+  `path_access` on they are the agent's access, and a change needs `project.connector.write`.
 
 ### Changed (breaking, types only: a derived Files grant has no id)
 - `FolderGrant.grantId` is `string | null`. `null` marks a grant Kortix derives on each request

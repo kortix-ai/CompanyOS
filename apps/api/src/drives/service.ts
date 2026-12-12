@@ -713,7 +713,12 @@ export async function removeFolderGrant(drive: DriveRow, grantId: string): Promi
   await revokeAssignment(SYSTEM_ACTOR, drive.accountId, grantId, { skipWriterAuthz: true });
 }
 
-/** A person's own folder: the folder under /Users that Kortix gave them `manage` on. */
+/**
+ * A person's own folder: the folder under /Users that Kortix gave them `manage` on.
+ * It also finds the folder of a person who left the account: their own folder grant
+ * stays as the record (iam/own-folder-grant.ts). A reader that may name a person who
+ * left (a DM's person, a Bot's owner) asks {@link memberPersonalFolder}.
+ */
 export function personalFolderFor(grants: readonly FolderGrant[], userId: string): string | null {
   const own = grants.find(
     (g) =>
@@ -725,6 +730,17 @@ export function personalFolderFor(grants: readonly FolderGrant[], userId: string
       g.path.split('/').length === 3,
   );
   return own?.path ?? null;
+}
+
+/**
+ * {@link personalFolderFor} for a reader that may name a person who left the account
+ * (a DM's person, a Bot's owner): null once they are no member of `drive`'s account.
+ * Their folder passed to an owner (`releaseMemberDrives`); nothing of theirs resolves
+ * for a session, a turn or a wake. One membership read, only when a folder is found.
+ */
+export async function memberPersonalFolder(drive: Pick<DriveRow, 'accountId'>, grants: readonly FolderGrant[], userId: string): Promise<string | null> {
+  const folder = personalFolderFor(grants, userId);
+  return folder && (await inAccount(userId, drive.accountId)) ? folder : null;
 }
 
 /**
@@ -1042,7 +1058,7 @@ export async function sessionPrivateChannelFolder(sessionId: string): Promise<st
  * their thread files there (`memory/thread-files.ts`). Null for a private
  * channel (`sessionPrivateChannelFolder` mounts it), no space, or `chat` off.
  */
-export async function sessionSpaceFolder(projectId: string, sessionId: string, grants: readonly FolderGrant[]): Promise<string | null> {
+export async function sessionSpaceFolder(accountId: string, projectId: string, sessionId: string, grants: readonly FolderGrant[]): Promise<string | null> {
   const [row] = await db
     .select({
       kind: projectSpaces.kind,
@@ -1060,7 +1076,8 @@ export async function sessionSpaceFolder(projectId: string, sessionId: string, g
   if (!(await projectFeatureFlagEnabled(projectId, 'chat'))) return null;
   if (row.kind === 'channel') return row.slug ? (spaceDriveFolders('channel', row.slug, null)?.files ?? null) : null;
   if (!row.dmUserId || !row.dmAgentName || row.createdBy !== row.dmUserId) return null;
-  const personal = personalFolderFor(grants, row.dmUserId);
+  // A person who left takes nothing into a session, a DM's folder inside theirs included.
+  const personal = await memberPersonalFolder({ accountId }, grants, row.dmUserId);
   return personal ? (spaceDriveFolders('dm', row.dmAgentName, personal)?.files ?? null) : null;
 }
 
@@ -1452,15 +1469,11 @@ export async function planSessionDrives(input: {
     owner ? groupIdsOf(owner, accountId) : Promise.resolve(new Set<string>()),
     sessionPrivateChannelFolder(sessionId),
     projectPrivateChannelFolders(projectId),
-    sessionSpaceFolder(projectId, sessionId, grants),
+    sessionSpaceFolder(accountId, projectId, sessionId, grants),
     sessionGroupFolder(projectId, sessionId),
   ]);
-  // A DM's folder lies in its person's own folder (`sessionSpaceFolder`), and their own folder grant
-  // outlives the membership (iam/own-folder-grant.ts): someone who left takes it no more than their folder.
-  // Asked only for a DM session whose creator is no `owner` here.
-  const dmFolderLeft = !!channelSpaceFolder && personalFolderOf(channelSpaceFolder) !== null && !owner && !(session?.createdBy && (await inAccount(session.createdBy, accountId)));
   // A channel's folder wins over a space's: a session in both mounts the channel's.
-  const spaceFolder = (dmFolderLeft ? null : channelSpaceFolder) ?? groupFolder;
+  const spaceFolder = channelSpaceFolder ?? groupFolder;
   // With `kortix_bot` on, the agent's own folder (`/Agents/<agent>`): its Bot chat's agent, else the
   // nearest primary agent on its spawn chain, unless its switch is off (drives/agent-folder.ts).
   const agentFolder = state.kortixBot ? await sessionAgentFolder(projectId, sessionId) : null;

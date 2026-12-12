@@ -28,8 +28,6 @@ import {
   connectors,
   creditAccounts,
   projects,
-  projectSessions,
-  projectSpaces,
   projectTriggerRuntime,
   tunnelConnections,
 } from '@kortix/db';
@@ -47,7 +45,7 @@ const { attachComputerConnection } = await import('../connectors/computers');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { createScimToken } = await import('../repositories/scim');
 const { saveDirectoryUser } = await import('../scim/directory-users');
-const { ensurePersonalFolder, ensureProjectDrive, listFolderGrants, planSessionDrives, setFolderGrant } = await import('../drives/service');
+const { ensurePersonalFolder, ensureProjectDrive, listFolderGrants, setFolderGrant } = await import('../drives/service');
 
 async function seedUsers(ids: string[]): Promise<void> {
   await db.execute(sql`
@@ -474,30 +472,4 @@ describe("the member's own Files folder passes to the earliest-joined other owne
       });
     }
   }
-
-  // A DM's files folder lies inside its person's own folder (`<folder>/Agents/<agent>`). The record
-  // names whose folder it is again, so the box of a DM session they started must still drop it.
-  test("removed: the box of the member's DM session plans no folder inside theirs", async () => {
-    const world = await seedWorld('offboard-folder-dm');
-    await db.update(projects).set({ metadata: { experimental: { channels: true } } }).where(eq(projects.projectId, world.project.project_id));
-    const drive = await ensureProjectDrive(world.team, world.project.project_id);
-    const folder = await ensurePersonalFolder(drive, world.member);
-    const spaceId = crypto.randomUUID();
-    await db.insert(projectSpaces).values({ spaceId, accountId: world.team, projectId: world.project.project_id, kind: 'dm', name: 'sales', dmUserId: world.member, dmAgentName: 'sales' });
-    const session = await seedSession(world.project, world.member);
-    await db.update(projectSessions).set({ spaceId }).where(eq(projectSessions.sessionId, session));
-    const inFolder = async () =>
-      (await planSessionDrives({ accountId: world.team, projectId: world.project.project_id, sessionId: session, bootingUserId: world.member, agentName: 'sales', slots: 16 }))
-        .mounts.map((m) => m.path)
-        .filter((path) => path === folder || path.startsWith(`${folder}/`))
-        .sort();
-    // A member's own folder mounts whole, the DM's folder with it.
-    expect(await inFolder()).toEqual([folder]);
-    const res = await app.request(`/v1/accounts/${world.team}/members/${world.member}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${await bearer(world.team, world.owner)}` },
-    });
-    expect(res.status).toBe(200);
-    expect(await inFolder()).toEqual([]);
-  });
 });

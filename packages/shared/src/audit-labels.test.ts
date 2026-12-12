@@ -70,6 +70,15 @@ describe('route lookup', () => {
     });
     expect(auditLabelForRoute('POST', '/v1/billing/trial')?.action).toBe('billing.trial.start');
   });
+  test('profile uploads and removals have distinct audit actions', () => {
+    for (const [method, action, title] of [
+      ['PUT', 'auth.avatar.upload', 'Uploaded profile picture'],
+      ['DELETE', 'auth.avatar.delete', 'Removed profile picture'],
+    ] as const) {
+      expect(auditLabelForRoute(method, '/v1/auth/avatar')).toEqual({ action, title });
+      expect(auditLabelForAction(action)?.title).toBe(title);
+    }
+  });
   test('a workspace route links its emitted event across canonical and legacy templates', () => {
     for (const route of [
       '/v1/accounts/:workspaceId/iam/assignments',

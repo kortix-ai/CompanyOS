@@ -380,6 +380,13 @@ export type ApplyConfigChangeOptions = {
    * path needs at least `SUGGESTION_ACCEPT_LEVEL` (iam/path-access.ts).
    */
   accept?: boolean;
+  /**
+   * A person's suggestion's merge (decision AD52, `path_access` on): its
+   * author, when they wrote it with their full identity (the held record's
+   * `author_full_identity`). Check 4 counts a private account of theirs as
+   * given by its owner (`ungivablePrivateAccounts`).
+   */
+  suggestionAuthor?: { userId: string };
 } & (
   | {
       /** `c.get('authType')`: with the actor, decides whether the caller is the person (`actsAsFullIdentity`). */
@@ -433,6 +440,8 @@ export interface ConfigChangeHeld {
   removes: string[];
   /** `path_access` on: what accepting it asks (AD17), for a person's suggestion to store (held-changes.ts). */
   requires?: SuggestionRequirements;
+  /** The author acted as the person with their full identity (check 4's owner): AD52 at the suggestion's merge. */
+  author_full_identity?: true;
 }
 
 type RefusalDetail = Omit<ConfigChangeRefused, 'status' | 'http_status' | 'code' | 'error'>;
@@ -676,7 +685,7 @@ async function checkAt(
     }
   };
   const personRefusal = async (): Promise<PersonRefusal | null> => {
-    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains, ownerCaller(actor, opts));
+    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains, ownerCaller(actor, opts), opts.suggestionAuthor ?? null);
     if (access && !(personHold && access.holdable)) return access;
     return (await otherRefusal()) ?? access;
   };
@@ -912,7 +921,17 @@ async function applyToVolume(
     // A retry's head can refuse what the base passed: the change is held then too, never saved past a check (P4.4).
     if (holdsAlways(opts.hold) || needsPerson) {
       const files = planned.files.map((f) => ({ path: f.path, bytes: f.bytes, mode: modes.get(f.path) ?? null }));
-      return { status: 'held', needs_person: needsPerson, base: change.base, author, files, removes: planned.removes, ...(requires ? { requires } : {}) };
+      const owner = ownerCaller(actor, opts);
+      return {
+        status: 'held',
+        needs_person: needsPerson,
+        base: change.base,
+        author,
+        files,
+        removes: planned.removes,
+        ...(requires ? { requires } : {}),
+        ...(owner !== null && owner !== 'system' && !opts.author ? { author_full_identity: true as const } : {}),
+      };
     }
     const result = await saveConfigVersionBytes(cv, {
       files: planned.files.map((f) => {
@@ -1287,6 +1306,7 @@ async function checkChange(
   accept: boolean,
   remains: (folder: string) => Promise<boolean>,
   owner: OwnerCaller,
+  suggestionAuthor: { userId: string } | null,
 ): Promise<PersonRefusal | null> {
   const projectId = project.projectId;
   const grantsBefore = grantsOf(before);
@@ -1299,7 +1319,7 @@ async function checkChange(
   // Check 4, `path_access` on: a private account an agent's `accounts` gains needs its owner (account-owner.ts).
   // Before the ceiling, which refuses every agent's change of `accounts`: a held change names who must accept it.
   if (principal && owner !== 'system') {
-    const ungivable = ungivablePrivateAccounts(parsedManifest(before), parsedManifest(after), owner);
+    const ungivable = ungivablePrivateAccounts(parsedManifest(before), parsedManifest(after), owner, suggestionAuthor);
     if (ungivable.length > 0) return { refused: accountOwnerRefusal(ungivable), access: false, holdable: false };
   }
   const credential = actor.credential;

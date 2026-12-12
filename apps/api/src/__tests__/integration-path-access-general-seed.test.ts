@@ -157,8 +157,9 @@ async function answersOf(w: Workspace, as: Workspace, who: Who): Promise<Cell[]>
 }
 
 describe('day one: stored general access answers as the live role rule, but the two differences Design B names', () => {
-  const answers: Record<'live' | 'stored', Record<Who, Cell[]>> = { live: {} as Record<Who, Cell[]>, stored: {} as Record<Who, Cell[]> };
-  let stored: Workspace;
+  const answers = new Map<Who, Cell[]>();
+  let live: Awaited<ReturnType<typeof dayOne>>;
+  let stored: Awaited<ReturnType<typeof dayOne>>;
 
   /** A workspace with every principal, then the operator's switch; `live`: general access forgotten after it. */
   async function dayOne(live: boolean) {
@@ -171,17 +172,12 @@ describe('day one: stored general access answers as the live role rule, but the 
   }
 
   beforeAll(async () => {
-    const live = await dayOne(true);
-    const on = await dayOne(false);
-    stored = on.w;
-    for (const who of PRINCIPALS) {
-      answers.live[who] = await answersOf(live.w, live.people[who], who);
-      answers.stored[who] = await answersOf(on.w, on.people[who], who);
-    }
+    live = await dayOne(true);
+    stored = await dayOne(false);
   });
 
   test('the switch stored general access: everyone reads /Agents; each role that gets more than that has its row (the system Manager role, READER, WRITER and GROUPED roles)', async () => {
-    const rows = await generalRows(stored);
+    const rows = await generalRows(stored.w);
     // Everyone in the workspace: read on /Agents only (a plain member opens nothing in /Skills or /Config).
     expect(rows.filter((r) => r.who === 'workspace')).toEqual([{ who: 'workspace', path: '/Agents', level: 'read', source: 'seed' }]);
     // The system Manager role: manage on /Agents (it writes agents), write on /Skills and /Config.
@@ -206,17 +202,18 @@ describe('day one: stored general access answers as the live role rule, but the 
   });
 
   for (const who of PRINCIPALS) {
-    test(`${who}: every surface answers the same, but the listed day-one differences`, () => {
-      const live = answers.live[who];
-      const stored = answers.stored[who];
-      expect(stored.map(([surface]) => surface)).toEqual(live.map(([surface]) => surface));
-      const differences = stored.flatMap(([surface, on], i) => (JSON.stringify(on) === JSON.stringify(live[i]![1]) ? [] : [{ surface, live: live[i]![1], stored: on }]));
+    test(`${who}: every surface answers the same, but the listed day-one differences`, async () => {
+      const before = await answersOf(live.w, live.people[who], who);
+      const after = await answersOf(stored.w, stored.people[who], who);
+      answers.set(who, after);
+      expect(after.map(([surface]) => surface)).toEqual(before.map(([surface]) => surface));
+      const differences = after.flatMap(([surface, on], i) => (JSON.stringify(on) === JSON.stringify(before[i]![1]) ? [] : [{ surface, live: before[i]![1], stored: on }]));
       expect(differences).toEqual(DAY_ONE_DIFFERENCES[who] ?? []);
     });
   }
 
   test('the matrix is not vacuous: a plain member reads /Agents only and suggests there; the owner saves everywhere; a session never shares', () => {
-    const at = (who: Who, surface: string) => answers.stored[who].find(([s]) => s === surface)![1];
+    const at = (who: Who, surface: string) => answers.get(who)?.find(([s]) => s === surface)?.[1];
     expect(at('PLAIN', 'access /Agents')).toEqual([200, 'read', true]);
     expect(at('PLAIN', 'read /Config/kortix.yaml')).toBe(404);
     expect(at('PLAIN', 'save agents')).toEqual([202, 'held', null]);

@@ -25,7 +25,7 @@ async function grant(cell: AuthorizationMatrixCell) {
   const code = randomBytes(32).toString('base64url');
   const verifier = randomBytes(32).toString('base64url');
   const [authorization] = await db.insert(oauthAuthorizationCodes).values({ code, clientId: client.id, userId: cell.userId,
-    accountId: cell.accountId, redirectUri, scopes: ['profile'], codeChallenge: createHash('sha256').update(verifier).digest('base64url'),
+    accountId: cell.accountId, boundWorkspaceId: cell.projectId, redirectUri, scopes: ['profile'], codeChallenge: createHash('sha256').update(verifier).digest('base64url'),
     expiresAt: new Date(Date.now() + 600_000) }).returning({ id: oauthAuthorizationCodes.id });
   if (!authorization) throw new Error('Missing synthetic protocol authorization');
   const response = await cell.request('oauth.tokens.exchange', form({ grant_type: 'authorization_code', client_id: client.id,
@@ -40,8 +40,8 @@ async function grant(cell: AuthorizationMatrixCell) {
   expect(used?.at instanceof Date).toBe(true);
   const [access] = await db.select().from(oauthAccessTokens).where(eq(oauthAccessTokens.clientId, client.id));
   const [refresh] = await db.select().from(oauthRefreshTokens).where(eq(oauthRefreshTokens.clientId, client.id));
-  expect(access).toMatchObject({ userId: cell.userId, accountId: cell.accountId, scopes: ['profile'], revokedAt: null });
-  expect(refresh).toMatchObject({ userId: cell.userId, accountId: cell.accountId, accessTokenId: access?.id, revokedAt: null });
+  expect(access).toMatchObject({ userId: cell.userId, accountId: cell.accountId, boundWorkspaceId: cell.projectId, scopes: ['profile'], revokedAt: null });
+  expect(refresh).toMatchObject({ userId: cell.userId, accountId: cell.accountId, boundWorkspaceId: cell.projectId, accessTokenId: access?.id, revokedAt: null });
   expect(verifySecretKey(body.access_token, access?.tokenHash ?? '')).toBe(true);
   expect(verifySecretKey(body.refresh_token, refresh?.tokenHash ?? '')).toBe(true);
   return { clientId: client.id, accessId: access?.id ?? '', refreshId: refresh?.id ?? '', accessToken: body.access_token, refreshToken: body.refresh_token };
@@ -62,6 +62,14 @@ registerAuthorizationMatrix('identity-protocol', {
     expect(rows).toHaveLength(2);
     expect(rows.filter(row => row.revokedAt instanceof Date)).toHaveLength(1);
     expect(rows.filter(row => row.revokedAt === null)).toHaveLength(1);
+    const access = await db.select().from(oauthAccessTokens).where(eq(oauthAccessTokens.clientId, issued.clientId));
+    const renewed = access.find(row => row.id !== issued.accessId);
+    expect(renewed).toMatchObject({ userId: cell.userId, accountId: cell.accountId, boundWorkspaceId: cell.projectId, scopes: ['profile'], revokedAt: null });
+    expect(verifySecretKey(rotated.access_token, renewed?.tokenHash ?? '')).toBe(true);
+    const refresh = await db.select().from(oauthRefreshTokens).where(eq(oauthRefreshTokens.clientId, issued.clientId));
+    const live = refresh.find(row => row.revokedAt === null);
+    expect(live).toMatchObject({ accessTokenId: renewed?.id, boundWorkspaceId: cell.projectId });
+    expect(verifySecretKey(rotated.refresh_token, live?.tokenHash ?? '')).toBe(true);
   },
   'oauth.tokens.revoke': async (cell: AuthorizationMatrixCell) => {
     const issued = await grant(cell);

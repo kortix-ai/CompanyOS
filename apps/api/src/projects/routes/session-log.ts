@@ -463,6 +463,8 @@ export function registerSessionLogRoutes(): void {
         : null;
       if (managed === 'failed') return c.json({ error: 'The managed agent did not answer; try again' }, 503);
       if (managed === 'unknown_thread') return c.json({ error: 'Unknown thread' }, 404);
+      // `source: 'box'`: the page comes from the session's runtime (Managed PI), not from this API's
+      // stored log, which a managed PI session never writes. It is never `store`.
       if (managed) return c.body(JSON.stringify({ ...managed, source: 'box' }), 200, { 'Content-Type': 'application/json' }) as never;
       // The box's page answers for the newest messages only: an older page is the stored log's.
       if ((query.live === '1' || query.live === 'true') && beforeSeq === null) {

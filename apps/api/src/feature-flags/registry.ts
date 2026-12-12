@@ -718,9 +718,12 @@ const FLAGS: readonly FeatureFlagDef[] = [
     enforcement: 'behavioral',
     enforcementNote:
       'Decided once, at POST /sessions (projects/lib/session-create.ts): with the flag on, the session is created with ' +
-      "sandbox_provider 'managed_pi'. Its agent is compiled from kortix.yaml into a Platinum agent version (managed-pi/compile.ts), " +
-      'its runtime is a Platinum managed PI session, and every daemon call (/kortix/runtime/*) is answered by the in-API adapter ' +
-      '(managed-pi/adapter.ts). Turning it off changes the next new session only; running managed PI sessions keep their provider.',
+      "sandbox_provider 'managed_pi' (not for an explicit provider or under the EU data boundary). Stage 1: the provider " +
+      '(platform/providers/managed-pi/provider.ts) creates one Platinum agent per session with a fixed system prompt and the ' +
+      'Kortix LLM gateway default model (or MANAGED_PI_MODEL), and a Platinum managed PI session of it. The in-API adapter ' +
+      '(managed-pi/routes.ts) answers /kortix/health, /kortix/abort and /kortix/runtime/{pending,agents,prompt,abort,log,events} from it; ' +
+      'other daemon routes answer 501, so kortix.yaml agents, tools, permissions, questions and project env do not apply yet. ' +
+      'Turning it off changes the next new session only; running managed PI sessions keep their provider.',
   },
   {
     key: 'sidebar_rail',

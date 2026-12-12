@@ -7897,7 +7897,8 @@ const catalog = {
     "toolsAgentSharedSet": "{agent} uses the rule set \"{set}\". Changes here apply to every agent on it.",
     "toolsSummaryOutsideRole": "{count} outside its role",
     "toolsGroupOutsideRole": "{count} outside its role",
-    "toolsNotInRoleShort": "Not in role"
+    "toolsNotInRoleShort": "Not in role",
+    "toolsAgentRulesInYaml": "{agent}'s rules here are set in {file}. Edit that file to change them."
   },
   "connectMcp": {
     "title": "Connect Kortix over MCP",
@@ -13694,7 +13695,11 @@ const catalog = {
     "giveAccess": "Give access",
     "connectorAccessDescription": "Who may use each {connector} account, and what each agent may do with it.",
     "accountNoAgents": "No agent uses this account yet",
-    "giveAgentNoneAccount": "Every agent already uses {account}."
+    "giveAgentNoneAccount": "Every agent already uses {account}.",
+    "accessInYaml": "Access is set in {file}. Edit that file to change it.",
+    "connectorAccessInYaml": "Each agent's access is set in its own file in agents/. Edit it there.",
+    "declaredTitle": "Set in {file}",
+    "declaredOwnRules": "{count, plural, one {Own rules · # rule} other {Own rules · # rules}}"
   },
   "agentChannels": {
     "title": "Channels",

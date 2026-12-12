@@ -666,6 +666,7 @@ export function AgentEditor({
               agentLabel={name}
               kortixHref={agentEditorHref(host === 'page' ? pathname : pageHref, 'rules', 'actions')}
               onSaved={onConnectionsSaved}
+              block={draft}
             />
           </div>
         );

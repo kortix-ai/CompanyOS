@@ -153,6 +153,13 @@ export async function splitAgentsForPathAccess(
 export function loadAgentSplit(): Promise<typeof import('./agent-split')> {
   return import('./agent-split');
 }
+// The race guard of the flag write: the access rows still hash to what the split moved (M5, A1.5).
+export async function refuseMovedAgentAccess(
+  ...args: Parameters<typeof import('./agent-split').refuseMovedAgentAccess>
+): ReturnType<typeof import('./agent-split').refuseMovedAgentAccess> {
+  const { refuseMovedAgentAccess: refuse } = await import('./agent-split');
+  return refuse(...args);
+}
 
 // Then each agent's live config rule becomes config grants (Drive-style Access Plan A2.3; consumed by
 // feature-flags/write.ts, whose refusal the two `features` routes answer with `agentSplitHttpAnswer`, and the operator script).

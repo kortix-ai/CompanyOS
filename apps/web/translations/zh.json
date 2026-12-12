@@ -23239,7 +23239,8 @@
     "toolsAgentSharedSet": "{agent} 使用规则集“{set}”。此处的更改适用于使用它的每个智能体。",
     "toolsSummaryOutsideRole": "{count} 个超出其角色",
     "toolsGroupOutsideRole": "{count} 个超出其角色",
-    "toolsNotInRoleShort": "不在角色内"
+    "toolsNotInRoleShort": "不在角色内",
+    "toolsAgentRulesInYaml": "{agent} 在此处的规则在 {file} 中设置。请在该文件中修改。"
   },
   "connectMcp": {
     "title": "通过 MCP 连接 Kortix",
@@ -30800,7 +30801,11 @@
     "giveAccess": "授予访问权限",
     "connectorAccessDescription": "谁可以使用每个 {connector} 账户，以及每个智能体可以用它做什么。",
     "accountNoAgents": "还没有智能体使用此账户",
-    "giveAgentNoneAccount": "每个智能体都已在使用 {account}。"
+    "giveAgentNoneAccount": "每个智能体都已在使用 {account}。",
+    "accessInYaml": "访问权限在 {file} 中设置。请在该文件中修改。",
+    "connectorAccessInYaml": "每个智能体的访问权限在 agents/ 中各自的文件里设置。请在那里修改。",
+    "declaredTitle": "在 {file} 中设置",
+    "declaredOwnRules": "{count, plural, other {自有规则 · # 条规则}}"
   },
   "agentChannels": {
     "title": "渠道",

@@ -23239,7 +23239,8 @@
     "toolsAgentSharedSet": "{agent} usa o conjunto de regras \"{set}\". As mudanças valem para todo agente que o usa.",
     "toolsSummaryOutsideRole": "{count} fora do seu papel",
     "toolsGroupOutsideRole": "{count} fora do seu papel",
-    "toolsNotInRoleShort": "Fora do papel"
+    "toolsNotInRoleShort": "Fora do papel",
+    "toolsAgentRulesInYaml": "As regras de {agent} aqui são definidas em {file}. Edite esse arquivo para alterá-las."
   },
   "connectMcp": {
     "title": "Conecte o Kortix via MCP",
@@ -30800,7 +30801,11 @@
     "giveAccess": "Dar acesso",
     "connectorAccessDescription": "Quem pode usar cada conta de {connector} e o que cada agente pode fazer com ela.",
     "accountNoAgents": "Nenhum agente usa esta conta ainda",
-    "giveAgentNoneAccount": "Todos os agentes já usam {account}."
+    "giveAgentNoneAccount": "Todos os agentes já usam {account}.",
+    "accessInYaml": "O acesso é definido em {file}. Edite esse arquivo para alterá-lo.",
+    "connectorAccessInYaml": "O acesso de cada agente é definido no próprio arquivo em agents/. Edite-o lá.",
+    "declaredTitle": "Definido em {file}",
+    "declaredOwnRules": "{count, plural, one {Regras próprias · # regra} other {Regras próprias · # regras}}"
   },
   "agentChannels": {
     "title": "Canais",

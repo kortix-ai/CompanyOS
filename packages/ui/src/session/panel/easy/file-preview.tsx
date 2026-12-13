@@ -37,9 +37,16 @@ import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { isSandboxNotReadyError, writeFile } from '@kortix/sdk';
-import { useFeatureFlag, useRuntimeConnectionStore } from '@kortix/sdk/react';
+import {
+  binaryBlobKeys,
+  fileContentKeys,
+  useFeatureFlag,
+  useRuntimeConnectionStore,
+  useRuntimeStore,
+} from '@kortix/sdk/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { FileXIcon as FileWarning, PresentationIcon as Presentation } from '@phosphor-icons/react';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { CloseButton, DetailSidebarToggle } from './detail-view';
 import { FileViewer, isSvg } from '../../../files/viewer/file-viewer';
 import {
@@ -289,15 +296,6 @@ export function reportsIntrinsicSize(fileName: string): boolean {
   return isRich(fileName) && MEASURING_CATEGORIES.has(getFileCategory(fileName));
 }
 
-/**
- * The live workspace with Save writing over the file itself: the daemon's upload never overwrites (it writes a
- * suffixed copy), so a workbook edit goes through the SDK's atomic overwrite.
- */
-const workbookFileSource: FileSource = {
-  ...workspaceFileSource,
-  save: (filePath, file) => writeFile(filePath, file),
-};
-
 export function FilePreview({
   path,
   name,
@@ -336,6 +334,24 @@ export function FilePreview({
   // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
   // uses, and Save writes its bytes over the file in the session's computer.
   const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
+  // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
+  // workbook goes through the SDK's atomic overwrite. Save resolves once this file's text and bytes are read
+  // again, so the viewer shows what was saved, never an older cached version.
+  const queryClient = useQueryClient();
+  const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const workbookFileSource = useMemo<FileSource>(
+    () => ({
+      ...workspaceFileSource,
+      save: async (filePath, file) => {
+        await writeFile(filePath, file);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: fileContentKeys.file(serverUrl, filePath) }),
+          queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(serverUrl, filePath) }),
+        ]);
+      },
+    }),
+    [queryClient, serverUrl],
+  );
 
   // The panel's width for this document. A renderer reports the intrinsic size
   // it decoded; `session-layout` turns the ratio into a split (see

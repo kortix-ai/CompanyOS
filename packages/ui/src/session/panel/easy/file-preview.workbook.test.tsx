@@ -55,13 +55,29 @@ afterAll(async () => {
   }
 });
 
+/** What the save asked the query cache to read again, and when that read finished. */
+const refetches: Array<readonly unknown[]> = [];
+let pendingRefetches: Array<() => void> = [];
+const finishRefetch = () => {
+  for (const resolve of pendingRefetches) resolve();
+  pendingRefetches = [];
+};
+function client() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  queryClient.invalidateQueries = (filters) => {
+    refetches.push(filters?.queryKey ?? []);
+    return new Promise<void>((resolve) => pendingRefetches.push(resolve));
+  };
+  return queryClient;
+}
+
 async function open(flag: boolean | undefined) {
   flags.artifact_feature_flag = flag;
   handed.length = 0;
   let view: ReturnType<typeof create> | null = null;
   await act(async () => {
     view = create(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { enabled: false } } })}>
+      <QueryClientProvider client={client()}>
         <FilePreview
           path="/workspace/out/budget.xlsx"
           name="budget.xlsx"
@@ -82,12 +98,28 @@ describe('session panel file preview', () => {
     expect((await open(undefined))?.editWorkbook).toBe(false);
   });
 
-  test('Save writes over the file itself through the SDK, not an upload beside it', async () => {
+  test('Save writes over the file itself through the SDK, then resolves only after the file is read again', async () => {
     writes.length = 0;
+    refetches.length = 0;
     const save = (await open(true))?.save;
     if (!save) throw new Error('No save on the source');
-    await save('/workspace/out/budget.xlsx', new File([new Uint8Array([80, 75, 3, 4, 255])], 'budget.xlsx'));
+    let resolved = false;
+    const saving = save('/workspace/out/budget.xlsx', new File([new Uint8Array([80, 75, 3, 4, 255])], 'budget.xlsx')).then(() => {
+      resolved = true;
+    });
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
     expect(writes).toEqual([{ path: '/workspace/out/budget.xlsx', bytes: [80, 75, 3, 4, 255] }]);
+    // This file's text and bytes, in the keys the live hooks read them under.
+    const serverUrl = realSdkReact.useRuntimeStore.getState().getActiveServerUrl();
+    expect(refetches).toEqual([
+      realSdkReact.fileContentKeys.file(serverUrl, '/workspace/out/budget.xlsx'),
+      realSdkReact.binaryBlobKeys.file(serverUrl, '/workspace/out/budget.xlsx'),
+    ]);
+    // Not saved until the read-back lands: the grid then releases onto the saved bytes, not a cached older file.
+    expect(resolved).toBe(false);
+    finishRefetch();
+    await saving;
+    expect(resolved).toBe(true);
     // Flag off: the plain live source, which saves nothing.
     expect((await open(false))?.save).toBeUndefined();
   });

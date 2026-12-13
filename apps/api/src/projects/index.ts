@@ -122,6 +122,7 @@ import { registerDictationRoutes } from './routes/dictation';
 import { registerChangeRequestActionsRoutes } from './routes/change-request-actions';
 import { registerReviewItemsRoutes } from './routes/review-items';
 import { registerAgentScopeRoutes } from './routes/agent-scope';
+import { registerGrantRequestRoutes } from './routes/grant-requests';
 import { registerAgentCapabilitiesRoutes } from './routes/agent-capabilities';
 import { registerAgentConfigRoutes } from './routes/agent-config';
 import { registerProjectSkillsRoutes } from './routes/project-skills';
@@ -247,6 +248,7 @@ export function registerAllProjectRoutes(): void {
   registerChangeRequestActionsRoutes();
   registerReviewItemsRoutes();
   registerAgentScopeRoutes();
+  registerGrantRequestRoutes();
   registerAgentConfigRoutes();
   registerAgentCapabilitiesRoutes();
   registerProjectSkillsRoutes();

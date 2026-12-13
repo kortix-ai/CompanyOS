@@ -8,7 +8,8 @@ import { isAppAdmin, appAccessibleToAgentSession, appAccessibleToUser, appAccess
 import { escapeHtml } from '../shared/html';
 import { issuedBeforePasswordChange } from '../shared/password-change';
 import { appBrowserNavigation, appFrameAncestors, PROXY_PAGE_SYMBOL, PROXY_PAGE_TOKENS } from './public-proxy-status';
-import { appViewerSecret, encodeAppViewerContext, mintAppViewerToken, normalizeViewerTokenScope, resolveAppViewerIdentity } from './viewer';
+import { appViewerSecret, encodeAppViewerContext, mintAppViewerToken, normalizeViewerTokenScope, resolveAppViewerIdentity, type ViewerIdentity } from './viewer';
+import { appCallerTokenSubject, resolveAppCaller, type AppCaller, type AppCallerCredential } from './caller-identity';
 
 function accessTokenMatchesMode(
   token: ReturnType<typeof verifyAppAccessToken>,
@@ -156,6 +157,35 @@ interface AppBearerPrincipal {
   agentGrant?: AgentGrant | null;
   /** A direct service-account bearer: `userId` is the service account's id. */
   serviceAccount?: boolean;
+  /** The agent's service account, for a token that names one. */
+  serviceAccountId?: string | null;
+  /** The person an agent session acts for (`on_behalf_of`), read with the token. */
+  onBehalfOfUserId?: string | null;
+}
+
+/** The facts ./caller-identity.ts decides from. */
+function bearerCallerCredential(principal: AppBearerPrincipal): AppCallerCredential {
+  return {
+    userId: principal.userId,
+    serviceAccount: principal.serviceAccount,
+    serviceAccountId: principal.serviceAccountId ?? null,
+    sessionId: principal.sessionId ?? null,
+    onBehalfOfUserId: principal.onBehalfOfUserId ?? null,
+  };
+}
+
+/**
+ * replica-local: the bearer principal the gate admitted for one request, so the
+ * proxy can tell the App who called without validating the token twice. Keyed
+ * by the Request object; an entry dies with its request.
+ */
+const admittedBearers = new WeakMap<Request, AppBearerPrincipal>();
+
+/** The profile the App sees for `caller`: the person's, or none for an agent alone. */
+async function callerIdentity(caller: AppCaller, accountId: string): Promise<ViewerIdentity> {
+  return caller.personUserId
+    ? resolveAppViewerIdentity(caller.personUserId, accountId)
+    : { email: null, name: null, picture: null, groupIds: [], groups: [], role: null };
 }
 
 /**
@@ -203,6 +233,8 @@ function principalFromTokenResult(
         sessionId: pat.sessionId ?? null,
         projectId: pat.projectId ?? null,
         agentGrant: pat.agentGrant ?? null,
+        serviceAccountId: pat.serviceAccountId ?? null,
+        onBehalfOfUserId: pat.onBehalfOfUserId ?? null,
       }
     : null;
 }
@@ -412,11 +444,12 @@ export async function appViewerContextHeader(
   request: Request,
   url: URL,
   app: AppAccessRow & { accountId: string; name?: string; viewerTokenScope?: string | null },
+  verifyUserAccess: AppUserAccessVerifier = appAccessibleToUser,
 ): Promise<AppViewerHeaders | null> {
   const scope = normalizeViewerTokenScope(app.viewerTokenScope);
   if (scope === 'off') return null;
   const userId = await currentAppViewerUserId(request, url, app);
-  if (!userId) return null;
+  if (!userId) return bearerViewerContextHeader(request, app, verifyUserAccess);
   const [identity, minted] = await Promise.all([
     resolveAppViewerIdentity(userId, app.accountId),
     scope === 'api'
@@ -462,6 +495,47 @@ export async function appViewerContextHeader(
 }
 
 /**
+ * The signed identity for a request the gate admitted on a Kortix credential
+ * instead of a cookie: the person a PAT names, or the agent a session names
+ * (./caller-identity.ts). Never a viewer token: an agent must not get a
+ * person's App-scoped Kortix authority, and a bearer caller
+ * already holds its own credential. A direct service-account bearer gets no
+ * identity, as before.
+ */
+async function bearerViewerContextHeader(
+  request: Request,
+  app: AppAccessRow & { accountId: string },
+  verifyUserAccess: AppUserAccessVerifier,
+): Promise<AppViewerHeaders | null> {
+  const bearer = admittedBearers.get(request);
+  if (!bearer || bearer.serviceAccount) return null;
+  const caller = await resolveAppCaller(app, bearerCallerCredential(bearer), {
+    personMayOpenApp: (_app, personUserId) => verifyUserAccess(app, personUserId),
+  });
+  const identity = await callerIdentity(caller, app.accountId);
+  return {
+    context: encodeAppViewerContext(
+      {
+        appId: app.appId,
+        userId: caller.subjectUserId,
+        email: identity.email,
+        name: identity.name ?? null,
+        picture: identity.picture ?? null,
+        groupIds: identity.groupIds,
+        groups: identity.groups ?? [],
+        role: identity.role ?? null,
+        projectId: app.projectId,
+        accountId: app.accountId,
+        accessMode: app.accessMode,
+        agent: caller.agent,
+      },
+      appViewerSecret(app.appId),
+    ),
+    token: null,
+  };
+}
+
+/**
  * Who is calling a `/_kortix/*` endpoint: the browser's Kortix cookie, or a
  * server-side Kortix credential that passes the App's access policy. An agent
  * session is admitted as the AGENT (`agentViewer`). A 401 Response when nobody.
@@ -471,10 +545,11 @@ async function resolveEndpointViewer(
   url: URL,
   app: AppAccessRow,
   verifyUserAccess: AppUserAccessVerifier = appAccessibleToUser,
-): Promise<{ userId: string; agentViewer: boolean } | Response> {
+): Promise<{ userId: string; agentViewer: boolean; caller: AppCaller | null } | Response> {
   const noStore = { 'cache-control': 'no-store' };
   let userId = await liveAppViewerUserId(request, url, app, verifyUserAccess);
   let agentViewer = false;
+  let caller: AppCaller | null = null;
   if (!userId && app.accessMode !== 'password') {
     // A server-side caller inside the App can present its own Kortix credential
     // instead of a browser cookie. It still has to pass the App's access policy.
@@ -484,10 +559,16 @@ async function resolveEndpointViewer(
       (await credentialMayOpenApp(app, principal, verifyUserAccess, appAccessibleToAgentSession))
     ) {
       userId = principal.userId;
-      // An agent session is admitted as the AGENT. Minting an `api` viewer
-      // token would hand it the launching human's own App authority, so it
-      // gets the identity and no token.
-      agentViewer = judgedAsAgent(app, principal);
+      {
+        // Any agent caller, governed or not, is named as the agent
+        // (./caller-identity.ts). Minting an `api` viewer token would hand it
+        // a person's App authority, so it gets the identity and no token.
+        caller = await resolveAppCaller(app, bearerCallerCredential(principal), {
+          personMayOpenApp: (_app, personUserId) => verifyUserAccess(app, personUserId),
+        });
+        userId = caller.subjectUserId;
+        agentViewer = caller.agent !== null || judgedAsAgent(app, principal);
+      }
     }
   }
   if (!userId) {
@@ -503,7 +584,7 @@ async function resolveEndpointViewer(
       { status: 401, headers: noStore },
     );
   }
-  return { userId, agentViewer };
+  return { userId, agentViewer, caller };
 }
 
 /** The 403 for an audience or binding the App does not use. */
@@ -556,14 +637,20 @@ export async function appTokenResponse(
   const audienceAppId = linked?.appId ?? app.appId;
   const viewer = await resolveEndpointViewer(request, url, app, verifyUserAccess);
   if (viewer instanceof Response) return viewer;
-  if (viewer.agentViewer) {
-    // As on /_kortix/viewer: an agent session must not act as the human who launched it.
+  const { mintAppToken } = await import('./tokens');
+  if (viewer.caller?.agent) {
+    // An agent: the agent itself, `act` naming it and who asked. No browser
+    // provenance: `session_kind` stays absent.
+    const minted = await mintAppToken(
+      { appId: audienceAppId, projectId: app.projectId, accountId: app.accountId },
+      await appCallerTokenSubject(app.accountId, viewer.caller),
+      linked ? app.appId : undefined,
+    );
     return Response.json(
-      { error: 'agent_viewer', error_description: 'An agent session mints a token naming the agent: POST /v1/projects/{projectId}/apps/{appId}/token.' },
-      { status: 403, headers: noStore },
+      { token: minted.token, expires_at: minted.expiresAt.toISOString(), audience: audienceAppId },
+      { headers: noStore },
     );
   }
-  const { mintAppToken } = await import('./tokens');
   const identity = await resolveAppViewerIdentity(viewer.userId, app.accountId);
   const minted = await mintAppToken(
     { appId: audienceAppId, projectId: app.projectId, accountId: app.accountId },
@@ -648,9 +735,9 @@ export async function appViewerEndpointResponse(
   }
   const viewer = await resolveEndpointViewer(request, url, app, verifyUserAccess);
   if (viewer instanceof Response) return viewer;
-  const { userId, agentViewer } = viewer;
+  const { userId, agentViewer, caller } = viewer;
   const [identity, minted] = await Promise.all([
-    resolveAppViewerIdentity(userId, app.accountId),
+    caller ? callerIdentity(caller, app.accountId) : resolveAppViewerIdentity(userId, app.accountId),
     agentViewer
       ? Promise.resolve(null)
       : mintAppViewerToken(
@@ -675,6 +762,14 @@ export async function appViewerEndpointResponse(
       group_ids: identity.groupIds,
       groups: identity.groups ?? [],
       role: identity.role ?? null,
+      agent: caller?.agent
+        ? {
+            service_account_id: caller.agent.serviceAccountId,
+            name: caller.agent.name,
+            session_id: caller.agent.sessionId,
+            on_behalf_of: caller.agent.onBehalfOfUserId ?? null,
+          }
+        : null,
       scopes: minted?.scopes ?? [],
       access_token: minted?.accessToken ?? null,
       expires_at: minted?.expiresAt.toISOString() ?? null,
@@ -849,6 +944,7 @@ export async function authorizeAppRequest(
     // Name the caller before the decision, so a refused credential is audited.
     if (principal) bindAppBearerPrincipal(app, principal);
     if (principal && await credentialMayOpenApp(app, principal, verifyUserAccess, verifyAgentAccess)) {
+      admittedBearers.set(request, principal);
       return null;
     }
   }

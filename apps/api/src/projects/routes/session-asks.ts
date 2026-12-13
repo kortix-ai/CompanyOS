@@ -24,6 +24,8 @@ import { approvalCallerOf } from '../lib/http-approval-caller';
 import { projectReadView } from '../lib/project-read-view';
 import { listOpenAsks, parseAskId } from '../lib/session-asks';
 import { getColleagueAccessAsk } from '../lib/colleague-access';
+import { decideGrantRequest, getGrantRequest } from '../lib/grant-requests';
+import { credentialHeadersOf } from './grant-requests';
 import { ASK_SESSION_NOT_VISIBLE, askSessionVisible, visibleAskSessionIds, type AskVisibilityCaller } from '../lib/ask-visibility';
 import { answerColleagueAccessAsk } from '../lib/colleague-access-answer';
 import { readAskSessions } from '../lib/session-ask-sessions';
@@ -191,6 +193,25 @@ export function registerSessionAsksRoutes(): void {
           deliver,
         });
         return c.json(answer.body, answer.status);
+      }
+
+      if (parsed.kind === 'grant') {
+        const row = await getGrantRequest(projectId, parsed.id);
+        if (!row || !row.sessionId) return c.json({ error: 'Not found' }, 404);
+        const decision = body.decision;
+        if (decision !== 'allow' && decision !== 'deny') {
+          return c.json({ error: "decision must be 'allow' or 'deny'" }, 400);
+        }
+        const ask = { session_id: row.sessionId, surface_session_id: row.surfaceSessionId ?? row.sessionId, sessionId: row.sessionId, surfaceSessionId: row.surfaceSessionId };
+        const sessions = await readAskSessions(projectId, [row.sessionId, row.surfaceSessionId ?? row.sessionId]);
+        if (askInHiddenSpace(sessions, ask, await hiddenSpaceIds(projectId, loaded.userId, callerKortixSessionId(c)))) {
+          return c.json({ error: 'Not found' }, 404);
+        }
+        if (!(await askSessionVisible(loaded, ask, visibilityCallerOf(c)))) return c.json(ASK_SESSION_NOT_VISIBLE, 403);
+        // Who may allow is who may grant: the granting route decides, run as this person (lib/grant-requests.ts).
+        const deliver = decision === 'allow' || (await mayRunSessionAgent(c, loaded, projectId, row.sessionId));
+        const answer = await decideGrantRequest({ row, decision, decidedBy: loaded.userId, credentialHeaders: credentialHeadersOf(c), deliver });
+        return c.json(answer.body, answer.status as 200 | 403 | 404 | 409);
       }
 
       if (parsed.kind === 'permission') {

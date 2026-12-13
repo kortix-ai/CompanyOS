@@ -8,6 +8,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import { auth, errors, json } from '../openapi';
 import { actorOf } from '../middleware/actor';
+import { agentAppAccessDecision, type AppAccessMode } from './access';
 import { getRequestOnBehalfOf } from '../middleware/on-behalf-of';
 import { projectsApp } from '../projects/surface';
 import { appCallerTokenSubject, callerCredentialOf, resolveAppCaller } from './caller-identity';
@@ -51,6 +52,24 @@ export function registerAppCapabilityRoutes(): void {
       // An agent names itself, with `act` recording who asked; a person's own
       // credential names the person (./caller-identity.ts).
       const actor = await actorOf(c, app.accountId);
+      // A governed agent opens a restricted or private App only with it in its
+      // own `apps` grant, as at the App gate (./access.ts): it asks for it otherwise.
+      const credential = actor.credential;
+      if (
+        credential.kind === 'agent_session' &&
+        credential.agentPrincipal &&
+        credential.agentGrant &&
+        !agentAppAccessDecision({ mode: app.accessMode as AppAccessMode, slug: app.slug, grant: credential.agentGrant, appReadAllowed: true })
+      ) {
+        return c.json(
+          {
+            error: `Agent ${credential.agentGrant.agent} has no access to the App ${app.slug}. Ask for it: POST /v1/workspaces/${projectId}/grant-requests.`,
+            code: 'agent_app_not_granted',
+            request_access: { resource_type: 'app', resource_id: app.slug, level: 'use' },
+          },
+          403,
+        );
+      }
       const caller = await resolveAppCaller(app, await callerCredentialOf(actor, getRequestOnBehalfOf(c)));
       const minted = await mintAppToken(app, await appCallerTokenSubject(app.accountId, caller));
       c.header('Cache-Control', 'no-store');

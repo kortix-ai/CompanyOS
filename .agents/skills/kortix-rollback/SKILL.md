@@ -187,7 +187,7 @@ Dev has no rollback workflow. Deploy Dev deploys only `dev` HEAD: its deploy
 jobs require `github.ref == 'refs/heads/dev'`.
 
 1. Revert the bad change on `dev` through a pull request (`git revert <sha>`).
-2. Dispatch `gh workflow run deploy-dev.yml --repo kortix-ai/suna -f surface=changed`.
+2. Dispatch `gh workflow run deploy-dev.yml --repo kortix-ai/CompanyOS -f surface=changed`.
 
 The revert is a new commit, so it passes the older-commit guard. Never rerun an
 old Deploy Dev run to go back: `gh run rerun --failed` re-runs the failed jobs

@@ -13,6 +13,7 @@ export * from './git-backend';
 export * from './git-hosting';
 export * from './access';
 export * from './asks';
+export * from './grant-requests';
 export * from './reactions';
 export * from './prompt-timings';
 export * from './secrets';

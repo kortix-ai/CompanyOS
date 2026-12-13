@@ -19,6 +19,7 @@
  *
  * Denials follow spec §4: `403 { code, action }`.
  */
+import { createPublicKey, verify } from 'node:crypto';
 import { flow } from '../core/flow';
 import { waitFor } from '../core/poll';
 import type { FlowContext, Principal, TeamFixture } from '../core/types';
@@ -1720,6 +1721,244 @@ flow(
         (await setDefault(world.owner, 'wide')).status(200).body().has('$.default_agent', 'wide');
       });
     } finally {
+      await world.close();
+    }
+  },
+);
+
+// ── AGP-17 — an agent calling an App is its own principal; who asked is a record ──
+flow(
+  'AGP-17',
+  {
+    domain: 'agent-principals',
+    requires: ['database'],
+    timeoutMs: 240_000,
+    routes: [
+      'POST /v1/workspaces/:projectId/apps',
+      'PATCH /v1/workspaces/:projectId/apps/:appId/access',
+      'POST /v1/workspaces/:projectId/apps/:appId/token',
+      'GET /v1/workspaces/:projectId/jwks.json',
+      'DELETE /v1/workspaces/:projectId/apps/:appId',
+      'GET /v1/accounts/:accountId/iam/agent-identities',
+    ],
+  },
+  async (ctx) => {
+    const { team, project, world } = await governedWorld(ctx);
+    const human = await projectMember(team, project.id);
+    const outsider = await projectMember(team, project.id);
+    const params = { projectId: project.id };
+    let appId = '';
+    let jwks: { keys: Array<Record<string, unknown>> } = { keys: [] };
+    const tokenAs = async (client: AgentSession['client']) => {
+      const minted = await client.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId } });
+      minted.status(200);
+      return verifiedAppClaims(minted.json<{ token: string }>().token, jwks);
+    };
+    try {
+      await world.fund();
+      await ctx.step('commit `outreach` [project.app.read], apps: all; the human and the outsider may run it', async () => {
+        await world.writeManifest(manifest({ outreach: { kortix_permissions: ['project.app.read'], apps: 'all' } }));
+        await world.grantRun('outreach', human);
+        await world.grantRun('outreach', outsider);
+      });
+      await ctx.step('the owner creates a Sales App restricted to the human; the project key set is published', async () => {
+        const slug = `agp-sales-${Date.now().toString(36)}`;
+        const created = await world.owner.post('/v1/workspaces/:projectId/apps', { slug, name: slug }, { params });
+        created.status(201);
+        appId = created.json<{ app_id: string }>().app_id;
+        (await world.owner.patch('/v1/workspaces/:projectId/apps/:appId/access', { mode: 'restricted', member_ids: [human.userId] },
+          { params: { ...params, appId } })).status(200);
+        (await world.owner.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId } })).status(200);
+        jwks = (await ctx.client.as(ctx.P.ANON).get('/v1/workspaces/:projectId/jwks.json', { params })).status(200).json();
+      });
+      const serviceAccountId = await world.serviceAccountId('outreach');
+
+      const attended = await world.mintAgentSession({ agent: 'outreach', launcher: human });
+      await ctx.step("the human's `outreach` session: sub = the agent itself, no role; act records the session and the human as on_behalf_of", async () => {
+        const claims = await tokenAs(attended.client);
+        if (claims.sub !== serviceAccountId || claims.role !== undefined || claims.kind !== 'agent') {
+          throw new Error(`attended claims ${JSON.stringify(claims)}`);
+        }
+        const act = claims.act;
+        if (!act || act.sub !== serviceAccountId || act.agent !== 'outreach' || act.session_id !== attended.sessionId || act.on_behalf_of !== human.userId) {
+          throw new Error(`act ${JSON.stringify(act)}, expected outreach, session ${attended.sessionId}, on_behalf_of the human`);
+        }
+        if (claims.session_kind !== undefined) throw new Error('an agent token claims browser provenance');
+      });
+
+      const unattended = await world.mintAgentSession({ agent: 'outreach', launcher: null });
+      await ctx.step('a trigger run of `outreach`: sub = its service account, no role, no groups, act = the agent', async () => {
+        const claims = await tokenAs(unattended.client);
+        if (claims.sub !== serviceAccountId || claims.role !== undefined || (claims.groups ?? []).length !== 0) {
+          throw new Error(`unattended claims ${JSON.stringify(claims)}`);
+        }
+        if (claims.kind !== 'agent' || claims.act?.sub !== serviceAccountId || claims.act?.agent !== 'outreach') {
+          throw new Error(`unattended act ${JSON.stringify(claims)}`);
+        }
+      });
+
+      const outsiderRun = await world.mintAgentSession({ agent: 'outreach', launcher: outsider });
+      await ctx.step("the outsider's session: the restricted App is not theirs to see, so their agent gets no token naming them (404)", async () => {
+        const refused = await outsiderRun.client.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId } });
+        refused.status(404);
+      });
+
+      await ctx.step("the human's own sign-in: sub = the human, no kind, no act", async () => {
+        const claims = await tokenAs(ctx.client.as(human));
+        if (claims.sub !== human.userId || claims.kind !== undefined || claims.act !== undefined) {
+          throw new Error(`own claims ${JSON.stringify(claims)}`);
+        }
+      });
+    } finally {
+      if (appId) await world.owner.del('/v1/workspaces/:projectId/apps/:appId', { params: { ...params, appId } }).catch(() => {});
+      await world.close();
+    }
+  },
+);
+
+type AppClaims = {
+  sub: string; role?: string; email?: string; groups?: string[]; kind?: string; session_kind?: string;
+  act?: { sub: string; agent?: string; session_id?: string; on_behalf_of?: string };
+};
+
+/** The claims of an App sign-in token, after checking its ES256 signature against the published key set. */
+function verifiedAppClaims(token: string, jwks: { keys: Array<Record<string, unknown>> }): AppClaims {
+  const [h, p, s] = token.split('.');
+  const header = JSON.parse(Buffer.from(h!, 'base64url').toString()) as { kid: string; alg: string };
+  const jwk = jwks.keys.find((key) => key.kid === header.kid);
+  if (header.alg !== 'ES256' || !jwk) throw new Error(`no key ${header.kid} in the published key set`);
+  const ok = verify('sha256', Buffer.from(`${h}.${p}`),
+    { key: createPublicKey({ key: jwk as never, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(s!, 'base64url'));
+  if (!ok) throw new Error('the token signature does not verify against the project key set');
+  return JSON.parse(Buffer.from(p!, 'base64url').toString()) as AppClaims;
+}
+
+// ── AGP-18 — an agent without access asks for it; whoever may grant it decides ──
+flow(
+  'AGP-18',
+  {
+    domain: 'agent-principals',
+    requires: ['database'],
+    timeoutMs: 240_000,
+    routes: [
+      'POST /v1/workspaces/:projectId/apps',
+      'PATCH /v1/workspaces/:projectId/apps/:appId/access',
+      'POST /v1/workspaces/:projectId/apps/:appId/token',
+      'POST /v1/workspaces/:projectId/grant-requests',
+      'GET /v1/workspaces/:projectId/grant-requests',
+      'POST /v1/workspaces/:projectId/grant-requests/:requestId/decide',
+      'GET /v1/workspaces/:projectId/asks',
+      'POST /v1/workspaces/:projectId/asks/:askId/answer',
+      'GET /v1/workspaces/:projectId/agents/:agentName/config',
+      'DELETE /v1/workspaces/:projectId/apps/:appId',
+      'GET /v1/accounts/:accountId/iam/agent-identities',
+    ],
+  },
+  async (ctx) => {
+    const { team, project, world } = await governedWorld(ctx);
+    const human = await projectMember(team, project.id);
+    const params = { projectId: project.id };
+    let appId = '';
+    let slug = '';
+    try {
+      await world.fund();
+      await ctx.step('commit `outreach` [project.app.read] with no Apps; the member may run it', async () => {
+        await world.writeManifest(manifest({ outreach: { kortix_permissions: ['project.app.read'] } }));
+        await world.grantRun('outreach', human);
+      });
+      await ctx.step('the owner creates a Sales App restricted to the member', async () => {
+        slug = `agp-req-${Date.now().toString(36)}`;
+        const created = await world.owner.post('/v1/workspaces/:projectId/apps', { slug, name: slug }, { params });
+        created.status(201);
+        appId = created.json<{ app_id: string }>().app_id;
+        (await world.owner.patch('/v1/workspaces/:projectId/apps/:appId/access', { mode: 'restricted', member_ids: [human.userId] },
+          { params: { ...params, appId } })).status(200);
+      });
+
+      const session = await world.mintAgentSession({ agent: 'outreach', launcher: human });
+      let askId = '';
+      let requestId = '';
+      await ctx.step('the agent is refused the App (403 agent_app_not_granted) and the refusal names the request to make', async () => {
+        const refused = await session.client.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId } });
+        refused.status(403).body().has('$.code', 'agent_app_not_granted').has('$.request_access.resource_type', 'app').has('$.request_access.resource_id', slug);
+      });
+      await ctx.step('the agent asks for it (202, open); asking again returns the same request', async () => {
+        const asked = await session.client.post('/v1/workspaces/:projectId/grant-requests',
+          { resource_type: 'app', resource_id: slug, reason: 'Write leads into the Sales App' }, { params });
+        asked.status(202).body().has('$.status', 'open').has('$.requester_type', 'agent').has('$.agent_name', 'outreach');
+        requestId = asked.json<{ request_id: string; ask_id: string }>().request_id;
+        askId = asked.json<{ ask_id: string }>().ask_id;
+        if (askId !== `grant:${requestId}`) throw new Error(`ask id ${askId}`);
+        const again = await session.client.post('/v1/workspaces/:projectId/grant-requests',
+          { resource_type: 'app', resource_id: slug }, { params });
+        again.status(202).body().has('$.request_id', requestId);
+      });
+      await ctx.step('the owner sees it in the asks inbox as kind `grant`', async () => {
+        const asks = await world.owner.get('/v1/workspaces/:projectId/asks', { params });
+        asks.status(200);
+        const found = (asks.json<{ asks: Array<{ id: string; kind: string; grant?: { resource_id: string } }> }>().asks ?? []).find((a) => a.id === askId);
+        if (!found || found.kind !== 'grant' || found.grant?.resource_id !== slug) throw new Error(`asks ${asks.text()}`);
+      });
+      await ctx.step('the agent cannot approve its own request (403 ASK_REQUIRES_HUMAN)', async () => {
+        (await session.client.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'allow' }, { params: { ...params, requestId } }))
+          .status(403).body().has('$.code', 'ASK_REQUIRES_HUMAN');
+      });
+      await ctx.step('the member may not give an agent an App (no project.agent.write): 403, and the request stays open', async () => {
+        const refused = await ctx.client.as(human).post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'allow' }, { params: { ...params, requestId } });
+        if (refused.statusCode !== 403) throw new Error(`member allow answered ${refused.statusCode}: ${refused.text()}`);
+        const open = await world.owner.get('/v1/workspaces/:projectId/grant-requests', { params });
+        const row = open.json<{ requests: Array<{ request_id: string; status: string }> }>().requests.find((r) => r.request_id === requestId);
+        if (row?.status !== 'open') throw new Error(`after a refused allow: ${JSON.stringify(row)}`);
+      });
+      await ctx.step("the owner allows it through the asks inbox: outreach's YAML lists the App", async () => {
+        const answered = await world.owner.post('/v1/workspaces/:projectId/asks/:askId/answer', { decision: 'allow' }, { params: { ...params, askId } });
+        answered.status(200).body().has('$.decision', 'allow').has('$.outcome', 'granted');
+        const config = await world.owner.get('/v1/workspaces/:projectId/agents/:agentName/config', { params: { ...params, agentName: 'outreach' } });
+        config.status(200);
+        if (!config.text().includes(slug)) throw new Error(`outreach config does not list ${slug}: ${config.text()}`);
+      });
+      await ctx.step("the agent's next session gets into the App: the token names the agent", async () => {
+        // The approval committed kortix.yaml itself: the fixture follows that head.
+        await world.adoptManifestHead();
+        const next = await world.mintAgentSession({ agent: 'outreach', launcher: human });
+        const minted = await next.client.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId } });
+        minted.status(200);
+        const claims = JSON.parse(Buffer.from(minted.json<{ token: string }>().token.split('.')[1]!, 'base64url').toString()) as { sub: string; act?: { agent?: string } };
+        if (claims.sub !== (await world.serviceAccountId('outreach')) || claims.act?.agent !== 'outreach') throw new Error(`claims ${JSON.stringify(claims)}`);
+      });
+      await ctx.step('a request for a permission the owner denies is closed as denied, and nothing is granted', async () => {
+        const asked = await session.client.post('/v1/workspaces/:projectId/grant-requests',
+          { resource_type: 'permission', resource_id: 'project.secret.read', reason: 'read the CRM key' }, { params });
+        asked.status(202);
+        const id = asked.json<{ request_id: string }>().request_id;
+        (await world.owner.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'deny' }, { params: { ...params, requestId: id } }))
+          .status(200).body().has('$.decision', 'deny');
+        const config = await world.owner.get('/v1/workspaces/:projectId/agents/:agentName/config', { params: { ...params, agentName: 'outreach' } });
+        if (config.text().includes('project.secret.read')) throw new Error('a denied permission was granted');
+        (await world.owner.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'allow' }, { params: { ...params, requestId: id } }))
+          .status(409).body().has('$.code', 'ALREADY_DECIDED');
+      });
+      await ctx.step('real CLI with the agent\'s session token: `kortix access ask connector crm` exits 0; `kortix access asks --json` lists it; the owner denies it', async () => {
+        const sandbox = new CliSandbox('agp18');
+        try {
+          const asked = await sandbox.run(['access', 'ask', 'connector', 'crm', '--reason', 'sync leads', '--json'], { env: cliEnv(ctx, session, project.id) });
+          if (asked.exitCode !== 0) throw new Error(`kortix access ask: exit ${asked.exitCode}: ${asked.all.slice(0, 600)}`);
+          const request = JSON.parse(asked.stdout) as { request_id: string; resource_type: string; agent_name: string };
+          if (request.resource_type !== 'connector' || request.agent_name !== 'outreach') throw new Error(`asked ${asked.stdout}`);
+          const listed = await sandbox.run(['access', 'asks', '--json'], { env: cliEnv(ctx, session, project.id) });
+          if (listed.exitCode !== 0 || !listed.stdout.includes(request.request_id)) throw new Error(`kortix access asks: exit ${listed.exitCode}: ${listed.all.slice(0, 600)}`);
+          (await world.owner.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'deny' }, { params: { ...params, requestId: request.request_id } }))
+            .status(200);
+        } finally {
+          sandbox.dispose?.();
+        }
+      });
+      await ctx.step('a person cannot ask for a workspace permission: 400 (roles come from an admin)', async () => {
+        (await ctx.client.as(human).post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'permission', resource_id: 'project.secret.read' }, { params }))
+          .status(400).body().has('$.code', 'grant_request_unsupported');
+      });
+    } finally {
+      if (appId) await world.owner.del('/v1/workspaces/:projectId/apps/:appId', { params: { ...params, appId } }).catch(() => {});
       await world.close();
     }
   },

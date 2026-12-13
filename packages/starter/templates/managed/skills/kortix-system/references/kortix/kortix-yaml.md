@@ -107,7 +107,8 @@ What an agent may do to the workspace through the CLI, the API and Git.
 
 | `403` code | Meaning | Do |
 | --- | --- | --- |
-| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your `kortix_permissions`. | Propose a CR that adds it. |
+| `agent_scope_insufficient` | The action (`workspace_action` in the body) is not in your `kortix_permissions`. | Ask for it: `kortix access ask permission <action> --reason "…"`. |
+| `agent_app_not_granted` | The App is not in your `apps`. | Ask for it: `kortix access ask app <slug> --reason "…"`. |
 | `agent_ceiling_insufficient` | Your ceiling role does not allow it. | Ask an admin. |
 | `agent_human_only_action` | Only a person may do it. | Ask the user. |
 | `agent_not_accessible` | The person may not run that agent. | Ask the user. |

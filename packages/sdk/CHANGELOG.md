@@ -5,13 +5,31 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (ask for access to one resource)
+- `requestAccess(workspaceId, { resourceType, resourceId, level?, reason? })`, `listGrantRequests`,
+  `decideGrantRequest` (`GrantRequest`, `GrantRequestDecision`, `GrantResourceType`, `GrantLevel`):
+  a person or an agent that lacks a resource asks for it; whoever could grant it decides, with their
+  own authority. `SessionAskKind` and `NeedsYouKind` gain `grant`; `SessionAsk.grant` carries the request.
+
+### Added (an agent calling an App is its own principal)
+- `KortixMember.agent` (`KortixMemberAgent`: `serviceAccountId`, `name`, `sessionId`, `onBehalfOf`,
+  `actsForPerson`): the agent behind a call, read from a sign-in token's `act` claim, the gate's
+  `/_kortix/viewer` answer or the signed viewer header. Absent on a person's own call. An agent's
+  `userId` is its service account; `onBehalfOf` records who asked. `actsForPerson` is true only for
+  My Kortix, a person's own assistant. A token from an older Kortix (`kind: "agent"`, no `act`)
+  reads as the agent.
+- `requireKortixMember(claims, { humanOnly: true })` refuses every agent call as `forbidden`.
+- `KortixAppViewer.agent` and `KortixGuardedViewer.agent` carry the same agent from the gate.
+- `KortixAppViewer.approval` and `KortixGuardedViewer.approval` (`KortixAppApproval`: `executionId`,
+  `approvedBy`): set on the run of an App connector action a person approved first.
+
 ### Added (which of your own files a session sees; flag `path_access`)
 - `CreateProjectSessionInput.file_scope` (`string[] | null`): the paths of your own Files folder a
   new session sees. A picked folder mounts, a picked file arrives as a copy whose saves go back to
   Files. `[]`: none of your files; `null`: your whole folder; omitted: your saved default for the
   agent, else your whole folder. Your `Memory` folder stays in every scope, `[]` included. The
-  session reads it back in `metadata.file_scope.paths`. With
-  `path_access` off the API answers 400 `file_scope_unavailable`.
+  session reads it back in `metadata.file_scope.paths`. With `path_access` off the API answers
+  400 `file_scope_unavailable`.
 - `getAgentFileScope(projectId, agentName)` and `setAgentFileScope(projectId, agentName, paths)`
   (`AgentFileScope`): your saved default per agent; `null` removes it. On the facade:
   `kortix.project(id).agentFileScope.get(agent)` and `.set(agent, paths)`.
@@ -29,7 +47,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it inline in the agent's file. The call keeps every account the caller does not see (another
   member's private account the call does not name), with its rule set and default. When such an
   account is the default and the call marks another, or the call would make it the default, the API
-  answers 409 `default_account_not_yours`.
+  answers 409 `default_account_not_yours`. With `path_access` off the call keeps those accounts too,
+  with the same 409: before, it replaced every account of the agent on the connector.
+- `AgentConnectorAccessCell.has_hidden_default` (optional `boolean`): the cell's default account is one
+  the caller is not shown (another member's private account), so `accounts` lists no default. A
+  `setAgentConnectorAccess` call that marks a default then answers 409 `default_account_not_yours`:
+  send the shown accounts without a default mark. An API older than this field omits it.
 
 ### Added (turn errors: a provider content filter)
 - `TURN_ERROR_CODES` and `TurnErrorCode` gain `content_filter`. The daemon writes it with a

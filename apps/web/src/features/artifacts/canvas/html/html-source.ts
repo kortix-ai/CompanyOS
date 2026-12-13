@@ -15,6 +15,9 @@ import { diffArrays } from 'diff';
 
 export const TID_ATTR = 'data-kx-tid';
 
+/** The script Cloudflare's JavaScript detections add before </body> of HTML it serves. */
+const EDGE_SCRIPT = /<script\b[^>]*>\(function\(\)\{function c\(\)\{[^]*?__CF\$cv\$params[^]*?<\/script>/g;
+
 export interface HtmlSource {
   doc: Document;
   /** What came before `<html>` in the file (the doctype, comments), kept as written. */
@@ -25,7 +28,10 @@ export interface HtmlSource {
 const TEXT_TAGS = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'span', 'a', 'button', 'li', 'label', 'strong', 'em', 'b', 'i', 'small', 'blockquote', 'figcaption', 'td', 'th', 'dt', 'dd', 'code', 'pre', 'summary', 'caption', 'legend']);
 const VOID_OR_MEDIA = new Set(['img', 'video', 'svg', 'canvas', 'iframe', 'picture', 'input', 'textarea', 'select', 'hr', 'br']);
 
-export function parseSource(html: string): HtmlSource {
+export function parseSource(raw: string): HtmlSource {
+  // A Cloudflare bot check the edge added to a served copy, saved into the file
+  // by an editor that read the frame URL: never part of the page.
+  const html = raw.replace(EDGE_SCRIPT, '');
   // Space after </html> would be parsed into <body>: every save would grow the page by a line.
   const end = html.search(/<\/html\s*>/i);
   const body = end < 0 ? html : html.slice(0, end) + html.slice(end).replace(/>\s+(?=<|$)/g, '>').trimEnd();

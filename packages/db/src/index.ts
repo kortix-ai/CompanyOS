@@ -274,6 +274,7 @@ export {
   sessionMessageReactions,
   sessionPendingPermissions,
   sessionColleagueAccess,
+  accessGrantRequests,
   yoloMemberTokens,
   stripeWebhookEventsProcessed,
   // Tunnel

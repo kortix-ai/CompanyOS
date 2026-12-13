@@ -168,6 +168,10 @@ export function buildDenialError(
       // `action` stays the legacy name for old clients; `workspace_action` is the name to show.
       action,
       workspace_action: workspaceAction,
+      // An agent that lacks a permission asks for it (POST /workspaces/:id/grant-requests).
+      ...(reason === 'agent_scope_insufficient'
+        ? { request_access: { resource_type: 'permission', resource_id: action, level: 'use' } }
+        : {}),
     }),
   });
   // A stable agent-principal denial is the one 4xx a caller can receive

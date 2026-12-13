@@ -23,7 +23,7 @@
 import { resolveApproval, type SessionAsk } from '@kortix/sdk';
 import { qk, useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckIcon, ShieldWarningIcon } from '@phosphor-icons/react';
+import { CheckIcon, KeyIcon, ShieldWarningIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { agentDisplayName } from '@kortix/shared';
 import { useTranslations } from '../../i18n';
@@ -48,7 +48,7 @@ const SWIPE_PX = 96;
  * The kinds a deck card draws. A connector approval stays in the inbox list.
  * A kind this build does not know is left out, never drawn as an empty card.
  */
-export const DECK_KINDS: ReadonlySet<SessionAsk['kind']> = new Set(['question', 'permission', 'access']);
+export const DECK_KINDS: ReadonlySet<SessionAsk['kind']> = new Set(['question', 'permission', 'access', 'grant']);
 
 type Verdict = 'yes' | 'no' | 'always';
 
@@ -138,7 +138,7 @@ export function AskDeck({
             askId: entry.ask.id,
             answer: entry.verdict === 'no' || !entry.answers ? { dismiss: true } : { answers: entry.answers },
           });
-        } else if (entry.ask.kind === 'access') {
+        } else if (entry.ask.kind === 'access' || entry.ask.kind === 'grant') {
           await answer.mutateAsync({
             askId: entry.ask.id,
             answer: { decision: entry.verdict === 'no' ? 'deny' : 'allow' },
@@ -302,7 +302,8 @@ function AskCard({
   );
 
   const access = ask.kind === 'access' && ask.access ? ask : null;
-  const yesNo = Boolean(permission || access);
+  const grant = ask.kind === 'grant' && ask.grant ? ask.grant : null;
+  const yesNo = Boolean(permission || access || grant);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -374,6 +375,27 @@ function AskCard({
             onSelect={() => undefined}
             onDecide={(_ask, decision) => onDecide(decision === 'allow' ? 'yes' : 'no')}
           />
+        ) : grant ? (
+          // Standing access a person or an agent asked for: Approve grants it with your own authority.
+          <div className="bg-background border-border flex w-full flex-col gap-3 rounded-xl border p-4">
+            <div className="flex items-start gap-2">
+              <KeyIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+              <div className="flex min-w-0 flex-col gap-1">
+                <p className="text-foreground text-sm font-medium">{ask.title}</p>
+                {grant.reason ? <p className="text-muted-foreground text-sm">{grant.reason}</p> : null}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => onDecide('no')}>
+                {t('deny')}
+                <Kbd className="ml-1">N</Kbd>
+              </Button>
+              <Button onClick={() => onDecide('yes')}>
+                {t('approve')}
+                <Kbd className="ml-1">Y</Kbd>
+              </Button>
+            </div>
+          </div>
         ) : null}
       </div>
       <div className="bg-background border-border text-muted-foreground flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-xs">

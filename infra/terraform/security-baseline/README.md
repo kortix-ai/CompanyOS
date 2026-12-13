@@ -41,6 +41,11 @@ Account-global SOC 2 / Drata compliance controls as Terraform. Sibling to the
   it. Its Docker Hub login lives in the secret `ecr-pullthroughcache/docker-hub`,
   which this stack reads by ARN only and which is created outside it:
   `.agents/skills/dotenvx-secrets/references/docker-hub-pull-cache.md`.
+- The ECR repositories of the BuildKit layer caches of the CI image builds in
+  eu-central-1 (`kortix-buildcache/{api,frontend,gateway}`), their lifecycle
+  policy, and the `build-cache-push-pull` policy of `kortix-gha-ecs-deploy`
+  (`ecr-build-cache.tf`). The images stay on Docker Hub; only the caches
+  moved, after their per-layer requests ran the CI account into 429s.
 - Regional ALB/WAF/alarm and backup-failure monitoring is isolated in the
   sibling `compliance-monitoring` stack and state.
 

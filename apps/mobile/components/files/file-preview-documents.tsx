@@ -1,9 +1,8 @@
 /**
  * The blob renderers of the file preview: image, PDF (native on iOS, pdf.js on
- * Android), DOCX (mammoth.js -> HTML), and video and audio (expo-video). The
- * shared WebView plumbing they all
- * render through lives in `./file-preview-webview`; the text renderers and the
- * `FilePreview` dispatch in `./FilePreviewRenderers`.
+ * Android), DOCX (mammoth.js -> HTML), video and audio (expo-video). The
+ * shared WebView plumbing lives in `./file-preview-webview`; the text renderers
+ * and the `FilePreview` dispatch in `./FilePreviewRenderers`.
  */
 
 import React, { useState, useEffect, useRef } from 'react';
@@ -376,12 +375,17 @@ export function MediaPreview({ uri, audio, fileName }: { uri: string; audio: boo
   const bottomInset = React.useContext(FilePreviewBottomInsetContext);
   const player = useVideoPlayer(uri);
   const [status, setStatus] = useState<VideoPlayerStatus>(player.status);
+  // The loader stays until the first frame can play. Not after: Android reports
+  // a finished video as `idle`, which is not loading.
+  const [loaded, setLoaded] = useState(player.status === 'readyToPlay');
   // Width / height of the picture once the player knows it; 16:9 until then.
   const [ratio, setRatio] = useState(16 / 9);
   useEffect(() => {
-    setStatus(player.status);
     const subscriptions = [
-      player.addListener('statusChange', (event) => setStatus(event.status)),
+      player.addListener('statusChange', (event) => {
+        setStatus(event.status);
+        if (event.status === 'readyToPlay') setLoaded(true);
+      }),
       player.addListener('videoTrackChange', ({ videoTrack }) => {
         if (videoTrack && videoTrack.size.width > 0 && videoTrack.size.height > 0) {
           setRatio(videoTrack.size.width / videoTrack.size.height);
@@ -421,7 +425,7 @@ export function MediaPreview({ uri, audio, fileName }: { uri: string; audio: boo
           accessibilityLabel={audio ? `Audio player: ${fileName}` : `Video player: ${fileName}`}
           style={{ flex: 1 }}
         />
-        {status === 'readyToPlay' ? null : (
+        {loaded ? null : (
           <View className="absolute inset-0 items-center justify-center">
             <KortixLoader size="small" />
           </View>

@@ -210,6 +210,10 @@ test('an MP4 streams to a cache file and plays in the native player, with no tex
   expect(all('loader')).toHaveLength(1);
   await act(async () => player().emit('statusChange', { status: 'readyToPlay' }));
   expect(all('loader')).toHaveLength(0);
+  // Android reports a finished video as `idle`: the frame stays, with no loader over it.
+  await act(async () => player().emit('statusChange', { status: 'idle' }));
+  expect(all('loader')).toHaveLength(0);
+  expect(all('video')).toHaveLength(1);
   // A portrait picture: the frame takes its ratio.
   await act(async () =>
     player().emit('videoTrackChange', { videoTrack: { size: { width: 720, height: 1280 } } }),

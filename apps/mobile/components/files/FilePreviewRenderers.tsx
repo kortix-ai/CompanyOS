@@ -488,7 +488,8 @@ export function FilePreview({
     if (!blobUrl) {
       return <PreviewStatus className="flex-1 items-center justify-center p-8" title="Loading..." />;
     }
-    return <MediaPreview uri={blobUrl} audio={previewType === FilePreviewType.AUDIO} fileName={fileName} />;
+    // One player per file: a new file starts its own load.
+    return <MediaPreview key={blobUrl} uri={blobUrl} audio={previewType === FilePreviewType.AUDIO} fileName={fileName} />;
   }
 
   // For other types, we need text content

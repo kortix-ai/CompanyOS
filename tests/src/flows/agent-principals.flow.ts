@@ -1963,3 +1963,71 @@ flow(
     }
   },
 );
+
+// ── AGP-19 — one item onto an agent's list: it only widens, a writer gives it, a Kortix permission only its holder ──
+flow(
+  'AGP-19',
+  {
+    domain: 'agent-principals',
+    requires: ['database'],
+    timeoutMs: 240_000,
+    routes: [
+      'POST /v1/workspaces/:projectId/agents/:agentName/grants',
+      'GET /v1/workspaces/:projectId/agents/:agentName/config',
+      'POST /v1/projects/:projectId/resource-grants',
+    ],
+  },
+  async (ctx) => {
+    const { team, project, world } = await governedWorld(ctx);
+    const human = await projectMember(team, project.id);
+    const params = { projectId: project.id };
+    const slug = `agp-crm-${Date.now().toString(36)}`;
+    const give = (client: AgentSession['client'], agentName: string, body: Record<string, unknown>) =>
+      client.post('/v1/workspaces/:projectId/agents/:agentName/grants', body, { params: { ...params, agentName } });
+    const configOf = async (agentName: string): Promise<string> => {
+      const r = await world.owner.get('/v1/workspaces/:projectId/agents/:agentName/config', { params: { ...params, agentName } });
+      r.status(200);
+      return r.text();
+    };
+    try {
+      await ctx.step('commit `outreach` [project.app.read, project.agent.write] with no Apps; the member may run it', async () => {
+        await world.writeManifest(manifest({ outreach: { kortix_permissions: ['project.app.read', 'project.agent.write'] } }));
+        await world.grantRun('outreach', human);
+        if ((await configOf('outreach')).includes(slug)) throw new Error(`outreach already lists ${slug}`);
+      });
+      await ctx.step("the owner gives outreach one App (200, already_granted: false); outreach's config lists it", async () => {
+        (await give(world.owner, 'outreach', { kind: 'apps', item: slug })).status(200).body()
+          .has('$.ok', true).has('$.agent', 'outreach').has('$.kind', 'apps').has('$.item', slug).has('$.already_granted', false);
+        const config = await configOf('outreach');
+        if (!config.includes(slug)) throw new Error(`outreach config does not list ${slug}: ${config}`);
+      });
+      await ctx.step('the same grant again changes nothing (200, already_granted: true)', async () => {
+        (await give(world.owner, 'outreach', { kind: 'apps', item: slug })).status(200).body().has('$.already_granted', true);
+      });
+      await ctx.step('a member without project.agent.write is refused (403 project_role_insufficient); the config is unchanged', async () => {
+        const other = `${slug}-member`;
+        assertDenial(await give(ctx.client.as(human), 'outreach', { kind: 'apps', item: other }), 'project_role_insufficient', 'project.agent.write');
+        if ((await configOf('outreach')).includes(other)) throw new Error(`a refused grant wrote ${other}`);
+      });
+      await ctx.step('an undeclared agent answers 404 agent_not_found; an unknown kind answers 400 with the `kind` issue', async () => {
+        (await give(world.owner, 'ghost', { kind: 'apps', item: slug })).status(404).body().has('$.code', 'agent_not_found');
+        (await give(world.owner, 'outreach', { kind: 'tools', item: 'bash' })).status(400).body()
+          .has('$.message', 'Validation failed').has('$.issues[0].path[0]', 'kind').has('$.issue_count', 1);
+      });
+
+      // The grant above committed kortix.yaml itself: the session resolves at that head.
+      await world.adoptManifestHead();
+      const session = await world.mintAgentSession({ agent: 'outreach', launcher: human });
+      await ctx.step("outreach's session cannot give itself a Kortix permission it does not hold (403 grant_exceeds_own_access)", async () => {
+        const refused = await give(session.client, 'outreach', { kind: 'kortix_permissions', item: 'project.secret.read' });
+        refused.status(403).body().has('$.code', 'grant_exceeds_own_access').has('$.action', 'project.secret.read');
+        if ((await configOf('outreach')).includes('project.secret.read')) throw new Error('a refused permission was written');
+      });
+      await ctx.step("outreach's session cannot widen another agent's list (403 agent_boundary)", async () => {
+        assertDenial(await give(session.client, 'kortix', { kind: 'apps', item: slug }), 'agent_boundary');
+      });
+    } finally {
+      await world.close();
+    }
+  },
+);

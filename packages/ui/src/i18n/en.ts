@@ -9116,7 +9116,11 @@ const catalog = {
       "tabCapabilities": "Capabilities",
       "spaceHelp": "The channel this agent works in: a slug like engineering or sales. Empty: Workspace-wide.",
       "spacePlaceholder": "e.g. engineering",
-      "railAbilities": "Abilities"
+      "railAbilities": "Abilities",
+      "suggestChanges": "Suggest changes",
+      "suggestNote": "{changed}. A person with manage on this agent accepts them.",
+      "accessSuggestNote": "Access changes are suggestions. A person with manage on this agent accepts them.",
+      "suggestionOpen": "Suggestion #{number} open"
     },
     "myKortix": {
       "allowed": "Allowed",
@@ -13508,6 +13512,7 @@ const catalog = {
     "tryAgain": "Try again",
     "heldTitle": "Waiting for a person",
     "heldDescription": "Changes an agent made that a person must approve.",
+    "suggestionsDescription": "Changes that wait for a person to accept them.",
     "heldReview": "Review",
     "heldAutomerge": "The agent may not apply config changes on its own.",
     "historyTitle": "All versions",
@@ -13544,7 +13549,22 @@ const catalog = {
     "fileRestoredToast": "File restored",
     "restoredToast": "Version restored",
     "revertFailed": "Could not revert the version",
-    "restoreFailed": "Could not restore the version"
+    "restoreFailed": "Could not restore the version",
+    "suggestionBy": "Suggested by {author}",
+    "suggestionNeeds": "Accepting it needs {level} on {paths}",
+    "acceptSuggestion": "Accept suggestion",
+    "rejectSuggestion": "Reject suggestion",
+    "acceptedToast": "Suggestion accepted",
+    "rejectedToast": "Suggestion rejected",
+    "acceptFailed": "Could not accept the suggestion",
+    "rejectFailed": "Could not reject the suggestion",
+    "suggestionChanged": "This suggestion changed after you opened it. Nothing was accepted. Review the new version below, then accept it.",
+    "historyOf": "History of {path}",
+    "fileHistory": "File history",
+    "showAllVersions": "Show all versions",
+    "historyErrorTitle": "Could not load the file history",
+    "historyEmptyTitle": "No versions of this file",
+    "historyEmptyDescription": "Versions that change {path} show up here."
   },
   "connectorEvents": {
     "intro": "The events this connector emits. A trigger can run an agent or an App on any of them.",
@@ -13557,7 +13577,6 @@ const catalog = {
     "unsaved": "Unsaved",
     "changedCount": "{count, plural, one {# tool changed} other {# tools changed}}",
     "saved": "{count, plural, one {Rule saved.} other {# rules saved.}}",
-    "suggested": "Sent as a suggestion",
     "switchTitle": "{count, plural, one {Discard # unsaved change?} other {Discard # unsaved changes?}}",
     "switchBody": "Another rule set opens. Save first to keep what you changed here.",
     "discardAndSwitch": "Discard and switch",
@@ -13732,7 +13751,6 @@ const catalog = {
     "saveFailed": "Could not save the access",
     "given": "{agent} can now use {account}",
     "levelSaved": "Access to {account} saved",
-    "suggested": "Sent as a suggestion",
     "removed": "Access to {account} removed",
     "customizeTitle": "Tools {agent} may run on {account} ({connector})",
     "customizeDescription": "Allow, Ask or Block per tool. A tool marked Default follows the connector's default rules. A workspace rule always wins.",
@@ -13762,7 +13780,8 @@ const catalog = {
     "accountNoAgents": "No agent uses this account yet",
     "giveAgentNoneAccount": "Every agent already uses {account}.",
     "declaredTitle": "Set in {file}",
-    "declaredOwnRules": "{count, plural, one {Own rules · # rule} other {Own rules · # rules}}"
+    "declaredOwnRules": "{count, plural, one {Own rules · # rule} other {Own rules · # rules}}",
+    "runsAsHidden": "Runs as another member's account by default"
   },
   "agentChannels": {
     "title": "Channels",

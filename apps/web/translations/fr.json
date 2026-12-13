@@ -25904,7 +25904,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "Le canal de cet agent : un identifiant comme engineering ou sales. Vide : tout l’espace de travail.",
       "spacePlaceholder": "p. ex. engineering",
-      "railAbilities": "Capacités"
+      "railAbilities": "Capacités",
+      "suggestChanges": "Suggérer les modifications",
+      "suggestNote": "{changed}. Une personne qui gère cet agent les accepte.",
+      "accessSuggestNote": "Les modifications d’accès sont des suggestions. Une personne qui gère cet agent les accepte.",
+      "suggestionOpen": "Suggestion n° {number} ouverte"
     },
     "myKortix": {
       "allowed": "Autorisé",
@@ -30601,6 +30605,7 @@
     "tryAgain": "Réessayer",
     "heldTitle": "En attente d’une personne",
     "heldDescription": "Les modifications d’un agent qu’une personne doit approuver.",
+    "suggestionsDescription": "Modifications qui attendent qu’une personne les accepte.",
     "heldReview": "Examiner",
     "heldAutomerge": "L’agent ne peut pas appliquer lui-même des modifications de configuration.",
     "historyTitle": "Toutes les versions",
@@ -30637,7 +30642,22 @@
     "fileRestoredToast": "Fichier restauré",
     "restoredToast": "Version restaurée",
     "revertFailed": "Impossible d’annuler la version",
-    "restoreFailed": "Impossible de restaurer la version"
+    "restoreFailed": "Impossible de restaurer la version",
+    "suggestionBy": "Suggéré par {author}",
+    "suggestionNeeds": "L’accepter demande {level} sur {paths}",
+    "acceptSuggestion": "Accepter la suggestion",
+    "rejectSuggestion": "Refuser la suggestion",
+    "acceptedToast": "Suggestion acceptée",
+    "rejectedToast": "Suggestion refusée",
+    "acceptFailed": "Impossible d’accepter la suggestion",
+    "rejectFailed": "Impossible de refuser la suggestion",
+    "suggestionChanged": "Cette suggestion a changé après son ouverture. Rien n’a été accepté. Relisez la nouvelle version ci-dessous, puis acceptez-la.",
+    "historyOf": "Historique de {path}",
+    "fileHistory": "Historique du fichier",
+    "showAllVersions": "Afficher toutes les versions",
+    "historyErrorTitle": "Impossible de charger l’historique du fichier",
+    "historyEmptyTitle": "Aucune version de ce fichier",
+    "historyEmptyDescription": "Les versions qui modifient {path} apparaissent ici."
   },
   "connectorEvents": {
     "intro": "Les événements émis par ce connecteur. Un déclencheur peut lancer un agent ou une app sur chacun d'eux.",
@@ -30667,7 +30687,6 @@
     "unsaved": "Non enregistré",
     "changedCount": "{count, plural, one {# outil modifié} other {# outils modifiés}}",
     "saved": "{count, plural, one {Règle enregistrée.} other {# règles enregistrées.}}",
-    "suggested": "Envoyé comme suggestion",
     "switchTitle": "{count, plural, one {Abandonner # modification non enregistrée ?} other {Abandonner # modifications non enregistrées ?}}",
     "switchBody": "Un autre ensemble de règles s'ouvre. Enregistrez d'abord pour garder vos modifications ici.",
     "discardAndSwitch": "Abandonner et changer",
@@ -30842,7 +30861,6 @@
     "saveFailed": "Impossible d'enregistrer l'accès",
     "given": "{agent} peut maintenant utiliser {account}",
     "levelSaved": "Accès à {account} enregistré",
-    "suggested": "Envoyé comme suggestion",
     "removed": "Accès à {account} retiré",
     "customizeTitle": "Outils que {agent} peut exécuter sur {account} ({connector})",
     "customizeDescription": "Autoriser, Demander ou Bloquer par outil. Un outil marqué Par défaut suit les règles par défaut du connecteur. Une règle de l'espace de travail l'emporte toujours.",
@@ -30872,7 +30890,8 @@
     "accountNoAgents": "Aucun agent n'utilise encore ce compte",
     "giveAgentNoneAccount": "Chaque agent utilise déjà {account}.",
     "declaredTitle": "Défini dans {file}",
-    "declaredOwnRules": "{count, plural, one {Règles propres · # règle} other {Règles propres · # règles}}"
+    "declaredOwnRules": "{count, plural, one {Règles propres · # règle} other {Règles propres · # règles}}",
+    "runsAsHidden": "S’exécute par défaut avec le compte d’un autre membre"
   },
   "agentChannels": {
     "title": "Canaux",

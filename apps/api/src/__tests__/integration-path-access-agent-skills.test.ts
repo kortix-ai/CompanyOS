@@ -175,7 +175,7 @@ describe('A7.5 (M4 + AD39): write changes an agent\'s skills list; adding a skil
     expect(vault.status).toBe(202);
     expect(reasonOf(vault.body).code).toBe('skill_not_readable');
     expect(reasonOf(vault.body).text).toBe(
-      'Saving this change needs read on /Skills/vault; the writer has none there. The change adds skill "vault" to agent "alpha".',
+      'Saving this change needs read on /Skills/vault. Its author has no access there. The change adds skill "vault" to agent "alpha".',
     );
     expect(fx.headOf(w)).toBe(head);
     const { cr, record } = await heldRecord(w, vault.body);
@@ -196,7 +196,7 @@ describe('A7.5 (M4 + AD39): write changes an agent\'s skills list; adding a skil
     const lines = await change(w, writer.bearer, { 'agents/alpha.yaml': agentFile('alpha', '[triage, notes]').replace('secrets: []', 'secrets: [ALPHA_KEY]') });
     expect(lines.status).toBe(202);
     expect(reasonOf(lines.body)).toMatchObject({ code: 'config_level_insufficient' });
-    expect(reasonOf(lines.body).text).toContain('needs manage on /Agents/alpha.yaml; the writer has write');
+    expect(reasonOf(lines.body).text).toContain('needs manage on /Agents/alpha.yaml. Its author has write there.');
 
     const every = await personWithId(w, { actions: GIT_READ }, 'everywriter');
     await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: every.userId }, 'write');
@@ -205,7 +205,7 @@ describe('A7.5 (M4 + AD39): write changes an agent\'s skills list; adding a skil
     const star = await change(w, every.bearer, { 'agents/alpha.yaml': agentFile('alpha', '"*"') });
     expect(star.status).toBe(202);
     expect(reasonOf(star.body)).toMatchObject({ code: 'skill_not_readable' });
-    expect(reasonOf(star.body).text).toContain('needs read on /Skills; the writer has none there. The change gives agent "alpha" every skill');
+    expect(reasonOf(star.body).text).toContain('needs read on /Skills. Its author has no access there. The change gives agent "alpha" every skill');
     expect((await heldRecord(w, star.body)).record.requires?.reads).toEqual(['/Skills', '/Skills/notes', '/Skills/vault']);
     // Read on /Skills itself: saved.
     const reader = await personWithId(w, { actions: GIT_READ }, 'skillsreader');
@@ -278,7 +278,7 @@ describe('A7.5 (M4 + AD39): write changes an agent\'s skills list; adding a skil
     const refused = await merge(manager.bearer);
     expect([refused.status, refused.body.code, refused.body.action]).toEqual([403, 'skill_not_readable', 'project.file.read']);
     expect(refused.body.message).toBe(
-      'Accepting this suggestion needs read on /Skills/vault; the merging person has none there. It adds that skill to an agent.',
+      'Accepting this suggestion needs read on /Skills/vault. You have no access there. It adds that skill to an agent.',
     );
     // A person who uses alpha and could accept its file, but does not read the skill, does not see the suggestion.
     const agentWriter = await personWithId(w, { actions: [...GIT_READ, AGENT] }, 'agentwriter');

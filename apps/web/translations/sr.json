@@ -25904,7 +25904,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "Канал у ком овај агент ради: идентификатор као engineering или sales. Празно: цео радни простор.",
       "spacePlaceholder": "нпр. engineering",
-      "railAbilities": "Способности"
+      "railAbilities": "Способности",
+      "suggestChanges": "Предложи измене",
+      "suggestNote": "{changed}. Особа са управљањем овим агентом их прихвата.",
+      "accessSuggestNote": "Измене приступа су предлози. Особа са управљањем овим агентом их прихвата.",
+      "suggestionOpen": "Предлог #{number} отворен"
     },
     "myKortix": {
       "allowed": "Дозвољено",
@@ -30601,6 +30605,7 @@
     "tryAgain": "Покушај поново",
     "heldTitle": "Чека особу",
     "heldDescription": "Измене агента које особа мора да одобри.",
+    "suggestionsDescription": "Измене које чекају да их особа прихвати.",
     "heldReview": "Прегледај",
     "heldAutomerge": "Агент не сме сам да примени измене конфигурације.",
     "historyTitle": "Све верзије",
@@ -30637,7 +30642,22 @@
     "fileRestoredToast": "Датотека враћена",
     "restoredToast": "Верзија враћена",
     "revertFailed": "Верзија није могла да се поништи",
-    "restoreFailed": "Верзија није могла да се врати"
+    "restoreFailed": "Верзија није могла да се врати",
+    "suggestionBy": "Предложио/ла {author}",
+    "suggestionNeeds": "За прихватање је потребно {level} на {paths}",
+    "acceptSuggestion": "Прихвати предлог",
+    "rejectSuggestion": "Одбиј предлог",
+    "acceptedToast": "Предлог прихваћен",
+    "rejectedToast": "Предлог одбијен",
+    "acceptFailed": "Предлог није прихваћен",
+    "rejectFailed": "Предлог није одбијен",
+    "suggestionChanged": "Овај предлог се променио након што сте га отворили. Ништа није прихваћено. Прегледајте нову верзију испод, па је прихватите.",
+    "historyOf": "Историја за {path}",
+    "fileHistory": "Историја фајла",
+    "showAllVersions": "Прикажи све верзије",
+    "historyErrorTitle": "Историја фајла није учитана",
+    "historyEmptyTitle": "Нема верзија овог фајла",
+    "historyEmptyDescription": "Верзије које мењају {path} појављују се овде."
   },
   "connectorEvents": {
     "intro": "Događaji koje ovaj konektor emituje. Okidač može da pokrene agenta ili aplikaciju na bilo kom od njih.",
@@ -30667,7 +30687,6 @@
     "unsaved": "Није сачувано",
     "changedCount": "{count, plural, one {# алат промењен} few {# алата промењена} other {# алата промењено}}",
     "saved": "{count, plural, one {Правило је сачувано.} few {# правила су сачувана.} other {# правила је сачувано.}}",
-    "suggested": "Послато као предлог",
     "switchTitle": "{count, plural, one {Одбацити # несачувану промену?} few {Одбацити # несачуване промене?} other {Одбацити # несачуваних промена?}}",
     "switchBody": "Отвара се други скуп правила. Прво сачувај да задржиш оно што си овде променио.",
     "discardAndSwitch": "Одбаци и пређи",
@@ -30842,7 +30861,6 @@
     "saveFailed": "Није могуће сачувати приступ",
     "given": "{agent} сада може да користи {account}",
     "levelSaved": "Приступ налогу {account} је сачуван",
-    "suggested": "Послато као предлог",
     "removed": "Приступ налогу {account} је уклоњен",
     "customizeTitle": "Алати које {agent} може да покреће на налогу {account} ({connector})",
     "customizeDescription": "Дозволи, Питај или Блокирај по алату. Алат означен као Подразумевано прати подразумевана правила конектора. Правило радног простора увек побеђује.",
@@ -30872,7 +30890,8 @@
     "accountNoAgents": "Ниједан агент још не користи овај налог",
     "giveAgentNoneAccount": "Сваки агент већ користи {account}.",
     "declaredTitle": "Подешено у {file}",
-    "declaredOwnRules": "{count, plural, one {Сопствена правила · # правило} few {Сопствена правила · # правила} other {Сопствена правила · # правила}}"
+    "declaredOwnRules": "{count, plural, one {Сопствена правила · # правило} few {Сопствена правила · # правила} other {Сопствена правила · # правила}}",
+    "runsAsHidden": "Подразумевано ради као налог другог члана"
   },
   "agentChannels": {
     "title": "Kanali",

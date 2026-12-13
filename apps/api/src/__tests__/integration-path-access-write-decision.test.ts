@@ -122,7 +122,7 @@ describe('path_access on: the level decides between a save and a suggestion (A3.
     const first = await change(w, viewer.bearer, [edit('alpha', 'Suggested.')]);
     expect(first.status).toBe(202);
     expect(first.body).toMatchObject({ status: 'held', reason: { code: 'config_level_insufficient' } });
-    expect(String((first.body.reason as { text: string }).text)).toContain('needs write on /Agents/alpha.yaml; the writer has read');
+    expect(String((first.body.reason as { text: string }).text)).toContain('needs write on /Agents/alpha.yaml. Its author has read there.');
     const cr = await heldRequest(w, first.body);
     expect([cr.headRef, cr.originSessionId, cr.createdBy, cr.status]).toEqual(['held:person', null, viewer.userId, 'open']);
     // The author reads their own suggestion.
@@ -206,7 +206,7 @@ describe('A7.1 (AD13): an agent\'s permission lines need manage on its file', ()
     await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: writer.userId }, 'write');
     const lines = await change(w, writer.bearer, [withSecret]);
     expect(lines.status).toBe(202);
-    expect(String((lines.body.reason as { text: string }).text)).toContain('needs manage on /Agents/alpha.yaml; the writer has write');
+    expect(String((lines.body.reason as { text: string }).text)).toContain('needs manage on /Agents/alpha.yaml. Its author has write there.');
     expect((await change(w, writer.bearer, [edit('beta', 'x')])).status).toBe(202);
     const prompt = await personWithId(w, { actions: READS }, 'prompt');
     await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: prompt.userId }, 'write');

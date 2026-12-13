@@ -145,7 +145,9 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   // The Customize rule for each library, without its flag clauses: a flag-off
   // Loops page explains its own gate (`FeatureGateScreen`) instead of
   // disappearing from the rail. Repo applies `drives` itself, below.
-  const resources = capabilityAccess(pageCans, { drives: true, reminders: true });
+  // With `path_access` on, a share of an agent's file opens Agents (A7.2, `AGENTS_TAB_BY_FILE_LEVEL`).
+  const pathAccess = useFeatureFlag(projectId, 'path_access');
+  const resources = capabilityAccess(pageCans, { drives: true, reminders: true, pathAccess: pathAccess.enabled });
   const settingsAnswered = answered(settingsCans, CUSTOMIZE_SECTION_GATE_ACTIONS);
   const settingsProbeFailed = CUSTOMIZE_SECTION_GATE_ACTIONS.some((action) => settingsCans[action]?.isError);
   const settled =
@@ -156,6 +158,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     !drives.isLoading &&
     !evals.isLoading &&
     !configVolume.isLoading &&
+    !pathAccess.isLoading &&
     // Members needs the account id: wait for the project so it never pops in.
     project.isFetched &&
     accountsQuery.isFetched &&

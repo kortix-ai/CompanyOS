@@ -46,7 +46,7 @@ import { isPrototypeKey, ownValue } from './request-names';
 export const AGENT_ACCESS_IN_YAML_CODE = 'agent_access_in_yaml';
 
 export type SetAgentAccessInYamlResult =
-  | { ok: true; entries: AgentConnectorAccessEntry[] }
+  | { ok: true; entries: AgentConnectorAccessEntry[]; /** `revoke` asked and the connector left the agent's `connectors` list. */ revoked: boolean }
   | { ok: false; status: number; code?: string; error: string; body?: Record<string, unknown> };
 
 type Table = Record<string, unknown>;
@@ -197,6 +197,8 @@ export async function setAgentConnectorAccessInYaml(input: {
   writer: ConfigWriterRef;
   giver: { userId: string } | null | undefined;
   saverUserId: string;
+  /** When the save leaves no account on the connector, drop it from the agent's `connectors` list in the same change ({@link revokeConnectorGrant}). */
+  revoke?: { allSlugs: readonly string[] };
 }): Promise<SetAgentAccessInYamlResult> {
   // The block's `accounts[slug]` and `policy_sets[slug]` are written by this slug: never a key of Object.prototype.
   if (isPrototypeKey(input.slug)) return fail(404, 'connector_not_found', `No connector "${input.slug}" in this workspace.`);
@@ -252,6 +254,7 @@ export async function setAgentConnectorAccessInYaml(input: {
   const own = agentOwnPolicySetName(input.agentName);
   const savedVersion: { id?: string } = {};
   let defaultEntry = -1;
+  let revoked = false;
   const result = await mutateProjectConnectorManifest(
     input.projectId,
     input.accountId,
@@ -277,6 +280,8 @@ export async function setAgentConnectorAccessInYaml(input: {
         return fail(refused.status, refused.code, refused.error);
       }
       defaultEntry = written.defaultEntry;
+      // One version for a removal (A7.7): the accounts and the grant change together.
+      revoked = !builtIn && input.revoke !== undefined && revokeConnectorGrant(block, connector.slug, input.revoke.allSlugs);
       if (isDeepStrictEqual(before, block)) return { ok: true, commitMessage: null };
       // AD51: a private account the block gains, or whose rules or default change, needs its owner.
       if (input.giver !== undefined) {
@@ -314,5 +319,25 @@ export async function setAgentConnectorAccessInYaml(input: {
       config_version_id: savedVersion.id ?? null,
     },
   });
-  return { ok: true, entries };
+  return { ok: true, entries, revoked };
+}
+
+/**
+ * Drop connector `slug` from the block's `connectors` list when the block
+ * keeps no account on it (an account the saver cannot see stays, and so does
+ * the grant). `all` becomes every other slug of `allSlugs`, as the web's
+ * `withConnectorGrant` writes it. Returns whether the list changed. Pure.
+ */
+export function revokeConnectorGrant(block: Table, slug: string, allSlugs: readonly string[]): boolean {
+  if (keyFor(tableOf(block.accounts) ?? {}, slug) !== null) return false;
+  const wanted = canonicalConnectorAlias(slug);
+  const same = (other: string) => canonicalConnectorAlias(other.trim()) === wanted;
+  const list = block.connectors;
+  if (list === 'all') {
+    block.connectors = allSlugs.filter((other) => !same(other));
+    return true;
+  }
+  if (!Array.isArray(list) || !list.some((other) => typeof other === 'string' && same(other))) return false;
+  block.connectors = list.filter((other) => !(typeof other === 'string' && same(other)));
+  return true;
 }

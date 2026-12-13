@@ -572,6 +572,7 @@
     "fetchWorkspacesForAccountWithToken",
     "fileDownloadRequest",
     "filePhase",
+    "fileRawRevision",
     "fileRawUrl",
     "fileVerb",
     "files",

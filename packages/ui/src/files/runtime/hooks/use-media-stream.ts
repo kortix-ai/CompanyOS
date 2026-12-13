@@ -1,7 +1,7 @@
 'use client';
 
-import { ensurePreviewSessionCookie, fileRawUrl, isSessionAttachmentRef } from '@kortix/sdk';
-import { useRuntimeStore } from '@kortix/sdk/react';
+import { ensurePreviewSessionCookie, fileRawRevision, fileRawUrl, isSessionAttachmentRef } from '@kortix/sdk';
+import { binaryBlobKeys, useRuntimeStore } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
@@ -18,13 +18,19 @@ const COOKIE_REFRESH_MS = 5 * 60_000;
  *
  * A media element cannot send the bearer. The API's `__preview_session` cookie
  * (`Path=/v1/p/`, `SameSite=Lax`) authorizes the request, so no credential
- * enters the URL. One query mints it for every player on the page and renews it.
+ * enters the URL. One query mints it for every player on the page and renews
+ * it; the configured backend, not the runtime URL, decides where it may go.
+ *
+ * The address carries the file's revision (size and modification time). The
+ * revision query sits under the file's Blob key, so every refresh of the file
+ * (the viewer's and the card's Refresh, `file.edited`, a write) re-reads it, and
+ * the player reloads only when the bytes changed, as a Blob read redraws.
  *
  * Inactive, so the caller reads the Blob as before: for no file, a stored
  * `kortix-attachment://` copy, a drive file (the drive API serves it), no bound
- * computer, and after the stream failed once (an API on another site the cookie
- * does not reach, a computer still waking, a missing file). The Blob read owns
- * the retry and error states of those.
+ * computer, a revision read that failed (a missing file, a computer still
+ * waking), and after the stream failed once (an API the cookie does not reach).
+ * The Blob read owns the retry and error states of those.
  */
 export function useMediaStream(filePath: string | null): MediaStreamResult {
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
@@ -33,18 +39,33 @@ export function useMediaStream(filePath: string | null): MediaStreamResult {
     filePath && serverUrl && !isSessionAttachmentRef(filePath) && !sessionDriveMountPath(filePath)
       ? fileRawUrl(filePath, serverUrl)
       : null;
-  const active = !!address && address !== failed;
+  const wanted = !!address && address !== failed;
   const cookie = useQuery({
     queryKey: ['preview-session-cookie', serverUrl],
     // Never throws: a refused mint still plays the address, and its 401 is the
     // media error that falls back to the Blob read.
-    queryFn: () => ensurePreviewSessionCookie(serverUrl, { serverUrl }),
-    enabled: active,
+    queryFn: () => ensurePreviewSessionCookie(serverUrl),
+    enabled: wanted,
     staleTime: COOKIE_REFRESH_MS,
     refetchInterval: COOKIE_REFRESH_MS,
     refetchOnWindowFocus: false,
     retry: false,
   });
+  const revision = useQuery({
+    queryKey: [...binaryBlobKeys.file(serverUrl, filePath ?? ''), 'stream-revision'],
+    queryFn: ({ signal }) => fileRawRevision(filePath ?? '', serverUrl, signal),
+    enabled: wanted,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  // A refetch that fails keeps the playing stream: a gone file fails in the
+  // player itself, which falls back.
+  const active = wanted && !(revision.isError && revision.data === undefined);
   const onError = useCallback(() => setFailed(address), [address]);
-  return { active, url: active && cookie.isFetched ? address : null, onError };
+  const url =
+    active && cookie.isFetched && revision.data !== undefined
+      ? `${address}&v=${encodeURIComponent(revision.data)}`
+      : null;
+  return { active, url, onError };
 }

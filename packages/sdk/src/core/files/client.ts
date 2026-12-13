@@ -96,8 +96,8 @@ function requireBaseUrl(baseUrl?: string): string {
  * pass an explicit one (e.g. from `kortix.session(pid, sid).files`) to hit a
  * SPECIFIC session's own runtime instead.
  */
-async function fetchDaemonJson<T>(relUrl: string, baseUrl?: string): Promise<T> {
-  const response = await authenticatedFetch(`${requireBaseUrl(baseUrl)}${relUrl}`);
+async function fetchDaemonJson<T>(relUrl: string, baseUrl?: string, signal?: AbortSignal): Promise<T> {
+  const response = await authenticatedFetch(`${requireBaseUrl(baseUrl)}${relUrl}`, { signal });
   if (!response.ok) {
     throw new ApiError(await errorMessage(response), { status: response.status, response });
   }
@@ -183,9 +183,9 @@ export async function listFiles(dirPath: string, baseUrl?: string): Promise<File
 }
 
 /** Read a file's content (text, or base64 for binaries). Daemon `GET /file/content`. */
-export async function readFile(filePath: string, baseUrl?: string): Promise<FileContent> {
+export async function readFile(filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<FileContent> {
   const daemonPath = toDaemonPath(filePath);
-  return fetchDaemonJson<FileContent>(`/file/content?path=${encodeURIComponent(daemonPath)}`, baseUrl);
+  return fetchDaemonJson<FileContent>(`/file/content?path=${encodeURIComponent(daemonPath)}`, baseUrl, signal);
 }
 
 /**
@@ -195,6 +195,17 @@ export async function readFile(filePath: string, baseUrl?: string): Promise<File
  */
 export function fileRawUrl(filePath: string, baseUrl?: string): string {
   return `${requireBaseUrl(baseUrl)}/file/raw?path=${encodeURIComponent(toDaemonPath(filePath))}`;
+}
+
+/**
+ * The revision of a file's raw bytes, its size and modification time, from
+ * `HEAD /file/raw`. A streamed player reloads when it changes, as a Blob read
+ * redraws only changed bytes. Throws an `ApiError` with the status (404: gone).
+ */
+export async function fileRawRevision(filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<string> {
+  const response = await authenticatedFetch(fileRawUrl(filePath, baseUrl), { method: 'HEAD', signal });
+  if (!response.ok) throw new ApiError(`File could not be read (${response.status})`, { status: response.status, response });
+  return `${response.headers.get('content-length') ?? ''} ${response.headers.get('last-modified') ?? ''}`;
 }
 
 /** Raw byte read. Daemon `GET /file/raw`. Throws (so callers can fall back). */
@@ -283,7 +294,7 @@ export async function readBlob(filePath: string, baseUrl?: string, signal?: Abor
       return await readFileRaw(filePath, base, signal);
     } catch { /* fall back to JSON content endpoint */ }
     signal?.throwIfAborted();
-    const result = await readFile(filePath, base);
+    const result = await readFile(filePath, base, signal);
     if (result.encoding === 'base64' && result.content) {
       const bytes = Uint8Array.from(atob(result.content), (c) => c.charCodeAt(0));
       return new Blob([bytes], { type: result.mimeType || 'application/octet-stream' });

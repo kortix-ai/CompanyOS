@@ -497,6 +497,7 @@ describe('daemon file write routes', () => {
     expect(head.headers.get('content-length')).toBe('6')
     expect(head.headers.get('accept-ranges')).toBe('bytes')
     expect(head.headers.get('content-range')).toBeNull()
+    expect(head.headers.get('last-modified')).toBe((await fs.stat(`${WORKSPACE}/range.mp4`)).mtime.toUTCString())
     expect((await head.arrayBuffer()).byteLength).toBe(0)
 
     const inverted = await fetch(url, { headers: authHeaders({ Range: 'bytes=3-1' }) })

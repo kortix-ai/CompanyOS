@@ -59,6 +59,7 @@ export {
   files,
   FileExistsError,
   fileDownloadRequest,
+  fileRawRevision,
   fileRawUrl,
   findFiles,
   findText,

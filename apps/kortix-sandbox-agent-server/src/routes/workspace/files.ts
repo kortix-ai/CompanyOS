@@ -460,6 +460,8 @@ export function createFilesRouter(cfg: Config): Hono {
         'Content-Type': mimeTypeFor(resolved, true),
         'Cache-Control': 'no-store',
         'Accept-Ranges': 'bytes',
+        // With the size, the revision a streamed player reloads on.
+        'Last-Modified': stat.mtime.toUTCString(),
       })
       if (range === 'unsatisfiable') {
         headers.set('Content-Range', `bytes */${size}`)

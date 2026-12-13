@@ -6,7 +6,8 @@
  * and every `file.edited` refetch started another whole read while the one it
  * superseded kept downloading. These tests hold the contract: the chat card
  * and the Files preview of one video play the daemon's range stream with one
- * cookie mint and no Blob or text read, also when opened again; a failed
+ * cookie mint and no Blob or text read, also when opened again; a refresh
+ * reloads the player only when the bytes changed; a missing file or a failed
  * stream falls back to the Blob read; and a superseded Blob read is aborted.
  */
 import { configureKortix } from '@kortix/sdk';
@@ -52,7 +53,10 @@ const { useFileContentState } = await import('../../viewer/use-file-content-stat
 
 const SERVER = 'http://api.test/v1/p/sbx-1/8000';
 const VIDEO = '/workspace/clips/stage test.mp4';
-const STREAM = `${SERVER}/file/raw?path=clips%2Fstage%20test.mp4`;
+const RAW = `${SERVER}/file/raw?path=clips%2Fstage%20test.mp4`;
+const MODIFIED = 'Sun, 13 Dec 2026 03:17:00 GMT';
+const stream = (modified = MODIFIED) => `${RAW}&v=${encodeURIComponent(`41814289 ${modified}`)}`;
+const STREAM = stream();
 
 /** The live workspace's hooks, as `workspaceFileSource` wires them. */
 const liveSource: FileSource = {
@@ -66,6 +70,9 @@ const liveSource: FileSource = {
 
 let queryClient: QueryClient;
 let cookieMints: string[] = [];
+let revisionReads = 0;
+let modified = MODIFIED;
+let videoGone = false;
 const roots: ReactTestRenderer[] = [];
 const saved = new Map<string, PropertyDescriptor | undefined>();
 let win: Window;
@@ -76,6 +83,9 @@ beforeEach(() => {
   textReads.length = 0;
   parkBlobReads = false;
   cookieMints = [];
+  revisionReads = 0;
+  modified = MODIFIED;
+  videoGone = false;
   configureKortix({ backendUrl: 'http://api.test/v1', getToken: async () => 'tok', sandboxId: 'sbx-1' });
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   win = new Window();
@@ -83,7 +93,13 @@ beforeEach(() => {
     window: win,
     document: win.document,
     fetch: mock(async (input: unknown, init: RequestInit = {}) => {
-      cookieMints.push(`${init.method ?? 'GET'} ${String(input)}`);
+      const request = input instanceof Request ? input : new Request(String(input), init);
+      if (request.method === 'HEAD') {
+        revisionReads++;
+        if (videoGone) return new Response(null, { status: 404 });
+        return new Response(null, { status: 200, headers: { 'content-length': '41814289', 'last-modified': modified } });
+      }
+      cookieMints.push(`${request.method} ${request.url}`);
       return new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } });
     }),
   };
@@ -160,6 +176,34 @@ test('the chat card and the Files preview of one video play one range stream, wi
   expect(blobReads).toEqual([]);
   expect(textReads).toEqual([]);
   expect(cookieMints).toHaveLength(1);
+});
+
+test('a refresh reloads the player only when the bytes changed', async () => {
+  await mount(both());
+  expect(files?.blobUrl).toBe(STREAM);
+  const reads = revisionReads;
+  // The viewer's Refresh (one file) and file.edited (every open file) invalidate under the Blob key.
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(SERVER, VIDEO) }); });
+  await settle();
+  expect(revisionReads).toBeGreaterThan(reads);
+  expect(files?.blobUrl).toBe(STREAM);
+  expect(inline?.url).toBe(STREAM);
+
+  modified = 'Sun, 13 Dec 2026 04:02:11 GMT';
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: binaryBlobKeys.all, type: 'active' }); });
+  await settle();
+  expect(files?.blobUrl).toBe(stream(modified));
+  expect(inline?.url).toBe(stream(modified));
+  expect(blobReads).toEqual([]);
+});
+
+test('a missing video falls back to the Blob read before any player request', async () => {
+  videoGone = true;
+  await mount(both());
+  expect(inline).toMatchObject({ active: false, url: null });
+  expect(files?.onMediaError).toBeUndefined();
+  // One shared Blob query: the card and the viewer read the file once.
+  expect(blobReads).toEqual([VIDEO]);
 });
 
 test('a failed stream falls back to the Blob read, which then owns the error state', async () => {

@@ -982,6 +982,38 @@ test('an aborted readBlob gives its slot back, so the next read starts at once',
   expect(started.filter((u) => u.includes('/file/content'))).toHaveLength(0);
 });
 
+test('an abort during the base64 fallback of a daemon without /file/raw ends that download too', async () => {
+  let contentSignal: AbortSignal | undefined;
+  globalThis.fetch = mock((input: unknown, init: RequestInit = {}) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const signal = input instanceof Request ? input.signal : init.signal;
+    if (url.includes('/file/raw')) return Promise.resolve(new Response('{"error":"not found"}', { status: 404 }));
+    contentSignal = signal ?? undefined;
+    return new Promise<Response>((_, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  }) as unknown as typeof fetch;
+
+  const controller = new AbortController();
+  const read = F.readBlob('/workspace/legacy.mp4', undefined, controller.signal);
+  await Bun.sleep(10);
+  expect(contentSignal).toBeDefined();
+  controller.abort();
+  await expect(read).rejects.toBeDefined();
+  expect(contentSignal?.aborted).toBe(true);
+});
+
+test('fileRawRevision reads the size and modification time with HEAD /file/raw', async () => {
+  globalThis.fetch = mock(async (input: unknown, init: RequestInit = {}) => {
+    calls.push({ url: input instanceof Request ? input.url : String(input), method: (input instanceof Request ? input.method : init.method) ?? 'GET' });
+    if (String(input instanceof Request ? input.url : input).includes('gone')) return new Response(null, { status: 404 });
+    return new Response(null, { status: 200, headers: { 'content-length': '41814289', 'last-modified': 'Sun, 13 Dec 2026 03:17:00 GMT' } });
+  }) as unknown as typeof fetch;
+  expect(await F.fileRawRevision('/workspace/clips/a.mp4')).toBe('41814289 Sun, 13 Dec 2026 03:17:00 GMT');
+  expect(last()).toMatchObject({ url: 'http://sbx.test/file/raw?path=clips%2Fa.mp4', method: 'HEAD' });
+  await expect(F.fileRawRevision('/workspace/gone.mp4')).rejects.toMatchObject({ status: 404 });
+});
+
 test('fileRawUrl names the daemon raw-bytes route a media element streams', () => {
   expect(F.fileRawUrl('/workspace/clips/a b.mp4', 'http://sbx.test/p/ext-1/8000')).toBe(
     'http://sbx.test/p/ext-1/8000/file/raw?path=clips%2Fa%20b.mp4',

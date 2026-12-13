@@ -46,7 +46,7 @@ export function finishedDraftUploads(
  * The handle of an upload that finished after a send took it. A submitted upload
  * leaves the tray's list, so only its `whenReady` part names it. The server starts
  * the handle's lifetime when the upload completes, just before the part arrives,
- * so `now` plus that lifetime is at most a round trip late.
+ * so the current time plus that lifetime is at most a round trip late.
  */
 export function sentDraftUpload(
   file: AttachedFile,

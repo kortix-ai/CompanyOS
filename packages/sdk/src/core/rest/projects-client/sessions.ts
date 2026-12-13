@@ -358,8 +358,8 @@ export interface CreateProjectSessionInput {
    * as a copy whose saves go back to Files. `[]`: none of your files. `null`:
    * your whole folder. Your `Memory` folder stays in every scope. Omitted: your saved default for the agent
    * (`setAgentFileScope`), else your whole folder. Only with the workspace's
-   * `path_access` flag on; off, the API refuses it (400
-   * `file_scope_unavailable`). The session's metadata `file_scope.paths`
+   * `path_access` flag on; off, the API refuses a list (400
+   * `file_scope_unavailable`) and `null` changes nothing. The session's metadata `file_scope.paths`
    * reads it back.
    */
   file_scope?: string[] | null;

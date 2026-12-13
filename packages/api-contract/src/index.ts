@@ -1179,8 +1179,8 @@ export const SessionCreateInputSchema = z
     /**
      * Which of the launcher's own files the session's agent sees
      * ({@link FileScopeSchema}). Read only while the workspace's
-     * `path_access` flag is on; with it off, any value answers 400
-     * `file_scope_unavailable`. Absent: the person's saved default for the
+     * `path_access` flag is on; with it off, a list answers 400
+     * `file_scope_unavailable` and `null` changes nothing. Absent: the person's saved default for the
      * session's agent (`GET …/agents/:agentName/file-scope`), else the whole
      * folder. `null`: the whole folder, whatever the default says. `[]`: none.
      * It applies only while the session is the person's own private session.

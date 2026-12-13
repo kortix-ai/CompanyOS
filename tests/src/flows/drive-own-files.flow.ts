@@ -2,7 +2,8 @@
  * Which of a person's own files a session sees (Drive-style Access Plan A5.3,
  * A5.5; decisions AD12, AD24, AD25). Maps to spec §10b (DRIVE-11). A split
  * config is imported and `config_volume` is on. With `path_access` off a
- * create's `file_scope` is refused (400 `file_scope_unavailable`) and the
+ * create's `file_scope` list is refused (400 `file_scope_unavailable`),
+ * `file_scope: null` answers exactly what a create without it answers, and the
  * default routes answer 404. With it on, a plain member saves a file scope per
  * agent (`PUT …/agents/:agent/file-scope`) and their own private session
  * reaches exactly the files of their folder its scope names: a write to a
@@ -107,8 +108,17 @@ flow(
     const scopeParams = { projectId: project.id, agentName: AGENT };
     const person = ctx.client.as(member);
     try {
-      await ctx.step('path_access off: a create with file_scope → 400 file_scope_unavailable, and the default routes → 404', async () => {
+      await ctx.step('path_access off: a create with a file_scope list → 400 file_scope_unavailable; file_scope null answers exactly what a create without it answers; the default routes → 404', async () => {
         (await person.post(SESSIONS, { agent_name: AGENT, file_scope: ['a.md'] }, { params })).status(400).body().has('$.code', 'file_scope_unavailable');
+        const without = await person.post(SESSIONS, { agent_name: AGENT }, { params });
+        const withNull = await person.post(SESSIONS, { agent_name: AGENT, file_scope: null }, { params });
+        for (const r of [without, withNull]) {
+          const made = r.json<{ session_id?: string }>()?.session_id;
+          if (made) world.sessions.push(made);
+        }
+        const shape = (r: typeof without) => ({ status: r.statusCode, code: r.json<{ code?: string }>()?.code ?? null, file_scope: r.json<{ metadata?: { file_scope?: unknown } }>()?.metadata?.file_scope ?? null });
+        check(JSON.stringify(shape(withNull)) === JSON.stringify(shape(without)), 'file_scope null answers what a create without it answers', { without: shape(without), withNull: shape(withNull) });
+        check(withNull.json<{ code?: string }>()?.code !== 'file_scope_unavailable', 'file_scope null is not refused', withNull.text());
         (await person.get(FILE_SCOPE, { params: scopeParams })).status(404);
         (await person.put(FILE_SCOPE, { file_scope: ['a.md'] }, { params: scopeParams })).status(404);
       });

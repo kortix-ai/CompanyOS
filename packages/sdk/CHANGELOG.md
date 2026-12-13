@@ -28,8 +28,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   new session sees. A picked folder mounts, a picked file arrives as a copy whose saves go back to
   Files. `[]`: none of your files; `null`: your whole folder; omitted: your saved default for the
   agent, else your whole folder. Your `Memory` folder stays in every scope, `[]` included. The
-  session reads it back in `metadata.file_scope.paths`. With `path_access` off the API answers
-  400 `file_scope_unavailable`.
+  session reads it back in `metadata.file_scope.paths`. With `path_access` off a list answers
+  400 `file_scope_unavailable` and `null` changes nothing.
 - `getAgentFileScope(projectId, agentName)` and `setAgentFileScope(projectId, agentName, paths)`
   (`AgentFileScope`): your saved default per agent; `null` removes it. On the facade:
   `kortix.project(id).agentFileScope.get(agent)` and `.set(agent, paths)`.

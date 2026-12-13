@@ -59,6 +59,8 @@ let compactStartFailure = false;
 let compactBusy = false;
 let sessionReadStatus = 200;
 let ambiguousSessions = false;
+/** The workspace's `path_access` flag as the fake API sees it. */
+let pathAccessOn = true;
 
 function sessionRow(sessionId = SESSION) {
   // A running row names its own box, exactly as `/start` does below.
@@ -223,6 +225,10 @@ function startServer(): string {
       if (method === 'POST' && path === `${project}/sessions`) {
         // The API stores a sent file scope on the session (`metadata.file_scope`) and refuses a path outside the person's folder.
         const scope = (body as { file_scope?: unknown } | null)?.file_scope;
+        // With `path_access` off a list is refused; `null` changes nothing.
+        if (!pathAccessOn && Array.isArray(scope)) {
+          return Response.json({ error: 'Choosing which of your files a session sees needs Drive-style access, which is off in this workspace. Start the session without file_scope.', code: 'file_scope_unavailable' }, { status: 400 });
+        }
         if (Array.isArray(scope) && scope.some((p) => String(p).includes('..'))) {
           return Response.json({ error: `file_scope holds a path that is not inside your folder: ${JSON.stringify(scope)}`, code: 'invalid_file_scope' }, { status: 400 });
         }
@@ -561,6 +567,7 @@ beforeEach(() => {
   compactBusy = false;
   sessionReadStatus = 200;
   ambiguousSessions = false;
+  pathAccessOn = true;
   compactResponse = undefined;
   auditActions = [
     auditRow({ approval_url: 'https://kortix.example.test/approve/ksl_pending' }),
@@ -697,6 +704,21 @@ describe('kortix sessions new --files / --no-files / --all-files', () => {
     expect(created()).toHaveLength(1);
     expect(created()[0]?.body).toHaveProperty('file_scope', null);
     expect(r.stdout).not.toContain('your files');
+  });
+
+  test('path_access off: --all-files creates exactly what a plain create does; --files is refused (exit 1)', async () => {
+    pathAccessOn = false;
+    const plain = await runCli(['sessions', 'new', '--json', ...P], config);
+    const all = await runCli(['sessions', 'new', '--all-files', '--json', ...P], config);
+    expect(plain.code).toBe(0);
+    expect(all.code).toBe(0);
+    expect(all.stdout).toBe(plain.stdout);
+    expect(created()).toHaveLength(2);
+    expect(created()[0]?.body).not.toHaveProperty('file_scope');
+    expect(created()[1]?.body).toHaveProperty('file_scope', null);
+    const refused = await runCli(['sessions', 'new', '--files', 'a.md', ...P], config);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('needs Drive-style access');
   });
 
   test.each([

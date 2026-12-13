@@ -71,9 +71,10 @@ export type FileScopeRefusal = { status: 400; code: 'file_scope_unavailable' | '
  * The file scope a new session stores in its metadata
  * (`FILE_SCOPE_METADATA_KEY`), from the create's `file_scope`:
  *
- * - `path_access` off: none is stored, and any `file_scope` is refused (400
- *   `file_scope_unavailable`); with the field absent nothing is read, so the
- *   create runs the SQL it ran before.
+ * - `path_access` off: none is stored. A list is refused (400
+ *   `file_scope_unavailable`); `null` or the field absent changes nothing and
+ *   reads nothing, so the create runs the SQL it ran before (`--all-files`
+ *   works in every workspace).
  * - a list: those paths (normalized; a path with `..` → 400 `invalid_file_scope`).
  * - `null`: nothing stored, the whole folder.
  * - absent: the calling session's scope (a session started from inside
@@ -94,7 +95,7 @@ export async function resolveSessionFileScope(input: {
 }): Promise<{ scope: StoredFileScope | null } | { refused: FileScopeRefusal }> {
   const { requested } = input;
   if (!input.pathAccess) {
-    if (requested === undefined) return { scope: null };
+    if (requested === undefined || requested === null) return { scope: null };
     return {
       refused: {
         status: 400,

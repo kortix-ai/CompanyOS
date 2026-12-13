@@ -10,7 +10,11 @@
  * picked file passes authorization, a third file of the same folder answers
  * 404. An empty scope reaches none of the folder; no scope reaches the whole
  * folder. The member's `Memory` folder stays in reach whatever the scope says
- * (AD25 clarification). When OWNER removes the member, the member's saved
+ * (AD25 clarification). A narrowed session that starts a goal through the
+ * goals route is recorded as the goal's file scope source, so the goal's
+ * owner session sees at most its files (every creator:
+ * apps/api/src/__tests__/integration-session-file-scope-creators.test.ts).
+ * When OWNER removes the member, the member's saved
  * defaults in the workspace go; OWNER's stay. The local profile has no drive storage: an authorized write answers
  * 503 `drive_storage_unavailable`, a refused one answers its refusal before
  * storage is touched. It also has no sandbox, so a create that passes the file
@@ -32,6 +36,7 @@ const SESSIONS = '/v1/workspaces/:projectId/sessions';
 const FILE_SCOPE = '/v1/workspaces/:projectId/agents/:agentName/file-scope';
 const CONTENT = '/v1/drives/:driveId/files/content';
 const FILES = '/v1/drives/:driveId/files';
+const GOALS = '/v1/workspaces/:projectId/goals';
 const AGENT = 'worker';
 
 /** A split config: the root imports `agents/`; the agent `worker` in its own file. */
@@ -99,6 +104,7 @@ flow(
       `GET ${CONTENT}`,
       `PUT ${CONTENT}`,
       'POST /v1/accounts/tokens',
+      `POST ${GOALS}`,
       'DELETE /v1/accounts/:accountId/members/:userId',
     ],
   },
@@ -208,6 +214,21 @@ flow(
         (await session.client.put(FILE_SCOPE, { file_scope: ['a.md'] }, { params: scopeParams })).status(403);
       });
 
+      await ctx.step("a narrowed session starts a goal through the goals route → 201: the goal names that session as its file scope source, so its owner session sees at most the session's files; a goal the member starts with no session names none", async () => {
+        await setFeatureAsOperator(ctx, project.id, 'reminders', true);
+        await setFeatureAsOperator(ctx, project.id, 'goals', true);
+        const source = async (goalId: string) =>
+          (await world.db.query<{ from: string | null }>(`SELECT setup->>'file_scope_from' AS "from" FROM kortix.project_goals WHERE goal_id = $1`, [goalId])).rows[0]?.from ?? null;
+        const brief = () => `Publish the synthetic report ${randomUUID().slice(0, 6)}\nFrom a narrowed chat.`;
+        const narrowed = await boundSession(ctx, world, member, member.userId!, { file_scope: { paths: ['a.md'], from: 'session' } });
+        const fromChat = randomUUID();
+        (await narrowed.client.post(GOALS, { goal_id: fromChat, brief: brief(), agent: AGENT }, { params, timeoutMs: 60_000 })).status(201).body().has('$.goal.goal_id', fromChat);
+        check((await source(fromChat)) === narrowed.sessionId, 'the goal names the narrowed session', await source(fromChat));
+        const fromPerson = randomUUID();
+        (await person.post(GOALS, { goal_id: fromPerson, brief: brief(), agent: AGENT }, { params, timeoutMs: 60_000 })).status(201);
+        check((await source(fromPerson)) === null, 'a goal with no session names no source', await source(fromPerson));
+      });
+
       await ctx.step("OWNER removes the member (DELETE …/members/:userId → 200): the member's saved defaults in the workspace are gone; OWNER's own stays", async () => {
         const owner = ctx.client.as(ctx.P.OWNER);
         const saved = async (userId: string) =>
@@ -221,7 +242,7 @@ flow(
         (await owner.put(FILE_SCOPE, { file_scope: null }, { params: scopeParams })).status(200);
       });
     } finally {
-      await setFeatureAsOperator(ctx, project.id, 'path_access', null).catch(() => undefined);
+      for (const flag of ['path_access', 'goals', 'reminders'] as const) await setFeatureAsOperator(ctx, project.id, flag, null).catch(() => undefined);
       await world.close();
     }
   },

@@ -67,6 +67,13 @@ describe('a Postman spec', () => {
     expect(files.reads).not.toContain('memory/api.yaml');
   });
 
+  test('a spec file whose read fails: the walk throws the failure, never reads the file as missing (A4.9 round 5)', async () => {
+    const tree = { '.postman/api': INDEX, '.postman/api_a1': ENTITY('memory/api.yaml') };
+    const files: NestedFiles = { ...version(tree), read: async (path) => { if (path === '.postman/api_a1') throw new Error('the read of .postman/api_a1 failed'); return tree[path as keyof typeof tree] ?? null; } };
+    const raw = { connectors: [{ slug: 'crm', provider: 'postman', spec: '.postman/api' }] };
+    expect(await nestedContentDeclarations(raw, files).then(pairs, (err: Error) => err.message)).toBe('the read of .postman/api_a1 failed');
+  });
+
   test('an index whose files are config: nothing; an OpenAPI connector is not read as Postman', async () => {
     const files = version({ '.postman/api': INDEX, '.postman/api_a1': ENTITY('specs/api.yaml'), 'specs/api.yaml': 'openapi: 3.0.0\ninfo: {title: x, version: "1"}\npaths: {}\n' });
     expect(await nestedContentDeclarations({ connectors: [{ slug: 'crm', provider: 'postman', spec: '.postman/api' }] }, files)).toEqual([]);
@@ -217,6 +224,48 @@ describe("the walk reads a tool's folders as the builder's `folders` scope does 
     expect(await nestedContentDeclarations({ tools: { lookup: 'tools/lookup.ts', root: 'lookup.ts' } }, files)).toEqual([]);
     expect(files.reads).not.toContain('root-helper.ts');
     expect(files.reads).not.toContain('scripts/helper.ts');
+  });
+});
+
+/** `files` whose listing of `folder` (only the `recursive` one, when given) fails, as a refused or faulted store call does. */
+function refusing(files: NestedFiles, folder: string, recursive?: boolean): NestedFiles {
+  return {
+    ...files,
+    list: async (at, deep) => {
+      if (at === folder && (recursive === undefined || deep === recursive)) throw new Error(`the listing of ${at} was refused`);
+      return files.list(at, deep);
+    },
+  };
+}
+
+describe('a listing or a read the version refuses fails the walk closed (A4.9 round 5)', () => {
+  test.each([
+    ['the folder an import resolves in', { extensions: { pkg: { pi: 'pkgs/a/index.ts' } } }, { 'pkgs/a/index.ts': "import './lib/helper';\n", 'pkgs/a/lib/helper.ts': "import '../../../memory/x.md';\n" }, 'pkgs/a/lib', false],
+    ["a tool's folder", { tools: { lookup: 'tools/lookup/index.ts' } }, { 'tools/lookup/index.ts': 'export default 1;\n', 'tools/lookup/helper.ts': "import '../../memory/x.md';\n" }, 'tools/lookup', true],
+    ['a pi package folder', { extensions: { pkg: { pi: { source: 'pkgs/a' } } } }, { 'pkgs/a/index.ts': "import '../../memory/x.md';\n" }, 'pkgs/a', true],
+  ] as Array<[string, Record<string, unknown>, Record<string, string>, string, boolean]>)('%s: the walk throws the refusal, never reads it as an empty folder', async (_name, raw, tree, folder, recursive) => {
+    expect(await nestedContentDeclarations(raw, version(tree)).then(pairs)).toHaveLength(1);
+    expect(await nestedContentDeclarations(raw, refusing(version(tree), folder, recursive)).then(pairs, (err: Error) => err.message)).toBe(`the listing of ${folder} was refused`);
+  });
+
+  test('through the save reader: a read of a listed file that fails throws, never reads as a missing file', async () => {
+    const reader = volume({ 'tools/lookup.ts': "import './helper.ts';\n", 'tools/helper.ts': "import '../memory/x.md';\n" });
+    const failing: VersionReader = { ...reader, read: async (path) => { if (path === 'tools/helper.ts') throw new Error('the read of tools/helper.ts failed'); return reader.read(path); } };
+    const files = nestedFilesOf(boundedFileReader(failing, readBudget(10_000), nestedReadRefusal));
+    expect(await nestedContentDeclarations({ tools: { lookup: 'tools/lookup.ts' } }, files).then(pairs, (err: Error) => err.message)).toBe('the read of tools/helper.ts failed');
+  });
+
+  test('through the save reader: a listing of the folder a read is sized from that fails throws', async () => {
+    const reader = volume({ 'evals/job.yaml': 'tasks:\n  - memory/tasks\n' });
+    const failing: VersionReader = { ...reader, list: async (folder, recursive) => { if (folder === 'evals') throw new Error('the listing of evals was refused'); return reader.list(folder, recursive); } };
+    const files = nestedFilesOf(boundedFileReader(failing, readBudget(10_000), nestedReadRefusal));
+    expect(await nestedContentDeclarations({ evals: { nightly: { config: 'evals/job.yaml' } } }, files).then(pairs, (err: Error) => err.message)).toBe('the listing of evals was refused');
+  });
+
+  test('through the save reader: a file the version does not hold is absent and a missing folder lists empty, with no error', async () => {
+    const files = nestedFilesOf(boundedFileReader(volume({ 'tools/lookup.ts': "import './gone';\n" }), readBudget(10_000), nestedReadRefusal));
+    const raw = { tools: { lookup: 'tools/lookup.ts', missing: 'tools/none.ts' }, evals: { nightly: { config: 'evals/none.yaml' } }, extensions: { pkg: { pi: { source: 'pkgs/none' } } } };
+    expect(await nestedContentDeclarations(raw, files)).toEqual([]);
   });
 });
 

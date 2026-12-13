@@ -290,7 +290,7 @@ import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
-import { COMMAND_UNRESOLVED_CODE, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
+import { configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { NESTED_CHECK_TOO_LARGE_CODE, NESTED_SECTIONS, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedInputsTouched, nestedReadRefusal, type NestedFiles } from './nested-references';
 import { pathWithinFolder } from '../../drives/folders';
@@ -1211,10 +1211,10 @@ function configPathRefusal(
  *   walk of `manifestReferences`: imports, the `prompt_file` of agents and
  *   commands, skills, tools, `dockerfile`s, connector `spec`s, extension pi
  *   sources, eval suite files, a legacy OpenCode folder) newly reads content,
- *   at the path a file read opens for it (`memory//x` opens `memory/x`). No
- *   command the config runs (`commandReferences`: a program agent's `run`,
- *   `config_validator`, an environment's `entrypoint` and `setup`) newly
- *   names content or the box's `/drives/` (A4.9).
+ *   at the path a file read opens for it (`memory//x` opens `memory/x`). The
+ *   text of a command the config runs is not read (decision AD54,
+ *   config-paths.ts `contentDeclarations`): it runs in a box under that
+ *   box's own view.
  * - Nested (A4.9): no file the manifest names newly points at content
  *   (`nestedContentDeclarations`: an eval suite's `config` file's tasks and
  *   datasets, a Postman spec's files, the imports of tool and pi package
@@ -1244,14 +1244,11 @@ async function contentDeclarationRefusal(before: CompiledVersion, after: Compile
   const rawBefore = parsedManifest(before);
   const rawAfter = parsedManifest(after);
   const pairs = (compiled: CompiledVersion, raw: Record<string, unknown> | null) => {
-    if (!raw || typeof raw !== 'object') return { content: [], misspelled: [], unresolved: [] };
+    if (!raw || typeof raw !== 'object') return { content: [], misspelled: [] };
     const imports = compiled.manifest?.imports?.files.map((f) => f.path) ?? [];
-    const declared = contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null);
     return {
-      content: declared.filter((ref) => !ref.unresolved).map(({ key, value, path }) => ({ pair: `${key}\u0000${value}`, path })),
+      content: contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null).map(({ key, value, path }) => ({ pair: `${key}\u0000${value}`, path })),
       misspelled: misspelledReferences(raw).map(({ key, value }) => ({ pair: `${key}\u0000${value}`, path: value })),
-      // A command word the check cannot resolve that may reach content, as written with its key (A4.9 round 3).
-      unresolved: declared.filter((ref) => ref.unresolved).map(({ key, value }) => ({ pair: `${key}\u0000${value}`, key, word: value })),
     };
   };
   const had = pairs(before, rawBefore);
@@ -1269,36 +1266,16 @@ async function contentDeclarationRefusal(before: CompiledVersion, after: Compile
   }
   const content = [...added(had.content, now.content), ...nested.content];
   const misspelled = added(had.misspelled, now.misspelled);
-  if (!content.length && !misspelled.length) {
-    const old = new Set(had.unresolved.map(({ pair }) => pair));
-    return unresolvedCommandRefusal(now.unresolved.filter(({ pair }) => !old.has(pair)));
-  }
+  if (!content.length && !misspelled.length) return null;
   const why = [
     ...(content.length
-      ? ['A config change may not name workspace content (memory/, apps/<name>/, the Drive) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite, not in a command the config runs, and not inside a file the config names (an eval job file, a spec file, a module import). A new key may not read content that another key reads either: workspace content is never config.']
+      ? ['A config change may not name workspace content (memory/, apps/<name>/, the Drive) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite, and not inside a file the config names (an eval job file, a spec file, a module import). A new key may not read content that another key reads either: workspace content is never config.']
       : []),
     ...(misspelled.length
       ? ['A config change writes each repository path as every reader opens it: from the repository root, with no empty, "." or ".." segment, no leading or trailing "/" (a folder import may end in one), no "\\", no percent-encoded byte, no "?" or "#", and no space around it.']
       : []),
   ];
   return refused(400, 'config_path_invalid', why.join(' '), { paths: [...new Set([...content, ...misspelled])].sort() });
-}
-
-/**
- * 400 `config_command_unresolved` for the new command words the AD49 check
- * cannot resolve that may reach workspace content (config-paths.ts
- * `commandReferences`), each as `<word> (<key>)`; `paths` holds the words as
- * written. Null when there is none.
- */
-function unresolvedCommandRefusal(words: Array<{ key: string; word: string }>): ConfigChangeRefused | null {
-  if (!words.length) return null;
-  const named = [...new Set(words.map(({ key, word }) => `${word} (${key})`))].sort();
-  return refused(
-    400,
-    COMMAND_UNRESOLVED_CODE,
-    `A command the config runs has a word the config check cannot resolve to a path, and it may reach workspace content (memory/, apps/<name>/, the Drive): ${named.join(', ')}. A $ variable, a $(…) or backtick substitution, a leading ~ or a glob can name any folder, so the check fails closed. Write the path as a repository path (scripts/x.sh), or leave memory, apps and drives out of the word. Nothing was saved.`,
-    { paths: [...new Set(words.map(({ word }) => word))].sort() },
-  );
 }
 
 /**

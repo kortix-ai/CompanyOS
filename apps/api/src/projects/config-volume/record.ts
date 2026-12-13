@@ -287,7 +287,8 @@ export interface SizedVersionReader extends VersionReader {
  * listed (once) for its size; a file over `CONFIG_FILE_MAX_BYTES` is refused
  * unread, as the compile leaves it unread (`file_too_large`), and every read
  * is charged to `budget` ({@link charged}), which several readers may share.
- * A refusal is `refuse({ path, unit, bound })`.
+ * A refusal is `refuse({ path, unit, bound })`. A listing `reader` fails
+ * (refused, past its pages, a fault) throws from `size` and `read`.
  */
 export function boundedFileReader(reader: VersionReader, budget: ReadBudget, refuse: (refusal: BoundedReadRefusal) => Error): SizedVersionReader {
   const sizes = new Map<string, number>();
@@ -295,7 +296,8 @@ export function boundedFileReader(reader: VersionReader, budget: ReadBudget, ref
   const size = async (path: string) => {
     const folder = parentOf(path);
     let done = listed.get(folder);
-    if (!done) listed.set(folder, (done = listing(reader, sizes, folder, false).catch(() => [])));
+    // A listing that fails throws here, at every read of the folder: never an empty folder (A4.9 round 5).
+    if (!done) listed.set(folder, (done = listing(reader, sizes, folder, false)));
     await done;
     return sizes.get(path);
   };

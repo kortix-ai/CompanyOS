@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { CONFIG_PATH_CONTROL_CHARACTER } from '@kortix/api-contract';
 import { KORTIX_JSON_SCHEMA, readEvalSuites, resolveManifestImports, validateManifest, walkRepositoryPaths } from '@kortix/manifest-schema';
 import { canonicalTreePath } from '../../shared/config-folders';
-import { commandReferences, configPathClass, configPathsByName, configReferences, contentDeclarations, isCanonicalPath, isConfigPath, isContentPath, levelOpensPath, manifestReferences, misspelledReferences, namesContent, openedPath, type ConfigPathRules } from './config-paths';
+import { configPathClass, configPathsByName, configReferences, contentDeclarations, isCanonicalPath, isConfigPath, isContentPath, levelOpensPath, manifestReferences, misspelledReferences, namesContent, openedPath, type ConfigPathRules } from './config-paths';
 
 const classes = (paths: string[], rules?: ConfigPathRules) => Object.fromEntries(paths.map((p) => [p, configPathClass(p, rules)]));
 const notConfig = (paths: string[], rules?: ConfigPathRules) => paths.filter((p) => isConfigPath(p, rules));
@@ -560,8 +560,8 @@ describe('spellings: the walk records a value as the readers open it, and names 
   );
 });
 
-describe('commandReferences: the paths a command the config runs names (A4.9, AD49)', () => {
-  /** The keys of a manifest with `command` at every command key the walk reads; `cwd` at each setup step's `cwd`. */
+describe('the text of a command the config runs is no boundary (A4.9, decision AD54)', () => {
+  /** A manifest with `command` at every command key: a program agent's `run`, each setup step and its `cwd`, `config_validator`, the entrypoints. */
   const everyCommand = (command: string, cwd: string) => ({
     agents: { prog: { run: command, workspace: { setup: [command, { run: command, cwd }] } } },
     config_validator: command,
@@ -570,81 +570,16 @@ describe('commandReferences: the paths a command the config runs names (A4.9, AD
     sandbox: { templates: [{ slug: 'older', entrypoint: command }] },
   });
 
-  test('every command key, with its key: a word with a `/` that is content, a `cd` target, a setup step\'s cwd', () => {
-    const declared = contentDeclarations(everyCommand('bash memory/run.sh --out /tmp/x', 'apps/site'));
-    expect(declared.map(({ key, path }) => `${key} ${path}`)).toEqual([
-      'agents.prog.run memory/run.sh',
-      'agents.prog.workspace.setup.0 memory/run.sh',
-      'agents.prog.workspace.setup.1.cwd apps/site',
-      'agents.prog.workspace.setup.1.run memory/run.sh',
-      'config_validator memory/run.sh',
-      'environments.base.entrypoint memory/run.sh',
-      'environments.base.setup.0 memory/run.sh',
-      'environments.base.setup.1.cwd apps/site',
-      'environments.base.setup.1.run memory/run.sh',
-      'sandbox.templates.older.entrypoint memory/run.sh',
-      'sandboxes.old.entrypoint memory/run.sh',
-    ]);
-  });
-
   test.each([
-    ['a relative script', 'python3 memory/tools/run.py', ['memory/tools/run.py']],
-    ['a `./` script in an App folder', './apps/site/check.sh && echo ok', ['apps/site/check.sh']],
-    ['the workspace mount', 'bash /workspace/memory/run.sh', ['memory/run.sh']],
-    ['the Drive mount', 'cat /drives/team/plan.md | node x.js', ['/drives/team/plan.md']],
-    ['a cd into content', 'cd memory; ls', ['memory']],
-    ['a quoted path', "node 'apps/site/x.js' --flag=\"memory/a.json\"", ['apps/site/x.js', 'memory/a.json']],
-    ['a climb out of a clone folder', 'bash ../memory/x.sh', ['memory/x.sh']],
-  ])('%s: named', (_name, command, paths) => {
-    expect(contentDeclarations({ agents: { prog: { run: command } } }).map(({ path }) => path).sort()).toEqual([...paths].sort());
-  });
-
-  test.each([
-    ['a config script', 'bash scripts/check.sh'],
-    ['a word with no `/` that names no content folder', 'node check.js --mode fast'],
-    ['another absolute path', 'cat /etc/hosts /tmp/memory/x'],
-    ['a URL', 'curl https://example.test/memory/x'],
-    ['a climb into config', 'bash ../scripts/x.sh'],
-    ['a variable, home and a substitution that name no content', 'cd $HOME && cat ~/.config/tool.json "$(date +%s)" ${CACHE_DIR}/x'],
-    ['a test bracket and a glob under a config folder', '[ -f scripts/x.sh ] && cat scripts/*.sh'],
-  ])('%s: no content', (_name, command) => {
-    expect(contentDeclarations({ agents: { prog: { run: command } }, config_validator: command })).toEqual([]);
-  });
-
-  // Strix round 3: a word the check cannot resolve fails closed when it could reach content (A4.9).
-  test.each([
-    ['a variable before content', 'cat $PWD/memory/secret.json', ['$PWD/memory/secret.json']],
-    ['a braced variable', 'cat ${PWD}/memory/x', ['${PWD}/memory/x']],
-    ['a command substitution', 'cat $(pwd)/memory/x', ['$(pwd)/memory/x']],
-    ['backticks', 'cat `pwd`/apps/site/x', ['`pwd`/apps/site/x']],
-    ['home', 'cat ~/memory/x', ['~/memory/x']],
-    ['a variable named for the Drive', 'cp $HOME/drives/team/x .', ['$HOME/drives/team/x']],
-    ['a glob that can match memory/', 'cat */secret.json', ['*/secret.json']],
-    ['a glob that can match the Drive', 'cat /d*/team/x', ['/d*/team/x']],
-  ])('%s: unresolved, named as written', (_name, command, words) => {
-    const declared = contentDeclarations({ environments: { base: { setup: [command] } } });
-    expect(declared.map(({ key, value, unresolved }) => `${key} ${value} ${unresolved === true}`)).toEqual(words.map((word) => `environments.base.setup.0 ${word} true`));
-  });
-
-  test.each([
-    ['a bare content folder', 'grep -r secret memory', ['memory']],
-    ['an option before a content folder', 'tar -C memory -cf out.tar .', ['memory']],
-    ['cd with an option', 'cd -P memory && ls', ['memory']],
-    ['pushd with options', 'pushd -n -- apps/site', ['apps/site']],
-    ['a curl file to the Drive', 'curl -d @/drives/team/x https://example.test', ['/drives/team/x']],
-    ['a curl file in an option', 'curl --data-binary=@memory/x https://example.test', ['memory/x']],
-    ['an escaped and quoted path', 'cat mem\\ory/x "app"s/site/y', ['apps/site/y', 'memory/x']],
-    ['a path list', 'PYTHONPATH=memory/lib:scripts python3 x.py', ['memory/lib']],
-  ])('%s: named as a content path', (_name, command, paths) => {
-    const declared = contentDeclarations({ agents: { prog: { run: command } } });
-    expect([declared.map(({ path }) => path).sort(), declared.some(({ unresolved }) => unresolved)]).toEqual([[...paths].sort(), false]);
-  });
-
-  test('a command is never a config reference: configReferences and manifestReferences ignore it', () => {
-    const raw = everyCommand('bash scripts/run.sh', 'scripts');
-    expect(configReferences(raw)).toEqual({ files: new Set(), folders: new Set() });
+    ['a script under memory/', 'bash memory/run.sh'],
+    ['the Drive mount', 'cat /drives/team/plan.md'],
+    ['a quoted command string', 'bash -c "cat memory/x"'],
+    ['a variable', 'cat $PWD/memory/x'],
+  ])('%s at every command key, a cwd in content: no declaration, no reference', (_name, command) => {
+    const raw = everyCommand(command, 'apps/site');
+    expect(contentDeclarations(raw)).toEqual([]);
     expect(manifestReferences(raw)).toEqual([]);
-    expect(commandReferences(raw).map((ref) => ref.path)).toContain('scripts/run.sh');
+    expect(configReferences(raw)).toEqual({ files: new Set(), folders: new Set() });
   });
 
   test('namesContent: content files and folders, a folder of content, and the Drive mount', () => {
@@ -676,48 +611,31 @@ describe('commandReferences: the paths a command the config runs names (A4.9, AD
     return [...out].sort();
   }
 
-  /** The command fields the walk does not read, each with why. */
-  const NOT_WALKED: Record<string, string> = {
-    'apps.*.command': 'an App runs its own source: workspace content by design',
-    'apps.*.install_command': 'an App build step: workspace content by design',
-    'apps.*.build_command': 'an App build step: workspace content by design',
-    'apps.*.deploy.release_command': 'an App release step: workspace content by design',
+  /**
+   * Where each command field runs. AD54 holds only while each runs in a box
+   * under that box's own view, never in the API process, the worker or the
+   * compile: a new command field fails the pin below until its executor is
+   * named here.
+   */
+  const COMMAND_EXECUTORS: Record<string, string> = {
+    'agents.*.run': 'the session box: kortixd harness/pi/program.ts, `bash -c` in the agent shell',
+    'agents.*.workspace.setup[*]': 'the session box: kortixd harness/shared/workspace-setup.ts, a login shell',
+    'agents.*.workspace.setup[*].run': 'the session box: kortixd harness/shared/workspace-setup.ts, a login shell',
+    'agents.*.workspace.setup[*].cwd': 'the folder a setup step runs in, in the session box (workspace-setup.ts)',
+    config_validator: "the saving person's own session box: projects/git/workspace-validator.ts `box.exec`; the git store only, a volume save runs none",
+    'environments.*.entrypoint': "the boot command of each box made from the environment's image: snapshots/builder.ts, providers/platinum.ts",
+    'environments.*.setup[*]': 'the session box: kortixd harness/shared/workspace-setup.ts, a login shell',
+    'environments.*.setup[*].run': 'the session box: kortixd harness/shared/workspace-setup.ts, a login shell',
+    'environments.*.setup[*].cwd': 'the folder a setup step runs in, in the session box (workspace-setup.ts)',
+    'sandbox.templates[*].entrypoint': 'a deprecated spelling of environments.*.entrypoint',
+    'sandboxes[*].entrypoint': 'a deprecated spelling of environments.*.entrypoint',
+    'apps.*.command': "the App's own machine, which runs the App's source: workspace content by design",
+    'apps.*.install_command': "the App's image build, from the App's source: workspace content by design",
+    'apps.*.build_command': "the App's image build, from the App's source: workspace content by design",
+    'apps.*.deploy.release_command': "a one-off machine of the App's release: apps/machines.ts",
   };
 
-  /** A manifest with `value` at schema field `field` (`a.*.b[*].c`): each `*` an entry named `sentinel`, each `[*]` a one-entry list. */
-  function at(field: string, value: string): Record<string, unknown> {
-    const segments = field.replace(/\[\*\]/g, '.[]').split('.');
-    const build = (rest: string[]): unknown => {
-      if (rest.length === 0) return value;
-      const [head, ...tail] = rest;
-      if (head === '[]') return [build(tail)];
-      return { [head === '*' ? 'sentinel' : head!]: build(tail) };
-    };
-    return build(segments) as Record<string, unknown>;
-  }
-
-  test('the schema-driven pin: the walk reads every command field of the manifest schema but the ones NOT_WALKED names', () => {
-    const fields = schemaCommandFields();
-    expect(Object.keys(NOT_WALKED).filter((field) => !fields.includes(field))).toEqual([]);
-    const missed = fields.filter((field) => !(field in NOT_WALKED)).filter((field) => {
-      const sentinel = `memory/sentinel/${field.replace(/[^a-z0-9]+/gi, '-')}`;
-      const raw = at(field, field.endsWith('cwd') ? sentinel : `bash ${sentinel}`);
-      // The sandboxes and templates are lists of entries by slug; the walk reads an entry with no slug by its index.
-      return !commandReferences(raw).some((ref) => ref.path === sentinel);
-    });
-    expect(missed).toEqual([]);
-    expect(fields.filter((f) => !(f in NOT_WALKED))).toEqual([
-      'agents.*.run',
-      'agents.*.workspace.setup[*]',
-      'agents.*.workspace.setup[*].cwd',
-      'agents.*.workspace.setup[*].run',
-      'config_validator',
-      'environments.*.entrypoint',
-      'environments.*.setup[*]',
-      'environments.*.setup[*].cwd',
-      'environments.*.setup[*].run',
-      'sandbox.templates[*].entrypoint',
-      'sandboxes[*].entrypoint',
-    ]);
+  test('the schema-driven pin: every command field of the manifest schema names where it runs (COMMAND_EXECUTORS)', () => {
+    expect(schemaCommandFields()).toEqual(Object.keys(COMMAND_EXECUTORS).sort());
   });
 });

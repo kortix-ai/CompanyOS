@@ -42,7 +42,7 @@ import { agentAccessHash, loadSplitAccess, retireMovedOwnSets } from './agent-sp
 import type { AccessRefusalReason } from './agent-split-access';
 import { agentFilesFolder } from './agent-files';
 import { configReaderAt, type ConfigRefReader } from './config-source';
-import { COMMAND_UNRESOLVED_CODE, contentDeclarations, type ConfigReference } from './config-source/config-paths';
+import { contentDeclarations } from './config-source/config-paths';
 import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal } from './config-source/nested-references';
 import { CONFIG_COMPILE_MAX_READ_BYTES, boundedFileReader, readBudget } from './config-volume/record';
 import { isRepoFileNotFoundError } from './git/files';
@@ -204,17 +204,19 @@ export async function planAccessMoveDryRun(project: ProjectRow): Promise<AccessM
  * The switch's AD49 check (Drive-style Access Plan A4.9): throws 400
  * `config_path_invalid` when the head (`reader`) declares workspace content
  * as config, with `paths` (each content path) and `declarations` (each
- * `{ path, key }`: the manifest key, the command or the file inside a config
- * file that names it), sorted by path, then key. The declarations are the ones the config change path
- * refuses when new (config-source/apply-change.ts
+ * `{ path, key }`: the manifest key or the file inside a config file that
+ * names it), sorted by path, then key. The declarations are the ones the
+ * config change path refuses when new (config-source/apply-change.ts
  * `contentDeclarationRefusal`): every key of the manifest walk
- * (`contentDeclarations`, commands included) and the files the manifest's
- * files name (`nestedContentDeclarations`). A head that declares none
- * switches. A manifest that does not read declares nothing here: the split
- * then refuses it with its own code. A head whose tools and pi packages need
- * more than the nested check reads (its module bound, or the compile's read
- * bounds) throws 400 `config_path_check_too_large` with `paths` (the first
- * file not checked).
+ * (`contentDeclarations`; no command text, decision AD54) and the files the
+ * manifest's files name (`nestedContentDeclarations`). A head that declares
+ * none switches. A manifest that does not read declares nothing here: the
+ * split then refuses it with its own code. A head whose tools and pi
+ * packages need more than the nested check reads (its module bound, or the
+ * compile's read bounds) throws 400 `config_path_check_too_large` with
+ * `paths` (the first file not checked). A listing or a read of the head
+ * that fails throws as it fails: the switch never passes on a folder it
+ * could not read (A4.9 round 5).
  */
 async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void> {
   let raw: Record<string, unknown> | null = null;
@@ -241,9 +243,8 @@ async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void>
       nestedReadRefusal,
     ),
   );
-  const manifestDeclared = contentDeclarations(raw, manifest.imports?.files.map((f) => f.path) ?? [], manifest.legacy?.opencodeDir ?? null);
   const declared = [
-    ...manifestDeclared.filter((ref) => !ref.unresolved),
+    ...contentDeclarations(raw, manifest.imports?.files.map((f) => f.path) ?? [], manifest.legacy?.opencodeDir ?? null),
     ...(await nestedContentDeclarations(raw, files).catch((err: unknown) => {
       // A head whose files the check cannot all read fails closed (A4.9 rounds 2 and 3).
       if (err instanceof NestedCheckTooLargeError) {
@@ -257,7 +258,7 @@ async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void>
       throw err;
     })),
   ];
-  if (!declared.length) return refuseUnresolvedCommands(manifestDeclared.filter((ref) => ref.unresolved));
+  if (!declared.length) return;
   const declarations = [...new Map(declared.map(({ key, path }) => [`${path}\u0000${key}`, { path, key }])).entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([, declaration]) => declaration);
@@ -268,29 +269,6 @@ async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void>
       .slice(0, 20)
       .map(({ path, key }) => `${path} (${key})`)
       .join(', ')}${declarations.length > 20 ? `, and ${declarations.length - 20} more` : ''}. Point each at a config path, or remove it, then turn path_access on again. Nothing was saved.`,
-    { paths: [...new Set(declarations.map(({ path }) => path))].sort(), declarations },
-  );
-}
-
-/**
- * The switch's half of the fail-closed command rule (A4.9 round 3): 400
- * `config_command_unresolved` when a command of the head has a word the
- * AD49 check cannot resolve that may reach workspace content
- * (config-paths.ts `commandReferences`), with `paths` (each word as
- * written) and `declarations` (`{ path, key }`).
- */
-function refuseUnresolvedCommands(words: ConfigReference[]): void {
-  if (!words.length) return;
-  const declarations = [...new Map(words.map(({ key, value }) => [`${value}\u0000${key}`, { path: value, key }])).entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([, declaration]) => declaration);
-  throw new AgentSplitRefusedError(
-    COMMAND_UNRESOLVED_CODE,
-    400,
-    `A command of the config has a word the config check cannot resolve to a path, and it may reach workspace content (memory/, apps/<name>/, the Drive): ${declarations
-      .slice(0, 20)
-      .map(({ path, key }) => `${path} (${key})`)
-      .join(', ')}${declarations.length > 20 ? `, and ${declarations.length - 20} more` : ''}. Write each as a repository path, or leave memory, apps and drives out of it, then turn path_access on again. Nothing was saved.`,
     { paths: [...new Set(declarations.map(({ path }) => path))].sort(), declarations },
   );
 }

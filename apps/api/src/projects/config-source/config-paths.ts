@@ -33,7 +33,6 @@
  * names it, and the import refuses the workspace.
  */
 
-import { posix } from 'node:path';
 import { isCanonicalRepoPath, walkRepositoryPaths } from '@kortix/manifest-schema';
 import { CONFIG_FOLDERS, type ConfigFolder, canonicalTreePath, configFolderOf, configRelativePath as relative } from '../../shared/config-folders';
 
@@ -251,13 +250,11 @@ export function promptFileAgents(raw: Record<string, unknown>): Map<string, stri
  */
 export interface ConfigReference {
   key: string;
-  /** The path a file read opens ({@link openedPath}); for an `unresolved` command word, the word as written. */
+  /** The path a file read opens ({@link openedPath}). */
   path: string;
   folder: boolean;
   /** The value as the manifest writes it (`memory//job.yaml`). */
   value: string;
-  /** A command word the check cannot resolve to a path, that may reach workspace content ({@link commandReferences}). */
-  unresolved?: true;
 }
 
 /** What a walked key names: a `file`, a `folder`, or `either` (a pi package source is a module file or a package folder). */
@@ -325,13 +322,10 @@ export function misspelledReferences(raw: Record<string, unknown>): Array<{ key:
 /** The folder a session's box mounts the Drive at (drives/folders.ts `DRIVES_ROOT`): every path under it is Drive content. */
 export const BOX_DRIVES_ROOT = '/drives';
 
-/** The folder a session's box holds the workspace at: `/workspace/<path>` is the repository path `<path>`. */
-const BOX_WORKSPACE_ROOT = '/workspace';
-
 /**
- * True for workspace content as a command or a config file may name it: a
- * repository path that is content ({@link isContentPath}) or a folder whose
- * files are (`memory`, `apps/site`), or a path under the box's Drive mount
+ * True for workspace content as a config file may name it: a repository
+ * path that is content ({@link isContentPath}) or a folder whose files are
+ * (`memory`, `apps/site`), or a path under the box's Drive mount
  * (`/drives/...`, {@link BOX_DRIVES_ROOT}).
  */
 export function namesContent(path: string, folder: boolean): boolean {
@@ -340,316 +334,35 @@ export function namesContent(path: string, folder: boolean): boolean {
 }
 
 /**
- * The manifest keys whose value is a shell command the config runs in the
- * box (Drive-style Access Plan A4.9, AD49): a program agent's `run`, the
- * `config_validator`, the `entrypoint` of an environment and of a template,
- * and the `setup` steps of an environment and of a deprecated agent
- * `workspace` (a command, or `{ run, cwd }`, whose `cwd` is a folder). The
- * schema-driven test (config-paths.test.ts) fails when a command field of
- * the manifest schema is missing here.
- */
-function walkCommands(raw: Record<string, unknown>, visit: (key: string, command: unknown, cwd: boolean) => void): void {
-  const entries = (value: unknown) => Object.entries(table(value) ?? {});
-  const named = (value: unknown) => list(value).map((entry, index) => [typeof table(entry)?.slug === 'string' ? (table(entry)!.slug as string) : String(index), table(entry)] as const);
-  const setup = (key: string, steps: unknown) =>
-    list(steps).forEach((step, index) => {
-      if (typeof step === 'string') return visit(`${key}.${index}`, step, false);
-      visit(`${key}.${index}.run`, table(step)?.run, false);
-      visit(`${key}.${index}.cwd`, table(step)?.cwd, true);
-    });
-  for (const [name, entry] of entries(raw.agents)) {
-    visit(`agents.${name}.run`, table(entry)?.run, false);
-    setup(`agents.${name}.workspace.setup`, table(table(entry)?.workspace)?.setup);
-  }
-  visit('config_validator', raw.config_validator, false);
-  for (const [name, entry] of entries(raw.environments)) {
-    visit(`environments.${name}.entrypoint`, table(entry)?.entrypoint, false);
-    setup(`environments.${name}.setup`, table(entry)?.setup);
-  }
-  for (const [slug, entry] of named(raw.sandboxes)) visit(`sandboxes.${slug}.entrypoint`, entry?.entrypoint, false);
-  for (const [slug, entry] of named(table(raw.sandbox)?.templates)) visit(`sandbox.templates.${slug}.entrypoint`, entry?.entrypoint, false);
-}
-
-/** A part of a command word the check cannot resolve: `$name`, `${…}`, `$(…)`, a backtick substitution, a leading `~`. */
-const UNRESOLVED = '\u0000';
-/** An unquoted glob of a command word: `*`, `?`, `[…]`, a `{a,b}` brace list. */
-const GLOB = '\u0001';
-/** A path segment of a command word that is only unresolved parts and globs. */
-const OPEN_SEGMENT = /^[\u0000\u0001]+$/;
-/** The folder names content starts at: `memory/`, `apps/<name>/` in the workspace, `/drives` in the box. */
-const CONTENT_ROOTS = ['memory', 'apps', 'drives'];
-
-/** One word of a shell command: `raw` as written; `text` without quotes and escapes, each unresolved part {@link UNRESOLVED}, each glob {@link GLOB}. */
-interface ShellWord {
-  raw: string;
-  text: string;
-}
-
-/**
- * The words of the shell command `command`, as a POSIX shell splits them
- * before it expands them: on unquoted space, `;`, `|`, `&`, `<`, `>`, `(`
- * and `)`. A quote or a backslash joins; a `$(…)`, `` `…` `` or `${…}`
- * stays in its word as one unresolved part, and its body, a command
- * itself, goes to `nested`.
- */
-function shellWords(command: string, nested: (body: string) => void): ShellWord[] {
-  const words: ShellWord[] = [];
-  const n = command.length;
-  let i = 0;
-  let start = -1;
-  let text = '';
-  /** The index after the `close` that ends what starts at `from`, with nesting by `open` and quotes skipped; `n` when none. */
-  const closing = (from: number, open: string, close: string): number => {
-    let depth = 1;
-    for (let j = from; j < n; j++) {
-      const c = command[j];
-      if (c === '\\') j++;
-      else if (c === "'") j = command.indexOf("'", j + 1) < 0 ? n : command.indexOf("'", j + 1);
-      else if (c === open && open !== close) depth++;
-      else if (c === close && --depth === 0) return j + 1;
-    }
-    return n;
-  };
-  /** At `$` (index `i`): the index after the expansion, adding it to `text`; `i` when the `$` is literal. */
-  const expansion = (quoted: boolean): number => {
-    const next = command[i + 1] ?? '';
-    if (next === '(') {
-      const end = closing(i + 2, '(', ')');
-      nested(command.slice(i + 2, end - 1));
-      text += UNRESOLVED;
-      return end;
-    }
-    if (next === '{') {
-      const end = closing(i + 2, '{', '}');
-      // `${name:-word}` and the like: the word after the operator is read as a command too.
-      nested(command.slice(i + 2, end - 1).replace(/^[#!]?(?:[A-Za-z_]\w*|[0-9@*#?$!-])/, '').replace(/^(?::?[-=+?]|#{1,2}|%{1,2}|\/{1,2}|\^{1,2}|,{1,2})/, ''));
-      text += UNRESOLVED;
-      return end;
-    }
-    if (!quoted && next === "'") {
-      const close = command.indexOf("'", i + 2);
-      const end = close < 0 ? n : close;
-      text += command.slice(i + 2, end);
-      return end + 1;
-    }
-    const name = /^(?:[A-Za-z_]\w*|[0-9@*#?$!-])/.exec(command.slice(i + 1));
-    if (!name) return i;
-    text += UNRESOLVED;
-    return i + 1 + name[0].length;
-  };
-  const backtick = (): number => {
-    const end = closing(i + 1, '`', '`');
-    nested(command.slice(i + 1, end - 1));
-    text += UNRESOLVED;
-    return end;
-  };
-  const finish = () => {
-    if (start >= 0) words.push({ raw: command.slice(start, i), text });
-    start = -1;
-    text = '';
-  };
-  while (i < n) {
-    const c = command[i]!;
-    if (/\s/.test(c) || ';|&<>()'.includes(c)) {
-      finish();
-      i++;
-      continue;
-    }
-    if (start < 0) start = i;
-    if (c === '\\') {
-      text += command[i + 1] ?? '';
-      i += 2;
-    } else if (c === "'") {
-      const close = command.indexOf("'", i + 1);
-      const end = close < 0 ? n : close;
-      text += command.slice(i + 1, end);
-      i = end + 1;
-    } else if (c === '"' || (c === '$' && command[i + 1] === '"')) {
-      i += c === '"' ? 1 : 2;
-      while (i < n && command[i] !== '"') {
-        const q = command[i]!;
-        if (q === '\\' && '$`"\\'.includes(command[i + 1] ?? '')) {
-          text += command[i + 1];
-          i += 2;
-        } else if (q === '$') {
-          const after = expansion(true);
-          if (after === i) text += '$';
-          i = after === i ? i + 1 : after;
-        } else if (q === '`') i = backtick();
-        else {
-          text += q;
-          i++;
-        }
-      }
-      i++;
-    } else if (c === '$') {
-      const after = expansion(false);
-      if (after === i) text += '$';
-      i = after === i ? i + 1 : after;
-    } else if (c === '`') i = backtick();
-    else if (c === '~' && i === start) {
-      // `~` and `~user` up to the first `/`.
-      text += UNRESOLVED;
-      i++;
-      while (i < n && /[\w.-]/.test(command[i]!)) i++;
-    } else if (c === '*' || c === '?') {
-      text += GLOB;
-      i++;
-    } else if (c === '[' || c === '{') {
-      // A closed bracket class, or a brace list with `,` or `..`, in the same word; else a literal character.
-      const rest = /^[^\s;|&<>()'"]*/.exec(command.slice(i + 1))![0];
-      const close = rest.indexOf(c === '[' ? ']' : '}');
-      const body = close < 0 ? '' : rest.slice(0, close);
-      if (close > 0 && (c === '[' || body.includes(',') || body.includes('..'))) {
-        text += GLOB;
-        i += close + 2;
-      } else {
-        text += c;
-        i++;
-      }
-    } else {
-      text += c;
-      i++;
-    }
-  }
-  finish();
-  return words;
-}
-
-/** True when the path segment `segment` (unresolved parts and globs as any text) can be a folder content starts at. */
-function mayNameContentRoot(segment: string): boolean {
-  const pattern = new RegExp(`^${segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[\u0000\u0001]+/g, '.*')}$`);
-  return CONTENT_ROOTS.some((root) => pattern.test(root));
-}
-
-/**
- * True when the path `piece`, with a part the check cannot resolve or a
- * glob, may reach workspace content. Segments are read in order:
- *
- * - a glob segment at a level content starts at (the repository root, the
- *   box's `/`, `/workspace/`) that can match `memory`, `apps` or `drives`
- *   (`*`, `m*`, `/d*`);
- * - after an unresolved part or a glob, the level is unknown: any later
- *   segment that can be `memory`, `apps` or `drives` (`$PWD/memory/x`,
- *   `~/apps/site`, `` `pwd`/memory ``, `$X/drives/team`, `mem$X`).
- *
- * A segment that is only an unresolved part (`$HOME`, `${CACHE_DIR}`), and a
- * segment that is only a glob below an unknown level (`$HOME/.cache/*`), is
- * taken as no content: the check cannot know where a variable points, and
- * refusing every one would refuse most setup steps. This is the residual.
- */
-function mayReachContent(piece: string): boolean {
-  const segments = piece.split('/');
-  const absolute = segments[0] === '';
-  let level = absolute ? 1 : 0;
-  while (!absolute && (segments[level] === '.' || segments[level] === '..')) level++;
-  let known = true;
-  for (let index = absolute ? 1 : level; index < segments.length; index++) {
-    const segment = segments[index]!;
-    const open = segment.includes(UNRESOLVED) || segment.includes(GLOB);
-    const root = known && (index === level || (absolute && index === 2 && segments[1] === 'workspace'));
-    if (!open) {
-      if (!known && CONTENT_ROOTS.includes(segment)) return true;
-      continue;
-    }
-    if (OPEN_SEGMENT.test(segment)) {
-      if (root && !segment.includes(UNRESOLVED)) return true;
-    } else if ((root || !known) && mayNameContentRoot(segment)) return true;
-    known = false;
-  }
-  return false;
-}
-
-/** The refusal code of a command word the AD49 check cannot resolve and that may reach workspace content ({@link commandReferences}). */
-export const COMMAND_UNRESOLVED_CODE = 'config_command_unresolved';
-
-/**
- * The paths a shell command the manifest runs names ({@link walkCommands}).
- * The command is split into words as a shell splits it ({@link shellWords}:
- * quotes and backslashes join, `$(…)`, `` `…` `` and `${…}` bodies are read
- * as commands too), and each word into the parts a program reads as paths:
- * at `=`, `,` and `:` (`--out=memory/x`, `PYTHONPATH=memory/lib:scripts`),
- * with curl's leading `@` dropped (`-d @/drives/team/x`). A part that starts
- * with `-` is an option. Each other part is a path:
- *
- * - written as a repository path (`memory/run.sh`, `./apps/site/x.py`,
- *   `memory`, a `cd -P` target): kept, `/` or not;
- * - under the box's workspace (`/workspace/memory/x`, read as `memory/x`)
- *   or under its Drive mount (`/drives/agent/x.sh`, kept as written);
- * - another absolute path (`/etc/hosts`), a URL's `//host/…`: nothing here.
- *
- * A `..` that climbs above the command's folder is dropped: that folder may
- * be a clone under `/workspace` (`../memory/x` names `memory/x`). A setup
- * step's `cwd` is one path, taken whole.
- *
- * Fail closed (Strix, A4.9 round 3): a part the check cannot resolve (a
- * `$` expansion, a substitution, a leading `~`) or a glob names the literal
- * folders before it as a path (`memory/*.md` names `memory`), and when the
- * rest may reach content ({@link mayReachContent}: `$PWD/memory/x`,
- * `~/memory/x`, `` `pwd`/apps/x ``, `*\/secret.json`, `/d*\/team`) the whole
- * word, as written, is an `unresolved` reference. A word is no proof the
- * command reads the path, so only {@link contentDeclarations} reads these:
- * a part that names workspace content makes the command a declaration of
- * it, and an `unresolved` word is refused as one the check cannot read
- * (config-source/apply-change.ts, `config_command_unresolved`).
- */
-export function commandReferences(raw: Record<string, unknown>): ConfigReference[] {
-  const out: ConfigReference[] = [];
-  const add = (key: string, word: string, value = word) => {
-    const drive = word === BOX_DRIVES_ROOT || word.startsWith(`${BOX_DRIVES_ROOT}/`);
-    const inBox = word === BOX_WORKSPACE_ROOT || word.startsWith(`${BOX_WORKSPACE_ROOT}/`) ? word.slice(BOX_WORKSPACE_ROOT.length + 1) : word;
-    // A command's folder is `/workspace` or a clone under it: a `..` that climbs out of it may land in the workspace, so
-    // the climb is dropped (`../memory/x` names `memory/x`).
-    const path = drive ? `/${canonicalTreePath(word)}` : inBox.startsWith('/') ? null : openedPath(posix.normalize(inBox).replace(/^(?:\.\.\/)+/, ''));
-    if (path && path !== '.') out.push({ key, path, folder: true, value });
-  };
-  const visit = (key: string, command: string) => {
-    for (const word of shellWords(command, (body) => visit(key, body))) {
-      let unresolved = false;
-      for (const part of word.text.split(/[=,:]/)) {
-        const unquoted = part.startsWith('@') ? part.slice(1) : part;
-        if (!unquoted || unquoted.startsWith('-')) continue;
-        // A `~` after `=` or `:` expands as one at the start of a word (`PATH=~/bin:$PATH`).
-        const piece = unquoted.startsWith('~') ? UNRESOLVED + unquoted.slice(unquoted.includes('/') ? unquoted.indexOf('/') : unquoted.length) : unquoted;
-        const segments = piece.split('/');
-        const open = segments.findIndex((segment) => segment.includes(UNRESOLVED) || segment.includes(GLOB));
-        if (open < 0) {
-          add(key, piece, word.raw);
-          continue;
-        }
-        // The folders before the first open part name a path as written (`memory/*.md` names `memory`).
-        const literal = segments.slice(0, open).join('/');
-        if (literal) add(key, literal, word.raw);
-        unresolved ||= mayReachContent(piece);
-      }
-      if (unresolved) out.push({ key, path: word.raw, folder: true, value: word.raw, unresolved: true });
-    }
-  };
-  walkCommands(raw, (key, command, cwd) => {
-    if (typeof command !== 'string') return;
-    if (cwd) return add(key, command.trim());
-    visit(key, command);
-  });
-  return out;
-}
-
-/**
  * The declarations of workspace content (`memory/`, `apps/<slug>/`,
- * {@link isContentPath}; under a command, also the box's `/drives/`) a
- * merged manifest document (`raw`, its imported files `importFiles`, a
- * legacy manifest's `legacyOpencodeDir`) makes: each
+ * {@link isContentPath}) a merged manifest document (`raw`, its imported files
+ * `importFiles`, a legacy manifest's `legacyOpencodeDir`) makes: each
  * {@link manifestReferences} pair whose path is content, or names a folder
- * whose files are (`memory/skills/x`, `apps/site`, `apps`), each
- * {@link commandReferences} word that names content (A4.9), and each command
- * word the check cannot resolve that may reach content (`unresolved`, its
- * path the word as written). Sorted by key,
- * then path. The rule of Drive-style Access Plan AD49: a key that newly
- * reads content is refused, also when another key reads the same path
- * already (config-source/apply-change.ts `contentDeclarationRefusal`).
+ * whose files are (`memory/skills/x`, `apps/site`, `apps`). Sorted by key,
+ * then path. The rule of Drive-style Access Plan AD49: a key that newly reads
+ * content is refused, also when another key reads the same path already
+ * (config-source/apply-change.ts `contentDeclarationRefusal`).
+ *
+ * Decision AD54: the text of a command the config runs is no boundary, and
+ * this walk does not read it. AD49 covers (a) the paths a config field
+ * declares (this walk) and (b) every file the release builder ships (the
+ * imports of tool and pi package modules, a tool's folders, the files an
+ * eval config or a Postman spec names: nested-references.ts). There,
+ * content would become config. A shell command (a program agent's `run`, a
+ * `setup` step and its `cwd`, an environment's `entrypoint`,
+ * `config_validator`) is open-ended: a parser of its words cannot prove what
+ * it opens (quotes, escapes, `bash -c`, variables, other spellings of a
+ * path). Each runs in a box under that box's own view, never in the API
+ * process, the worker or the compile (config-paths.test.ts
+ * `COMMAND_EXECUTORS`). There it reads only what the box mounts, as the
+ * agent's own tools do, and a writer who may edit the command may edit the
+ * agent's prompt, which can direct the same read. The boundaries are the
+ * box's view (AD24: the folders a session mounts) and the writer's ceiling
+ * (the permission each key needs).
  */
 export function contentDeclarations(raw: Record<string, unknown>, importFiles: readonly string[] = [], legacyOpencodeDir: string | null = null): ConfigReference[] {
-  return [...manifestReferences(raw, importFiles, legacyOpencodeDir), ...commandReferences(raw)]
-    .filter(({ path, folder, unresolved }) => unresolved === true || namesContent(path, folder))
+  return manifestReferences(raw, importFiles, legacyOpencodeDir)
+    .filter(({ path, folder }) => namesContent(path, folder))
     .sort((a, b) => (a.key === b.key ? a.path.localeCompare(b.path) : a.key < b.key ? -1 : 1));
 }
 

@@ -37,37 +37,38 @@ import { posix } from 'node:path';
 import { parseYamlText, readEvalSuites } from '@kortix/manifest-schema';
 import { resolvePostmanSource } from '../../connectors/postman-source';
 import { CODE_FILE, MAX_PARSED_MODULE_BYTES, followsImport, importCandidates, importLoaderOf, parsesImports, resolutionCandidates, scopeFolders } from '../../config-releases/import-resolution';
-import type { BoundedReadRefusal, SizedVersionReader, VersionReader } from '../config-volume/record';
+import type { BoundedReadRefusal, SizedVersionReader } from '../config-volume/record';
 import { BOX_DRIVES_ROOT, manifestReferences, namesContent, openedPath, repositorySpecs, type ConfigReference } from './config-paths';
 
-/** What the nested walk reads of one version. */
+/**
+ * What the nested walk reads of one version. A read or a listing the store
+ * refuses or fails throws: the walk never takes a failure for a missing file
+ * or an empty folder (A4.9 round 5), so the save or the switch fails closed.
+ */
 export interface NestedFiles {
-  /** The text of the file at `path`; null when the version holds none there or it cannot be read. */
+  /** The text of the file at `path`; null when the version holds no file there. */
   read(path: string): Promise<string | null>;
-  /** The files directly in `folder` (`''` = the root), or under it when `recursive`. */
+  /** The files directly in `folder` (`''` = the root), or under it when `recursive`; empty when the version holds no folder there. */
   list(folder: string, recursive: boolean): Promise<string[]>;
   /** The size of the file at `path` as its folder lists it, when known: the walk refuses a module too large to parse before it reads it. */
   size?(path: string): Promise<number | null | undefined>;
 }
 
 /**
- * The {@link NestedFiles} of a version reader: a file it cannot read is
- * null, a listing it cannot read throws. A read past the bounds of a
+ * The {@link NestedFiles} of a version reader with sizes (a
+ * `boundedFileReader`). The listing of a file's folder says whether the
+ * version holds it: a file it does not list is null, unread. A read of a
+ * listed file that fails throws, and so does a listing that fails (a page
+ * bound passed: `listing_too_large`, which the save answers
+ * `config_change_too_large`; a fault). A read past the bounds of a
  * `boundedFileReader` built with {@link nestedReadRefusal} throws
  * {@link NestedCheckTooLargeError}.
  */
-export function nestedFilesOf(reader: VersionReader | SizedVersionReader): NestedFiles {
+export function nestedFilesOf(reader: SizedVersionReader): NestedFiles {
   return {
-    read: (path) =>
-      reader.read(path).then(
-        ([text]) => text,
-        (err: unknown) => {
-          if (err instanceof NestedCheckTooLargeError) throw err;
-          return null;
-        },
-      ),
+    read: async (path) => ((await reader.size(path)) === undefined ? null : (await reader.read(path))[0]),
     list: async (folder, recursive) => (await reader.list(folder, recursive)).map(([path]) => path),
-    ...('size' in reader ? { size: (path: string) => reader.size(path) } : {}),
+    size: (path) => reader.size(path),
   };
 }
 
@@ -218,11 +219,12 @@ async function postmanSpecReferences(raw: Record<string, unknown>, files: Nested
   for (const { provider, spec } of repositorySpecs(raw)) {
     if (provider !== 'postman') continue;
     const key = `${slugOf.get(spec) ?? 'connectors'}.spec.files`;
-    // A read past a bound of the walk, kept: the Postman reader may catch what a load throws.
-    let tooLarge: NestedCheckTooLargeError | null = null;
+    // A read that fails (past a bound of the walk, a fault), kept: the Postman reader may catch what a load throws,
+    // and a failed read is never a missing file (A4.9 round 5).
+    const failed: unknown[] = [];
     const read = (path: string) =>
       files.read(path).catch((err: unknown) => {
-        if (err instanceof NestedCheckTooLargeError) tooLarge ??= err;
+        failed.push(err);
         throw err;
       });
     const load = async (source: string): Promise<string> => {
@@ -243,7 +245,7 @@ async function postmanSpecReferences(raw: Record<string, unknown>, files: Nested
     } catch {
       // A spec the Postman reader cannot use fails there the same way; the files it asked for are kept.
     }
-    if (tooLarge) throw tooLarge;
+    if (failed.length) throw failed[0];
   }
 }
 
@@ -263,7 +265,8 @@ async function postmanSpecReferences(raw: Record<string, unknown>, files: Nested
  * follows its modules' imports only. Each module is parsed once (a module
  * two roots share counts once). Throws {@link NestedCheckTooLargeError} past
  * {@link MAX_NESTED_MODULES} modules or at a module over
- * `MAX_PARSED_MODULE_BYTES`.
+ * `MAX_PARSED_MODULE_BYTES`. A listing that fails throws as it fails: a
+ * folder the walk cannot list could hold the next module of the chain.
  */
 async function moduleImportReferences(raw: Record<string, unknown>, files: NestedFiles, out: ConfigReference[]): Promise<void> {
   const roots: Array<{ key: string; modules: string[]; tool: boolean }> = [];
@@ -271,20 +274,20 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
     const key = `${ref.key}.imports`;
     const tool = ref.key.startsWith('tools.');
     if (tool || CODE_FILE.test(ref.path)) roots.push({ key, modules: [ref.path], tool });
-    else roots.push({ key, modules: (await files.list(ref.path, true).catch(() => [])).filter((path) => CODE_FILE.test(path)), tool });
+    else roots.push({ key, modules: (await files.list(ref.path, true)).filter((path) => CODE_FILE.test(path)), tool });
   }
   const listings = new Map<string, Promise<Set<string>>>();
   const holds = async (path: string) => {
     const folder = posix.dirname(path) === '.' ? '' : posix.dirname(path);
     let listing = listings.get(folder);
-    if (!listing) listings.set(folder, (listing = files.list(folder, false).then((paths) => new Set(paths), () => new Set<string>())));
+    if (!listing) listings.set(folder, (listing = files.list(folder, false).then((paths) => new Set(paths))));
     return (await listing).has(path);
   };
   const trees = new Map<string, Promise<string[]>>();
   // Every code file under `folder` (a `scopeFolderOf` prefix, `tools/`), from one recursive listing per folder.
   const codeUnder = async (folder: string): Promise<string[]> => {
     let listing = trees.get(folder);
-    if (!listing) trees.set(folder, (listing = files.list(folder.slice(0, -1), true).then((paths) => paths.filter((path) => CODE_FILE.test(path)), () => [])));
+    if (!listing) trees.set(folder, (listing = files.list(folder.slice(0, -1), true).then((paths) => paths.filter((path) => CODE_FILE.test(path)))));
     return listing;
   };
   let count = 0;

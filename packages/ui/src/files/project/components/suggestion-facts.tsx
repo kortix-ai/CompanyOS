@@ -9,8 +9,8 @@
 
 import { heldConfigChangeOf, type ChangeRequest, type HeldConfigChange } from '@kortix/sdk';
 
-import { useTranslations } from '../../i18n';
-import { useChangeRequest } from '../../files/project/hooks/use-change-requests';
+import { useTranslations } from '../../../i18n';
+import { useChangeRequest } from '../hooks/use-change-requests';
 
 
 /** Each level a suggestion's accept needs, with the paths that need it: `[['manage', ['/Agents/a.yaml']]]`. */

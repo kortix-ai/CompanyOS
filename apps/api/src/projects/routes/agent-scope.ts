@@ -54,7 +54,7 @@ import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 import { requestConfigWriter } from '../../middleware/config-writer';
 import { HELD_CHANGE_DESCRIPTION } from '../lib/held-change-response';
-import { agentTreePath } from '../../iam/path-access';
+import { AGENT_FILE_WRITE_OPERATION_ACTION, agentTreePath } from '../../iam/path-access';
 import { assertConfigWriteGate } from '../lib/config-write-gate';
 
 // `'all'` = every item the launcher can see; a list = an explicit allowlist;
@@ -127,7 +127,7 @@ export function registerAgentScopeRoutes(): void {
       method: 'put',
       path: '/{workspaceId}/agents/{agentName}/scope',
       operationId: 'agents.scope.set',
-      'x-kortix-action': PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+      'x-kortix-action': AGENT_FILE_WRITE_OPERATION_ACTION,
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set which secrets and connectors an agent may use',
@@ -317,7 +317,7 @@ export function registerAgentScopeRoutes(): void {
       method: 'post',
       path: '/{workspaceId}/agents/{agentName}/grants',
       operationId: 'agents.grants.add',
-      'x-kortix-action': PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+      'x-kortix-action': AGENT_FILE_WRITE_OPERATION_ACTION,
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Give an agent one App, connector, secret or Kortix permission',
@@ -410,7 +410,7 @@ export function registerAgentScopeRoutes(): void {
       method: 'post',
       path: '/{workspaceId}/secrets/{identifier}/grant',
       operationId: 'secrets.grant',
-      'x-kortix-action': PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+      'x-kortix-action': AGENT_FILE_WRITE_OPERATION_ACTION,
       'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'Grant a secret to an agent',

@@ -37,7 +37,7 @@ const HELD = {
   status: 'held',
   held: true,
   change_request: { cr_id: 'cr-1', number: 7, url: 'http://127.0.0.1:3000/workspaces/proj-1/review?id=cr%3Acr-1' },
-  reason: { code: 'config_level_insufficient', text: 'Saving this change needs write on /Agents/foo.yaml; the writer has read there.' },
+  reason: { code: 'config_level_insufficient', text: 'Saving this change needs write on /Agents/foo.yaml. Its author has read there.' },
   message: 'Nothing was saved yet: a person must merge change request #7 to apply this change.',
 };
 const heldError = () => new ApiError(HELD.message, { status: 202, code: 'drive_write_held', details: HELD, data: HELD });
@@ -78,6 +78,10 @@ mock.module('next/navigation', () => ({
 const { DriveFilesProvider, driveExplorerSource } = await import('./drive-explorer-source');
 const { useFilesStore } = await import('@kortix/ui/internal/stores/files-store');
 const { FILE_SAVE_SUGGESTED } = await import('@kortix/ui/file-viewer');
+const { UiProvider } = await import('@kortix/ui');
+const nextNavigation = await import('next/navigation');
+// The navigation apps/web gives the UI (components/kortix-ui-provider.tsx): the held toast's Open goes through it.
+const navigation = { ...nextNavigation, useParams: () => ({}), observesHistory: true };
 const { createRoot } = await import('react-dom/client');
 type Source = ReturnType<typeof driveExplorerSource.useFileViewerSource>;
 
@@ -98,9 +102,11 @@ async function open(path: string) {
   await act(async () => {
     root!.render(
       <QueryClientProvider client={client}>
-        <DriveFilesProvider driveId="drive-1" projectId="proj-1" userId="user-1">
-          <Probe />
-        </DriveFilesProvider>
+        <UiProvider navigation={navigation}>
+          <DriveFilesProvider driveId="drive-1" projectId="proj-1" userId="user-1">
+            <Probe />
+          </DriveFilesProvider>
+        </UiProvider>
       </QueryClientProvider>,
     );
   });

@@ -13,7 +13,7 @@ import type { Context } from 'hono';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { PROJECT_ACTIONS } from '../../iam';
 import { actorOf } from '../../iam/actor';
-import { auth, errors, json } from '../../openapi';
+import { auth, boundedIssues, errors, json } from '../../openapi';
 import { getRequestOnBehalfOf } from '../../middleware/on-behalf-of';
 import { isProjectSessionPrincipal } from '../../middleware/agent-scope';
 import { readJsonObject } from '../../shared/http-body';
@@ -144,7 +144,7 @@ export function registerGrantRequestRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const parsed = CreateBody.safeParse(await readJsonObject(c));
-      if (!parsed.success) return c.json({ error: 'Invalid body', code: 'invalid_body', issues: parsed.error.issues.slice(0, 5) }, 400);
+      if (!parsed.success) return c.json({ error: 'Invalid body', code: 'invalid_body', ...boundedIssues(parsed.error.issues) }, 400);
       const { resource_type, resource_id, level, reason } = parsed.data;
       const requester = await requesterOf(c, loaded.row.accountId, loaded.userId);
       const shape = grantRequestShapeError(requester.type, resource_type, level, resource_id);

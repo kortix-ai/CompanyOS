@@ -25,6 +25,7 @@
 import { accessGrantRequests, apps } from '@kortix/db';
 import { and, desc, eq, inArray, isNull, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { db } from '../../shared/db';
+import { requestInProcess } from '../../shared/in-process-caller';
 import { askExpiresAt, pendingAskNotExpired } from './session-asks';
 
 export const GRANT_RESOURCE_TYPES = ['app', 'connector', 'secret', 'permission', 'folder', 'agent'] as const;
@@ -295,13 +296,12 @@ export async function decideGrantRequest(input: {
 
 /** Run one API route in this process with a person's credential. */
 async function routeCall(call: GrantCall, credentialHeaders: Record<string, string>): Promise<{ status: number; body: unknown }> {
-  // Loaded on use: the whole API app, only when a request is decided.
-  const { app } = await import('../../app');
-  const response = await app.request(call.path, {
+  // The request `app.request(call.path, …)` builds: every call path starts with `/v1/`.
+  const response = await requestInProcess(new Request(`http://localhost${call.path}`, {
     method: call.method,
     headers: { ...credentialHeaders, ...(call.body === undefined ? {} : { 'content-type': 'application/json' }) },
     ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
-  });
+  }));
   const text = await response.text();
   let body: unknown = {};
   try {

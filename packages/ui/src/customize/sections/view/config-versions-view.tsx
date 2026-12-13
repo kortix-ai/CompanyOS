@@ -41,8 +41,8 @@ import { useMemo, useState } from 'react';
 
 import { ProjectFilesProvider } from '../../../files/project/context';
 import { useCloseChangeRequest, useMergeChangeRequest } from '../../../files/project/hooks/use-change-requests';
-import { ChangeFiles } from '../../../workspace/review/change-files';
-import { SuggestionFactsLines } from '../../../workspace/review/suggestion-facts';
+import { ChangeFiles } from '../../../files/project/components/change-files';
+import { SuggestionFactsLines } from '../../../files/project/components/suggestion-facts';
 
 import { useLocale, useTranslations as useI18nTranslations } from '../../../i18n';
 import { reviewHref } from '../../../internal/lib/capability-tab-routes';

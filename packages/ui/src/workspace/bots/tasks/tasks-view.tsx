@@ -48,6 +48,9 @@ const SPLIT_FROM_PX = 1024;
 const SKELETON_ROWS = 4;
 /** An agent post this recent is an answer; an older one is history that loaded. */
 const RECENT_POST_MS = 120_000;
+/** How long a cancelled row may still stand before its list reads again. */
+const CANCEL_SETTLE_MS = 5_000;
+const NONE_FOLDED: ReadonlySet<TaskGroupId> = new Set();
 
 type BotFace = Pick<Bot, 'bot_id' | 'name' | 'color' | 'builtin'>;
 
@@ -140,7 +143,8 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
     }
     return groupTasks([...(open.data?.tasks ?? []), ...(done.data?.tasks ?? [])]);
   }, [tab, open.data, done.data, scheduled.data]);
-  const visible = useMemo(() => visibleTasks(groups, folded), [groups, folded]);
+  // The Scheduled tab draws one list with no header to fold: every row of it is visible.
+  const visible = useMemo(() => visibleTasks(groups, tab === 'scheduled' ? NONE_FOLDED : folded), [groups, folded, tab]);
   // The pager and j/k walk the tasks; a chat reminder row opens no task.
   const ids = useMemo(() => walkableIds(visible), [visible]);
   const active = tab === 'scheduled' ? scheduled : tab === 'suggested' ? suggested : open;
@@ -218,8 +222,9 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
         .then(() => infoToast(t('toast.reminderCancelled'), { description: task.title }))
         .catch(() => errorToast(t('toast.reminderNotCancelled')))
         .finally(() => {
-          cancelling.current.delete(task.task_id);
           refreshLists();
+          // The row leaves with the refetch: a second press before that is the same cancel.
+          setTimeout(() => cancelling.current.delete(task.task_id), CANCEL_SETTLE_MS);
         });
     },
     [projectId, refreshLists, t],
@@ -257,14 +262,16 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
   // Only in a Bot's panel, where the chat is beside the list; the Tasks page keeps its poll.
   const postSeq = newestPost?.seq ?? null;
   const postAt = newestPost?.at ?? 0;
-  const seenPost = useRef<number | null>(null);
+  const seenPost = useRef<{ bot: string | null; seq: number | null }>({ bot: null, seq: null });
   useEffect(() => {
-    if (postSeq === seenPost.current) return;
-    seenPost.current = postSeq;
-    // An old post is history that loaded, not news. A recent one counts, also when the panel opens just after it.
-    if (now - postAt > RECENT_POST_MS) return;
+    const seen = seenPost.current;
+    if (seen.bot === askBotId && seen.seq === postSeq) return;
+    // The first post seen for a Bot can be history that loaded: it counts only when recent (the panel opened just after an answer).
+    const first = seen.bot !== askBotId || seen.seq === null;
+    seenPost.current = { bot: askBotId, seq: postSeq };
+    if (postSeq === null || (first && Date.now() - postAt > RECENT_POST_MS)) return;
     refreshLists();
-  }, [postSeq, postAt, now, refreshLists]);
+  }, [askBotId, postSeq, postAt, refreshLists]);
   // What the server said to the last request: the apps the Bot looks through, or that it holds none.
   const [asked, setAsked] = useState<{ botId: string; requested: boolean; apps: string[] } | null>(null);
   const answer = asked && asked.botId === askBotId ? asked : null;

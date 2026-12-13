@@ -138,7 +138,7 @@ export function BotMessageActions({
         aria-label={label}
         onClick={() => void copy(reply ? markdownToPlainText(text) : text)}
       >
-        <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
+        <span className="relative inline-flex size-3.5 shrink-0 items-center justify-center">
           <AnimatedCopyIcon copied={copied}>{copied ? <SolidCheckIcon /> : <Copy />}</AnimatedCopyIcon>
         </span>
       </Button>

@@ -735,14 +735,13 @@ export function withTasks(
     // Sessions the task started itself show on its step in progress, never as tasks of their own.
     const subagents = runs.filter((other) => other.parent_session_id === run.session_id && other.status === 'running').length;
     const task: ConversationItem = { kind: 'task', key: `task:${run.run_id}`, at: run.created_at, run, ...(report ? { report } : {}), ...(subagents ? { subagents } : {}) };
-    const end = before < 0 ? out.length : before;
-    let at = end;
+    let at = before < 0 ? out.length : before;
     // The chip stands above every line the Bot said after it started the task, as the turn ran:
     // its own outcome, and the chips and outcomes of the tasks that followed.
-    for (let prev = out[at - 1]; prev && (prev.kind === 'bot' || prev.kind === 'task'); prev = out[at - 1]) {
+    for (let prev = out[at - 1]; prev && (prev.kind === 'bot' || prev.kind === 'task' || prev.kind === 'result' || prev.kind === 'failed'); prev = out[at - 1]) {
       const time = Date.parse(prev.kind === 'task' ? prev.at : messageTime(prev.at));
-      // The clock slack covers only the line right after the run: further up, a line must be later than the run.
-      if (!(time >= started - (at === end ? TASK_CLOCK_SLACK_MS : 0))) break;
+      // A chip's time is the API's, like the run's: an earlier or same-time chip stays above. A line's can be the box's: it takes the slack.
+      if (prev.kind === 'task' ? !(time > started) : !(time >= started - TASK_CLOCK_SLACK_MS)) break;
       at -= 1;
     }
     out.splice(at, 0, task);

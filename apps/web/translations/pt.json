@@ -30416,7 +30416,9 @@
       "markDone": "Marcar “{title}” como concluída",
       "more": "Mais ações para “{title}”",
       "open": "Abrir",
-      "waiting": "Aguardando sua resposta"
+      "waiting": "Aguardando sua resposta",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "Adicionar uma tarefa",
@@ -30433,7 +30435,8 @@
     "empty": {
       "title": "Ainda não há tarefas",
       "description": "Adicione uma tarefa acima ou comece por uma sugestão.",
-      "viewSuggestions": "Ver sugestões"
+      "viewSuggestions": "Ver sugestões",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Nada agendado",
@@ -30506,7 +30509,9 @@
       "dismissFailed": "A sugestão não foi dispensada",
       "dismissed": "Sugestão dispensada",
       "suggestFailed": "O pedido não chegou a {bot}",
-      "suggestLimit": "Inicie ou dispense uma sugestão primeiro"
+      "suggestLimit": "Inicie ou dispense uma sugestão primeiro",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {

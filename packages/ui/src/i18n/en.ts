@@ -13323,7 +13323,9 @@ const catalog = {
       "markDone": "Mark “{title}” as done",
       "more": "More actions for “{title}”",
       "open": "Open",
-      "waiting": "Waiting for your answer"
+      "waiting": "Waiting for your answer",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "Add a task",
@@ -13340,7 +13342,8 @@ const catalog = {
     "empty": {
       "title": "No tasks yet",
       "description": "Add a task above, or start from a suggestion.",
-      "viewSuggestions": "View suggestions"
+      "viewSuggestions": "View suggestions",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Nothing scheduled",
@@ -13413,7 +13416,9 @@ const catalog = {
       "dismissFailed": "The suggestion was not dismissed",
       "dismissed": "Suggestion dismissed",
       "suggestFailed": "The request did not reach {bot}",
-      "suggestLimit": "Start or dismiss a suggestion first"
+      "suggestLimit": "Start or dismiss a suggestion first",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {

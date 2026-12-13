@@ -30416,7 +30416,9 @@
       "markDone": "将“{title}”标记为完成",
       "more": "“{title}”的更多操作",
       "open": "打开",
-      "waiting": "等待你的回答"
+      "waiting": "等待你的回答",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "添加任务",
@@ -30433,7 +30435,8 @@
     "empty": {
       "title": "还没有任务",
       "description": "在上方添加任务，或从建议开始。",
-      "viewSuggestions": "查看建议"
+      "viewSuggestions": "查看建议",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "没有安排",
@@ -30506,7 +30509,9 @@
       "dismissFailed": "建议未能忽略",
       "dismissed": "建议已忽略",
       "suggestFailed": "请求未送达 {bot}",
-      "suggestLimit": "请先开始或忽略一条建议"
+      "suggestLimit": "请先开始或忽略一条建议",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {

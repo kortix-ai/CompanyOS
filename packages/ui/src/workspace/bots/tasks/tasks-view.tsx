@@ -1,8 +1,9 @@
 'use client';
 
-import { ApiError, type Bot, type BotTask } from '@kortix/sdk';
-import { useBotMessages, useBots, useBotTasks, useFeatureFlag, usePrefetchBotTask, useBotSuggestionsRequestedAt, useRequestBotSuggestions, useUpdateBotTask } from '@kortix/sdk/react';
+import { ApiError, deleteSessionReminder, type Bot, type BotTask } from '@kortix/sdk';
+import { qk, useBotMessages, useBots, useBotTasks, useFeatureFlag, usePrefetchBotTask, useBotSuggestionsRequestedAt, useRequestBotSuggestions, useUpdateBotTask } from '@kortix/sdk/react';
 import { CaretDownIcon } from '@phosphor-icons/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useTranslations } from '../../../i18n';
@@ -45,6 +46,11 @@ import { SuggestButton, SuggestionList, useSuggestionWait } from './task-suggest
 const SPLIT_FROM_PX = 1024;
 /** Rows a loading list draws. */
 const SKELETON_ROWS = 4;
+/** An agent post this recent is an answer; an older one is history that loaded. */
+const RECENT_POST_MS = 120_000;
+/** How long a cancelled row may still stand before its list reads again. */
+const CANCEL_SETTLE_MS = 5_000;
+const NONE_FOLDED: ReadonlySet<TaskGroupId> = new Set();
 
 type BotFace = Pick<Bot, 'bot_id' | 'name' | 'color' | 'builtin'>;
 
@@ -137,7 +143,8 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
     }
     return groupTasks([...(open.data?.tasks ?? []), ...(done.data?.tasks ?? [])]);
   }, [tab, open.data, done.data, scheduled.data]);
-  const visible = useMemo(() => visibleTasks(groups, folded), [groups, folded]);
+  // The Scheduled tab draws one list with no header to fold: every row of it is visible.
+  const visible = useMemo(() => visibleTasks(groups, tab === 'scheduled' ? NONE_FOLDED : folded), [groups, folded, tab]);
   // The pager and j/k walk the tasks; a chat reminder row opens no task.
   const ids = useMemo(() => walkableIds(visible), [visible]);
   const active = tab === 'scheduled' ? scheduled : tab === 'suggested' ? suggested : open;
@@ -196,6 +203,32 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
     },
     [update, selected, ids, shape, select, t],
   );
+  const queryClient = useQueryClient();
+  /** Every task list of the workspace (each view, each Bot filter) and its reminders read again. */
+  const refreshLists = useCallback(() => {
+    if (!projectId) return;
+    void queryClient.invalidateQueries({ queryKey: qk.project.botTaskLists(projectId) });
+    void queryClient.invalidateQueries({ queryKey: qk.project.reminders(projectId) });
+  }, [queryClient, projectId]);
+  const cancelling = useRef(new Set<string>());
+  // One request per row, each with its own outcome.
+  const cancelReminder = useCallback(
+    (task: BotTask) => {
+      if (!projectId || !task.session_id || cancelling.current.has(task.task_id)) return;
+      // A reminder whose time has passed fired, or fires now: it is no longer one to cancel. Show where it went.
+      if (task.next_at && Date.parse(task.next_at) <= Date.now()) return refreshLists();
+      cancelling.current.add(task.task_id);
+      deleteSessionReminder(projectId, task.session_id, task.task_id)
+        .then(() => infoToast(t('toast.reminderCancelled'), { description: task.title }))
+        .catch(() => errorToast(t('toast.reminderNotCancelled')))
+        .finally(() => {
+          refreshLists();
+          // The row leaves with the refetch: a second press before that is the same cancel.
+          setTimeout(() => cancelling.current.delete(task.task_id), CANCEL_SETTLE_MS);
+        });
+    },
+    [projectId, refreshLists, t],
+  );
   const archive = useCallback(
     (task: BotTask) => {
       // The split layout moves to the next task; the stack layout (a panel, a narrow page) goes back to its list.
@@ -225,6 +258,20 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
   const chat = useBotMessages(projectId, scoped ? askBotId : null, { enabled: false });
   const newestPost = useMemo(() => newestBotPost(chat.messages), [chat.messages]);
   const wait = useSuggestionWait(useBotSuggestionsRequestedAt(projectId, askBotId).data, suggestedCount, newestPost);
+  // The Bot's answer is when its work shows: a reminder it set, a task it started or finished. Read the lists again then.
+  // Only in a Bot's panel, where the chat is beside the list; the Tasks page keeps its poll.
+  const postSeq = newestPost?.seq ?? null;
+  const postAt = newestPost?.at ?? 0;
+  const seenPost = useRef<{ bot: string | null; seq: number | null }>({ bot: null, seq: null });
+  useEffect(() => {
+    const seen = seenPost.current;
+    if (seen.bot === askBotId && seen.seq === postSeq) return;
+    // The first post seen for a Bot can be history that loaded: it counts only when recent (the panel opened just after an answer).
+    const first = seen.bot !== askBotId || seen.seq === null;
+    seenPost.current = { bot: askBotId, seq: postSeq };
+    if (postSeq === null || (first && Date.now() - postAt > RECENT_POST_MS)) return;
+    refreshLists();
+  }, [askBotId, postSeq, postAt, refreshLists]);
   // What the server said to the last request: the apps the Bot looks through, or that it holds none.
   const [asked, setAsked] = useState<{ botId: string; requested: boolean; apps: string[] } | null>(null);
   const answer = asked && asked.botId === askBotId ? asked : null;
@@ -430,6 +477,7 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
           onPrefetch={prefetch}
           onDone={markDone}
           onArchive={archive}
+          onCancel={cancelReminder}
           onOpen={(row) => select(row.task_id)}
         />
       )}
@@ -571,24 +619,37 @@ function TaskListPane({
       />
     );
   } else if (groups.length === 0) {
-    body = (
+    const emptyAction =
+      tab === 'scheduled' || !onSuggest ? undefined : (
+        <Button variant="outline" onClick={onSuggest}>
+          {suggestedCount > 0 ? t('empty.viewSuggestions') : t('suggested.ask')}
+        </Button>
+      );
+    // A Bot's narrow panel says it in one quiet line; the Tasks page has room for the full empty state.
+    body = compact ? (
+      <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
+        <p className="text-muted-foreground text-sm text-pretty">{tab === 'scheduled' ? t('emptyScheduled.description') : t('empty.description')}</p>
+        {emptyAction}
+      </div>
+    ) : (
       <EmptyState
         size="sm"
         className="py-12"
         title={tab === 'scheduled' ? t('emptyScheduled.title') : t('empty.title')}
         description={tab === 'scheduled' ? t('emptyScheduled.description') : t('empty.description')}
-        action={
-          tab === 'scheduled' || !onSuggest ? undefined : (
-            <Button variant="outline" onClick={onSuggest}>
-              {suggestedCount > 0 ? t('empty.viewSuggestions') : t('suggested.ask')}
-            </Button>
-          )
-        }
+        action={emptyAction}
       />
     );
+  } else if (tab === 'scheduled') {
+    // One list under a tab that already names it: no group header.
+    body = <ul className="px-1.5 pb-6">{groups.flatMap((group) => group.tasks).map(renderRow)}</ul>;
   } else {
     body = (
       <div className="flex flex-col gap-3 pb-6">
+        {/* Only finished work: say that nothing is open, above the folded Done group. */}
+        {compact && tab === 'all' && groups.every((group) => group.id === 'done') ? (
+          <p className="text-muted-foreground pt-1 pl-12.5 text-sm">{t('empty.nothingOpen')}</p>
+        ) : null}
         {groups.map((group) => (
           <TaskGroupSection key={group.id} group={group} open={!folded.has(group.id)} onToggle={() => onToggle(group.id)} renderRow={renderRow} nested={compact} />
         ))}

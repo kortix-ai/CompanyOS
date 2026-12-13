@@ -947,6 +947,48 @@ test('concurrent readBlob calls keep the raw reads in flight bounded', async () 
   expect(inFlight).toBe(0);
 });
 
+test('an aborted readBlob gives its slot back, so the next read starts at once', async () => {
+  // The live event stream refetches every open file on each `file.edited`; the
+  // refetch cancels the previous read. A cancelled read that kept downloading
+  // held one of the 8 slots until its whole file arrived, so a few large open
+  // files starved every other preview (KRTX-5752).
+  const started: string[] = [];
+  globalThis.fetch = mock((input: unknown, init: RequestInit = {}) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const signal = input instanceof Request ? input.signal : init.signal;
+    started.push(url);
+    if (url.includes('fresh')) return Promise.resolve(new Response('ok', { status: 200 }));
+    return new Promise<Response>((_, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  }) as unknown as typeof fetch;
+
+  const controllers = Array.from({ length: 8 }, () => new AbortController());
+  const stuck = controllers.map((c, i) => F.readBlob(`/workspace/big-${i}.mp4`, undefined, c.signal));
+  await Bun.sleep(10);
+  expect(started).toHaveLength(8);
+
+  const queued = new AbortController();
+  const waiting = F.readBlob('/workspace/queued.png', undefined, queued.signal);
+  queued.abort();
+  await expect(waiting).rejects.toBeDefined();
+
+  for (const c of controllers) c.abort();
+  await Promise.allSettled(stuck);
+  const fresh = await F.readBlob('/workspace/fresh.png');
+  expect(await fresh.text()).toBe('ok');
+  // The aborted reads fell back to nothing, and the aborted queued read never fetched.
+  expect(started.filter((u) => u.includes('queued'))).toHaveLength(0);
+  expect(started.filter((u) => u.includes('/file/content'))).toHaveLength(0);
+});
+
+test('fileRawUrl names the daemon raw-bytes route a media element streams', () => {
+  expect(F.fileRawUrl('/workspace/clips/a b.mp4', 'http://sbx.test/p/ext-1/8000')).toBe(
+    'http://sbx.test/p/ext-1/8000/file/raw?path=clips%2Fa%20b.mp4',
+  );
+  expect(F.fileRawUrl('/tmp/x.wav')).toBe(`http://sbx.test/file/raw?path=${encodeURIComponent('/tmp/x.wav')}`);
+});
+
 // ── uploadNativeFile: a React Native `{ uri }` part, sent through the transport ──
 
 test('uploadNativeFile posts the target path and the file part to /file/upload with the bearer', async () => {

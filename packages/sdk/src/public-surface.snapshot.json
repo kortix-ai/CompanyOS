@@ -571,6 +571,7 @@
     "fetchWorkspacesForAccountWithToken",
     "fileDownloadRequest",
     "filePhase",
+    "fileRawUrl",
     "fileVerb",
     "files",
     "finalizeAppArtifact",

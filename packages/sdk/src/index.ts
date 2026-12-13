@@ -59,6 +59,7 @@ export {
   files,
   FileExistsError,
   fileDownloadRequest,
+  fileRawUrl,
   findFiles,
   findText,
   getCurrentWorkspace, getCurrentProject,

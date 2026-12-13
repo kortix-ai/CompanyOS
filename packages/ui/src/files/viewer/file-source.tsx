@@ -141,6 +141,21 @@ export interface FileSource {
    * with other paths (a git ref, a Drive, a share) omits it.
    */
   useSharedImage?: (filePath: string | null, sha256?: string | null) => SharedImageResult;
+  /**
+   * A video or audio file of the live sandbox, played by the browser as a
+   * stream instead of read whole as a Blob. A source without a computer omits
+   * it, and the viewer reads the Blob.
+   */
+  useMediaStream?: (filePath: string | null) => MediaStreamResult;
+}
+
+export interface MediaStreamResult {
+  /** The browser plays the file from the computer; nothing reads it as a Blob. */
+  active: boolean;
+  /** The address to play; null while it is authorized. */
+  url: string | null;
+  /** The media element's `onError`: the stream failed, so read the file as a Blob. */
+  onError: () => void;
 }
 
 export interface SharedImageResult {

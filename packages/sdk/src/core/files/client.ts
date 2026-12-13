@@ -188,11 +188,18 @@ export async function readFile(filePath: string, baseUrl?: string): Promise<File
   return fetchDaemonJson<FileContent>(`/file/content?path=${encodeURIComponent(daemonPath)}`, baseUrl);
 }
 
+/**
+ * The daemon address of a file's raw bytes, `GET /file/raw`. A `<video>` or
+ * `<audio>` plays it as a stream: the daemon answers a `Range` with 206, so
+ * playback and seeking never wait for the whole file.
+ */
+export function fileRawUrl(filePath: string, baseUrl?: string): string {
+  return `${requireBaseUrl(baseUrl)}/file/raw?path=${encodeURIComponent(toDaemonPath(filePath))}`;
+}
+
 /** Raw byte read. Daemon `GET /file/raw`. Throws (so callers can fall back). */
-async function readFileRaw(filePath: string, fallbackMime?: string, baseUrl?: string): Promise<Blob> {
-  const base = requireBaseUrl(baseUrl);
-  const daemonPath = toDaemonPath(filePath);
-  const response = await authenticatedFetch(`${base}/file/raw?path=${encodeURIComponent(daemonPath)}`);
+async function readFileRaw(filePath: string, baseUrl: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await authenticatedFetch(fileRawUrl(filePath, baseUrl), { signal });
   if (!response.ok) {
     throw new ApiError(await errorMessage(response), { status: response.status, response });
   }
@@ -204,11 +211,7 @@ async function readFileRaw(filePath: string, fallbackMime?: string, baseUrl?: st
       code: 'INVALID_CONTENT_TYPE',
     });
   }
-  const blob = await response.blob();
-  if (fallbackMime && (!blob.type || blob.type === 'application/octet-stream')) {
-    return new Blob([blob], { type: fallbackMime });
-  }
-  return blob;
+  return response.blob();
 }
 
 // ─── Raw-read concurrency bound ─────────────────────────────────────────────
@@ -225,18 +228,35 @@ const MAX_CONCURRENT_RAW_READS = 8;
 let rawReadsActive = 0;
 const rawReadWaiters: Array<() => void> = [];
 
-async function acquireRawReadSlot(): Promise<void> {
+// A read the caller aborted leaves the queue, and an aborted fetch frees its
+// slot at once: the live stream's refetch cancels the previous read of every
+// open file, and a cancelled read that kept its slot until the whole file
+// arrived starved every other preview (KRTX-5752).
+async function acquireRawReadSlot(signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
   if (rawReadsActive < MAX_CONCURRENT_RAW_READS) {
     rawReadsActive++;
     return;
   }
-  await new Promise<void>((release) => rawReadWaiters.push(release));
-  rawReadsActive++;
+  await new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      rawReadWaiters.splice(rawReadWaiters.indexOf(waiter), 1);
+      reject(signal?.reason);
+    };
+    const waiter = () => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    };
+    rawReadWaiters.push(waiter);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
+/** The slot passes straight to the next queued read, so none can jump the queue. */
 function releaseRawReadSlot(): void {
-  rawReadsActive--;
-  rawReadWaiters.shift()?.();
+  const next = rawReadWaiters.shift();
+  if (next) next();
+  else rawReadsActive--;
 }
 
 /**
@@ -246,20 +266,23 @@ function releaseRawReadSlot(): void {
  * a `text/html` body for a non-HTML file as a failure (a misrouted SPA shell).
  */
 export function fileDownloadRequest(filePath: string, baseUrl?: string): Promise<AuthenticatedRequest> {
-  const base = requireBaseUrl(baseUrl);
-  return authenticatedRequest(`${base}/file/raw?path=${encodeURIComponent(toDaemonPath(filePath))}`);
+  return authenticatedRequest(fileRawUrl(filePath, baseUrl));
 }
 
-/** Read a file as a Blob — prefers `/file/raw`, falls back to base64 `/file/content`. */
-export async function readBlob(filePath: string, baseUrl?: string): Promise<Blob> {
-  await acquireRawReadSlot();
+/**
+ * Read a file as a Blob — prefers `/file/raw`, falls back to base64 `/file/content`.
+ * `signal` aborts the wait for a read slot and the download.
+ */
+export async function readBlob(filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<Blob> {
+  await acquireRawReadSlot(signal);
   try {
     // Resolve BEFORE the try: an unresolved runtime must surface as
     // `RuntimeNotReadyError`, not be swallowed into the base64 fallback path.
     const base = requireBaseUrl(baseUrl);
     try {
-      return await readFileRaw(filePath, undefined, base);
+      return await readFileRaw(filePath, base, signal);
     } catch { /* fall back to JSON content endpoint */ }
+    signal?.throwIfAborted();
     const result = await readFile(filePath, base);
     if (result.encoding === 'base64' && result.content) {
       const bytes = Uint8Array.from(atob(result.content), (c) => c.charCodeAt(0));

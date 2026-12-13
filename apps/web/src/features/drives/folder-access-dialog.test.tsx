@@ -491,8 +491,8 @@ test('a config path: people, teams and agents, its general access rows, no role 
   expect(picker?.kinds).toEqual(['member', 'group', 'agent']);
   expect(dialogText()).toContain('Choose who can view, edit or share this part of the workspace setup.');
   const general = Array.from(document.querySelectorAll('[data-testid="general-access"] li')).map((li) => li.textContent ?? '');
-  // Everyone gets Can view from /Agents (the select shows the level); the Manager role's row is set on /Agents.
-  expect(general[0]).toContain('Everyone in the workspace');
+  // Everyone who may use foo gets Can view from /Agents (AD45; the select shows the level); the Manager role's row is set on /Agents.
+  expect(general[0]).toContain('Everyone who may use foo');
   expect(general[0]).toContain('From /Agents');
   expect(general[1]).toBe('ManagerFrom /AgentsCan share');
   expect(document.querySelector('[aria-label="Add a role"]')).toBeNull();

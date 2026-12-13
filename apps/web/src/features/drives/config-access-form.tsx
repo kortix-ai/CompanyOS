@@ -22,6 +22,7 @@ import {
   type ConfigAccessDraft,
   type NamedAccess,
   configAudience,
+  generalAudienceAt,
   generalRoleId,
   grantKey,
   isGeneralAccessRole,
@@ -87,9 +88,11 @@ export function ConfigAccessForm({
 
   // Everyone in the workspace: the level a person sees is this path's row or the best row above.
   const everyone = maxLevel(draft.workspace, current.workspaceInherited.level);
-  const everyoneLabel = t('folderShare.everyone');
+  // Never more than decision AD45 grants: on an agent's file, the people who may use that agent.
+  const reach = generalAudienceAt(path);
+  const everyoneLabel = reach.kind === 'agentUsers' ? t('folderInfo.audienceAgentUsers', { agent: reach.agent }) : t('folderShare.everyone');
   const everyoneMeta =
-    path === '/Agents'
+    reach.kind === 'agents'
       ? t('folderShare.everyoneAgentsMeta')
       : current.workspaceInherited.path && draft.workspace === 'none'
         ? t('inheritedFrom', { path: current.workspaceInherited.path })

@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { createScopedKortix } from '@kortix/sdk/server';
+import { headers } from 'next/headers';
 
 import { settleWithin } from '@/lib/deadline';
 import { getServerPublicEnv } from '@/lib/public-env-server';
@@ -40,6 +41,14 @@ export async function resolveSessionTabTitle(
 ): Promise<string> {
   const unavailable = sessionTabTitle(null);
   try {
+    // On in-app soft navigations (`RSC: 1`) and link prefetches (`Next-Router-Prefetch: 1`),
+    // skip the upstream API roundtrip (up to 1500ms) — `SessionTabTitleSync` sets
+    // `document.title` immediately from the warm React Query cache. Cold document
+    // loads still resolve the full title in SSR HTML.
+    const reqHeaders = await headers();
+    if (reqHeaders.get('rsc') === '1' || reqHeaders.get('next-router-prefetch') === '1') {
+      return unavailable;
+    }
     const supabase = await createClient();
     const {
       data: { session: auth },

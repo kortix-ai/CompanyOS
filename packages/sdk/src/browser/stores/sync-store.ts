@@ -1336,11 +1336,20 @@ function applySessionLogFrame(sessionId: string, event: SessionLogEventInput): v
 		next = applied;
 	}
 	if (next === current) return;
-	if (delta) state.noteSessionActivity(delta.thread_id);
-	useSyncStore.setState((s) => ({
-		sessionLogs: { ...s.sessionLogs, [sessionId]: next },
-		...(event.type === "log.message" ? withoutLoggedSends(s, next) : null),
-	}));
+	useSyncStore.setState((s) => {
+		const activityUpdate = (() => {
+			if (!delta?.thread_id) return null;
+			const now = Date.now();
+			const previous = s.sessionActivityAt[delta.thread_id];
+			if (previous !== undefined && now - previous < ACTIVITY_STAMP_RESOLUTION_MS) return null;
+			return { sessionActivityAt: { ...s.sessionActivityAt, [delta.thread_id]: now } };
+		})();
+		return {
+			sessionLogs: { ...s.sessionLogs, [sessionId]: next },
+			...activityUpdate,
+			...(event.type === "log.message" ? withoutLoggedSends(s, next) : null),
+		};
+	});
 }
 
 /**

@@ -32,11 +32,15 @@ export function usePanelDerivations({ sessionId, projectId, projectSessionId, is
   // a streamed text delta replaces its message, never the message's tool-call
   // blocks, so the call lists below keep their identity (`useSameList`), every
   // memo on them holds, and nothing under the provider re-renders per delta.
-  const thread = useSessionLogThread({
-    projectId: projectId ?? '',
-    sessionId: projectSessionId ?? '',
-    runtimeSessionId: sessionId,
-  });
+  const thread = useSessionLogThread(
+    {
+      projectId: projectId ?? '',
+      sessionId: projectSessionId ?? '',
+      runtimeSessionId: sessionId,
+    },
+    undefined,
+    { throttleMs: 250 },
+  );
   const messages = thread?.messages;
   const calls = useSameList(useMemo(() => collectAllToolCalls(messages), [messages]));
   const steps = useMemo(() => groupSteps(calls), [calls]);

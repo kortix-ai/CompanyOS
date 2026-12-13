@@ -6,7 +6,7 @@ import { useAuth } from '@/features/providers/auth-provider';
 import {
   getSessionDisplayTitle,
   sessionLastActivityAt,
-} from '@kortix/ui/session';
+} from '@kortix/ui/session/actions/project-session-list-helpers';
 import {
   isDesktop,
   setDesktopQuickEntryTarget,

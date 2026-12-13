@@ -650,7 +650,7 @@ function RepositoryGroup({
         setChangeOpen(open);
         if (!open) setTarget(EMPTY_GITHUB_APP_REPOSITORY);
       }}>
-        <ModalContent className="flex flex-col overflow-hidden sm:max-w-md">
+        <ModalContent className="flex flex-col overflow-hidden lg:max-w-md">
           <ModalHeader className="shrink-0">
             <ModalTitle>{tRepo('title')}</ModalTitle>
             <ModalDescription>{tRepo('description')}</ModalDescription>

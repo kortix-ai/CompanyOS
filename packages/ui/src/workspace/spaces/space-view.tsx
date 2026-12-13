@@ -237,12 +237,23 @@ function SpaceViewBody({ projectId, target, beforeSend, renderFolder, renderFile
   const tab = openTabId(space?.tabs ?? [], searchParams.get(TAB_PARAM));
   // `push` adds a history entry, so the browser's Back walks it: a tab, and
   // opening the thread panel. Filters and switching threads replace the entry.
+  // Use patched `history.pushState`/`replaceState` so pure client query-param
+  // switches update `useSearchParams` synchronously without triggering a full
+  // Next.js RSC + middleware roundtrip.
   const setParams = useCallback(
     (change: (params: URLSearchParams) => void, mode: 'push' | 'replace' = 'replace') => {
-      const params = new URLSearchParams(searchParams);
+      const params = new URLSearchParams(
+        typeof window !== 'undefined' ? window.location.search : searchParams.toString(),
+      );
       change(params);
       const query = params.toString();
-      router[mode](query ? `${pathname}?${query}` : pathname, { scroll: false });
+      const nextUrl = query ? `${pathname}?${query}` : pathname;
+      if (typeof window !== 'undefined') {
+        if (mode === 'push') window.history.pushState(null, '', nextUrl);
+        else window.history.replaceState(null, '', nextUrl);
+      } else {
+        router[mode](nextUrl, { scroll: false });
+      }
     },
     [pathname, router, searchParams],
   );

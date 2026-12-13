@@ -834,12 +834,12 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
           </div>
           <div className="mt-2 flex shrink-0 items-center gap-2 sm:mt-0">
             <Tabs value={layout} onValueChange={(value) => selectLayout(value as SessionsLayout)}>
-              <TabsList aria-label={tBoard('layoutLabel')}>
-                <TabsTrigger value="list" size="sm" className="gap-1.5">
+              <TabsList size="sm" aria-label={tBoard('layoutLabel')}>
+                <TabsTrigger value="list" className="gap-1.5">
                   <ListIcon className="size-3.5" />
                   {tBoard('layoutList')}
                 </TabsTrigger>
-                <TabsTrigger value="board" size="sm" className="gap-1.5">
+                <TabsTrigger value="board" className="gap-1.5">
                   <KanbanIcon className="size-3.5" />
                   {tBoard('layoutBoard')}
                 </TabsTrigger>

@@ -242,6 +242,27 @@ export function turnLayoutHeight(el: HTMLElement): number {
  * write: while the turn is skipped it reports the stand-in size, which IS that
  * value.
  */
+// One shared ResizeObserver for every mounted turn instead of O(turns) instances.
+const turnResizeCallbacks = new WeakMap<Element, () => void>();
+let sharedTurnResizeObserver: ResizeObserver | null = null;
+
+function observeTurnResize(el: Element, cb: () => void): () => void {
+  if (typeof ResizeObserver === 'undefined') return () => {};
+  if (!sharedTurnResizeObserver) {
+    sharedTurnResizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        turnResizeCallbacks.get(entry.target)?.();
+      }
+    });
+  }
+  turnResizeCallbacks.set(el, cb);
+  sharedTurnResizeObserver.observe(el);
+  return () => {
+    turnResizeCallbacks.delete(el);
+    sharedTurnResizeObserver?.unobserve(el);
+  };
+}
+
 export function useTurnMeasure(ref: React.RefObject<HTMLDivElement | null>): {
   state: TurnMeasureState;
   height: number;
@@ -275,7 +296,7 @@ export function useTurnMeasure(ref: React.RefObject<HTMLDivElement | null>): {
     if (!el) return;
     let inner = 0;
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
-    let ro: ResizeObserver | null = null;
+    let unobserve: (() => void) | null = null;
     /** The last height this effect has SEEN, published or still settling. */
     let seen = -1;
 
@@ -302,15 +323,14 @@ export function useTurnMeasure(ref: React.RefObject<HTMLDivElement | null>): {
     const outer = requestAnimationFrame(() => {
       inner = requestAnimationFrame(() => {
         read();
-        ro = new ResizeObserver(read);
-        ro.observe(el);
+        unobserve = observeTurnResize(el, read);
       });
     });
     return () => {
       cancelAnimationFrame(outer);
       cancelAnimationFrame(inner);
       clearTimeout(settleTimer);
-      ro?.disconnect();
+      unobserve?.();
     };
   }, [ref]);
 

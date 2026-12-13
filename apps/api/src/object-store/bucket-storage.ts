@@ -30,6 +30,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config } from '../config';
+import { withStorageWrite } from './storage-drain';
 import { ObjectStore } from './s3';
 import { bucketCredentials, storagePublicBase } from '../shared/storage-public-base';
 
@@ -416,6 +417,17 @@ export function bucketStorage(
   supabase: () => BucketStorage,
   options: { timeoutMs?: number } = {},
 ): BucketStorage {
-  if (storageBackend() !== 's3') return supabase();
-  return createS3Bucket(s3StoreFor(bucket), { timeoutMs: options.timeoutMs, publicBase: publicBase() });
+  const store = storageBackend() === 's3'
+    ? createS3Bucket(s3StoreFor(bucket), { timeoutMs: options.timeoutMs, publicBase: publicBase() })
+    : supabase();
+  if (config.KORTIX_STORAGE_DRAIN !== 'enabled') return store;
+  return {
+    upload: (...args) => withStorageWrite(() => store.upload(...args)),
+    remove: (...args) => withStorageWrite(() => store.remove(...args)),
+    createSignedUploadUrl: (...args) => withStorageWrite(() => store.createSignedUploadUrl(...args), true),
+    download: (...args) => store.download(...args),
+    list: (...args) => store.list(...args),
+    createSignedUrl: (...args) => store.createSignedUrl(...args),
+    getPublicUrl: (...args) => store.getPublicUrl(...args),
+  };
 }

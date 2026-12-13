@@ -40,8 +40,12 @@ describe('decideAppCaller: who a credential names to an App', () => {
     expect(decideAppCaller({ userId: LAUNCHER, sessionId: 's-9', onBehalfOfUserId: null }).subjectUserId).toBe('session:s-9');
   });
 
-  test('a direct service-account bearer: that service account, no agent marker', () => {
-    expect(decideAppCaller({ userId: 'sa-bot', serviceAccount: true })).toEqual({ subjectUserId: 'sa-bot', personUserId: null, agent: null });
+  test('a direct service-account bearer (a bot): that service account, marked as a machine, never a person', () => {
+    expect(decideAppCaller({ userId: 'sa-bot', serviceAccount: true })).toEqual({
+      subjectUserId: 'sa-bot',
+      personUserId: null,
+      agent: { serviceAccountId: 'sa-bot', name: null, sessionId: null, onBehalfOfUserId: null },
+    });
   });
 });
 

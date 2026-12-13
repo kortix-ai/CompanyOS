@@ -16,7 +16,8 @@ const claimsOf = (token: string): Claims => JSON.parse(Buffer.from(token.split('
 /**
  * Who an App sign-in token names, per caller (apps/caller-identity.ts): a
  * person names themselves; an agent names itself (`act.on_behalf_of` records
- * who asked); My Kortix names its person; a service account names itself.
+ * who asked); My Kortix names its person; a service account names itself,
+ * marked as a machine.
  */
 function expectNamed(cell: AuthorizationMatrixCell, claims: Claims) {
   switch (cell.caller) {
@@ -26,8 +27,10 @@ function expectNamed(cell: AuthorizationMatrixCell, claims: Claims) {
       expect(claims.act).toBeUndefined();
       return;
     case 'service-account':
+      // A bot is a machine, never a person: marked like an agent, so humanOnly refuses it.
       expect(claims.sub).not.toBe(cell.userId);
-      expect(claims.act).toBeUndefined();
+      expect(claims).toMatchObject({ kind: 'agent', act: { sub: claims.sub } });
+      expect(claims.role).toBeUndefined();
       return;
     case 'my-kortix':
       expect(claims).toMatchObject({ sub: cell.userId, kind: 'agent', act: { sub: `session:${cell.sessionId}`, session_id: cell.sessionId } });

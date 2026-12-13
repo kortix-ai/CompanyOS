@@ -17,7 +17,8 @@
  *   - My Kortix (a session agent with no service account of its own): the
  *     person it belongs to, marked as an agent, when that person may open the
  *     App; otherwise its session. My Kortix is that person's own assistant.
- *   - A direct service-account bearer: that service account.
+ *   - A direct service-account bearer (a bot): that service account, marked as
+ *     a machine like an agent.
  *
  * Kortix still decides whether the call gets in at all: the App gate judges
  * the credential. This module only decides what the App is told.
@@ -64,8 +65,14 @@ export interface AppCallerCredential {
  * name, when it has one.
  */
 export function decideAppCaller(credential: AppCallerCredential, agentName: string | null = null): AppCaller {
+  // A direct service-account bearer (a workspace bot) is a machine, never a
+  // person: it is named with the agent marker, so `humanOnly` refuses it.
   if (credential.serviceAccount) {
-    return { subjectUserId: credential.userId, personUserId: null, agent: null };
+    return {
+      subjectUserId: credential.userId,
+      personUserId: null,
+      agent: { serviceAccountId: credential.userId, name: null, sessionId: null, onBehalfOfUserId: null },
+    };
   }
   const serviceAccountId = credential.serviceAccountId ?? null;
   const sessionId = credential.sessionId ?? null;

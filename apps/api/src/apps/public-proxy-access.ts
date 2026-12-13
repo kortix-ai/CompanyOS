@@ -559,7 +559,7 @@ async function resolveEndpointViewer(
       (await credentialMayOpenApp(app, principal, verifyUserAccess, appAccessibleToAgentSession))
     ) {
       userId = principal.userId;
-      if (!principal.serviceAccount) {
+      {
         // Any agent caller, governed or not, is named as the agent
         // (./caller-identity.ts). Minting an `api` viewer token would hand it
         // a person's App authority, so it gets the identity and no token.

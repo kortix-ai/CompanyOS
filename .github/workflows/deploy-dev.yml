@@ -446,9 +446,11 @@ jobs:
         # the ECR pull-through cache of Docker Hub, or docker.io with a
         # warning when AWS refuses. Docker Hub's pull limit failed ~12 of 40
         # dev deploys on 2026-12-10/11 (.github/actions/docker-hub-cache).
+        # Also sets BUILD_CACHE, the ECR home of the layer cache: empty when
+        # AWS refuses.
         uses: ./.aws-env/.github/actions/docker-hub-cache
       - name: Set up Docker Buildx
-        # Layers come from the registry cache-from/cache-to on the build step.
+        # Layers come from the ECR layer cache (BUILD_CACHE) on the build step.
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
@@ -462,9 +464,14 @@ jobs:
         # image ~22 min, ~2/3 of the whole run, for an image dev never boots. This
         # restores the deliberate `1ca937570d` state ("dev single-arch, multi-arch
         # on prod only") that the `cb9d12a1b3` pipeline rewrite silently undid.
-        # deploy-prod.yml keeps amd64+arm64. Layer cache lives in the registry
-        # (`dev-buildcache`), so warm builds reuse layers instead of every
-        # build being cold.
+        # deploy-prod.yml keeps amd64+arm64. The layer cache lives in our ECR
+        # (`kortix-buildcache/api:dev`), so warm builds reuse layers instead of
+        # every build being cold. It moved off Docker Hub after its mode=max
+        # export (one request per layer, 143 layers) helped run the shared CI
+        # account into 429s (2026-12-13). BUILD_CACHE comes from the
+        # docker-hub-cache step and is empty without an ECR login: the build
+        # then runs without a cache. ignore-error: a refused cache export costs
+        # the next build its cache, never this build.
         # Bake the dev version (e.g. 0.9.7-dev.<sha8>) into the image so
         # /v1/health reports it. The immutable :dev-<sha8> tag (see `tags:`)
         # is the artifact's real identity.
@@ -474,8 +481,8 @@ jobs:
           file: apps/api/Dockerfile
           platforms: linux/amd64
           push: true
-          cache-from: type=registry,ref=kortix/kortix-api:dev-buildcache
-          cache-to: type=registry,ref=kortix/kortix-api:dev-buildcache,mode=max
+          cache-from: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/api:dev', env.BUILD_CACHE) || '' }}
+          cache-to: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/api:dev,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true', env.BUILD_CACHE) || '' }}
           build-args: |
             DOCKER_HUB=${{ env.DOCKER_HUB }}
             SERVICE=apps/api
@@ -1036,9 +1043,11 @@ jobs:
         # the ECR pull-through cache of Docker Hub, or docker.io with a
         # warning when AWS refuses. Docker Hub's pull limit failed ~12 of 40
         # dev deploys on 2026-12-10/11 (.github/actions/docker-hub-cache).
+        # Also sets BUILD_CACHE, the ECR home of the layer cache: empty when
+        # AWS refuses.
         uses: ./.aws-env/.github/actions/docker-hub-cache
       - name: Set up Docker Buildx
-        # Layers come from the registry cache-from/cache-to on the build step.
+        # Layers come from the ECR layer cache (BUILD_CACHE) on the build step.
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
@@ -1047,15 +1056,16 @@ jobs:
           username: ${{ env.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}
       - name: Build and push (amd64)
-        # Single-arch amd64 for dev (see the API build for the full rationale).
+        # Single-arch amd64 for dev, layer cache in our ECR (see the API build
+        # for the full rationale).
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: apps/llm-gateway/Dockerfile
           platforms: linux/amd64
           push: true
-          cache-from: type=registry,ref=kortix/kortix-gateway:dev-buildcache
-          cache-to: type=registry,ref=kortix/kortix-gateway:dev-buildcache,mode=max
+          cache-from: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/gateway:dev', env.BUILD_CACHE) || '' }}
+          cache-to: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/gateway:dev,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true', env.BUILD_CACHE) || '' }}
           build-args: |
             DOCKER_HUB=${{ env.DOCKER_HUB }}
             KORTIX_VERSION=${{ needs.detect-changes.outputs.version }}
@@ -1258,9 +1268,11 @@ jobs:
         # the ECR pull-through cache of Docker Hub, or docker.io with a
         # warning when AWS refuses. Docker Hub's pull limit failed ~12 of 40
         # dev deploys on 2026-12-10/11 (.github/actions/docker-hub-cache).
+        # Also sets BUILD_CACHE, the ECR home of the layer cache: empty when
+        # AWS refuses.
         uses: ./.aws-env/.github/actions/docker-hub-cache
       - name: Set up Docker Buildx
-        # Layers come from the registry cache-from/cache-to on the build step.
+        # Layers come from the ECR layer cache (BUILD_CACHE) on the build step.
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=${{ env.DOCKER_HUB }}/moby/buildkit:buildx-stable-1
@@ -1287,7 +1299,8 @@ jobs:
           done
           bash infra/scripts/carry-web-static.sh apps/web/.next/static 5 "${images[@]}"
       - name: Build and push (amd64)
-        # Single-arch amd64 for dev (see the API build for the full rationale).
+        # Single-arch amd64 for dev, layer cache in our ECR (see the API build
+        # for the full rationale).
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -1296,8 +1309,8 @@ jobs:
           build-args: |
             DOCKER_HUB=${{ env.DOCKER_HUB }}
           push: true
-          cache-from: type=registry,ref=kortix/kortix-frontend:dev-buildcache
-          cache-to: type=registry,ref=kortix/kortix-frontend:dev-buildcache,mode=max
+          cache-from: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/frontend:dev', env.BUILD_CACHE) || '' }}
+          cache-to: ${{ env.BUILD_CACHE && format('type=registry,ref={0}/frontend:dev,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true', env.BUILD_CACHE) || '' }}
           # :dev-<sha8> is pushed by this build, like the API's. A retag that
           # read :dev-latest back from Docker Hub 5 s after the push got the
           # previous run's image (2026-11-03: dev-68fd3646 served 01:19 build

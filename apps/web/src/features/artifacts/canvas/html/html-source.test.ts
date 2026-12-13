@@ -59,6 +59,14 @@ describe('the source', () => {
     expect(serializeSource(parseSource(commented))).toBe(commented);
   });
 
+  test('a Cloudflare bot check saved into the file is dropped, the page\'s own scripts kept', () => {
+    const edge = `<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a1',t:'MTc='};";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');document.body.appendChild(a);c()}})();</script>`;
+    const saved = PAGE.replace('</body>', `${edge}${edge.replace("r:'a1'", "r:'b2'")}</body>`);
+    const out = serializeSource(parseSource(saved));
+    expect(out).not.toContain('__CF$cv$params');
+    expect(out).toBe(serializeSource(parseSource(PAGE)));
+  });
+
   test('a comment written after </html> stays in the file', () => {
     expect(serializeSource(parseSource(`${PAGE.trim()}<!-- edited in code -->`))).toContain('</html>\n<!-- edited in code -->');
   });

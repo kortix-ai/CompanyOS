@@ -88,6 +88,7 @@ export function CanvasStage({
   editable,
   onChange,
   writeFiles,
+  readFile,
   fileUrl,
   onAsk,
   askInChat,
@@ -96,6 +97,8 @@ export function CanvasStage({
   editable: boolean;
   onChange: (doc: CanvasDoc) => void;
   writeFiles: (files: Record<string, FileInput | string>) => Promise<void>;
+  /** An artboard file's text as saved. */
+  readFile: (file: string) => Promise<string>;
   fileUrl: (file: string) => string;
   onAsk?: (text: string) => void;
   askInChat?: (text: string) => void;
@@ -499,7 +502,7 @@ export function CanvasStage({
     for (const id of sel) {
       const board = d.boards[id];
       if (board) {
-        const html = await fetch(fileUrl(id)).then((r) => (r.ok ? r.text() : BOARD_STARTER(board.title ?? id))).catch(() => BOARD_STARTER(board.title ?? id));
+        const html = await readFile(id).catch(() => BOARD_STARTER(board.title ?? id));
         const { locked: _l, ...rest } = board;
         ops.push({ op: 'add', item: { type: 'board', ...rest, x: board.x + dx, y: board.y + dy, title: board.title ? `${board.title} copy` : undefined, html } });
         continue;
@@ -801,6 +804,7 @@ export function CanvasStage({
           host={designHost}
           fileUrl={fileUrl}
           writeFiles={writeFiles}
+          readFile={readFile}
           onExit={() => setDesigning(null)}
           finishRef={finishDesign}
         />

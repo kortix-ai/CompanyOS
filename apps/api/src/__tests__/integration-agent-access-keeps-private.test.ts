@@ -102,12 +102,16 @@ async function rows(w: Workspace) {
   };
 }
 
-/** The accounts of the CRM cell the access view shows `token`'s person: `label [default]`. */
-async function seen(w: Workspace, token: string): Promise<string[]> {
+/** The CRM cell the access view shows `token`'s person. */
+async function cellOf(w: Workspace, token: string) {
   const view = await call({ ...w, token }, 'GET', `/v1/connectors/projects/${w.projectId}/agents/alpha/access`);
   expect(view.status).toBe(200);
-  const cell = (view.body.connectors as Array<{ slug: string; accounts: Array<{ label: string; default: boolean }> }>).find((c) => c.slug === CRM)!;
-  return cell.accounts.map((a) => `${a.label}${a.default ? ' default' : ''}`);
+  return (view.body.connectors as Array<{ slug: string; has_hidden_default: boolean; accounts: Array<{ label: string; default: boolean }> }>).find((c) => c.slug === CRM)!;
+}
+
+/** The accounts of the CRM cell the access view shows `token`'s person: `label [default]`. */
+async function seen(w: Workspace, token: string): Promise<string[]> {
+  return (await cellOf(w, token)).accounts.map((a) => `${a.label}${a.default ? ' default' : ''}`);
 }
 
 describe("path_access off: a save keeps another member's private account (AD53 on the database path)", () => {
@@ -122,8 +126,9 @@ describe("path_access off: a save keeps another member's private account (AD53 o
     const before = await rows(w);
     expect(before.lines).toEqual(['Owner inbox read-only', 'Shared inbox base default', 'Team inbox base']);
 
-    // B sees the two workspace accounts only, and saves them with new rules.
+    // B sees the two workspace accounts only, and saves them with new rules. The default is one B sees.
     expect(await seen(w, b.bearer)).toEqual(['Shared inbox default', 'Team inbox']);
+    expect((await cellOf(w, b.bearer)).has_hidden_default).toBe(false);
     const changed = await putAccess(w, b.bearer, [
       { connection_id: shared, policy_set: 'read-only', default: true },
       { connection_id: team, policy_set: null },
@@ -157,6 +162,9 @@ describe("path_access off: a save keeps another member's private account (AD53 o
     const before = await rows(w);
     expect(before.lines).toEqual(['Owner inbox read-only default', 'Shared inbox base']);
     expect(await seen(w, b.bearer)).toEqual(['Shared inbox']);
+    // The view tells B the default is an account B is not shown; A sees it and nothing is hidden.
+    expect((await cellOf(w, b.bearer)).has_hidden_default).toBe(true);
+    expect((await cellOf(w, w.token)).has_hidden_default).toBe(false);
 
     // A change that marks no default keeps A's default.
     const level = await putAccess(w, b.bearer, [{ connection_id: shared, policy_set: 'read-only', default: false }]);

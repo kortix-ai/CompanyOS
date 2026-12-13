@@ -80,10 +80,8 @@ export interface BucketStorage {
    *
    * `createOnly` (S3; Supabase ignores it and keeps its own `upsert` rule):
    * the URL also signs `If-None-Match: *`, so its first successful PUT is its
-   * last; the client must send the returned headers. With `upsert: true` the
-   * object already at `path` is removed first, so a re-sign of an unfinished
-   * upload can write again. Only a caller that knows the upload is unfinished
-   * may ask for that.
+   * last. Even a re-sign must preserve the existing object. Completion can
+   * finalize it between the caller checking the row and signing the URL.
    */
   createSignedUploadUrl(
     path: string,
@@ -302,12 +300,6 @@ export function createS3Bucket(
     createSignedUploadUrl: (path, opts = {}) =>
       attempt<SignedUpload>(async () => {
         const key = safeObjectKey(path);
-        if (opts.createOnly && opts.upsert) {
-          await store.client().send(
-            new DeleteObjectsCommand({ Bucket: store.bucket, Delete: { Objects: [{ Key: key }], Quiet: true } }),
-            signal(),
-          );
-        }
         // Sign If-None-Match only where the endpoint enforces it; elsewhere the
         // key must be free when the URL is handed out.
         const conditional = opts.createOnly === true && store.publishOnce() === 'if-none-match';

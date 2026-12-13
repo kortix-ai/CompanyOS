@@ -189,3 +189,23 @@ describe('readAppViewer: an agent calling the App', () => {
     }
   });
 });
+
+describe('readAppViewer: an approved App action', () => {
+  test('the run of a held call carries who approved it', async () => {
+    const viewer = await readAppViewer(
+      req({ [APP_VIEWER_HEADER]: sign(payload({
+        agent: { serviceAccountId: 'sa-1', name: 'outreach', sessionId: 'sess-1' },
+        approval: { executionId: 'exec-1', approvedBy: 'user-1' },
+      })) }),
+      { secret: SECRET },
+    );
+    expect(viewer?.approval).toEqual({ executionId: 'exec-1', approvedBy: 'user-1' });
+  });
+
+  test('no approval: no `approval` key; a malformed one is refused', async () => {
+    expect(await readAppViewer(req({ [APP_VIEWER_HEADER]: sign(payload()) }), { secret: SECRET })).not.toHaveProperty('approval');
+    for (const bad of [{ approval: 'yes' }, { approval: { executionId: 7 } }, { approval: { executionId: 'e', approvedBy: 3 } }]) {
+      expect(await readAppViewer(req({ [APP_VIEWER_HEADER]: sign(payload(bad)) }), { secret: SECRET })).toBeNull();
+    }
+  });
+});

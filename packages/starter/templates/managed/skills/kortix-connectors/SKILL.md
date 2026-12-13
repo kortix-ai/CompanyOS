@@ -225,9 +225,15 @@ need.
 2. `events`: `{ type: 'deal.won', title, description, subject: 'deal:<id>',
    data: { amount: { type: 'number', description } } }`. Each lands in the log
    as `connector.<slug>.<type>`. `actions`: `{ '<name>': { title, description,
-   risk: 'read' | 'write' | 'destructive', input_schema, run(input, account) } }`.
+   risk: 'read' | 'write' | 'destructive', input_schema, run(input, account, caller) } }`.
    `account.credential` is the connector account's credential, for that one
-   call: never store it.
+   call: never store it. `caller` is who asked, verified by the server:
+   `caller.userId` is the person the call is for, `caller.agent` names the
+   agent acting for them (null for a person's own call), and
+   `caller.approval` (`executionId`, `approvedBy`) is set when a person
+   approved the call first. `write` and `destructive` actions ask a person
+   by default; mark an action `destructive` when only an approved call may
+   run it, and check `caller.approval` in `run`.
 3. `kortix apps deploy apps/<slug>`, then declare it in kortix.yaml and ship:
    `connectors: - slug: <slug>, provider: app, app: <slug>` (add `auth:` when
    accounts carry a credential). Kortix reads `GET /kortix/connector` on every

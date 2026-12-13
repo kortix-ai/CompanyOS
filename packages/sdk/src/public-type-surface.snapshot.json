@@ -5294,6 +5294,7 @@
     "AuthUser",
     "HeadlessAuthApi",
     "KORTIX_SESSION_SENTINEL",
+    "KortixAppApproval",
     "KortixAppGuard",
     "KortixAppGuardOptions",
     "KortixAppGuardResult",

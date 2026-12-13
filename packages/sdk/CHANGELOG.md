@@ -13,6 +13,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   no `act`) reads as the agent alone.
 - `requireKortixMember(claims, { humanOnly: true })` refuses every agent call as `forbidden`.
 - `KortixAppViewer.agent` and `KortixGuardedViewer.agent` carry the same agent from the gate.
+- `KortixAppViewer.approval` and `KortixGuardedViewer.approval` (`KortixAppApproval`: `executionId`,
+  `approvedBy`): set on the run of an App connector action a person approved first.
 
 ### Added (an agent's rules live in its file; flag `path_access`)
 - `connectorRulesHeld(error)`: the suggestion a connector rule change became (`ConfigChangeHeld`), or

@@ -269,3 +269,14 @@ describe('an agent on the gate path', () => {
     expect(viewer).not.toHaveProperty('agent');
   });
 });
+
+describe('an approved App action on the gate path', () => {
+  test('the guarded viewer carries the approval the gate signed', async () => {
+    const guard = createKortixAppGuard({ secret: SECRET, backendUrl: 'https://api.example/v1' });
+    const viewer = await guard.viewer(gatedRequest(await signedHeader({
+      ...BASE, groupIds: [], agent: { serviceAccountId: 'sa-1', name: 'outreach', sessionId: null },
+      approval: { executionId: 'exec-1', approvedBy: 'u1' },
+    })));
+    expect(viewer?.approval).toEqual({ executionId: 'exec-1', approvedBy: 'u1' });
+  });
+});

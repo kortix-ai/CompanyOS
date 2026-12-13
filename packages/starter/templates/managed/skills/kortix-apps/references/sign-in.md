@@ -69,6 +69,13 @@ export const send = mutation({ handler: async (ctx) => { await requireMember(ctx
   agent's life.
 - `/_kortix/token` and `/_kortix/viewer` answer an agent's own session token
   (`Authorization` or `X-Kortix-App-Authorization`) with the same identity.
+- An agent that runs one of your App's connector actions
+  (`kortix connectors call <app> <action>`) reaches your server with the same
+  signed header. `write` and `destructive` actions ask a person first by
+  default; the approved run carries `approval` (`executionId`, `approvedBy`):
+  `readAppViewer(request).approval`, or `caller.approval` in the connector
+  template's `run(input, account, caller)`. Ask first, then run as the person:
+  no key and no second login.
 
 The token proves who the member is, not what they may do. Every person any
 App admits can get a token for every App that App uses, even when they cannot

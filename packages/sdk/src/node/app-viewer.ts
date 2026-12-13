@@ -62,6 +62,19 @@ export interface KortixAppViewer {
    * without it, `userId` is the agent's service account.
    */
   agent?: KortixMemberAgent;
+  /**
+   * Set on the run of an App action a person approved first (the agent's
+   * connector rule asked). Absent on every other request.
+   */
+  approval?: KortixAppApproval;
+}
+
+/** The approval behind an App action's run. */
+export interface KortixAppApproval {
+  /** The held call's execution id in Kortix. */
+  executionId: string;
+  /** The Kortix user who approved it. Null when Kortix did not record one. */
+  approvedBy: string | null;
 }
 
 export interface ReadAppViewerOptions {
@@ -96,6 +109,7 @@ interface SignedPayload {
   accountId: string;
   accessMode: string;
   agent?: { serviceAccountId?: unknown; name?: unknown; sessionId?: unknown } | null;
+  approval?: { executionId?: unknown; approvedBy?: unknown } | null;
   iat: number;
   exp: number;
 }
@@ -174,6 +188,14 @@ export async function readAppViewer(
       actsForPerson: agentActsForPerson(payload.userId, serviceAccount),
     };
   }
+  let approval: KortixAppApproval | null = null;
+  if (payload.approval !== undefined && payload.approval !== null) {
+    if (typeof payload.approval !== 'object' || Array.isArray(payload.approval)) return null;
+    const { executionId, approvedBy } = payload.approval;
+    if (typeof executionId !== 'string' || !executionId) return null;
+    if (approvedBy !== undefined && approvedBy !== null && typeof approvedBy !== 'string') return null;
+    approval = { executionId, approvedBy: (approvedBy as string | null | undefined) ?? null };
+  }
 
   return {
     userId: payload.userId,
@@ -190,6 +212,7 @@ export async function readAppViewer(
     token: request.headers.get(APP_VIEWER_TOKEN_HEADER),
     expiresAt: new Date(payload.exp * 1000),
     ...(agent ? { agent } : {}),
+    ...(approval ? { approval } : {}),
   };
 }
 

@@ -27,7 +27,7 @@
  */
 
 import { stripTrailingSlashes } from '../platform/strings';
-import { readAppViewer } from './app-viewer';
+import { readAppViewer, type KortixAppApproval } from './app-viewer';
 import type { KortixMemberAgent } from '../core/auth/kortix-member';
 import type { KortixAuth } from './auth';
 import { withWorkspaceRouteFallback } from '../core/http/workspace-routes';
@@ -53,6 +53,8 @@ export interface KortixGuardedViewer {
   token: string | null;
   /** The agent making the request, from the gate. Absent on a person's own request. */
   agent?: KortixMemberAgent;
+  /** The approval behind an App action's run, from the gate. */
+  approval?: KortixAppApproval;
 }
 
 export type KortixAppGuardResult =
@@ -183,6 +185,7 @@ export function createKortixAppGuard(options: KortixAppGuardOptions = {}): Korti
         source: 'app-gate',
         token: gated.token,
         ...(gated.agent ? { agent: gated.agent } : {}),
+        ...(gated.approval ? { approval: gated.approval } : {}),
       };
     }
 

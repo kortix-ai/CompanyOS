@@ -1,6 +1,6 @@
 'use client';
 
-
+import { registerChatOlderLoader } from './older-history-registry';
 import { withWorkspaceSkills } from '../composer/workspace-skills';
 import { parseModelSwitches, placeModelSwitches } from './model-switches';
 import { uiRoutes } from '../../lib/routes';
@@ -1825,6 +1825,15 @@ export function SessionChat({
       if (releaseOlderAnchorRef.current === release) releaseOlderAnchor();
     }, 2 * OLDER_LOADING_MIN_MS);
   }, [loadOlder, scrollRef, contentRef, releaseOlderAnchor]);
+  // The side panel loads the rest of the session's history through this same anchored pull
+  // (`older-history-registry.ts`), so the transcript never jumps while it fills.
+  // Only the chat that owns the session (its root thread) pulls for the panel, never a
+  // sub-agent's chat, whose pull reads its own thread.
+  const ownsRootThread = !!sessionState;
+  useEffect(() => {
+    if (!projectSessionId || !ownsRootThread) return;
+    return registerChatOlderLoader(projectSessionId, handleLoadOlder);
+  }, [projectSessionId, ownsRootThread, handleLoadOlder]);
   const olderSentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = olderSentinelRef.current;

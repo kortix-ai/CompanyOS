@@ -1,5 +1,6 @@
 'use client';
 
+import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, usePrefetchBot } from '@kortix/sdk/react';
 import { MagnifyingGlassIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
@@ -259,6 +260,7 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
   const t = useTranslations('botPage');
   const router = useUiRouter();
   const [creating, setCreating] = useState(false);
+  const createMounted = useMountAfterOpen(creating);
   const href = uiRoutes().bots?.(projectId);
   if (!href) return null;
   const control = 'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground';
@@ -283,7 +285,7 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
           </Link>
         </Button>
       </Hint>
-      {onCreate || !creating ? null : (
+      {onCreate || !createMounted ? null : (
         <Suspense fallback={null}>
           <CreateBotDialog
             projectId={projectId}

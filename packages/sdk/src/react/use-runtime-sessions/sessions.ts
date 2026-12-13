@@ -95,6 +95,7 @@ export function useRuntimeSession(sessionId: string) {
   const runtimeReady = useRuntimeReady();
   const canQuerySession = canQueryRuntimeSession(sessionId);
   const logRow = useLogSessionRow(sessionId);
+  const hasLogs = useSyncStore((state) => state.sessionLogs != null);
   const query = useQuery<Session>({
     queryKey: runtimeKeys.runtimeSession(sessionId),
     queryFn: async () => {
@@ -102,7 +103,9 @@ export function useRuntimeSession(sessionId: string) {
       const result = await client.session.get({ sessionID: sessionId });
       return unwrap(result);
     },
-    enabled: runtimeReady && canQuerySession && logRow === null,
+    // As before the row cache: the held logs (never null) answer the session, so the box
+    // read stays off and a cold open waits on the log instead of settling as "not found".
+    enabled: runtimeReady && canQuerySession && !hasLogs,
     staleTime: Infinity,
     // Retry transient failures (sandbox still warming, brief network blip) so a
     // single failed lookup doesn't settle as "not found" and flash the

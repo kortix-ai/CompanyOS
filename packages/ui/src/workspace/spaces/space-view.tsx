@@ -1,5 +1,6 @@
 'use client';
 
+import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import { ApiError, type ProjectSession, type ProjectSpace } from '@kortix/sdk';
 import {
   updateCachedProjectSessions,
@@ -720,6 +721,8 @@ function SpaceHeader({
   const router = useUiRouter();
   const update = useUpdateProjectSpace(projectId);
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const renameMounted = useMountAfterOpen(renameOpen);
+  const archiveMounted = useMountAfterOpen(archiveOpen);
   const channel = target.kind === 'channel' && space ? space : null;
   // The channel's members: the same roster for every viewer. The threads a
   // viewer can load only add their thread counts.
@@ -809,12 +812,12 @@ function SpaceHeader({
               />
             </Suspense>
           ) : null}
-          {renameOpen ? (
+          {renameMounted ? (
             <Suspense fallback={null}>
               <CreateChannelDialog projectId={projectId} open={renameOpen} onOpenChange={setRenameOpen} space={channel} />
             </Suspense>
           ) : null}
-          {archiveOpen ? (
+          {archiveMounted ? (
             <ConfirmDialog
               open={archiveOpen}
               onOpenChange={setArchiveOpen}

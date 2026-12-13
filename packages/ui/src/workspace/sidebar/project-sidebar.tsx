@@ -1,5 +1,6 @@
 'use client';
 
+import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import { uiRoutes } from '../../lib/routes';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
@@ -242,6 +243,9 @@ export function ProjectSidebar({
   // Mounted outside <Sidebar>: the mobile sheet unmounts its content on close.
   const [computerConnectOpen, setComputerConnectOpen] = useState(false);
   const [connectMcpOpen, setConnectMcpOpen] = useState(false);
+  const computerConnectMounted = useMountAfterOpen(computerConnectOpen);
+  const connectMcpMounted = useMountAfterOpen(connectMcpOpen);
+  const newSpaceMounted = useMountAfterOpen(newSpaceOpen);
 
   // Settings drill (`SidebarDrill`): a click there closes the mobile sheet.
   const handleDrilledNavigate = useCallback(() => {
@@ -805,7 +809,7 @@ export function ProjectSidebar({
         }
       />
     )}
-    {computerConnectOpen ? (
+    {computerConnectMounted ? (
       <Suspense fallback={null}>
         <ComputerConnectModal
           projectId={projectId}
@@ -814,7 +818,7 @@ export function ProjectSidebar({
         />
       </Suspense>
     ) : null}
-    {railed && newSpaceOpen ? (
+    {railed && newSpaceMounted ? (
       <Suspense fallback={null}>
         <SpaceFormModal
           projectId={projectId}
@@ -833,7 +837,7 @@ export function ProjectSidebar({
       onOpenComputer={() => setComputerConnectOpen(true)}
       onOpenMcp={() => setConnectMcpOpen(true)}
     />
-    {connectMcpOpen ? (
+    {connectMcpMounted ? (
       <Suspense fallback={null}>
         <ConnectMcpModal open={connectMcpOpen} onOpenChange={setConnectMcpOpen} />
       </Suspense>

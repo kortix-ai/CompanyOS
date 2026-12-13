@@ -1,7 +1,6 @@
 import 'server-only';
 
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
 
 import { createScopedKortix } from '@kortix/sdk/server';
 
@@ -28,11 +27,6 @@ const NAME_BUDGET_MS = 1_500;
 /** The workspace's name, or `null`. Never throws: a wrong tab title is never worth a failed route. */
 async function workspaceName(projectId: string): Promise<string | null> {
   try {
-    // Skip upstream API roundtrip on in-app RSC navigations and prefetches.
-    const reqHeaders = await headers();
-    if (reqHeaders.get('rsc') === '1' || reqHeaders.get('next-router-prefetch') === '1') {
-      return null;
-    }
     const supabase = await createClient();
     const {
       data: { session: auth },

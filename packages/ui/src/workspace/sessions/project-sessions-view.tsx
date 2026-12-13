@@ -1,5 +1,6 @@
 'use client';
 
+import { useLastTarget, useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import { uiRoutes } from '../../lib/routes';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
@@ -347,6 +348,11 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
   const [sessionToDelete, setSessionToDelete] = useState<{ id: string; label: string } | null>(
     null,
   );
+  const bulkConfirmMounted = useMountAfterOpen(bulkConfirmOpen);
+  const shareTarget = useLastTarget(sessionToShare);
+  const labelTarget = useLastTarget(sessionToLabel);
+  const renameTarget = useLastTarget(sessionToRename);
+  const deleteTarget = useLastTarget(sessionToDelete);
   const creatingSession = useIsCreatingProjectSession(projectId);
 
   // The 'project' scope is manager-only: the API answers 403 "Project manager
@@ -1031,7 +1037,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
         </div>
       </div>
 
-      {bulkConfirmOpen ? (
+      {bulkConfirmMounted ? (
         <Suspense fallback={null}>
           <SessionsBulkDeleteDialog
             count={selectedCount}
@@ -1043,44 +1049,44 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
         </Suspense>
       ) : null}
 
-      {sessionToShare ? (
+      {shareTarget ? (
         <Suspense fallback={null}>
           <ShareSessionModal
             projectId={projectId}
-            session={sessionToShare}
+            session={shareTarget}
             open={!!sessionToShare}
             onOpenChange={(open) => !open && setSessionToShare(null)}
             onSaved={invalidateSessions}
           />
         </Suspense>
       ) : null}
-      {sessionToLabel ? (
+      {labelTarget ? (
         <Suspense fallback={null}>
           <SessionLabelsModal
             projectId={projectId}
-            session={sessionToLabel}
+            session={labelTarget}
             open={!!sessionToLabel}
             onOpenChange={(open) => !open && setSessionToLabel(null)}
           />
         </Suspense>
       ) : null}
-      {sessionToRename ? (
+      {renameTarget ? (
         <Suspense fallback={null}>
           <RenameSessionModal
             projectId={projectId}
-            sessionId={sessionToRename.id}
-            currentName={sessionToRename.name}
+            sessionId={renameTarget.id}
+            currentName={renameTarget.name}
             open={!!sessionToRename}
             onOpenChange={(open) => !open && setSessionToRename(null)}
           />
         </Suspense>
       ) : null}
-      {sessionToDelete ? (
+      {deleteTarget ? (
         <Suspense fallback={null}>
           <SessionDeleteModal
             projectId={projectId}
-            sessionId={sessionToDelete.id}
-            sessionLabel={sessionToDelete.label}
+            sessionId={deleteTarget.id}
+            sessionLabel={deleteTarget.label}
             open={!!sessionToDelete}
             onOpenChange={(open) => !open && setSessionToDelete(null)}
             // The modal's own onSuccess already invalidates qk.project.sessionsScope

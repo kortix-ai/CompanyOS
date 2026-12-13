@@ -240,11 +240,9 @@ const noopSubscribe = () => () => {};
  *  other turns never re-render when turnSpans or change requests update. */
 export function useTurnOutcomes(turnKey: string): Outcome[] {
   const store = useContext(OutcomesContext);
-  return useSyncExternalStore(
-    store ? store.subscribe : noopSubscribe,
-    () => (store ? store.get(turnKey) : EMPTY),
-    () => EMPTY,
-  );
+  const read = () => (store ? store.get(turnKey) : EMPTY);
+  // The server render reads the same slice: a server render must draw the outcome card as before.
+  return useSyncExternalStore(store ? store.subscribe : noopSubscribe, read, read);
 }
 
 export function useOutcomeOpen(): (outcome: Outcome) => void {

@@ -127,7 +127,7 @@ export function prefetchAdminSectionData(
     case 'git':
       void queryClient.prefetchQuery({
         queryKey: qk.project.branches(projectId),
-        queryFn: () => listProjectBranches(projectId),
+        queryFn: () => listProjectBranches(projectId, { includeSessionBranches: false }),
         ...config,
       });
       break;

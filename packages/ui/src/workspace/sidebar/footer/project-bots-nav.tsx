@@ -1,5 +1,6 @@
 'use client';
 
+import { useMountAfterOpen } from '../../../hooks/use-lazy-dialog';
 import { useBots, useFeatureFlag } from '@kortix/sdk/react';
 import { PlusIcon, RobotIcon, SquaresFourIcon } from '@phosphor-icons/react';
 import { lazy, Suspense, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
@@ -96,6 +97,7 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
   const bots = useBots(flag.enabled && base ? projectId : null, { archived: true });
   const held = useSyncExternalStore(noSubscribe, () => readRows(projectId), () => 0);
   const [creating, setCreating] = useState(false);
+  const createMounted = useMountAfterOpen(creating);
   const collapsed = useSyncExternalStore(subscribeCollapsed, () => readCollapsed(projectId), () => false);
   const toggleCollapsed = useCallback(() => writeCollapsed(projectId, !readCollapsed(projectId)), [projectId]);
 
@@ -219,7 +221,7 @@ export function ProjectBotsNavItem({ projectId }: { projectId: string }) {
           ) : null}
         </>
       )}
-      {flag.enabled && creating ? (
+      {flag.enabled && createMounted ? (
         <Suspense fallback={null}>
           <CreateBotDialog
             projectId={projectId}

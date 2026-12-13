@@ -107,7 +107,8 @@ export function SessionCloudBrowser({
   const watch = useCallback(async () => {
     try {
       const link = await mintLink.mutateAsync('view');
-      setFrame({ url: link.url, mode: 'view', handoffId: null, at: Date.now() });
+      // A takeover that landed while this link minted keeps its drive frame: a view link never takes control away.
+      setFrame((current) => (current?.mode === 'drive' ? current : { url: link.url, mode: 'view', handoffId: null, at: Date.now() }));
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -178,7 +179,7 @@ export function SessionCloudBrowser({
     setFrame(null);
   };
   useEffect(() => {
-    handoffEndedRef.current = () => void (control && frame?.handoffId ? onRelease(true) : watch());
+    handoffEndedRef.current = () => void (control && frame?.handoffId ? onRelease(true) : setFrame(null));
   });
 
   const activity = browser?.activity ?? null;

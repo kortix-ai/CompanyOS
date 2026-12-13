@@ -160,6 +160,20 @@ test('a release returns the panel to watching with Take control', async () => {
   expect(mintLink).toHaveBeenLastCalledWith('view');
 });
 
+test('a takeover made while the previous release still mints its view link keeps control', async () => {
+  await render(1440);
+  await click(action());
+  let resolveView: (link: { url: string; expires_at: string }) => void = () => {};
+  mintLink.mockImplementationOnce(() => new Promise((resolve) => (resolveView = resolve)));
+  await click(action());
+  expect(action().textContent).toBe('Take control');
+  await click(action());
+  expect(strip().textContent).toContain('You have control');
+  await act(async () => resolveView({ url: 'https://live.example.test/view-late', expires_at: '2026-12-31T00:00:00.000Z' }));
+  expect(strip().textContent).toContain('You have control');
+  expect(action().textContent).toBe('Return control');
+});
+
 test('someone else holds the browser: the line says so and Take control stays visible but disabled', async () => {
   status = { enabled: true, browser: running({ takeover: { active: true, instructions: null, expires_at: null }, activity: { kind: 'control', text: '', detail: null, at: '2026-12-13T00:00:00.000Z' } }) };
   await render(390);

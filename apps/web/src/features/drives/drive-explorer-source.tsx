@@ -25,14 +25,34 @@ import {
   readDriveFile,
   uploadDriveFile,
 } from '@kortix/sdk';
-import { driveFolderQueryOptions, qk, useWorkspaceSearch } from '@kortix/sdk/react';
+import { driveFolderQueryOptions, qk, useFeatureFlag, useWorkspaceSearch } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
+import { isConfigTreePath } from './folder-audience';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ScopedCache } from '@kortix/ui/internal/lib/storage/managed-storage';
 import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-const DriveFilesContext = createContext<{ driveId: string; projectId?: string; userId?: string; personalFolder: string | null } | null>(null);
+const DriveFilesContext = createContext<{
+  driveId: string;
+  projectId?: string;
+  userId?: string;
+  personalFolder: string | null;
+  /** Files shows the workspace config (see {@link useConfigTreeInFiles}). */
+  configTree: boolean;
+} | null>(null);
+
+/**
+ * Files shows the workspace config as `/Agents`, `/Skills` and `/Config`:
+ * `path_access` is on and the config volume serves the workspace (AD36).
+ * Both flags are read off the project row the page already loads; a missing
+ * row reads as off.
+ */
+export function useConfigTreeInFiles(projectId: string | null | undefined): boolean {
+  const pathAccess = useFeatureFlag(projectId, 'path_access').enabled;
+  const configVolume = useFeatureFlag(projectId, 'config_volume').enabled;
+  return pathAccess && configVolume;
+}
 
 /** `userId` turns on the saved listings below; they are kept per person. */
 export function DriveFilesProvider({
@@ -49,7 +69,11 @@ export function DriveFilesProvider({
   personalFolder?: string | null;
   children: ReactNode;
 }) {
-  const value = useMemo(() => ({ driveId, projectId, userId, personalFolder: personalFolder ?? null }), [driveId, projectId, userId, personalFolder]);
+  const configTree = useConfigTreeInFiles(projectId);
+  const value = useMemo(
+    () => ({ driveId, projectId, userId, personalFolder: personalFolder ?? null, configTree }),
+    [driveId, projectId, userId, personalFolder, configTree],
+  );
   return <DriveFilesContext.Provider value={value}>{children}</DriveFilesContext.Provider>;
 }
 
@@ -96,7 +120,15 @@ const fromDrivePath = (p: string) => p.replace(/^\/+/, '');
  */
 const HOLDERS: readonly string[] = ['/Users', '/Agents', '/Spaces', '/Bots', '/Channels'];
 
-const isHolder = (e: DriveEntry) => e.type === 'dir' && e.path !== '/Users' && HOLDERS.includes(e.path);
+/**
+ * The config tree's top folders while Files shows the workspace config
+ * (`configTree`, AD36): plain folders, never a drive and never a holder.
+ * `/Agents` lists the agents' `<name>.yaml` beside the Bots' folders.
+ */
+export const CONFIG_TREE_FOLDERS: readonly string[] = ['/Agents', '/Skills', '/Config'];
+
+const isHolder = (e: DriveEntry, configTree = false) =>
+  e.type === 'dir' && e.path !== '/Users' && HOLDERS.includes(e.path) && !(configTree && CONFIG_TREE_FOLDERS.includes(e.path));
 
 /** `/Users/ana` for any path inside a held drive (`/Users/ana/notes`), else null. */
 export function heldDriveOf(path: string): string | null {
@@ -111,27 +143,30 @@ export function heldDriveOf(path: string): string | null {
  * is a folder. A shared Drive deeper in the tree is known only from the
  * caller's `Drive.sharedWithMe` (see `driveFolderTest`).
  */
-function isDriveAt(path: string): boolean {
+function isDriveAt(path: string, configTree = false): boolean {
   const p = toDrivePath(path);
+  if (configTree && CONFIG_TREE_FOLDERS.includes(p)) return false;
   if (p.split('/').filter(Boolean).length === 1) return !HOLDERS.includes(p);
   return heldDriveOf(p) === p;
 }
 
 /**
  * The top of Drive lists folders and named drives. Non-Users holders in the
- * listing of `/` give way to the drives they hold.
+ * listing of `/` give way to the drives they hold; with `configTree`,
+ * `/Agents` stays a folder (AD36).
  * `entries` is undefined until `top` and every holder have listed.
  */
 export function useHeldDrives(
   driveId: string,
   top: readonly DriveEntry[] | undefined,
+  configTree = false,
 ): { entries: DriveEntry[] | undefined; error: unknown; retry: () => Promise<unknown> } {
-  const holders = (top ?? []).filter(isHolder).map((e) => e.path);
+  const holders = (top ?? []).filter((e) => isHolder(e, configTree)).map((e) => e.path);
   const held = useQueries({ queries: holders.map((h) => driveFolderQueryOptions(driveId, h)) });
   const error = held.find((q) => q.error)?.error ?? null;
   const retry = () => Promise.all(held.filter((q) => q.isError).map((q) => q.refetch()));
   const entries = top && !held.some((q) => !q.data)
-    ? [...top.filter((e) => !isHolder(e)), ...held.flatMap((q) => q.data?.entries ?? [])]
+    ? [...top.filter((e) => !isHolder(e, configTree)), ...held.flatMap((q) => q.data?.entries ?? [])]
     : undefined;
   return { entries, error, retry };
 }
@@ -149,9 +184,12 @@ export function distinguishPeople(entries: readonly DriveEntry[]): DriveEntry[] 
 }
 
 /** {@link isDriveAt}, plus the shared Drives the caller reaches wherever they sit. */
-export function driveFolderTest(sharedWithMe: ReadonlyArray<{ path: string }> | undefined): (path: string) => boolean {
+export function driveFolderTest(
+  sharedWithMe: ReadonlyArray<{ path: string }> | undefined,
+  configTree = false,
+): (path: string) => boolean {
   const shared = new Set((sharedWithMe ?? []).map((f) => f.path));
-  return (path) => isDriveAt(path) || shared.has(toDrivePath(path));
+  return (path) => isDriveAt(path, configTree) || shared.has(toDrivePath(path));
 }
 
 const idle = <T,>(): ExplorerQueryResult<T> => ({
@@ -162,7 +200,7 @@ const idle = <T,>(): ExplorerQueryResult<T> => ({
 });
 
 function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
-  const { driveId, userId, personalFolder } = useDriveFilesContext();
+  const { driveId, userId, personalFolder, configTree } = useDriveFilesContext();
   const t = useTranslations('drives');
   const path = toDrivePath(dirPath);
   const scope = userId ? `${userId}:${driveId}:${path}` : null;
@@ -177,7 +215,7 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
     if (!scope || !query.data || query.dataUpdatedAt === 0) return;
     if (query.data.entries.length <= MAX_CACHED_ENTRIES) folderCache.set(scope, query.data);
   }, [scope, query.data, query.dataUpdatedAt]);
-  const held = useHeldDrives(driveId, path === '/' ? query.data?.entries : undefined);
+  const held = useHeldDrives(driveId, path === '/' ? query.data?.entries : undefined, configTree);
   const listed = path === '/' ? held.entries : query.data?.entries;
   const entries = useMemo(() => path === '/Users' && listed ? distinguishPeople(listed) : listed, [path, listed]);
   const data = useMemo<FileNode[] | undefined>(
@@ -305,9 +343,13 @@ function useDriveUpload(driveId: string) {
 }
 
 function useDriveFileViewerSource(): FileSource {
-  const driveId = useDriveId();
+  const { driveId, configTree } = useDriveFilesContext();
   const upload = useDriveUpload(driveId);
   const queryClient = useQueryClient();
+  // With the config tree in Files, a config file opens in the editor: Save writes it at edit, and the API
+  // holds a save at view as a suggestion (202 `drive_write_held`). Every other file previews as before.
+  const selected = useFilesStore((s) => s.selectedFilePath);
+  const editConfig = configTree && !!selected && isConfigTreePath(toDrivePath(selected));
   return useMemo<FileSource>(
     () => ({
       id: 'project-drive',
@@ -317,8 +359,9 @@ function useDriveFileViewerSource(): FileSource {
       download: (filePath, fileName) => saveDriveFile(driveId, toDrivePath(filePath), fileName),
       upload: (file, targetPath) => upload(file, targetPath),
       save: (filePath, file) => saveDriveEdit(queryClient, driveId, filePath, file),
+      ...(editConfig ? { editablePreview: true } : {}),
     }),
-    [driveId, upload, queryClient],
+    [driveId, upload, queryClient, editConfig],
   );
 }
 
@@ -375,7 +418,7 @@ export const driveExplorerSource: FileExplorerSource = {
     // The API refuses to rename, move or delete these (`structural` in
     // apps/api/src/drives/routes.ts): never offer it.
     fixedAt: (path) => /^\/(Company|Users(\/[^/]+)?)$/.test(toDrivePath(path)),
-    driveAt: isDriveAt,
+    driveAt: (path) => isDriveAt(path),
   },
   useFileViewerSource: useDriveFileViewerSource,
   useFileList: useDriveFileList,

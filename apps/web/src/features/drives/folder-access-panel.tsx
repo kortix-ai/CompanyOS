@@ -4,15 +4,17 @@ import { Button } from '@kortix/ui/button';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { useAuth } from '@/features/providers/auth-provider';
 import { EditorSection } from '@kortix/ui/customize/sections/view/agent-editor-primitives';
+import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { useFolderAccess } from '@kortix/ui/files';
-import { useDriveAdminReads } from '@kortix/sdk/react';
+import type { FolderAccessView } from '@kortix/sdk';
+import { useDriveAdminReads, useFeatureFlag } from '@kortix/sdk/react';
 import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
-import { LockIcon, ShareNetworkIcon, ShieldCheckIcon } from '@phosphor-icons/react';
+import { IdentificationBadgeIcon, LockIcon, ShareNetworkIcon, ShieldCheckIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 
-import { AccessRow, DerivedAccessRow, GrantAvatar, NotGrantableNote, folderName } from './folder-access-dialog';
-import { folderAudience, grantKey } from './folder-audience';
+import { AccessRow, DerivedAccessRow, GrantAvatar, NotGrantableNote, folderName } from './access-rows';
+import { configAudience, folderAudience, grantKey, isConfigAccess, namedKey, workspaceLevel } from './folder-audience';
 
 /**
  * The open folder's access, beside the explorer: who can open it, and the
@@ -21,11 +23,14 @@ import { folderAudience, grantKey } from './folder-audience';
  */
 export function FolderAccessPanel({
   driveId,
+  projectId,
   path,
   name,
   onManage,
 }: {
   driveId: string;
+  /** The workspace: with `path_access` on, Files is shared with people and teams too. */
+  projectId?: string;
   path: string;
   /** The folder's name as the page shows it (a person's folder: their name). */
   name?: string;
@@ -37,6 +42,9 @@ export function FolderAccessPanel({
   const access = useFolderAccess(driveId, path, !atRoot);
   const audience = useMemo(() => folderAudience(access.data?.grants ?? []), [access.data]);
   const canManage = access.data?.access === 'manage' && !!access.data?.grantable;
+  const pathAccess = useFeatureFlag(projectId, 'path_access').enabled;
+  // Only `path_access` serves general access: the path is in the workspace config.
+  const config = !atRoot && access.data && isConfigAccess(access.data) ? access.data : null;
 
   let body;
   if (atRoot) {
@@ -46,6 +54,16 @@ export function FolderAccessPanel({
       <div className="space-y-2 py-3.5">
         <Skeleton className="h-11 w-full rounded-lg" />
         <Skeleton className="h-11 w-full rounded-lg" />
+      </div>
+    );
+  } else if (config) {
+    body = (
+      <div className="space-y-3 py-3.5">
+        <ConfigAccessSummary view={config} />
+        <Button variant="outline" className="gap-1.5" onClick={onManage}>
+          <ShareNetworkIcon className="size-3.5 shrink-0" />
+          {canManage ? t('manageFolderAccess') : t('viewFolderAccess')}
+        </Button>
       </div>
     );
   } else if (!access.data.grantable) {
@@ -123,10 +141,51 @@ export function FolderAccessPanel({
   return (
     <EditorSection
       title={atRoot ? t('whoCanAccess') : t('whoCanAccessFolder', { name: name ?? folderName(path, t('files')) })}
-      description={atRoot ? undefined : t('accessPanelDescription')}
+      description={
+        atRoot
+          ? undefined
+          : config
+            ? t('folderShare.panelConfigDescription')
+            : pathAccess
+              ? t('folderShare.panelDescription')
+              : t('accessPanelDescription')
+      }
     >
       {body}
     </EditorSection>
+  );
+}
+
+/** A config path's access, read only: its people, teams and agents, then everyone in the workspace and each role that gets more. */
+function ConfigAccessSummary({ view }: { view: FolderAccessView }) {
+  const t = useTranslations('drives');
+  const audience = useMemo(() => configAudience(view), [view]);
+  const everyone = view.general ? workspaceLevel(audience) : (view.generalAccess?.others ?? 'none');
+  const everyoneLabel = t('folderShare.everyone');
+  return (
+    <ul className="space-y-2">
+      {audience.named.map((n) => (
+        <AccessRow
+          key={namedKey(n)}
+          avatar={<GrantAvatar type={n.type} label={n.label} />}
+          label={n.type === 'agent' ? t('agentLabel', { name: n.label }) : n.label}
+          meta={t(`level.${n.level}`)}
+        />
+      ))}
+      <AccessRow
+        avatar={<EntityAvatar icon={UsersThreeIcon} label={everyoneLabel} size="sm" />}
+        label={everyoneLabel}
+        meta={everyone === 'none' ? t('folderShare.noAccess') : t(`level.${everyone}`)}
+      />
+      {[...audience.roles.map((r) => ({ key: r.roleId ?? r.label, label: r.label, level: r.level })), ...audience.rolesInherited.map((r) => ({ key: r.grantId, label: r.label, level: r.level }))].map((r) => (
+        <AccessRow
+          key={r.key}
+          avatar={<EntityAvatar icon={IdentificationBadgeIcon} label={r.label} size="sm" />}
+          label={r.label}
+          meta={t(`level.${r.level}`)}
+        />
+      ))}
+    </ul>
   );
 }
 

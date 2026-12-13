@@ -20,6 +20,7 @@ import { config } from '../config';
 import {
   type AgentBoundary,
   CONFIG_LEVEL_WRITE_OPERATIONS,
+  SESSION_OWN_HELD_READ_OPERATIONS,
   KORTIX_CONNECTOR_SLUG,
   type KortixRuleDecision,
   decideKortixOperation,
@@ -310,10 +311,12 @@ async function boundaryOf(operationId: string, caller: string, c: Context, path:
  * set). It runs no statement: it reads the project metadata only when the
  * request has loaded it already (the session trust check,
  * iam/enforced-session-trust.ts). A key outside a session has not loaded it,
- * so its list decides, as on a workspace that is not seeded.
+ * so its list decides, as on a workspace that is not seeded. `operations`:
+ * {@link SESSION_OWN_HELD_READ_OPERATIONS} for a session's own held reads
+ * (A4.9), the same test.
  */
-async function pathWritesByLevel(operation: Operation, grant: AgentGrant | null, projectId: string | null): Promise<boolean> {
-  if (!CONFIG_LEVEL_WRITE_OPERATIONS.has(operation.id)) return false;
+async function pathWritesByLevel(operation: Operation, grant: AgentGrant | null, projectId: string | null, operations: ReadonlySet<string> = CONFIG_LEVEL_WRITE_OPERATIONS): Promise<boolean> {
+  if (!operations.has(operation.id)) return false;
   if (!projectId || !grant || !Array.isArray(grant.permissions) || grant.permissions.length === 0) return false;
   if (agentListAllows(grant, operation.action)) return false;
   const loaded = loadedProjectMetadata(projectId);
@@ -364,6 +367,8 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
   // Whose config this write changes: its own, or another agent's (projects/lib/agent-boundary-targets.ts).
   const boundary = grant?.agent ? await boundaryOf(operation.id, grant.agent, c, path, projectId) : undefined;
   const byLevel = await pathWritesByLevel(operation, grant, projectId);
+  // A session's read of its own held config changes on a seeded workspace (A4.9): the same test, for a session only.
+  const ownHeld = c.get('sessionId') ? await pathWritesByLevel(operation, grant, projectId, SESSION_OWN_HELD_READ_OPERATIONS) : false;
   const decision = decideKortixOperation({
     operation,
     grant,
@@ -373,6 +378,7 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
     trust,
     ...(boundary ? { boundary } : {}),
     ...(byLevel ? { pathWritesByLevel: true } : {}),
+    ...(ownHeld ? { ownHeldReads: true } : {}),
     ...(conditional ? await (async () => {
       const args = await requestArgs(c, path);
       return args ? { args, argsAvailable: true } : { argsAvailable: false };

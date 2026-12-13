@@ -42,6 +42,8 @@ import { agentAccessHash, loadSplitAccess, retireMovedOwnSets } from './agent-sp
 import type { AccessRefusalReason } from './agent-split-access';
 import { agentFilesFolder } from './agent-files';
 import { configReaderAt, type ConfigRefReader } from './config-source';
+import { contentDeclarations } from './config-source/config-paths';
+import { nestedContentDeclarations, type NestedFiles } from './config-source/nested-references';
 import { isRepoFileNotFoundError } from './git/files';
 import { saveConfigChange, systemConfigWriter } from './lib/config-save';
 import { servedConfigVolumeHead } from './lib/config-volume-head';
@@ -129,6 +131,7 @@ export async function splitAgentsForPathAccess(project: ProjectRow): Promise<Age
       );
     }
     const reader = await configReaderAt(project, head, { gitAuth: 'none' });
+    await refuseContentDeclarations(reader);
     const input = { ...(await readSplitInput(reader)), access: await loadSplitAccess(project.projectId) };
     refuseMisfiledAgents(input);
     const plan = planAgentSplit(input);
@@ -180,7 +183,9 @@ export async function planAccessMoveDryRun(project: ProjectRow): Promise<AccessM
   const access = await loadSplitAccess(project.projectId);
   const out: AccessMoveDryRun = { rows: access.rows.length, moved: 0, skipped: 0, inlined: 0, refused: null, reasons: {} };
   try {
-    const input = { ...(await readSplitInput(await configReaderAt(project, head, { gitAuth: 'none' }))), access };
+    const reader = await configReaderAt(project, head, { gitAuth: 'none' });
+    await refuseContentDeclarations(reader);
+    const input = { ...(await readSplitInput(reader)), access };
     refuseMisfiledAgents(input);
     const plan = planAgentSplit(input);
     if (plan.status === 'refused') {
@@ -192,6 +197,56 @@ export async function planAccessMoveDryRun(project: ProjectRow): Promise<AccessM
     if (err instanceof AgentSplitRefusedError) return { ...out, refused: err.code };
     throw err;
   }
+}
+
+/**
+ * The switch's AD49 check (Drive-style Access Plan A4.9): throws 400
+ * `config_path_invalid` when the head (`reader`) declares workspace content
+ * as config, with `paths` (each content path) and `declarations` (each
+ * `{ path, key }`: the manifest key, the command or the file inside a config
+ * file that names it), sorted by path, then key. The declarations are the ones the config change path
+ * refuses when new (config-source/apply-change.ts
+ * `contentDeclarationRefusal`): every key of the manifest walk
+ * (`contentDeclarations`, commands included) and the files the manifest's
+ * files name (`nestedContentDeclarations`). A head that declares none
+ * switches. A manifest that does not read declares nothing here: the split
+ * then refuses it with its own code.
+ */
+async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void> {
+  let raw: Record<string, unknown> | null = null;
+  let manifest: Awaited<ReturnType<ConfigRefReader['readManifestFile']>> = null;
+  try {
+    manifest = await reader.readManifestFile();
+    const parsed = manifest ? parseManifestText(manifest.content) : null;
+    raw = isTable(parsed) ? parsed : null;
+  } catch {
+    return;
+  }
+  if (!manifest || !raw) return;
+  const files: NestedFiles = {
+    read: (path) => reader.readFile(path).catch(() => null),
+    list: async (folder, recursive) =>
+      recursive
+        ? (await reader.listFiles(folder || null)).map((entry) => entry.path)
+        : (await reader.listFolder(folder || null)).filter((entry) => entry.type === 'file').map((entry) => entry.path),
+  };
+  const declared = [
+    ...contentDeclarations(raw, manifest.imports?.files.map((f) => f.path) ?? [], manifest.legacy?.opencodeDir ?? null),
+    ...(await nestedContentDeclarations(raw, files)),
+  ];
+  if (!declared.length) return;
+  const declarations = [...new Map(declared.map(({ key, path }) => [`${path}\u0000${key}`, { path, key }])).entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, declaration]) => declaration);
+  throw new AgentSplitRefusedError(
+    'config_path_invalid',
+    400,
+    `The config names workspace content (memory/, apps/<name>/, the Drive) as config, which path_access never serves as config: ${declarations
+      .slice(0, 20)
+      .map(({ path, key }) => `${path} (${key})`)
+      .join(', ')}${declarations.length > 20 ? `, and ${declarations.length - 20} more` : ''}. Point each at a config path, or remove it, then turn path_access on again. Nothing was saved.`,
+    { paths: [...new Set(declarations.map(({ path }) => path))].sort(), declarations },
+  );
 }
 
 /** Throws 409 `agent_file_invalid` when a YAML file of the agent folder does not declare exactly the agent of its name. */

@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'bun:test';
 import { KORTIX_JSON_SCHEMA, readEvalSuites, resolveManifestImports } from '@kortix/manifest-schema';
 import { canonicalTreePath } from '../../shared/config-folders';
-import { configPathClass, configPathsByName, configReferences, contentDeclarations, isCanonicalPath, isConfigPath, isContentPath, levelOpensPath, manifestReferences, misspelledReferences, openedPath, type ConfigPathRules } from './config-paths';
+import { commandReferences, configPathClass, configPathsByName, configReferences, contentDeclarations, isCanonicalPath, isConfigPath, isContentPath, levelOpensPath, manifestReferences, misspelledReferences, namesContent, openedPath, type ConfigPathRules } from './config-paths';
 
 const classes = (paths: string[], rules?: ConfigPathRules) => Object.fromEntries(paths.map((p) => [p, configPathClass(p, rules)]));
 const notConfig = (paths: string[], rules?: ConfigPathRules) => paths.filter((p) => isConfigPath(p, rules));
@@ -232,10 +232,22 @@ describe('configReferences', () => {
       'guides/prompts/writer.md',
       'lib/lookup.ts',
       'memory/prompt.md',
+      'qa/nightly.yaml',
       'setup/team.yaml',
       'specs/crm.json',
     ]);
-    expect([...refs.folders].sort()).toEqual(['library/research']);
+    expect([...refs.folders].sort()).toEqual(['library/research', 'qa/tasks']);
+  });
+
+  test('A4.9: the extension pi sources, the eval suites and the template dockerfiles are config too; a pi source names a module file or a package folder, so it is both', () => {
+    const more = configReferences({
+      extensions: { audit: { pi: 'extensions/audit.ts' }, pkg: { pi: { source: 'extensions/pkg' } }, npm: { pi: 'npm:synthetic-ext@1.0.0' } },
+      evals: { nightly: { config: 'evals/job.yaml' }, inline: { tasks: ['evals/tasks'], datasets: [{ path: 'evals/data' }, { path: 'x', git_url: 'https://example.test/t.git' }] } },
+      sandboxes: [{ slug: 'old', dockerfile: 'docker/old.containerfile' }],
+      sandbox: { templates: [{ slug: 'older', dockerfile: 'docker/older.containerfile' }] },
+    });
+    expect([...more.files].sort()).toEqual(['docker/old.containerfile', 'docker/older.containerfile', 'evals/job.yaml', 'extensions/audit.ts', 'extensions/pkg']);
+    expect([...more.folders].sort()).toEqual(['evals/data', 'evals/tasks', 'extensions/audit.ts', 'extensions/pkg']);
   });
 
   test('a manifest that names nothing adds nothing', () => {
@@ -289,10 +301,25 @@ describe('manifestReferences: every manifest key that names a repository file or
     ]);
   });
 
-  test('configReferences classifies the sections it always did, from the same walk: its output does not move', () => {
+  test('configReferences classifies every key of the same walk (A4.9): each path the walk reads, a pi source as a file and a folder', () => {
     const refs = configReferences(everyKey, imports);
-    expect([...refs.files].sort()).toEqual(['apps/site/x.ts', 'memory/base.containerfile', 'memory/crm.json', 'memory/extra.yaml', 'memory/notes.md', 'memory/prompts/writer.md']);
-    expect([...refs.folders].sort()).toEqual(['apps', 'apps/site/skills/hidden', 'memory/skills/vault']);
+    expect([...refs.files].sort()).toEqual([
+      'apps/site/ext',
+      'apps/site/older.containerfile',
+      'apps/site/x.ts',
+      'memory/base.containerfile',
+      'memory/crm.json',
+      'memory/ext.ts',
+      'memory/extra.yaml',
+      'memory/job.yaml',
+      'memory/notes.md',
+      'memory/old.containerfile',
+      'memory/prompts/writer.md',
+    ]);
+    expect([...refs.folders].sort()).toEqual(['apps', 'apps/site/ext', 'apps/site/skills/hidden', 'apps/site/tasks', 'memory/datasets', 'memory/ext.ts', 'memory/skills/vault', 'memory/tasks']);
+    // Every path the walk reads but the legacy folder (the git import adds that one itself), and nothing else.
+    const walked = new Set(manifestReferences(everyKey, imports).map((ref) => ref.path));
+    expect([...new Set([...refs.files, ...refs.folders])].sort()).toEqual([...walked].sort());
   });
 
   test('contentDeclarations keeps each content (key, path) pair of the walk: every path the walk reads, when each is content', () => {
@@ -505,5 +532,137 @@ describe('spellings: the walk records a value as the readers open it, and names 
     expect(yes.filter((v) => !isCanonicalPath(v))).toEqual([]);
     expect(no.filter((v) => isCanonicalPath(v))).toEqual([]);
     expect([isCanonicalPath('agents/', true), isCanonicalPath('agents//', true), isCanonicalPath('/', true), isCanonicalPath('agents/', false)]).toEqual([true, false, false, false]);
+  });
+});
+
+describe('commandReferences: the paths a command the config runs names (A4.9, AD49)', () => {
+  /** The keys of a manifest with `command` at every command key the walk reads; `cwd` at each setup step's `cwd`. */
+  const everyCommand = (command: string, cwd: string) => ({
+    agents: { prog: { run: command, workspace: { setup: [command, { run: command, cwd }] } } },
+    config_validator: command,
+    environments: { base: { entrypoint: command, setup: [command, { run: command, cwd }] } },
+    sandboxes: [{ slug: 'old', entrypoint: command }],
+    sandbox: { templates: [{ slug: 'older', entrypoint: command }] },
+  });
+
+  test('every command key, with its key: a word with a `/` that is content, a `cd` target, a setup step\'s cwd', () => {
+    const declared = contentDeclarations(everyCommand('bash memory/run.sh --out /tmp/x', 'apps/site'));
+    expect(declared.map(({ key, path }) => `${key} ${path}`)).toEqual([
+      'agents.prog.run memory/run.sh',
+      'agents.prog.workspace.setup.0 memory/run.sh',
+      'agents.prog.workspace.setup.1.cwd apps/site',
+      'agents.prog.workspace.setup.1.run memory/run.sh',
+      'config_validator memory/run.sh',
+      'environments.base.entrypoint memory/run.sh',
+      'environments.base.setup.0 memory/run.sh',
+      'environments.base.setup.1.cwd apps/site',
+      'environments.base.setup.1.run memory/run.sh',
+      'sandbox.templates.older.entrypoint memory/run.sh',
+      'sandboxes.old.entrypoint memory/run.sh',
+    ]);
+  });
+
+  test.each([
+    ['a relative script', 'python3 memory/tools/run.py', ['memory/tools/run.py']],
+    ['a `./` script in an App folder', './apps/site/check.sh && echo ok', ['apps/site/check.sh']],
+    ['the workspace mount', 'bash /workspace/memory/run.sh', ['memory/run.sh']],
+    ['the Drive mount', 'cat /drives/team/plan.md | node x.js', ['/drives/team/plan.md']],
+    ['a cd into content', 'cd memory; ls', ['memory']],
+    ['a quoted path', "node 'apps/site/x.js' --flag=\"memory/a.json\"", ['apps/site/x.js', 'memory/a.json']],
+    ['a climb out of a clone folder', 'bash ../memory/x.sh', ['memory/x.sh']],
+  ])('%s: named', (_name, command, paths) => {
+    expect(contentDeclarations({ agents: { prog: { run: command } } }).map(({ path }) => path).sort()).toEqual([...paths].sort());
+  });
+
+  test.each([
+    ['a config script', 'bash scripts/check.sh'],
+    ['a word with no `/`', 'node check.js --mode memory'],
+    ['another absolute path', 'cat /etc/hosts /tmp/memory/x'],
+    ['a variable and home', 'bash $HOME/memory/x ~/apps/site/y'],
+    ['a URL', 'curl https://example.test/memory/x'],
+    ['a climb into config', 'bash ../scripts/x.sh'],
+  ])('%s: no content', (_name, command) => {
+    expect(contentDeclarations({ agents: { prog: { run: command } }, config_validator: command })).toEqual([]);
+  });
+
+  test('a command is never a config reference: configReferences and manifestReferences ignore it', () => {
+    const raw = everyCommand('bash scripts/run.sh', 'scripts');
+    expect(configReferences(raw)).toEqual({ files: new Set(), folders: new Set() });
+    expect(manifestReferences(raw)).toEqual([]);
+    expect(commandReferences(raw).map((ref) => ref.path)).toContain('scripts/run.sh');
+  });
+
+  test('namesContent: content files and folders, a folder of content, and the Drive mount', () => {
+    expect(['memory', 'memory/x', 'apps/site', 'apps/site/x', '/drives', '/drives/a/b'].filter((p) => !namesContent(p, true))).toEqual([]);
+    expect(['apps', 'scripts', 'apps/readme.md', '/drive', 'drives/x'].filter((p) => namesContent(p, false))).toEqual([]);
+  });
+
+  /**
+   * Every string field of the manifest JSON schema the box runs as a shell
+   * command or in whose folder it runs one: named `run`, `entrypoint`, `cwd`,
+   * `config_validator`, `command` or `*_command`, or a string step of a
+   * `setup` list. As `a.*.b[*].c`.
+   */
+  function schemaCommandFields(): string[] {
+    const out = new Set<string>();
+    type Node = Record<string, any>;
+    const visit = (node: Node | undefined, at: string, depth: number) => {
+      if (!node || typeof node !== 'object' || depth > 40) return;
+      const isString = node.type === 'string' || (node.type === 'array' && node.items?.type === 'string');
+      const name = at.split('.').pop() ?? '';
+      if (isString && (/^(run|entrypoint|cwd|config_validator|command|\w+_command)$/.test(name) || /^setup\[\*\]$/.test(name))) out.add(at.slice(1));
+      for (const [key, child] of Object.entries(node.properties ?? {})) visit(child as Node, `${at}.${key}`, depth + 1);
+      for (const child of Object.values(node.patternProperties ?? {})) visit(child as Node, `${at}.*`, depth + 1);
+      if (node.additionalProperties && typeof node.additionalProperties === 'object') visit(node.additionalProperties, `${at}.*`, depth + 1);
+      if (node.items) visit(node.items, `${at}[*]`, depth + 1);
+      for (const key of ['oneOf', 'anyOf', 'allOf']) for (const child of (node[key] as Node[] | undefined) ?? []) visit(child, at, depth + 1);
+    };
+    visit(KORTIX_JSON_SCHEMA as Node, '', 0);
+    return [...out].sort();
+  }
+
+  /** The command fields the walk does not read, each with why. */
+  const NOT_WALKED: Record<string, string> = {
+    'apps.*.command': 'an App runs its own source: workspace content by design',
+    'apps.*.install_command': 'an App build step: workspace content by design',
+    'apps.*.build_command': 'an App build step: workspace content by design',
+    'apps.*.deploy.release_command': 'an App release step: workspace content by design',
+  };
+
+  /** A manifest with `value` at schema field `field` (`a.*.b[*].c`): each `*` an entry named `sentinel`, each `[*]` a one-entry list. */
+  function at(field: string, value: string): Record<string, unknown> {
+    const segments = field.replace(/\[\*\]/g, '.[]').split('.');
+    const build = (rest: string[]): unknown => {
+      if (rest.length === 0) return value;
+      const [head, ...tail] = rest;
+      if (head === '[]') return [build(tail)];
+      return { [head === '*' ? 'sentinel' : head!]: build(tail) };
+    };
+    return build(segments) as Record<string, unknown>;
+  }
+
+  test('the schema-driven pin: the walk reads every command field of the manifest schema but the ones NOT_WALKED names', () => {
+    const fields = schemaCommandFields();
+    expect(Object.keys(NOT_WALKED).filter((field) => !fields.includes(field))).toEqual([]);
+    const missed = fields.filter((field) => !(field in NOT_WALKED)).filter((field) => {
+      const sentinel = `memory/sentinel/${field.replace(/[^a-z0-9]+/gi, '-')}`;
+      const raw = at(field, field.endsWith('cwd') ? sentinel : `bash ${sentinel}`);
+      // The sandboxes and templates are lists of entries by slug; the walk reads an entry with no slug by its index.
+      return !commandReferences(raw).some((ref) => ref.path === sentinel);
+    });
+    expect(missed).toEqual([]);
+    expect(fields.filter((f) => !(f in NOT_WALKED))).toEqual([
+      'agents.*.run',
+      'agents.*.workspace.setup[*]',
+      'agents.*.workspace.setup[*].cwd',
+      'agents.*.workspace.setup[*].run',
+      'config_validator',
+      'environments.*.entrypoint',
+      'environments.*.setup[*]',
+      'environments.*.setup[*].cwd',
+      'environments.*.setup[*].run',
+      'sandbox.templates[*].entrypoint',
+      'sandboxes[*].entrypoint',
+    ]);
   });
 });

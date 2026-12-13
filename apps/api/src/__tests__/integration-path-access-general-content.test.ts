@@ -245,7 +245,8 @@ const KEY_CONTENT: Record<string, string> = {
   'memory/crm.json': '{"openapi":"3.0.0","info":{"title":"synthetic","version":"1"},"paths":{}}\n',
   'memory/ext.ts': 'export default function synthetic() {}\n',
   'apps/site/ext/index.ts': 'export default function synthetic() {}\n',
-  'memory/job.yaml': 'tasks:\n  - path: memory/tasks\n',
+  // The job file names a config folder: a job file that names content is a nested case (the A4.9 describe below).
+  'memory/job.yaml': 'tasks:\n  - path: evals/tasks\n',
   'memory/tasks/one/task.toml': 'version = "1.0"\n',
 };
 /** The root with every case of {@link KEY_CASES} applied. */
@@ -319,5 +320,129 @@ describe('AD49 compares declarations, not paths: a new reader of declared conten
     });
     expect([r.status, r.body.status, r.body.code ?? null]).toEqual([200, 'applied', null]);
     expect(fx.fileAtHead(w, 'agents/secret.yaml')).toContain('description: Edited.');
+  });
+});
+
+/** A program agent in its own file: its `run` command. */
+const programAgent = (name: string, run: string) =>
+  `agents:\n  ${name}:\n    description: Synthetic.\n    run: ${run}\n    kortix_permissions: [project.read]\n    connectors: []\n    secrets: []\n`;
+/** A Postman index (`.postman/api`) and its entity, whose OpenAPI definition is `file`. */
+const POSTMAN_INDEX = 'apis[] = {"apiId":"a1"}\n';
+const postmanEntity = (file: string) => `[config.relations.apiDefinition]\nfiles[] = {"path":"${file}"}\n\n[config.relations.apiDefinition.metaData]\ntype = openapi:3\nrootFiles[] = ${file}\n`;
+/** The volume files the nested cases read at the base: a Postman index whose definition is content, and content. */
+const NESTED_BASE: Record<string, string> = {
+  '.postman/api': POSTMAN_INDEX,
+  '.postman/api_a1': postmanEntity('memory/api.yaml'),
+  'memory/api.yaml': 'openapi: 3.0.0\ninfo: {title: synthetic, version: "1"}\npaths: {}\n',
+  'memory/helper.ts': 'export const helper = 1;\n',
+  'memory/run.sh': 'echo synthetic\n',
+  'memory/tasks/one/task.toml': 'version = "1.0"\n',
+};
+
+/** One change per field a config file or a command names a path with (A4.9), each naming content; the content path. */
+const NESTED_CASES: Array<[field: string, change: (root: string) => Record<string, string>, path: string]> = [
+  ["a program agent's run", () => ({ 'agents/prog.yaml': programAgent('prog', 'bash memory/run.sh') }), 'memory/run.sh'],
+  ['the config_validator', (root) => ({ 'kortix.yaml': `${root}config_validator: node apps/site/check.js\n` }), 'apps/site/check.js'],
+  ["an environment's setup step", (root) => ({ 'kortix.yaml': section(root, 'environments', '  base:\n    image: ubuntu:24.04\n    setup:\n      - cd /drives/team && ./sync.sh\n') }), '/drives/team'],
+  ["an eval suite's job file", (root) => ({ 'kortix.yaml': section(root, 'evals', '  nightly:\n    config: evals/job.yaml\n'), 'evals/job.yaml': 'tasks:\n  - memory/tasks\n' }), 'memory/tasks'],
+  ["a Postman spec's definition file", (root) => ({ 'kortix.yaml': root.replace('connectors:\n', 'connectors:\n  - slug: synthetic-pm\n    provider: postman\n    spec: .postman/api\n') }), 'memory/api.yaml'],
+  ["a tool module's import", (root) => ({ 'kortix.yaml': section(root, 'tools', '  lookup: tools/lookup.ts\n'), 'tools/lookup.ts': "import { helper } from '../memory/helper.ts';\nexport default async function lookup() {\n  return helper;\n}\n" }), 'memory/helper.ts'],
+];
+const changeOf = (w: Workspace, files: Record<string, string>, message: string) =>
+  call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message, files: Object.entries(files).map(([path, content]) => ({ path, content })), removes: [] });
+
+describe('AD49 inside the files and commands the config names (A4.9)', () => {
+  test.each(NESTED_CASES)('after the switch, a change that points %s at workspace content: 400 config_path_invalid naming it, nothing saved', async (_field, change, path) => {
+    const w = await workspaceAt('seeded', { ...CONFIG, ...CONTENT, ...NESTED_BASE });
+    const head = fx.headOf(w);
+    const r = await changeOf(w, change(fx.fileAtHead(w, 'kortix.yaml')!), 'synthetic: name content inside');
+    expect([r.status, r.body.code, r.body.paths]).toEqual([400, 'config_path_invalid', [path]]);
+    expect(String(r.body.error)).toContain('workspace content');
+    expect(fx.headOf(w)).toBe(head);
+  });
+
+  test('the same fields naming config paths: saved (200)', async () => {
+    const w = await workspaceAt('seeded', { ...CONFIG, ...CONTENT, ...NESTED_BASE, 'tools/helper.ts': 'export const helper = 1;\n' });
+    const root = fx.fileAtHead(w, 'kortix.yaml')!;
+    const r = await changeOf(w, {
+      'kortix.yaml': section(section(root, 'tools', '  lookup: tools/lookup.ts\n'), 'evals', '  nightly:\n    config: evals/job.yaml\n'),
+      'tools/lookup.ts': "import { helper } from './helper.ts';\nexport default async function lookup() {\n  return helper;\n}\n",
+      'evals/job.yaml': 'tasks:\n  - evals/tasks\n',
+    }, 'synthetic: name config inside');
+    expect([r.status, r.body.status, r.body.code ?? null]).toEqual([200, 'applied', null]);
+  });
+
+  test('a head that names content inside its files before the rule keeps it: an edit of the tool that keeps its import saves, and an edit of another file saves', async () => {
+    const w = await workspaceAt('seeded', { ...CONFIG, ...CONTENT, ...NESTED_BASE });
+    const root = fx.fileAtHead(w, 'kortix.yaml')!;
+    const nested = NESTED_CASES.reduce<Record<string, string>>((files, [, change]) => ({ ...files, ...change(files['kortix.yaml'] ?? root) }), {});
+    const id = world.fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, nested);
+    await db.update(configVolumes).set({ headVersionId: id }).where(eq(configVolumes.projectId, w.projectId));
+    const tool = await changeOf(w, { 'tools/lookup.ts': `${nested['tools/lookup.ts']}// Edited.\n` }, 'synthetic: edit the tool');
+    expect([tool.status, tool.body.status, tool.body.code ?? null]).toEqual([200, 'applied', null]);
+    const skill = await changeOf(w, { 'skills/triage/SKILL.md': skillMd('triage').replace('synthetic', 'edited') }, 'synthetic: edit the skill');
+    expect([skill.status, skill.body.status, skill.body.code ?? null]).toEqual([200, 'applied', null]);
+  });
+
+  test('flag off: every nested case is applied (200)', async () => {
+    const files = { ...CONFIG, ...CONTENT, ...NESTED_BASE };
+    const w = await fx.workspace('on', { main: files, volume: files });
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
+    for (const [field, change] of NESTED_CASES) {
+      const r = await changeOf(w, change(fx.fileAtHead(w, 'kortix.yaml')!), `synthetic: ${field}`);
+      expect([field, r.status, r.body.code ?? null]).toEqual([field, 200, null]);
+    }
+  });
+});
+
+describe('the switch refuses only a real declaration of content, naming each path and field (A4.9)', () => {
+  /** A flag-off workspace with `files` on git and its volume, ready for the switch. */
+  async function beforeSwitch(files: Record<string, string>) {
+    const w = await fx.workspace('on', { main: files, volume: files });
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
+    return w;
+  }
+
+  // The switch refused only agent prompt_files before A4.9 (PR #14423): a skill, a tool's import and a command passed.
+  test('a head that declares a skill under memory/, whose tool imports memory/ and whose program agent runs a script under /drives: 400 config_path_invalid naming each path with its field; the flag stays off', async () => {
+    const root = section(section(CONFIG['kortix.yaml']!, 'tools', '  lookup: tools/lookup.ts\n'), 'skills', '  vault: memory/skills/vault\n');
+    const w = await beforeSwitch({
+      ...CONFIG,
+      ...CONTENT,
+      ...NESTED_BASE,
+      'kortix.yaml': root,
+      'tools/lookup.ts': "import { helper } from '../memory/helper.ts';\nexport default helper;\n",
+      'agents/prog.yaml': programAgent('prog', 'bash /drives/team/run.sh'),
+    });
+    const r = await world.operatorPut(w.projectId, 'path_access', true);
+    expect([r.status, r.body.code, r.body.paths, r.body.declarations]).toEqual([
+      400,
+      'config_path_invalid',
+      ['/drives/team/run.sh', 'memory/helper.ts', 'memory/skills/vault'],
+      [
+        { path: '/drives/team/run.sh', key: 'agents.prog.run' },
+        { path: 'memory/helper.ts', key: 'tools.lookup.imports' },
+        { path: 'memory/skills/vault', key: 'skills.vault' },
+      ],
+    ]);
+    expect(String(r.body.error)).toContain('memory/helper.ts (tools.lookup.imports)');
+    const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId));
+    expect((row!.metadata as { experimental?: Record<string, unknown> }).experimental?.path_access ?? null).toBeNull();
+  });
+
+  test('a head with workspace content on its volume that no field names, and fields that name config paths: the switch passes (200)', async () => {
+    const root = section(section(CONFIG['kortix.yaml']!, 'tools', '  lookup: tools/lookup.ts\n'), 'evals', '  nightly:\n    config: evals/job.yaml\n');
+    const w = await beforeSwitch({
+      ...CONFIG,
+      ...CONTENT,
+      ...NESTED_BASE,
+      'kortix.yaml': root,
+      'tools/lookup.ts': "import { helper } from './helper.ts';\nexport default helper;\n",
+      'tools/helper.ts': 'export const helper = 1;\n',
+      'evals/job.yaml': 'tasks:\n  - evals/tasks\n',
+      'agents/prog.yaml': programAgent('prog', 'bash scripts/run.sh'),
+    });
+    const r = await world.operatorPut(w.projectId, 'path_access', true);
+    expect([r.status, r.body.enabled, r.body.code ?? null]).toEqual([200, true, null]);
   });
 });

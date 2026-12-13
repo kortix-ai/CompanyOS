@@ -292,6 +292,7 @@ import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
 import { configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
+import { NESTED_SECTIONS, nestedContentDeclarations, nestedInputsTouched, type NestedFiles } from './nested-references';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
 import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
@@ -666,7 +667,7 @@ async function checkAt(
   const pathRefusal =
     configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
     (await folderRefusal(planned, on)) ??
-    (principal ? (agentFileRefusal(planned, atBase, rootOf(before, compiled, manifestPath)) ?? contentDeclarationRefusal(before, compiled)) : null);
+    (principal ? (agentFileRefusal(planned, atBase, rootOf(before, compiled, manifestPath)) ?? (await contentDeclarationRefusal(before, compiled, planned, on))) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
   const otherRefusal = async (): Promise<PersonRefusal | null> =>
@@ -1210,7 +1211,16 @@ function configPathRefusal(
  *   walk of `manifestReferences`: imports, the `prompt_file` of agents and
  *   commands, skills, tools, `dockerfile`s, connector `spec`s, extension pi
  *   sources, eval suite files, a legacy OpenCode folder) newly reads content,
- *   at the path a file read opens for it (`memory//x` opens `memory/x`).
+ *   at the path a file read opens for it (`memory//x` opens `memory/x`). No
+ *   command the config runs (`commandReferences`: a program agent's `run`,
+ *   `config_validator`, an environment's `entrypoint` and `setup`) newly
+ *   names content or the box's `/drives/` (A4.9).
+ * - Nested (A4.9): no file the manifest names newly points at content
+ *   (`nestedContentDeclarations`: an eval suite's `config` file's tasks and
+ *   datasets, a Postman spec's files, the imports of tool and pi package
+ *   modules). Read only when the change writes such a file or edits the
+ *   sections that name them (`nestedInputsTouched`): any other change reads
+ *   nothing more.
  * - Spelling: no walked key, and no declared import, newly holds a value not
  *   written as every reader opens it (`misspelledReferences`: `memory//x`,
  *   `./x`, `x/./y`, a leading or trailing `/`, `..`, `\`, `%2F`, `?`, `#`).
@@ -1220,19 +1230,20 @@ function configPathRefusal(
  * of a path another key declares already (a second agent, a command) is new,
  * and so is a declaration of content rewritten in another spelling. Only a
  * pair `before` does not hold refuses: a head written before these rules
- * saves its other changes. Content is never config: the switch refuses an
- * agent prompt declared before it with the same code (agent-split.ts), and
- * the read scope hides it by the agent's or the skill's name before the
- * content rule (`SCOPE_HIDES_BEFORE_CONTENT`). Each side's merged manifest,
- * read whether or not it validates (check 6 refuses an invalid one; the root
- * file alone when its imports do not resolve); one that does not read
- * declares nothing. 400 `config_path_invalid` naming the content path each
- * new content pair opens and each new misspelled value as written; null when
- * there is none.
+ * saves its other changes. Content is never config: the switch refuses a
+ * head that declares content with the same code (agent-split.ts
+ * `refuseContentDeclarations`), and the read scope hides it by the agent's
+ * or the skill's name before the content rule (`SCOPE_HIDES_BEFORE_CONTENT`).
+ * Each side's merged manifest, read whether or not it validates (check 6
+ * refuses an invalid one; the root file alone when its imports do not
+ * resolve); one that does not read declares nothing. 400
+ * `config_path_invalid` naming the content path each new content pair opens
+ * and each new misspelled value as written; null when there is none.
  */
-function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion): ConfigChangeRefused | null {
-  const pairs = (compiled: CompiledVersion) => {
-    const raw = parsedManifest(compiled);
+async function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion, planned: PlannedChange, on: VersionView): Promise<ConfigChangeRefused | null> {
+  const rawBefore = parsedManifest(before);
+  const rawAfter = parsedManifest(after);
+  const pairs = (compiled: CompiledVersion, raw: Record<string, unknown> | null) => {
     if (!raw || typeof raw !== 'object') return { content: [], misspelled: [] };
     const imports = compiled.manifest?.imports?.files.map((f) => f.path) ?? [];
     return {
@@ -1240,24 +1251,52 @@ function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersi
       misspelled: misspelledReferences(raw).map(({ key, value }) => ({ pair: `${key}\u0000${value}`, path: value })),
     };
   };
-  const had = pairs(before);
-  const now = pairs(after);
+  const had = pairs(before, rawBefore);
+  const now = pairs(after, rawAfter);
   const added = (was: Array<{ pair: string }>, is: Array<{ pair: string; path: string }>) => {
     const old = new Set(was.map(({ pair }) => pair));
     return is.flatMap(({ pair, path }) => (old.has(pair) ? [] : [path]));
   };
-  const content = added(had.content, now.content);
+  const content = [...added(had.content, now.content), ...(await newNestedDeclarations(rawBefore, rawAfter, planned, on))];
   const misspelled = added(had.misspelled, now.misspelled);
   if (!content.length && !misspelled.length) return null;
   const why = [
     ...(content.length
-      ? ['A config change may not name workspace content (memory/, apps/<name>/) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite. A new key may not read content that another key reads either: workspace content is never config.']
+      ? ['A config change may not name workspace content (memory/, apps/<name>/, the Drive) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite, not in a command the config runs, and not inside a file the config names (an eval job file, a spec file, a module import). A new key may not read content that another key reads either: workspace content is never config.']
       : []),
     ...(misspelled.length
       ? ['A config change writes each repository path as every reader opens it: from the repository root, with no empty, "." or ".." segment, no leading or trailing "/" (a folder import may end in one), no "\\", no percent-encoded byte, no "?" or "#", and no space around it.']
       : []),
   ];
   return refused(400, 'config_path_invalid', why.join(' '), { paths: [...new Set([...content, ...misspelled])].sort() });
+}
+
+/**
+ * The content paths of the nested declarations (`nestedContentDeclarations`)
+ * the version after the change makes and the one before does not. Empty, and
+ * nothing read, when the change writes no file the nested walk reads and
+ * leaves the sections that name those files as they were.
+ */
+async function newNestedDeclarations(rawBefore: Record<string, unknown> | null, rawAfter: Record<string, unknown> | null, planned: PlannedChange, on: VersionView): Promise<string[]> {
+  if (!rawAfter || typeof rawAfter !== 'object') return [];
+  const sections = (raw: Record<string, unknown> | null) => JSON.stringify(NESTED_SECTIONS.map((key) => (raw && typeof raw === 'object' ? raw[key] : undefined) ?? null));
+  const written = [...planned.files.map((f) => f.path), ...planned.removes];
+  if (sections(rawBefore) === sections(rawAfter) && !nestedInputsTouched(rawAfter, written) && !(rawBefore && nestedInputsTouched(rawBefore, written))) return [];
+  const filesOf = (reader: VersionReader): NestedFiles => ({
+    read: async (path) => {
+      try {
+        return (await reader.read(path))[0];
+      } catch {
+        return null;
+      }
+    },
+    list: async (folder, recursive) => (await reader.list(folder, recursive)).map(([path]) => path),
+  });
+  // The version after the change through its own overlay: the reads stay out of the record the save stores.
+  const pairOf = ({ key, value, path }: { key: string; value: string; path: string }) => `${key}\u0000${value}\u0000${path}`;
+  const had = new Set((rawBefore && typeof rawBefore === 'object' ? await nestedContentDeclarations(rawBefore, filesOf(on.reader)) : []).map(pairOf));
+  const now = await nestedContentDeclarations(rawAfter, filesOf(overlay(on.reader, on.record, planned).reader));
+  return now.filter((ref) => !had.has(pairOf(ref))).map(({ path }) => path);
 }
 
 /**

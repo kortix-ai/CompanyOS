@@ -893,7 +893,7 @@ describe('view mode: every change request answer names no path, agent or skill i
       agents: ['b', 'c'],
       skills: [],
       reads: [],
-      detail: 'Saving this change needs write on /Config/docs/open.md; the writer has read there.',
+      detail: 'Saving this change needs write on /Config/docs/open.md. Its author has read there.',
     });
 
     const as = reviewer.bearer;

@@ -33,6 +33,7 @@
  * names it, and the import refuses the workspace.
  */
 
+import { posix } from 'node:path';
 import { CONFIG_PATH_CONTROL_CHARACTER } from '@kortix/api-contract';
 import { CONFIG_FOLDERS, type ConfigFolder, canonicalTreePath, configFolderOf, configRelativePath as relative } from '../../shared/config-folders';
 
@@ -264,16 +265,11 @@ export interface ConfigReference {
   value: string;
 }
 
-/**
- * The sections whose references {@link configReferences} classifies as config
- * paths (Config Volume Plan P3.2). The git import adds the eval suites, the
- * template Dockerfiles and the legacy folder with their readers' own
- * resolvers (config-source/git-import.ts `referencesAt`).
- */
-const CLASSIFIED_SECTIONS = new Set(['imports', 'agents', 'commands', 'skills', 'tools', 'environments', 'connectors']);
+/** What a walked key names: a `file`, a `folder`, or `either` (a pi package source is a module file or a package folder). */
+type WalkKind = 'file' | 'folder' | 'either';
 
-/** One value a walked key holds: the key, the value as written, and whether it names a folder or may name one. */
-type WalkVisit = (key: string, value: unknown, folder: boolean) => void;
+/** One value a walked key holds: the key, the value as written, and what it names. */
+type WalkVisit = (key: string, value: unknown, kind: WalkKind) => void;
 
 /**
  * The one walk of every manifest key that names a repository file or
@@ -291,27 +287,27 @@ function walkManifest(raw: Record<string, unknown>, importFiles: readonly string
   const entries = (value: unknown) => Object.entries(table(value) ?? {});
   /** A list's entries by name: the `slug`, else the index (a reorder keeps a slug's key). */
   const named = (value: unknown) => list(value).map((entry, index) => [typeof table(entry)?.slug === 'string' ? (table(entry)!.slug as string) : String(index), table(entry)] as const);
-  for (const path of importFiles) visit('imports', path, false);
-  for (const key of ['agents', 'commands']) for (const [name, entry] of entries(raw[key])) visit(`${key}.${name}.prompt_file`, table(entry)?.prompt_file, false);
-  for (const [name, value] of entries(raw.skills)) visit(`skills.${name}`, value, true);
-  for (const [name, value] of entries(raw.tools)) visit(`tools.${name}`, value, false);
-  for (const [name, entry] of entries(raw.environments)) visit(`environments.${name}.dockerfile`, table(entry)?.dockerfile, false);
-  for (const [name, entry] of named(raw.connectors)) visit(`connectors.${name}.spec`, entry?.spec, false);
+  for (const path of importFiles) visit('imports', path, 'file');
+  for (const key of ['agents', 'commands']) for (const [name, entry] of entries(raw[key])) visit(`${key}.${name}.prompt_file`, table(entry)?.prompt_file, 'file');
+  for (const [name, value] of entries(raw.skills)) visit(`skills.${name}`, value, 'folder');
+  for (const [name, value] of entries(raw.tools)) visit(`tools.${name}`, value, 'file');
+  for (const [name, entry] of entries(raw.environments)) visit(`environments.${name}.dockerfile`, table(entry)?.dockerfile, 'file');
+  for (const [name, entry] of named(raw.connectors)) visit(`connectors.${name}.spec`, entry?.spec, 'file');
   for (const [name, entry] of entries(raw.extensions)) {
     const pi = table(entry)?.pi;
-    visit(`extensions.${name}.pi`, table(pi) ? table(pi)!.source : pi, true);
+    visit(`extensions.${name}.pi`, table(pi) ? table(pi)!.source : pi, 'either');
   }
   for (const [name, entry] of entries(raw.evals)) {
     const suite = table(entry);
-    visit(`evals.${name}.config`, suite?.config, false);
+    visit(`evals.${name}.config`, suite?.config, 'file');
     for (const kind of ['tasks', 'datasets']) {
       const sources = typeof suite?.[kind] === 'string' ? [suite[kind]] : list(suite?.[kind]);
-      for (const source of sources) if (!table(source)?.git_url) visit(`evals.${name}.${kind}`, table(source) ? table(source)!.path : source, true);
+      for (const source of sources) if (!table(source)?.git_url) visit(`evals.${name}.${kind}`, table(source) ? table(source)!.path : source, 'folder');
     }
   }
-  for (const [slug, entry] of named(raw.sandboxes)) visit(`sandboxes.${slug}.dockerfile`, entry?.dockerfile, false);
-  for (const [slug, entry] of named(table(raw.sandbox)?.templates)) visit(`sandbox.templates.${slug}.dockerfile`, entry?.dockerfile, false);
-  if (legacyOpencodeDir) visit('opencode.config_dir', legacyOpencodeDir, true);
+  for (const [slug, entry] of named(raw.sandboxes)) visit(`sandboxes.${slug}.dockerfile`, entry?.dockerfile, 'file');
+  for (const [slug, entry] of named(table(raw.sandbox)?.templates)) visit(`sandbox.templates.${slug}.dockerfile`, entry?.dockerfile, 'file');
+  if (legacyOpencodeDir) visit('opencode.config_dir', legacyOpencodeDir, 'folder');
 }
 
 /**
@@ -324,9 +320,9 @@ function walkManifest(raw: Record<string, unknown>, importFiles: readonly string
  */
 export function manifestReferences(raw: Record<string, unknown>, importFiles: readonly string[] = [], legacyOpencodeDir: string | null = null): ConfigReference[] {
   const out: ConfigReference[] = [];
-  walkManifest(raw, importFiles, legacyOpencodeDir, (key, value, folder) => {
+  walkManifest(raw, importFiles, legacyOpencodeDir, (key, value, kind) => {
     const path = openedPath(value);
-    if (path) out.push({ key, path, folder, value: value as string });
+    if (path) out.push({ key, path, folder: kind !== 'file', value: value as string });
   });
   return out;
 }
@@ -350,37 +346,135 @@ export function misspelledReferences(raw: Record<string, unknown>): Array<{ key:
   return out;
 }
 
+/** The folder a session's box mounts the Drive at (drives/folders.ts `DRIVES_ROOT`): every path under it is Drive content. */
+export const BOX_DRIVES_ROOT = '/drives';
+
+/** The folder a session's box holds the workspace at: `/workspace/<path>` is the repository path `<path>`. */
+const BOX_WORKSPACE_ROOT = '/workspace';
+
+/**
+ * True for workspace content as a command or a config file may name it: a
+ * repository path that is content ({@link isContentPath}) or a folder whose
+ * files are (`memory`, `apps/site`), or a path under the box's Drive mount
+ * (`/drives/...`, {@link BOX_DRIVES_ROOT}).
+ */
+export function namesContent(path: string, folder: boolean): boolean {
+  if (path === BOX_DRIVES_ROOT || path.startsWith(`${BOX_DRIVES_ROOT}/`)) return true;
+  return isContentPath(path) || (folder && isContentPath(`${path}/child/file`));
+}
+
+/**
+ * The manifest keys whose value is a shell command the config runs in the
+ * box (Drive-style Access Plan A4.9, AD49): a program agent's `run`, the
+ * `config_validator`, the `entrypoint` of an environment and of a template,
+ * and the `setup` steps of an environment and of a deprecated agent
+ * `workspace` (a command, or `{ run, cwd }`, whose `cwd` is a folder). The
+ * schema-driven test (config-paths.test.ts) fails when a command field of
+ * the manifest schema is missing here.
+ */
+function walkCommands(raw: Record<string, unknown>, visit: (key: string, command: unknown, cwd: boolean) => void): void {
+  const entries = (value: unknown) => Object.entries(table(value) ?? {});
+  const named = (value: unknown) => list(value).map((entry, index) => [typeof table(entry)?.slug === 'string' ? (table(entry)!.slug as string) : String(index), table(entry)] as const);
+  const setup = (key: string, steps: unknown) =>
+    list(steps).forEach((step, index) => {
+      if (typeof step === 'string') return visit(`${key}.${index}`, step, false);
+      visit(`${key}.${index}.run`, table(step)?.run, false);
+      visit(`${key}.${index}.cwd`, table(step)?.cwd, true);
+    });
+  for (const [name, entry] of entries(raw.agents)) {
+    visit(`agents.${name}.run`, table(entry)?.run, false);
+    setup(`agents.${name}.workspace.setup`, table(table(entry)?.workspace)?.setup);
+  }
+  visit('config_validator', raw.config_validator, false);
+  for (const [name, entry] of entries(raw.environments)) {
+    visit(`environments.${name}.entrypoint`, table(entry)?.entrypoint, false);
+    setup(`environments.${name}.setup`, table(entry)?.setup);
+  }
+  for (const [slug, entry] of named(raw.sandboxes)) visit(`sandboxes.${slug}.entrypoint`, entry?.entrypoint, false);
+  for (const [slug, entry] of named(table(raw.sandbox)?.templates)) visit(`sandbox.templates.${slug}.entrypoint`, entry?.entrypoint, false);
+}
+
+/** What splits a shell command into words for {@link commandReferences}: space, quotes, operators, redirects, `=` of an option. */
+const COMMAND_WORD_BREAK = /[\s;|&<>()`'"=,]+/;
+
+/** Words after which a shell command changes its folder: the next word is a folder, `/` or not. */
+const CHANGES_FOLDER = new Set(['cd', 'pushd']);
+
+/**
+ * The paths a shell command the manifest runs names ({@link walkCommands}),
+ * read word by word: a word with a `/` written as a repository path
+ * (`memory/run.sh`, `./apps/site/x.py`), under the box's workspace
+ * (`/workspace/memory/x`, read as `memory/x`), or under its Drive mount
+ * (`/drives/agent/x.sh`, kept as written); the folder a `cd` or `pushd`
+ * enters, `/` or not (`cd memory`); a setup step's whole `cwd`. A `..`
+ * that climbs above the command's folder is dropped: that folder may be a
+ * clone under `/workspace` (`../memory/x` names `memory/x`). A word with
+ * no `/` is an argument (`--mode memory`), not a path. Another absolute
+ * path, a `~` or `$` word and a `scheme:` value name nothing here. A word is
+ * no proof the command reads the path, so only {@link contentDeclarations}
+ * reads these: a word that names workspace content makes the command a
+ * declaration of it. Every word is a possible folder.
+ */
+export function commandReferences(raw: Record<string, unknown>): ConfigReference[] {
+  const out: ConfigReference[] = [];
+  const add = (key: string, word: string) => {
+    if (!word || word.startsWith('~') || word.startsWith('$') || SCHEME.test(word)) return;
+    const drive = word === BOX_DRIVES_ROOT || word.startsWith(`${BOX_DRIVES_ROOT}/`);
+    const inBox = word === BOX_WORKSPACE_ROOT || word.startsWith(`${BOX_WORKSPACE_ROOT}/`) ? word.slice(BOX_WORKSPACE_ROOT.length + 1) : word;
+    // A command's folder is `/workspace` or a clone under it: a `..` that climbs out of it may land in the workspace, so
+    // the climb is dropped (`../memory/x` names `memory/x`).
+    const path = drive ? `/${canonicalTreePath(word)}` : inBox.startsWith('/') ? null : openedPath(posix.normalize(inBox).replace(/^(?:\.\.\/)+/, ''));
+    if (path) out.push({ key, path, folder: true, value: word });
+  };
+  walkCommands(raw, (key, command, cwd) => {
+    if (typeof command !== 'string') return;
+    if (cwd) return add(key, command.trim());
+    let entersFolder = false;
+    for (const word of command.split(COMMAND_WORD_BREAK)) {
+      if (word && (entersFolder || word.includes('/'))) add(key, word);
+      entersFolder = CHANGES_FOLDER.has(word);
+    }
+  });
+  return out;
+}
+
 /**
  * The declarations of workspace content (`memory/`, `apps/<slug>/`,
- * {@link isContentPath}) a merged manifest document (`raw`, its imported files
- * `importFiles`, a legacy manifest's `legacyOpencodeDir`) makes: each
+ * {@link isContentPath}; under a command, also the box's `/drives/`) a
+ * merged manifest document (`raw`, its imported files `importFiles`, a
+ * legacy manifest's `legacyOpencodeDir`) makes: each
  * {@link manifestReferences} pair whose path is content, or names a folder
- * whose files are (`memory/skills/x`, `apps/site`, `apps`). Sorted by key,
- * then path. The rule of Drive-style Access Plan AD49: a key that newly reads
- * content is refused, also when another key reads the same path already
- * (config-source/apply-change.ts `contentDeclarationRefusal`).
+ * whose files are (`memory/skills/x`, `apps/site`, `apps`), and each
+ * {@link commandReferences} word that names content (A4.9). Sorted by key,
+ * then path. The rule of Drive-style Access Plan AD49: a key that newly
+ * reads content is refused, also when another key reads the same path
+ * already (config-source/apply-change.ts `contentDeclarationRefusal`).
  */
 export function contentDeclarations(raw: Record<string, unknown>, importFiles: readonly string[] = [], legacyOpencodeDir: string | null = null): ConfigReference[] {
-  const content = ({ path, folder }: ConfigReference) => isContentPath(path) || (folder && isContentPath(`${path}/skill/SKILL.md`));
-  return manifestReferences(raw, importFiles, legacyOpencodeDir)
-    .filter(content)
+  return [...manifestReferences(raw, importFiles, legacyOpencodeDir), ...commandReferences(raw)]
+    .filter(({ path, folder }) => namesContent(path, folder))
     .sort((a, b) => (a.key === b.key ? a.path.localeCompare(b.path) : a.key < b.key ? -1 : 1));
 }
 
 /**
- * The files and folders of {@link walkManifest} in the sections it
- * classifies (`CLASSIFIED_SECTIONS`): what a merged manifest document names
- * (`raw`, imports resolved), plus the imported files themselves
- * (`importFiles`). Each value as {@link referencePath} reads it, the rule
- * config paths had before the AD49 walk (`memory//x` names nothing here).
+ * The files and folders of {@link walkManifest}: what a merged manifest
+ * document names (`raw`, imports resolved), plus the imported files
+ * themselves (`importFiles`). Every key the walk reads is classified (A4.9):
+ * the extension pi sources, the eval suites' `config` files and `tasks` /
+ * `datasets` folders and the template `dockerfile`s too, as the git import
+ * (`referencesAt`, config-source/git-import.ts) and the release builder read
+ * them. A pi source may be a module file or a package folder: both.
+ * Each value as {@link referencePath} reads it, the rule config paths had
+ * before the AD49 walk (`memory//x` names nothing here).
  */
 export function configReferences(raw: Record<string, unknown>, importFiles: readonly string[] = []): { files: Set<string>; folders: Set<string> } {
   const files = new Set<string>();
   const folders = new Set<string>();
-  walkManifest(raw, importFiles, null, (key, value, folder) => {
-    if (!CLASSIFIED_SECTIONS.has(key.split('.')[0]!)) return;
+  walkManifest(raw, importFiles, null, (_key, value, kind) => {
     const path = referencePath(value);
-    if (path) (folder ? folders : files).add(path);
+    if (!path) return;
+    if (kind !== 'folder') files.add(path);
+    if (kind !== 'file') folders.add(path);
   });
   return { files, folders };
 }

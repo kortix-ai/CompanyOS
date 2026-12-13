@@ -4,10 +4,13 @@
 // person, agent) in `kortix.agent_file_defaults`; only the person reads and
 // writes it. A session copies the default when it is created
 // (`resolveSessionFileScope`), so a later edit never touches a running session.
+// A member who leaves or is removed loses their rows in the account's
+// workspaces (`deleteMemberFileDefaults`, called by offboarding).
 
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { agentFileDefaults, projectSessions } from '@kortix/db';
 import { db } from '../shared/db';
+import { projectsView } from '../workspaces/rows';
 import { type StoredFileScope, fileScopeMetadata, normalizeFileScope, sessionFileScope, withinScope } from './own-files';
 
 export interface AgentFileDefault {
@@ -44,6 +47,15 @@ export async function writeAgentFileDefault(projectId: string, userId: string, a
     })
     .returning({ paths: agentFileDefaults.paths, updatedAt: agentFileDefaults.updatedAt });
   return { paths: row!.paths, updatedAt: row!.updatedAt };
+}
+
+/**
+ * Offboarding (accounts/core/offboard-member.ts): the person's saved defaults
+ * in every workspace of `accountId` go. A re-invited member starts with none.
+ */
+export async function deleteMemberFileDefaults(accountId: string, userId: string): Promise<void> {
+  const accountWorkspaces = db.select({ id: projectsView.projectId }).from(projectsView).where(eq(projectsView.accountId, accountId));
+  await db.delete(agentFileDefaults).where(and(eq(agentFileDefaults.userId, userId), inArray(agentFileDefaults.projectId, accountWorkspaces)));
 }
 
 /** The file scope stored on a session (`sessionFileScope`): null for the whole folder, or for no such session. */

@@ -18,9 +18,13 @@
 // Files access for the session's own credential follows the same scope
 // (`narrowOwnFolderGrants`): the person's level on a picked path, none
 // anywhere else in their folder.
+//
+// The person's memory folder (`/Users/<name>/Memory`) is never narrowed
+// (`withOwnMemory`, AD25 clarification): personal memory works in every
+// session the person runs.
 
 import { conflictOriginal, normalizeDrivePath } from './access';
-import { type FolderGrant, pathWithinFolder } from './folders';
+import { type FolderGrant, MEMORY_DIR_NAME, pathWithinFolder } from './folders';
 
 /** The session metadata key that holds its file scope (server-managed: session-metadata-keys.ts). */
 export const FILE_SCOPE_METADATA_KEY = 'file_scope';
@@ -94,21 +98,40 @@ export function withinScope(wanted: readonly string[] | null, allowed: readonly 
 }
 
 /**
+ * AD25 clarification (2026-12-13): a session a person runs always reaches
+ * their memory folder, `/Users/<name>/Memory` (`MEMORY_DIR_NAME`), to read
+ * and write, whatever its file scope says, `[]` included. Personal memory
+ * keeps working; the file scope narrows only the rest of the person's
+ * files. This is the one place the rule lives: every narrowing (Files
+ * access, the mount plan) reads the scope through it. The stored scope
+ * keeps only what the person picked.
+ *
+ * Returns `paths` with the memory folder added; a pick inside it is covered
+ * by it and dropped.
+ */
+export function withOwnMemory(paths: readonly string[]): string[] {
+  const kept = paths.filter((p) => !pathWithinFolder(`/${p}`, `/${MEMORY_DIR_NAME}`));
+  return [...kept, MEMORY_DIR_NAME].sort(byText);
+}
+
+/**
  * The grants with the person's own folder narrowed to `paths` (relative to
- * `own`): the grant Kortix made for the person on their folder becomes one
- * grant per picked path, at the same level (a picked file is a folder of one,
- * `grantCovers`). Every other grant stays, a share with the agent inside the
- * folder included (AD24: the agent's own view is unchanged).
+ * `own`), plus their memory folder (`withOwnMemory`): the grant Kortix made
+ * for the person on their folder becomes one grant per picked path, at the
+ * same level (a picked file is a folder of one, `grantCovers`). Every other
+ * grant stays, a share with the agent inside the folder included (AD24: the
+ * agent's own view is unchanged).
  */
 export function narrowOwnFolderGrants(grants: readonly FolderGrant[], own: string, userId: string, paths: readonly string[]): FolderGrant[] {
   const out: FolderGrant[] = [];
+  const scope = withOwnMemory(paths);
   for (const g of grants) {
     const ownGrant = g.path === own && g.principalType === 'user' && g.principalId === userId && g.source === 'system';
     if (!ownGrant) {
       out.push(g);
       continue;
     }
-    for (const rel of paths) out.push({ path: `${own}/${rel}`, level: g.level, principalType: 'user', principalId: userId, source: 'system' });
+    for (const rel of scope) out.push({ path: `${own}/${rel}`, level: g.level, principalType: 'user', principalId: userId, source: 'system' });
   }
   return out;
 }
@@ -124,11 +147,12 @@ export interface OwnPicks {
 /**
  * Split `paths` by `kindOf` (each path relative to the own folder). A pick
  * inside a picked folder is covered by it and dropped: the folder's mount
- * shows it already.
+ * shows it already. The memory folder (`withOwnMemory`) mounts even before
+ * its first page: the mount makes it.
  */
 export function splitOwnPicks(paths: readonly string[], kindOf: (rel: string) => 'file' | 'dir' | null): OwnPicks {
   const picks: OwnPicks = { folders: [], files: [], missing: [] };
-  const kinds = new Map(paths.map((p) => [p, kindOf(p)] as const));
+  const kinds = new Map(paths.map((p) => [p, kindOf(p) ?? (p === MEMORY_DIR_NAME ? 'dir' : null)] as const));
   const folders = paths.filter((p) => kinds.get(p) === 'dir');
   const covered = (p: string) => folders.some((f) => f !== p && pathWithinFolder(`/${p}`, `/${f}`));
   for (const p of paths) {

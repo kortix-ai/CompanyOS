@@ -8,7 +8,9 @@
  * reaches exactly the files of their folder its scope names: a write to a
  * picked file passes authorization, a third file of the same folder answers
  * 404. An empty scope reaches none of the folder; no scope reaches the whole
- * folder. The local profile has no drive storage: an authorized write answers
+ * folder. The member's `Memory` folder stays in reach whatever the scope says
+ * (AD25 clarification). When OWNER removes the member, the member's saved
+ * defaults in the workspace go; OWNER's stay. The local profile has no drive storage: an authorized write answers
  * 503 `drive_storage_unavailable`, a refused one answers its refusal before
  * storage is touched. It also has no sandbox, so a create that passes the file
  * scope check answers its model or sandbox refusal; the stored scope and the
@@ -28,6 +30,7 @@ const FEATURES = '/v1/admin/api/projects/:id/features';
 const SESSIONS = '/v1/workspaces/:projectId/sessions';
 const FILE_SCOPE = '/v1/workspaces/:projectId/agents/:agentName/file-scope';
 const CONTENT = '/v1/drives/:driveId/files/content';
+const FILES = '/v1/drives/:driveId/files';
 const AGENT = 'worker';
 
 /** A split config: the root imports `agents/`; the agent `worker` in its own file. */
@@ -91,8 +94,11 @@ flow(
       `PUT ${FILE_SCOPE}`,
       `POST ${SESSIONS}`,
       'GET /v1/drives',
+      `GET ${FILES}`,
+      `GET ${CONTENT}`,
       `PUT ${CONTENT}`,
       'POST /v1/accounts/tokens',
+      'DELETE /v1/accounts/:accountId/members/:userId',
     ],
   },
   async (ctx) => {
@@ -169,10 +175,40 @@ flow(
         if (r.statusCode === 503) r.body().has('$.code', 'drive_storage_unavailable');
       });
 
+      await ctx.step("the member's Memory folder stays in reach of a narrowed and an empty scope: it lists at their level and a write to it passes authorization; a file or folder beside it → 404", async () => {
+        for (const paths of [['a.md'], []]) {
+          const narrowed = await boundSession(ctx, world, member, member.userId!, { file_scope: { paths, from: 'session' } });
+          const put = (path: string) =>
+            narrowed.client.put(CONTENT, '# synthetic memory\n', { params: { driveId }, query: { path }, headers: { 'content-type': 'application/octet-stream' }, raw: true });
+          const w = await put(`${own}/Memory/synthetic-${paths.length}.md`);
+          w.status([200, 503]);
+          if (w.statusCode === 503) w.body().has('$.code', 'drive_storage_unavailable');
+          (await narrowed.client.get(FILES, { params: { driveId }, query: { path: `${own}/Memory` } })).status(200).body().has('$.access', 'manage');
+          const names = (await narrowed.client.get(FILES, { params: { driveId }, query: { path: own } })).status(200).json<{ entries: Array<{ name: string }> }>().entries.map((e) => e.name);
+          check(names.includes('Memory') && !names.includes('c.md'), 'the folder lists Memory and no other file', names);
+          (await put(`${own}/c.md`)).status(404);
+          (await put(`${own}/Memory.md`)).status(404);
+          (await narrowed.client.get(FILES, { params: { driveId }, query: { path: `${own}/notes` } })).status(404);
+        }
+      });
+
       await ctx.step('a session-bound credential cannot read or save a default → 403', async () => {
         const session = await boundSession(ctx, world, member, member.userId!, {});
         (await session.client.get(FILE_SCOPE, { params: scopeParams })).status(403);
         (await session.client.put(FILE_SCOPE, { file_scope: ['a.md'] }, { params: scopeParams })).status(403);
+      });
+
+      await ctx.step("OWNER removes the member (DELETE …/members/:userId → 200): the member's saved defaults in the workspace are gone; OWNER's own stays", async () => {
+        const owner = ctx.client.as(ctx.P.OWNER);
+        const saved = async (userId: string) =>
+          (await world.db.query<{ n: number }>('SELECT count(*)::int AS n FROM kortix.agent_file_defaults WHERE project_id = $1 AND user_id = $2', [project.id, userId])).rows[0]!.n;
+        (await person.put(FILE_SCOPE, { file_scope: ['a.md'] }, { params: scopeParams })).status(200);
+        (await owner.put(FILE_SCOPE, { file_scope: ['plan.md'] }, { params: scopeParams })).status(200);
+        check((await saved(member.userId!)) === 1, "the member's default is saved", await saved(member.userId!));
+        (await owner.del('/v1/accounts/:accountId/members/:userId', { params: { accountId: world.accountId, userId: member.userId! } })).status(200).body().has('$.ok', true);
+        check((await saved(member.userId!)) === 0, "the member's defaults are gone", await saved(member.userId!));
+        (await owner.get(FILE_SCOPE, { params: scopeParams })).status(200).body().has('$.file_scope', ['plan.md']);
+        (await owner.put(FILE_SCOPE, { file_scope: null }, { params: scopeParams })).status(200);
       });
     } finally {
       await setFeatureAsOperator(ctx, project.id, 'path_access', null).catch(() => undefined);

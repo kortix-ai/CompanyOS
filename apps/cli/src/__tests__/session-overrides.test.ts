@@ -45,12 +45,15 @@ describe('parseSessionOverrides', () => {
     expect(argv).toEqual([removedFlag, 'customer-42']);
   });
 
-  test('--files takes comma-separated paths of your folder; --no-files is none of them', () => {
+  test('--files takes comma-separated paths of your folder; --no-files is none of them; --all-files is the whole folder', () => {
     const argv = ['--files', 'a.md,notes/', '--files=plan.md', 'positional'];
     expect(parseSessionOverrides(argv)).toEqual({ fileScope: ['a.md', 'notes/', 'plan.md'] });
     expect(argv).toEqual(['positional']);
     expect(parseSessionOverrides(['--no-files'])).toEqual({ fileScope: [] });
-    expect(() => parseSessionOverrides(['--files', 'a.md', '--no-files'])).toThrow('pass either --files <paths> or --no-files, not both');
+    expect(parseSessionOverrides(['--all-files'])).toEqual({ fileScope: null });
+    expect(() => parseSessionOverrides(['--files', 'a.md', '--no-files'])).toThrow('pass only one of --files <paths>, --no-files or --all-files');
+    expect(() => parseSessionOverrides(['--all-files', '--no-files'])).toThrow('pass only one of');
+    expect(() => parseSessionOverrides(['--files', 'a.md', '--all-files'])).toThrow('pass only one of');
     expect(() => parseSessionOverrides(['--files', ' , '])).toThrow('--files expects');
   });
 

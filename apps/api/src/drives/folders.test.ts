@@ -16,6 +16,7 @@ import {
   reservedRootInUse,
   sessionMountCandidates,
 } from './folders';
+import { splitOwnPicks, withOwnMemory } from './own-files';
 
 describe('folderKnownToTree', () => {
   const grants = [{ path: '/Users/ana' }, { path: '/Research/Q3' }];
@@ -534,5 +535,16 @@ describe('a person-run session mounts only the folders its person picked (A5.3, 
     const p = plan(['a', 'b'], 2);
     expect(p.mounts.map((m) => m.path)).toEqual([`${own}/a`, `${own}/b`]);
     expect(p.skipped).toEqual(['/Company', `${own}/Shared`]);
+  });
+
+  test('the memory folder mounts whatever the scope says, before its first page (AD25 clarification)', () => {
+    // As planSessionDrives splits the scope: the drive holds no Memory folder yet.
+    const picks = (scope: string[]) => splitOwnPicks(withOwnMemory(scope), (rel) => (rel === 'notes' ? 'dir' : null)).folders;
+    expect(plan(picks([])).mounts.map((m) => `${m.path} ${m.mountPath}${m.readOnly ? ':ro' : ''}`)).toEqual([
+      `${own}/Memory /drives/me/Memory`,
+      '/Company /drives/company:ro',
+      `${own}/Shared /drives/shared`,
+    ]);
+    expect(plan(picks(['notes'])).mounts.map((m) => m.mountPath)).toEqual(['/drives/me/Memory', '/drives/me/notes', '/drives/company', '/drives/shared']);
   });
 });

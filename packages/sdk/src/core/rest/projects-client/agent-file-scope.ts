@@ -6,7 +6,8 @@ import { unwrap } from './shared';
 // person may narrow that to some of its files and folders: per session
 // (`file_scope` on create) or as a saved default per agent (these calls). A
 // picked folder mounts in the box, a picked file arrives as a copy and its
-// saves go back to Files. The agent's own view never changes.
+// saves go back to Files. The person's `Memory` folder stays in every scope.
+// The agent's own view never changes.
 
 /** Your saved file scope for one agent. */
 export interface AgentFileScope {

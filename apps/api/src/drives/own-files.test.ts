@@ -14,6 +14,7 @@ import {
   recordedDriveCopies,
   sessionFileScope,
   splitOwnPicks,
+  withOwnMemory,
   withinScope,
   type RecordedDriveCopies,
 } from './own-files';
@@ -64,6 +65,31 @@ describe('Files access of a narrowed session (AD24)', () => {
   test('the agent’s own view is unchanged: its share inside the folder and its other folders stay', () => {
     expect(access([], `${OWN}/Shared/doc.md`)).toBe('read');
     expect(access([], '/Company/x.md')).toBe('write');
+  });
+});
+
+describe('the person’s memory folder stays in every scope (AD25 clarification)', () => {
+  const access = (paths: string[], path: string) => folderAccess(path, narrowOwnFolderGrants(grants, OWN, 'ana', paths), subject);
+
+  test('a narrowed scope and an empty one both read and write Memory; the other files stay out', () => {
+    for (const scope of [['a.md'], []]) {
+      expect(access(scope, `${OWN}/Memory/facts.md`)).toBe('manage');
+      expect(access(scope, `${OWN}/Memory/mykortix/page.md`)).toBe('manage');
+      expect(access(scope, `${OWN}/b.md`)).toBe('none');
+      expect(access(scope, `${OWN}/Memory.md`)).toBe('none');
+      expect(access(scope, `${OWN}/notes/Memory/x.md`)).toBe('none');
+    }
+  });
+
+  test('the rule adds the folder once and drops a pick inside it; the stored scope is untouched', () => {
+    expect(withOwnMemory([])).toEqual(['Memory']);
+    expect(withOwnMemory(['a.md', 'Memory/x.md', 'z'])).toEqual(['Memory', 'a.md', 'z']);
+    expect(withOwnMemory(['Memory'])).toEqual(['Memory']);
+    expect(sessionFileScope({ file_scope: fileScopeMetadata([], 'session') })).toEqual([]);
+  });
+
+  test('the memory folder mounts before its first page: a missing one is a folder, never a missing pick', () => {
+    expect(splitOwnPicks(withOwnMemory(['a.md']), (p) => (p === 'a.md' ? 'file' : null))).toEqual({ folders: ['Memory'], files: ['a.md'], missing: [] });
   });
 });
 

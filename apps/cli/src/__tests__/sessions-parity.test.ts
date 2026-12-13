@@ -666,7 +666,7 @@ describe('kortix sessions stop / start / warm', () => {
 });
 
 // Drive-style Access Plan A6.8: which files of the person's own folder a new session sees.
-describe('kortix sessions new --files / --no-files', () => {
+describe('kortix sessions new --files / --no-files / --all-files', () => {
   const created = () => calls('POST', `/v1/workspaces/${PROJECT}/sessions`).filter((c) => c.path === `/v1/workspaces/${PROJECT}/sessions`);
 
   test('--files a.md,notes/ --files b.md POSTs file_scope in that order, and --json reads the stored scope back', async () => {
@@ -691,10 +691,22 @@ describe('kortix sessions new --files / --no-files', () => {
     expect(r.stdout).not.toContain('your files');
   });
 
-  test('--files with --no-files exits 2 and sends nothing', async () => {
-    const r = await runCli(['sessions', 'new', '--files', 'a.md', '--no-files', ...P], config);
+  test('--all-files POSTs file_scope null (the whole folder, over a saved default) and prints no "your files" line', async () => {
+    const r = await runCli(['sessions', 'new', '--all-files', ...P], config);
+    expect(r.code).toBe(0);
+    expect(created()).toHaveLength(1);
+    expect(created()[0]?.body).toHaveProperty('file_scope', null);
+    expect(r.stdout).not.toContain('your files');
+  });
+
+  test.each([
+    [['--files', 'a.md', '--no-files']],
+    [['--all-files', '--no-files']],
+    [['--files', 'a.md', '--all-files']],
+  ])('%p together exits 2 and sends nothing', async (flags) => {
+    const r = await runCli(['sessions', 'new', ...flags, ...P], config);
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain('pass either --files <paths> or --no-files, not both');
+    expect(r.stderr).toContain('pass only one of --files <paths>, --no-files or --all-files');
     expect(created()).toHaveLength(0);
   });
 

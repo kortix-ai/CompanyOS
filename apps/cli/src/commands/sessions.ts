@@ -164,6 +164,9 @@ Subcommands:
                                       Files). Needs Drive-style access.
                                     --no-files               none of your
                                       own files reach the session.
+                                    --all-files              your whole
+                                      folder, over a saved default. Your
+                                      Memory folder reaches every session.
   chat [<session-id>]               Talk to a session's agent (REPL, or
                                     one-shot with --prompt). --new starts one.
                                     --queue stores the prompt in the session's
@@ -544,9 +547,10 @@ export type SessionOverrides = {
   space?: string;
   /**
    * Which of your own Files folder the session sees (`file_scope`): paths of
-   * your folder from `--files a.md,notes/`, or `[]` with `--no-files`.
+   * your folder from `--files a.md,notes/`, `[]` with `--no-files`, or `null`
+   * (the whole folder, over a saved default) with `--all-files`.
    */
-  fileScope?: string[];
+  fileScope?: string[] | null;
 };
 
 
@@ -603,11 +607,15 @@ export function parseSessionOverrides(argv: string[]): SessionOverrides {
   }
   const filesFlags = takeFlagValues(argv, ['--files']);
   const noFiles = takeFlagBool(argv, ['--no-files']);
-  if (filesFlags.length && noFiles) throw new Error('pass either --files <paths> or --no-files, not both');
+  const allFiles = takeFlagBool(argv, ['--all-files']);
+  if ([filesFlags.length > 0, noFiles, allFiles].filter(Boolean).length > 1) {
+    throw new Error('pass only one of --files <paths>, --no-files or --all-files');
+  }
   const files = filesFlags.flatMap((value) => value.split(',')).map((path) => path.trim()).filter(Boolean);
   if (filesFlags.length && !files.length) throw new Error('--files expects comma-separated paths in your folder, e.g. --files plan.md,notes/');
   if (files.length) out.fileScope = files;
   else if (noFiles) out.fileScope = [];
+  else if (allFiles) out.fileScope = null;
   return out;
 }
 
@@ -771,7 +779,7 @@ async function sessionsNew(
   if (overrides.labels) body.labels = overrides.labels;
   if (overrides.space) body.group_id = overrides.space;
   if (overrides.metadata) body.metadata = overrides.metadata;
-  if (overrides.fileScope) body.file_scope = overrides.fileScope;
+  if (overrides.fileScope !== undefined) body.file_scope = overrides.fileScope;
 
   const prepared = await prepareClientCreatedBranch(ctx, body);
   if (prepared === 'error') return 1;

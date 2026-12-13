@@ -88,7 +88,7 @@ import { DRIVE_GUEST_STALE_KEY, guestStaleMark } from './guest-stale';
 import { agentFolderGrantsFor, ensureAgentFolderMade, sessionAgentFolder } from './agent-folder';
 import { isDriveSyncBox } from './sync';
 import { fileScopeOfSession } from './own-file-defaults';
-import { DRIVE_COPIES_METADATA_KEY, type OwnPicks, type RecordedDriveCopies, narrowOwnFolderGrants, recordedDriveCopies, sessionFileScope, splitOwnPicks } from './own-files';
+import { DRIVE_COPIES_METADATA_KEY, type OwnPicks, type RecordedDriveCopies, narrowOwnFolderGrants, recordedDriveCopies, sessionFileScope, splitOwnPicks, withOwnMemory } from './own-files';
 import { type ReachScope, OUTSIDE_SENDER_SOURCES, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
 
 export { SESSION_REACH_LOCK } from './session-reach';
@@ -1521,9 +1521,9 @@ export async function planSessionDrives(input: {
   // The project folder: by path, at the level the session's repository access gives it (drives/project-folder.ts).
   const projectLevel = session && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, session }) : null;
   const projectFolder = projectLevel ? { path: PROJECT_FOLDER_DIR, level: projectLevel, priority: PROJECT_FOLDER_MOUNT_PRIORITY } : null;
-  // `path_access` on: the person narrowed their own folder for this session (AD24, drives/own-files.ts).
+  // `path_access` on: the person narrowed their own folder for this session (AD24, drives/own-files.ts); their memory folder stays (`withOwnMemory`).
   const picked = own && state.pathAccess ? sessionFileScope(session!.metadata) : null;
-  const picks = picked && own ? await ownPicksOn(drive, own, picked) : null;
+  const picks = picked && own ? await ownPicksOn(drive, own, withOwnMemory(picked)) : null;
   if (picks?.missing.length) logger.info(`[drives] session ${sessionId}: ${picks.missing.length} picked path(s) of its person's folder are gone; left out`);
   // A private channel's folder mounts only in that channel's threads (and
   // their subagents, which inherit the channel), never through a member's grant.

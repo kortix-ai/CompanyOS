@@ -356,7 +356,7 @@ export interface CreateProjectSessionInput {
    * Which of your own Files folder the session sees, as paths relative to it
    * (`['plan.md', 'notes/']`): a picked folder mounts, a picked file arrives
    * as a copy whose saves go back to Files. `[]`: none of your files. `null`:
-   * your whole folder. Omitted: your saved default for the agent
+   * your whole folder. Your `Memory` folder stays in every scope. Omitted: your saved default for the agent
    * (`setAgentFileScope`), else your whole folder. Only with the workspace's
    * `path_access` flag on; off, the API refuses it (400
    * `file_scope_unavailable`). The session's metadata `file_scope.paths`

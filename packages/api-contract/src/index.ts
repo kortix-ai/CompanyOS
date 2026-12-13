@@ -1108,7 +1108,8 @@ export const FILE_SCOPE_MAX_PATHS = 100;
 /**
  * Which of the person's own files (their folder `/Users/<name>`) a session's
  * agent sees, with `path_access` on (decisions AD24, AD25): paths relative to
- * that folder, a folder covering what is in it. `[]`: none of them.
+ * that folder, a folder covering what is in it. `[]`: none of them. The
+ * folder's `Memory` stays in every scope (AD25 clarification).
  */
 export const FileScopeSchema = z.array(z.string().min(1).max(1024)).max(FILE_SCOPE_MAX_PATHS);
 

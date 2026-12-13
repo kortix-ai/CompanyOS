@@ -73,6 +73,7 @@ let cookieMints: string[] = [];
 let revisionReads = 0;
 let modified = MODIFIED;
 let videoGone = false;
+let boxWaking = false;
 const roots: ReactTestRenderer[] = [];
 const saved = new Map<string, PropertyDescriptor | undefined>();
 let win: Window;
@@ -86,6 +87,7 @@ beforeEach(() => {
   revisionReads = 0;
   modified = MODIFIED;
   videoGone = false;
+  boxWaking = false;
   configureKortix({ backendUrl: 'http://api.test/v1', getToken: async () => 'tok', sandboxId: 'sbx-1' });
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   win = new Window();
@@ -97,6 +99,7 @@ beforeEach(() => {
       if (request.method === 'HEAD') {
         revisionReads++;
         if (videoGone) return new Response(null, { status: 404 });
+        if (boxWaking) return new Response(null, { status: 503 });
         return new Response(null, { status: 200, headers: { 'content-length': '41814289', 'last-modified': modified } });
       }
       cookieMints.push(`${request.method} ${request.url}`);
@@ -206,6 +209,19 @@ test('a refresh that finds the file gone ends the stream, as a Blob refetch surf
   expect(inline).toMatchObject({ active: false, url: null });
   expect(files?.onMediaError).toBeUndefined();
   expect(blobReads).toEqual([VIDEO]);
+});
+
+test('a computer still waking keeps the preview pending, then streams once it answers', async () => {
+  boxWaking = true;
+  await mount(both());
+  expect(inline).toMatchObject({ active: true, url: null });
+  expect(files?.isContentReady).toBe(false);
+  boxWaking = false;
+  await act(async () => { await queryClient.refetchQueries({ queryKey: binaryBlobKeys.file(SERVER, VIDEO) }); });
+  await settle();
+  expect(inline?.url).toBe(STREAM);
+  expect(files?.blobUrl).toBe(STREAM);
+  expect(blobReads).toEqual([]);
 });
 
 test('a missing video falls back to the Blob read before any player request', async () => {

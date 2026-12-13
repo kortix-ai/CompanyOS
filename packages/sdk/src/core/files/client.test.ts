@@ -4,6 +4,7 @@ import { setCurrentRuntime } from '../session/current-runtime';
 import * as F from './client';
 import { ApiError } from '../http/api/errors';
 import { RuntimeNotReadyError } from '../runtime/client';
+import { isRuntimeStartingError } from '../http/runtime-errors';
 
 // Capture daemon requests by overriding ONLY the bottom-most seam
 // (`globalThis.fetch`) instead of `mock.module('../http/auth', ...)` — the
@@ -1016,6 +1017,14 @@ test('fileRawRevision reads the daemon ETag with HEAD /file/raw, else size and m
   expect(await F.fileRawRevision('/workspace/clips/legacy.mp4')).toBe('41814289 Sun, 13 Dec 2026 03:17:00 GMT');
   expect(calls.at(-2)).toMatchObject({ url: 'http://sbx.test/file/raw?path=clips%2Fa.mp4', method: 'HEAD' });
   await expect(F.fileRawRevision('/workspace/gone.mp4')).rejects.toMatchObject({ status: 404 });
+});
+
+test('a not-ready 503 to fileRawRevision reads as a computer still starting', async () => {
+  // A HEAD answer has no body to say "sandbox not ready", so the status must.
+  globalThis.fetch = mock(async () => new Response(null, { status: 503 })) as unknown as typeof fetch;
+  const error = await F.fileRawRevision('/workspace/clips/a.mp4').catch((e: unknown) => e);
+  expect(error).toMatchObject({ status: 503 });
+  expect(isRuntimeStartingError(error)).toBe(true);
 });
 
 test('fileRawUrl names the daemon raw-bytes route a media element streams', () => {

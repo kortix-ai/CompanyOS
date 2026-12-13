@@ -201,11 +201,16 @@ export function fileRawUrl(filePath: string, baseUrl?: string): string {
  * The revision of a file, from `HEAD /file/raw`: the daemon's metadata `ETag`
  * (inode, size, modification time), else size and `Last-Modified` from an older
  * daemon. A streamed player reloads when it changes. Throws an `ApiError` with
- * the status (404: the file is gone).
+ * the status (404: the file is gone; 503: the computer is not ready).
  */
 export async function fileRawRevision(filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<string> {
   const response = await authenticatedFetch(fileRawUrl(filePath, baseUrl), { method: 'HEAD', signal });
-  if (!response.ok) throw new ApiError(`File could not be read (${response.status})`, { status: response.status, response });
+  // A HEAD answer has no body to say "sandbox not ready": name the proxy's
+  // not-ready 503, so `isRuntimeStartingError` reads it as a computer waking.
+  if (!response.ok) {
+    const message = response.status === 503 ? 'sandbox not ready (HEAD 503)' : `File could not be read (${response.status})`;
+    throw new ApiError(message, { status: response.status, response });
+  }
   return (
     response.headers.get('etag') ??
     `${response.headers.get('content-length') ?? ''} ${response.headers.get('last-modified') ?? ''}`

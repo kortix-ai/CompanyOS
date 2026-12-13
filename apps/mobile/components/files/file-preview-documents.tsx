@@ -416,6 +416,7 @@ export function MediaPreview({ uri, audio, fileName }: { uri: string; audio: boo
         <VideoView
           player={player}
           nativeControls
+          fullscreenOptions={{ enable: true }}
           contentFit="contain"
           accessibilityLabel={audio ? `Audio player: ${fileName}` : `Video player: ${fileName}`}
           style={{ flex: 1 }}

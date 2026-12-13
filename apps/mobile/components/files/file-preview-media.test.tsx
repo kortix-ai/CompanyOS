@@ -11,7 +11,10 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import type { FakeVideoPlayer } from '@/lib/testing/expo-video-mock';
 
 type HostProps = React.PropsWithChildren<Record<string, unknown>>;
-const host = (name: string) => ({ children, ...props }: HostProps) => React.createElement(name, props, children);
+const host =
+  (name: string) =>
+  ({ children, ...props }: HostProps) =>
+    React.createElement(name, props, children);
 const none = () => null;
 const SANDBOX = 'https://sandbox.example/v1/p/synthetic/8000';
 
@@ -26,21 +29,45 @@ mock.module('react-native', () => ({
 }));
 mock.module('react-native-webview', () => ({ WebView: host('webview') }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'dark' }) }));
-mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+mock.module('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
+}));
 /** Every cache file the preview deleted. */
 const deleted: string[] = [];
-mock.module('expo-file-system/legacy', () => ({ deleteAsync: async (uri: string) => void deleted.push(uri) }));
+mock.module('expo-file-system/legacy', () => ({
+  deleteAsync: async (uri: string) => {
+    deleted.push(uri);
+  },
+}));
 mock.module('@/components/markdown/mermaid/MermaidBlock', () => ({ MermaidBlock: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('loader') }));
-mock.module('@/components/kortix/selectable-markdown', () => ({ SelectableMarkdownText: host('markdown') }));
-const THEME_COLORS = { background: 'bg', foreground: 'fg', card: 'card', border: 'border', destructive: 'red', muted: 'muted', mutedForeground: 'mfg' };
+mock.module('@/components/kortix/selectable-markdown', () => ({
+  SelectableMarkdownText: host('markdown'),
+}));
+const THEME_COLORS = {
+  background: 'bg',
+  foreground: 'fg',
+  card: 'card',
+  border: 'border',
+  destructive: 'red',
+  muted: 'muted',
+  mutedForeground: 'mfg',
+};
 mock.module('@/lib/utils/theme', () => ({
   THEME: { light: THEME_COLORS, dark: THEME_COLORS },
   withAlpha: (color: string) => color,
-  MOTION: { duration: { fast: 100, normal: 150, moderate: 200, slow: 300, slower: 500 }, easing: { default: [0.2, 0, 0, 1], in: [0.4, 0, 1, 1], out: [0, 0, 0.2, 1], inOut: [0.4, 0, 0.2, 1] } },
+  MOTION: {
+    duration: { fast: 100, normal: 150, moderate: 200, slow: 300, slower: 500 },
+    easing: {
+      default: [0.2, 0, 0, 1],
+      in: [0.4, 0, 1, 1],
+      out: [0, 0, 0.2, 1],
+      inOut: [0.4, 0, 0.2, 1],
+    },
+  },
 }));
 mock.module('react-native-reanimated', () => ({
   default: { View: host('animated') },
@@ -48,16 +75,31 @@ mock.module('react-native-reanimated', () => ({
   runOnJS: (fn: () => void) => fn,
   useSharedValue: (value: unknown) => React.useRef({ value }).current,
   useAnimatedStyle: () => ({}),
-  withTiming: (to: number, _config: unknown, done?: (finished: boolean) => void) => (done?.(true), to),
+  withTiming: (to: number, _config: unknown, done?: (finished: boolean) => void) => {
+    done?.(true);
+    return to;
+  },
   useReducedMotion: () => false,
 }));
 mock.module('@/lib/utils/mono-font', () => ({ MONO_FONT_FAMILY: 'mono' }));
 mock.module('@/lib/logger', () => ({ log: { error: none, warn: none } }));
 mock.module('@/lib/utils/open-link', () => ({ openLink: async () => {} }));
-mock.module('@/lib/utils/html-embed', () => ({ HTML_SANITIZER_SCRIPT: '', decidePreviewNavigation: () => 'allow', escapeForInlineScript: (s: string) => s }));
+mock.module('@/lib/utils/html-embed', () => ({
+  HTML_SANITIZER_SCRIPT: '',
+  decidePreviewNavigation: () => 'allow',
+  escapeForInlineScript: (s: string) => s,
+}));
 mock.module('@/lib/icons', () =>
   Object.fromEntries(
-    ['FileTextIcon', 'MusicNotesIcon', 'WarningCircleIcon', 'InfoIcon', 'DownloadSimpleIcon', 'PlusIcon', 'CaretRightIcon'].map((name) => [name, none]),
+    [
+      'FileTextIcon',
+      'MusicNotesIcon',
+      'WarningCircleIcon',
+      'InfoIcon',
+      'DownloadSimpleIcon',
+      'PlusIcon',
+      'CaretRightIcon',
+    ].map((name) => [name, none]),
   ),
 );
 /** Every file read the sheet started, by kind and path. */
@@ -65,8 +107,14 @@ const reads: (string | undefined)[] = [];
 /** What the next cache download does: a status to fail with, or undefined to succeed. */
 let downloadFails: number | undefined;
 mock.module('@/lib/files/hooks', () => ({
-  useSandboxFileContent: (_url: string | undefined, path: string | undefined) => (reads.push(path && `text:${path}`), { data: undefined, isLoading: false, error: null, refetch: none }),
-  useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => (reads.push(path && `blob:${path}`), { data: undefined, isLoading: !!path, error: null, refetch: none }),
+  useSandboxFileContent: (_url: string | undefined, path: string | undefined) => {
+    reads.push(path && `text:${path}`);
+    return { data: undefined, isLoading: false, error: null, refetch: none };
+  },
+  useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => {
+    reads.push(path && `blob:${path}`);
+    return { data: undefined, isLoading: !!path, error: null, refetch: none };
+  },
   blobToDataURL: async () => 'data:',
   downloadSandboxFileToCache: async () => 'file:///cache/download',
   downloadSandboxFileForPreview: async (_url: string, path: string) => {
@@ -76,12 +124,26 @@ mock.module('@/lib/files/hooks', () => ({
     return { uri: `file:///cache/preview-${path.split('/').pop()}`, size: 4096 };
   },
 }));
-mock.module('@/components/kortix/pinned-bar', () => ({ PinnedBar: host('bar'), usePinnedBarInset: () => 56 }));
-mock.module('@/components/kortix/sheet', () => ({ CopyContentButton: none, KortixBottomSheetModal: host('sheet') }));
-mock.module('@/components/kortix/toast-provider', () => ({ useToast: () => ({ success: none, error: none }) }));
-mock.module('@/components/session/tool/shared/tool-icons', () => ({ showFileTypeIcon: () => none }));
-mock.module('@/lib/files/save-to-device', () => ({ saveFileToDevice: async () => ({ status: 'saved', folder: 'Downloads' }) }));
-mock.module('@/lib/haptics', () => ({ haptics: { tap: none, selection: none, success: none, warning: none } }));
+mock.module('@/components/kortix/pinned-bar', () => ({
+  PinnedBar: host('bar'),
+  usePinnedBarInset: () => 56,
+}));
+mock.module('@/components/kortix/sheet', () => ({
+  CopyContentButton: none,
+  KortixBottomSheetModal: host('sheet'),
+}));
+mock.module('@/components/kortix/toast-provider', () => ({
+  useToast: () => ({ success: none, error: none }),
+}));
+mock.module('@/components/session/tool/shared/tool-icons', () => ({
+  showFileTypeIcon: () => none,
+}));
+mock.module('@/lib/files/save-to-device', () => ({
+  saveFileToDevice: async () => ({ status: 'saved', folder: 'Downloads' }),
+}));
+mock.module('@/lib/haptics', () => ({
+  haptics: { tap: none, selection: none, success: none, warning: none },
+}));
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 let FilePreviewBody: typeof import('./FilePreviewSheet').FilePreviewBody;
@@ -100,32 +162,63 @@ afterEach(async () => {
 });
 
 async function open(path: string) {
-  const name = path.split('/').pop()!;
+  const name = path.slice(path.lastIndexOf('/') + 1);
   await act(async () => {
-    tree = create(<FilePreviewBody file={{ name, path }} sandboxUrl={SANDBOX} onCopyTextChange={none} onAdd={none} />);
+    tree = create(
+      <FilePreviewBody
+        file={{ name, path }}
+        sandboxUrl={SANDBOX}
+        onCopyTextChange={none}
+        onAdd={none}
+      />,
+    );
   });
 }
-const all = (type: string) => tree!.root.findAll((node) => node.type === type);
-const texts = () => all('text').map((node) => ([] as unknown[]).concat(node.props.children).join(''));
-const player = () => all('video')[0]?.props.player as FakeVideoPlayer | undefined;
+function root(): ReactTestInstance {
+  if (!tree) throw new Error('nothing rendered');
+  return tree.root;
+}
+const all = (type: string) => root().findAll((node) => node.type === type);
+const texts = () =>
+  all('text').map((node) => ([] as unknown[]).concat(node.props.children).join(''));
+/** The one native player on screen. */
+function player(): FakeVideoPlayer {
+  const [video] = all('video');
+  if (!video) throw new Error('no player on screen');
+  return video.props.player;
+}
 const button = (label: string): ReactTestInstance =>
-  tree!.root.find((node) => node.type === 'button' && node.findAll((child) => child.type === 'text' && child.props.children === label).length > 0);
+  root().find(
+    (node) =>
+      node.type === 'button' &&
+      node.findAll((child) => child.type === 'text' && child.props.children === label).length > 0,
+  );
 
 test('an MP4 streams to a cache file and plays in the native player, with no text or blob read', async () => {
   await open('/workspace/out/demo.mp4');
   expect(reads.filter(Boolean)).toEqual(['file:/workspace/out/demo.mp4']);
   const videos = all('video');
   expect(videos).toHaveLength(1);
-  expect(videos[0]!.props).toMatchObject({ nativeControls: true, contentFit: 'contain', accessibilityLabel: 'Video player: demo.mp4' });
-  expect(player()!.source).toBe('file:///cache/preview-demo.mp4');
+  expect(videos[0]?.props).toMatchObject({
+    nativeControls: true,
+    fullscreenOptions: { enable: true },
+    contentFit: 'contain',
+    accessibilityLabel: 'Video player: demo.mp4',
+  });
+  expect(player().source).toBe('file:///cache/preview-demo.mp4');
   // The player loads: a loader over the frame until it can play.
   expect(all('loader')).toHaveLength(1);
-  await act(async () => player()!.emit('statusChange', { status: 'readyToPlay' }));
+  await act(async () => player().emit('statusChange', { status: 'readyToPlay' }));
   expect(all('loader')).toHaveLength(0);
   // A portrait picture: the frame takes its ratio.
-  await act(async () => player()!.emit('videoTrackChange', { videoTrack: { size: { width: 720, height: 1280 } } }));
-  const frame = all('view').find((node) => node.findAll((child) => child.type === 'video').length > 0 && node.props.style?.aspectRatio);
-  expect(frame!.props.style.aspectRatio).toBe(720 / 1280);
+  await act(async () =>
+    player().emit('videoTrackChange', { videoTrack: { size: { width: 720, height: 1280 } } }),
+  );
+  const frame = all('view').find(
+    (node) =>
+      node.findAll((child) => child.type === 'video').length > 0 && node.props.style?.aspectRatio,
+  );
+  expect(frame?.props.style.aspectRatio).toBe(720 / 1280);
   // Download and Add to chat stay.
   expect(button('Download').props.disabled).toBe(false);
   expect(button('Add to chat').props.disabled).toBe(false);
@@ -137,23 +230,28 @@ test('closing deletes the cache file, and opening again plays again', async () =
   tree = undefined;
   expect(deleted).toEqual(['file:///cache/preview-demo.mp4']);
   await open('/workspace/out/demo.mp4');
-  expect(reads.filter(Boolean)).toEqual(['file:/workspace/out/demo.mp4', 'file:/workspace/out/demo.mp4']);
-  expect(player()!.source).toBe('file:///cache/preview-demo.mp4');
+  expect(reads.filter(Boolean)).toEqual([
+    'file:/workspace/out/demo.mp4',
+    'file:/workspace/out/demo.mp4',
+  ]);
+  expect(player().source).toBe('file:///cache/preview-demo.mp4');
 });
 
 test('audio plays in the same player, under its name', async () => {
   await open('/workspace/out/voice.mp3');
   expect(reads.filter(Boolean)).toEqual(['file:/workspace/out/voice.mp3']);
-  expect(all('video')[0]!.props.accessibilityLabel).toBe('Audio player: voice.mp3');
+  expect(all('video')[0]?.props.accessibilityLabel).toBe('Audio player: voice.mp3');
   expect(texts()).toContain('voice.mp3');
 });
 
 test('a format the device cannot play says so, and Download stays usable', async () => {
   await open('/workspace/out/clip.mkv');
-  await act(async () => player()!.emit('statusChange', { status: 'error' }));
+  await act(async () => player().emit('statusChange', { status: 'error' }));
   expect(all('video')).toHaveLength(0);
   expect(all('loader')).toHaveLength(0);
-  expect(texts()).toEqual(expect.arrayContaining(['Failed to play video', 'Try downloading the file instead']));
+  expect(texts()).toEqual(
+    expect.arrayContaining(['Failed to play video', 'Try downloading the file instead']),
+  );
   expect(button('Download').props.disabled).toBe(false);
 });
 
@@ -173,6 +271,26 @@ test('an asleep sandbox offers Try again, which downloads the video again', asyn
   expect(button('Download').props.disabled).toBe(false);
   downloadFails = undefined;
   await act(async () => (button('Try again').props.onPress as () => void)());
-  expect(reads.filter(Boolean)).toEqual(['file:/workspace/out/demo.mp4', 'file:/workspace/out/demo.mp4']);
-  expect(player()!.source).toBe('file:///cache/preview-demo.mp4');
+  expect(reads.filter(Boolean)).toEqual([
+    'file:/workspace/out/demo.mp4',
+    'file:/workspace/out/demo.mp4',
+  ]);
+  expect(player().source).toBe('file:///cache/preview-demo.mp4');
+});
+
+test('a PDF and a DOCX open in their renderers instead of the file card', async () => {
+  await open('/workspace/out/report.pdf');
+  // iOS reads the PDF from a cache file into the native WebView viewer.
+  expect(reads.filter(Boolean)).toEqual(['file:/workspace/out/report.pdf']);
+  expect(all('webview').map((node) => node.props.source)).toEqual([
+    { uri: 'file:///cache/preview-report.pdf' },
+  ]);
+  await act(async () => tree?.unmount());
+  tree = undefined;
+  reads.length = 0;
+  await open('/workspace/out/brief.docx');
+  // DOCX reads the bytes for mammoth.js; the renderer waits on them.
+  expect([...new Set(reads.filter(Boolean))]).toEqual(['blob:/workspace/out/brief.docx']);
+  expect(all('loader')).toHaveLength(1);
+  expect(texts()).not.toContain('brief.docx');
 });

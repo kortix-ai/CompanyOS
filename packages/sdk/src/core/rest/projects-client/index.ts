@@ -44,6 +44,7 @@ export * from './session-sandbox';
 export * from './model-defaults';
 export * from './model-enablement';
 export * from './agent-scope';
+export * from './agent-file-scope';
 export * from './agent-capabilities';
 export * from './agent-config';
 export * from './billing';

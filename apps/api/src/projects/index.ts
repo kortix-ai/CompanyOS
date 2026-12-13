@@ -98,6 +98,7 @@ import { registerSessionWatchRoutes } from './routes/session-watch';
 import { registerSessionListFreshnessMiddleware } from './routes/session-list-freshness';
 import { registerSessionGroupsRoutes } from './routes/session-groups';
 import { registerSessionListStateRoutes } from './routes/session-list-state';
+import { registerAgentFileScopeRoutes } from './routes/agent-file-scope';
 import { registerSessionParticipantsRoutes } from './routes/session-participants';
 import { registerSessionPromptsRoutes } from './routes/session-prompts';
 import { registerPeerMessagesRoutes } from './routes/peer-messages';
@@ -223,6 +224,7 @@ export function registerAllProjectRoutes(): void {
   registerSessionPromptTimingRoutes();
   registerSessionWatchRoutes();
   registerSessionListStateRoutes();
+  registerAgentFileScopeRoutes();
   registerSessionGroupsRoutes();
   registerSessionParticipantsRoutes();
   registerSessionPromptsRoutes();

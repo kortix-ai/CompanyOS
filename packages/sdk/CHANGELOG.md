@@ -23,6 +23,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `KortixAppViewer.approval` and `KortixGuardedViewer.approval` (`KortixAppApproval`: `executionId`,
   `approvedBy`): set on the run of an App connector action a person approved first.
 
+### Added (which of your own files a session sees; flag `path_access`)
+- `CreateProjectSessionInput.file_scope` (`string[] | null`): the paths of your own Files folder a
+  new session sees. A picked folder mounts, a picked file arrives as a copy whose saves go back to
+  Files. `[]`: none of your files; `null`: your whole folder; omitted: your saved default for the
+  agent, else your whole folder. Your `Memory` folder stays in every scope, `[]` included. The
+  session reads it back in `metadata.file_scope.paths`. With `path_access` off a list answers
+  400 `file_scope_unavailable` and `null` changes nothing.
+- `getAgentFileScope(projectId, agentName)` and `setAgentFileScope(projectId, agentName, paths)`
+  (`AgentFileScope`): your saved default per agent; `null` removes it. On the facade:
+  `kortix.project(id).agentFileScope.get(agent)` and `.set(agent, paths)`.
+
 ### Added (the agent page with `path_access` on: Save or Suggest)
 - `isHeldWrite(error)`: true for a write the API held for a person (`status` 202, a suggestion,
   nothing saved). A retry policy skips it (a second send joins the suggestion again), and an error

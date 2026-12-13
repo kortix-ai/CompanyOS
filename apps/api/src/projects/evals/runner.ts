@@ -384,6 +384,8 @@ async function startTrial(ctx: TrialContext, trial: EvalTrialRow): Promise<void>
       apiKeyType: startedBy?.api_key_type ?? null,
       inSession: startedBy?.in_session ?? false,
       callerSessionId: null,
+      // A job an agent started: the trial sees no more of the person's files than that session (file-scope.ts).
+      fileScopeFromSessionId: startedBy?.caller_session_id ?? null,
       body: {
         session_id: trial.sessionId,
         name: `Eval: ${trial.taskName} · ${trial.agent}`.slice(0, 120),
@@ -894,6 +896,7 @@ async function createVerifierSession(ctx: TrialContext, trial: EvalTrialRow, tas
       apiKeyType: startedBy?.api_key_type ?? null,
       inSession: startedBy?.in_session ?? false,
       callerSessionId: null,
+      fileScopeFromSessionId: startedBy?.caller_session_id ?? null,
       body: {
         session_id: sessionId,
         name: `Eval verifier: ${trial.taskName} · ${trial.agent}`.slice(0, 120),

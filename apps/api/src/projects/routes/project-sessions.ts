@@ -347,6 +347,8 @@ export function registerProjectSessionsRoutes(): void {
     if (!launchAgent && agentAccess.memberTier && agentAccess.agentName) {
       body.agent_name = agentAccess.agentName;
     }
+    // `body.file_scope` (which of the person's own files the session sees) is
+    // decided by `createSession` for every creator (session-lifecycle/file-scope.ts).
     if (body.provider_secret_pools !== undefined) {
       for (const [providerId, ids] of Object.entries(body.provider_secret_pools as Record<string, string[]>)) {
         const invalid = await validateProviderSecretPool({

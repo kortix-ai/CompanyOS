@@ -65,6 +65,8 @@ export async function offboardMember(
   await deleteMemberNotificationData(accountId, userId);
   // KRTX-2418: and their pins and archive in the account's sessions.
   await deleteMemberSessionStates(accountId, userId);
+  // And the file scopes they saved per agent (drives/own-file-defaults.ts).
+  await import('../../drives/own-file-defaults').then(({ deleteMemberFileDefaults }) => deleteMemberFileDefaults(accountId, userId));
   await db
     .delete(accountMemberships)
     .where(and(eq(accountMemberships.accountId, accountId), eq(accountMemberships.userId, userId)));

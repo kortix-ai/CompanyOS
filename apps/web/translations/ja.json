@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "このセッションで変更されました",
       "line915JsxTextInvalidJson": "無効な JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "提案する",
+      "suggestTitle": "提案として送信 (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "サーバーに到達できません",
@@ -24030,7 +24032,13 @@
       "titleEveryone": "全員: {level}",
       "titleShared": "{names} と共有中",
       "panelConfigDescription": "アクセス権のあるユーザー、チーム、エージェントは、これとその中のすべてにアクセスできます。ワークスペースの全員には一般アクセスのレベルが適用されます。",
-      "panelDescription": "アクセス権のあるユーザー、チーム、エージェントは、このフォルダーとその中のすべてを使えます。"
+      "panelDescription": "アクセス権のあるユーザー、チーム、エージェントは、このフォルダーとその中のすべてを使えます。",
+      "agentsLevel": {
+        "read": "使用するエージェントを閲覧可",
+        "write": "使用するエージェントを編集可",
+        "manage": "使用するエージェントを共有可"
+      },
+      "titleAgentUsers": "{agent} を使えるすべての人: {level}"
     },
     "refusal": {
       "share_needs_manage": "アクセス権を変更できるのは、これを共有できる人だけです。",
@@ -24049,6 +24057,11 @@
       "config_tree_block_upload": "ワークスペース設定のファイルは全体で保存されます。アップロードせずに、開いて保存してください。",
       "general_access_not_stored": "このワークスペースは一般アクセスをまだ保存していません。ワークスペースのオーナーに、パスアクセスをオフにしてから再びオンにするよう依頼してください。",
       "general_role_top_folder_only": "ロールのアクセス権は /Agents、/Skills、/Config でのみ設定できます。"
+    },
+    "suggestion": {
+      "sent": "提案として送信しました",
+      "request": "変更リクエスト #{number} はレビュー待ちです。",
+      "open": "開く"
     }
   },
   "genui": {

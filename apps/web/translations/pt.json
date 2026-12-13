@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "Alterado nesta sessão",
       "line915JsxTextInvalidJson": "JSON inválido",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Sugerir",
+      "suggestTitle": "Enviar como sugestão (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Servidor inacessível",
@@ -24030,7 +24032,13 @@
       "titleEveryone": "Todos: {level}",
       "titleShared": "Compartilhado com {names}",
       "panelConfigDescription": "Pessoas, equipes e agentes com acesso chegam a isto e a tudo o que há dentro. Todos no espaço de trabalho recebem o nível de acesso geral.",
-      "panelDescription": "Pessoas, equipes e agentes com acesso recebem esta pasta e tudo o que há dentro."
+      "panelDescription": "Pessoas, equipes e agentes com acesso recebem esta pasta e tudo o que há dentro.",
+      "agentsLevel": {
+        "read": "Pode ver os agentes que usa",
+        "write": "Pode editar os agentes que usa",
+        "manage": "Pode compartilhar os agentes que usa"
+      },
+      "titleAgentUsers": "Quem pode usar {agent}: {level}"
     },
     "refusal": {
       "share_needs_manage": "Somente quem pode compartilhar isto pode mudar quem tem acesso.",
@@ -24049,6 +24057,11 @@
       "config_tree_block_upload": "Um arquivo da configuração do espaço de trabalho é salvo inteiro. Abra e salve em vez de enviar.",
       "general_access_not_stored": "Este espaço de trabalho ainda não guarda o acesso geral. Peça a um proprietário para desativar e reativar o acesso por caminho.",
       "general_role_top_folder_only": "O acesso de uma função só é definido em /Agents, /Skills ou /Config."
+    },
+    "suggestion": {
+      "sent": "Enviado como sugestão",
+      "request": "A solicitação de alteração #{number} aguarda revisão.",
+      "open": "Abrir"
     }
   },
   "genui": {

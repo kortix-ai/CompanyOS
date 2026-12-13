@@ -11,6 +11,8 @@ import {
   isConfigAccess,
   isConfigTreePath,
   isDerivedGrant,
+  agentOfDefinitionPath,
+  generalAudienceAt,
   generalRoleId,
   isGeneralAccessRole,
   planConfigAccess,
@@ -303,5 +305,20 @@ describe('a listed role in general access', () => {
     expect(rowNamesRole({ roleId: 'manager', label: 'Manager' }, manager)).toBe(true);
     expect(rowNamesRole({ roleId: 'role-editors', label: 'Skill editors' }, editors)).toBe(true);
     expect(rowNamesRole({ roleId: 'role-other', label: 'Skill editors' }, editors)).toBe(false);
+  });
+});
+
+describe('whom general access reaches (AD45)', () => {
+  test('/Agents: the agents each person may use; an agent file: the people who may use that agent; elsewhere everyone', () => {
+    expect(generalAudienceAt('/Agents')).toEqual({ kind: 'agents' });
+    expect(generalAudienceAt('/Agents/foo.yaml')).toEqual({ kind: 'agentUsers', agent: 'foo' });
+    expect(generalAudienceAt('/Agents/foo.yml')).toEqual({ kind: 'agentUsers', agent: 'foo' });
+    expect(generalAudienceAt('/Skills')).toEqual({ kind: 'workspace' });
+    expect(generalAudienceAt('/Config/models.yaml')).toEqual({ kind: 'workspace' });
+  });
+
+  test('a Bot folder under /Agents is no agent definition', () => {
+    expect(agentOfDefinitionPath('/Agents/support-bot/notes.yaml')).toBeNull();
+    expect(agentOfDefinitionPath('/Agents')).toBeNull();
   });
 });

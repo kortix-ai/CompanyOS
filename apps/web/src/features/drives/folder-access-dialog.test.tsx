@@ -604,3 +604,55 @@ test('general access not stored yet: the role rule shows as the level, and nothi
   expect(document.querySelector('[aria-label="Add a role"]')).toBeNull();
   expect(dialogText()).toContain("This workspace doesn't store general access yet");
 });
+
+/** `/Agents` itself: everyone in the workspace at view, as a stored row. */
+function agentsTopView(): FolderAccessView {
+  return {
+    path: '/Agents',
+    access: 'manage',
+    grantable: true,
+    grants: [],
+    generalAccess: { action: 'project.agent.write', level: 'manage', others: 'read' },
+    general: [{ grantId: 'w-agents', path: '/Agents', inherited: false, principalType: 'workspace', principalId: null, label: 'Everyone in the workspace', level: 'read', source: 'seed' }],
+  };
+}
+
+/** The panel's general access rows, as "label · meta". */
+function panelRows(): string[] {
+  return Array.from(document.querySelectorAll('li')).map((row) =>
+    Array.from(row.querySelectorAll('span'))
+      .filter((span) => span.children.length === 0 && span.textContent)
+      .map((span) => span.textContent)
+      .join(' · '),
+  );
+}
+
+test('AD45: general access on /Agents reaches only the agents each person uses, and the panel and title say so', async () => {
+  flags.path_access = true;
+  server.set('/Agents', agentsTopView());
+  await renderPanel('/Agents');
+  expect(panelRows()).toContain('Everyone in the workspace · Can view the agents they use');
+  let title = '';
+  const { generalAccessTitle } = await import('./folder-access-panel');
+  const { useTranslations } = await import('@/i18n/use-translations');
+  function Title({ path, level }: { path: string; level: 'read' | 'write' | 'manage' }) {
+    title = generalAccessTitle(useTranslations('drives'), path, level);
+    return null;
+  }
+  const at = async (path: string, level: 'read' | 'write' | 'manage') => {
+    await act(async () => root!.render(<Title path={path} level={level} />));
+    return title;
+  };
+  expect(await at('/Agents', 'read')).toBe('Everyone: Can view the agents they use');
+  expect(await at('/Agents', 'write')).toBe('Everyone: Can edit the agents they use');
+  expect(await at('/Agents/foo.yaml', 'read')).toBe('Everyone who may use foo: Can view');
+  expect(await at('/Skills', 'write')).toBe('Everyone: Can edit');
+});
+
+test("AD45: an agent's file names the people who may use that agent, never everyone", async () => {
+  flags.path_access = true;
+  server.set('/Agents/foo.yaml', agentFileView('read'));
+  await renderPanel('/Agents/foo.yaml');
+  expect(panelRows()).toContain('Everyone who may use foo · Can view');
+  expect(panelRows().some((row) => row.startsWith('Everyone in the workspace'))).toBe(false);
+});

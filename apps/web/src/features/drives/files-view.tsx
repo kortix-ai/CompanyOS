@@ -66,7 +66,7 @@ import {
 import { useBoxPaths } from './drive-box-path';
 import { DriveFolderTree } from './drive-folder-tree';
 import { FolderAccessDialog } from './folder-access-dialog';
-import { FolderAccessPanel } from './folder-access-panel';
+import { FolderAccessPanel, generalAccessTitle } from './folder-access-panel';
 import { configAudience, folderAudience, isConfigAccess, isConfigTreePath, workspaceLevel } from './folder-audience';
 
 /**
@@ -540,7 +540,7 @@ function FolderTitle({ drive, path, label, isDrive, pathAccess }: { drive: Drive
   });
   let meta: ReactNode = null;
   if (path === PEOPLE_ROOT) return <PlaceTitle icon={UsersIcon} title={label} />;
-  if (config) meta = everyone === 'none' ? t('folderShare.titleRestricted') : t('folderShare.titleEveryone', { level: t(`level.${everyone}`) });
+  if (config) meta = everyone === 'none' ? t('folderShare.titleRestricted') : generalAccessTitle(t, path, everyone);
   else if (personal && isUnder(path, personal)) meta = oversight.data?.enabled ? t('folderInfo.audienceYouAndAdmins') : t('audienceOnlyYou');
   else if (peopleNamed) meta = t('folderShare.titleShared', { names: audience!.named.map((n) => n.label).join(', ') });
   else if (audience?.mode === 'specific' && audience.named.length > 0)

@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "在此会话中已更改",
       "line915JsxTextInvalidJson": "无效的 JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "提出建议",
+      "suggestTitle": "作为建议发送 (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "服务器不可达",
@@ -24030,7 +24032,13 @@
       "titleEveryone": "所有人：{level}",
       "titleShared": "已与 {names} 共享",
       "panelConfigDescription": "有访问权限的成员、团队和智能体可以访问此项及其中的全部内容。工作区中的所有人获得常规访问级别。",
-      "panelDescription": "有访问权限的成员、团队和智能体可以获得此文件夹及其中的全部内容。"
+      "panelDescription": "有访问权限的成员、团队和智能体可以获得此文件夹及其中的全部内容。",
+      "agentsLevel": {
+        "read": "可查看其使用的智能体",
+        "write": "可编辑其使用的智能体",
+        "manage": "可共享其使用的智能体"
+      },
+      "titleAgentUsers": "所有可以使用 {agent} 的人：{level}"
     },
     "refusal": {
       "share_needs_manage": "只有可以共享此项的人才能更改访问权限。",
@@ -24049,6 +24057,11 @@
       "config_tree_block_upload": "工作区设置中的文件需整体保存。请打开并保存，而不是上传。",
       "general_access_not_stored": "此工作区尚未保存常规访问权限。请让工作区所有者关闭再重新开启路径访问。",
       "general_role_top_folder_only": "角色的访问权限只能在 /Agents、/Skills 或 /Config 上设置。"
+    },
+    "suggestion": {
+      "sent": "已作为建议发送",
+      "request": "变更请求 #{number} 等待审核。",
+      "open": "打开"
     }
   },
   "genui": {

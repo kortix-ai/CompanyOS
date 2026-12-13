@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "Modifié dans cette session",
       "line915JsxTextInvalidJson": "JSON non valide",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Suggérer",
+      "suggestTitle": "Envoyer comme suggestion (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Serveur inaccessible",
@@ -24030,7 +24032,13 @@
       "titleEveryone": "Tout le monde : {level}",
       "titleShared": "Partagé avec {names}",
       "panelConfigDescription": "Les personnes, équipes et agents ayant accès atteignent ceci et tout son contenu. Tout le monde dans l’espace de travail reçoit le niveau d’accès général.",
-      "panelDescription": "Les personnes, équipes et agents ayant accès reçoivent ce dossier et tout son contenu."
+      "panelDescription": "Les personnes, équipes et agents ayant accès reçoivent ce dossier et tout son contenu.",
+      "agentsLevel": {
+        "read": "Peut consulter les agents qu’il utilise",
+        "write": "Peut modifier les agents qu’il utilise",
+        "manage": "Peut partager les agents qu’il utilise"
+      },
+      "titleAgentUsers": "Toute personne autorisée à utiliser {agent} : {level}"
     },
     "refusal": {
       "share_needs_manage": "Seule une personne qui peut partager ceci peut modifier les accès.",
@@ -24049,6 +24057,11 @@
       "config_tree_block_upload": "Un fichier de la configuration de l’espace de travail est enregistré en entier. Ouvrez-le et enregistrez-le au lieu de le téléverser.",
       "general_access_not_stored": "Cet espace de travail n’enregistre pas encore l’accès général. Demandez à un propriétaire de désactiver puis réactiver l’accès par chemin.",
       "general_role_top_folder_only": "L’accès d’un rôle se définit seulement sur /Agents, /Skills ou /Config."
+    },
+    "suggestion": {
+      "sent": "Envoyé comme suggestion",
+      "request": "La demande de modification #{number} attend une relecture.",
+      "open": "Ouvrir"
     }
   },
   "genui": {

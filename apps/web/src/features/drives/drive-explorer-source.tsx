@@ -11,13 +11,17 @@
  */
 
 import type { FileNode } from '@kortix/ui/internal/files/types';
-import type { FileContentResult, FileSource } from '@kortix/ui/file-viewer';
+import { FILE_SAVE_SUGGESTED, type FileContentResult, type FileSource } from '@kortix/ui/file-viewer';
 import type { ExplorerQueryResult, FileExplorerSource } from '@kortix/ui/files';
-import { saveDriveFile, useDriveLimitMessage } from '@kortix/ui/files';
+import { saveDriveFile, useDriveLimitMessage, useFolderAccess } from '@kortix/ui/files';
+import { successToast } from '@kortix/ui/toast';
+import { useRouter } from 'next/navigation';
 import { blobToFileContent, typedDriveBlob } from '@kortix/ui/internal/files/session-drive-files';
 import {
+  type ConfigChangeHeld,
   type DriveEntry,
   deleteDriveFile,
+  driveWriteHeld,
   downloadDriveFile,
   listDriveFolder,
   makeDriveFolder,
@@ -25,7 +29,7 @@ import {
   readDriveFile,
   uploadDriveFile,
 } from '@kortix/sdk';
-import { driveFolderQueryOptions, qk, useFeatureFlag, useWorkspaceSearch } from '@kortix/sdk/react';
+import { changeRequestsKey, driveFolderQueryOptions, qk, useFeatureFlag, useWorkspaceSearch } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
 import { isConfigTreePath } from './folder-audience';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
@@ -342,14 +346,47 @@ function useDriveUpload(driveId: string) {
   };
 }
 
+/** The page a change request's `url` names, as an in-app path: the API's address may be another origin for the same app. Only the path is read, so any base resolves a relative `url`. */
+function appPathOf(url: string): string {
+  const u = new URL(url, 'http://localhost');
+  return `${u.pathname}${u.search}${u.hash}`;
+}
+
+/**
+ * With the config tree in Files, a save the API holds (202 `drive_write_held`)
+ * is a suggestion, never a failure: "Sent as a suggestion", the change
+ * request it became, and a link to it.
+ */
+function useAnnounceSuggestion(projectId: string | undefined): (held: ConfigChangeHeld) => void {
+  const t = useTranslations('drives');
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  return useCallback(
+    (held: ConfigChangeHeld) => {
+      const { number, url } = held.change_request;
+      successToast(t('suggestion.sent'), {
+        description: t('suggestion.request', { number }),
+        actions: url ? [{ label: t('suggestion.open'), onClick: () => router.push(appPathOf(url)) }] : undefined,
+      });
+      // The suggestion is a new change request (`useConfigSuggestions`).
+      if (projectId) void queryClient.invalidateQueries({ queryKey: changeRequestsKey(projectId) });
+    },
+    [t, router, queryClient, projectId],
+  );
+}
+
 function useDriveFileViewerSource(): FileSource {
-  const { driveId, configTree } = useDriveFilesContext();
+  const { driveId, projectId, configTree } = useDriveFilesContext();
   const upload = useDriveUpload(driveId);
   const queryClient = useQueryClient();
   // With the config tree in Files, a config file opens in the editor: Save writes it at edit, and the API
   // holds a save at view as a suggestion (202 `drive_write_held`). Every other file previews as before.
   const selected = useFilesStore((s) => s.selectedFilePath);
   const editConfig = configTree && !!selected && isConfigTreePath(toDrivePath(selected));
+  // The caller's level on that file, from the access read the share panel shows: at view, Save reads "Suggest".
+  const access = useFolderAccess(driveId, editConfig ? toDrivePath(selected) : '', editConfig);
+  const suggests = editConfig && access.data?.access === 'read';
+  const announce = useAnnounceSuggestion(projectId);
   return useMemo<FileSource>(
     () => ({
       id: 'project-drive',
@@ -358,10 +395,20 @@ function useDriveFileViewerSource(): FileSource {
       useBinaryBlob: useDriveBinaryBlob,
       download: (filePath, fileName) => saveDriveFile(driveId, toDrivePath(filePath), fileName),
       upload: (file, targetPath) => upload(file, targetPath),
-      save: (filePath, file) => saveDriveEdit(queryClient, driveId, filePath, file),
+      save: async (filePath, file) => {
+        try {
+          await saveDriveEdit(queryClient, driveId, filePath, file);
+        } catch (error) {
+          const held = configTree ? driveWriteHeld(error) : null;
+          if (!held) throw error;
+          announce(held);
+          return FILE_SAVE_SUGGESTED;
+        }
+      },
       ...(editConfig ? { editablePreview: true } : {}),
+      ...(suggests ? { suggests: true } : {}),
     }),
-    [driveId, upload, queryClient, editConfig],
+    [driveId, upload, queryClient, editConfig, configTree, suggests, announce],
   );
 }
 

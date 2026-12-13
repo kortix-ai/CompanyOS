@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "Modificato in questa sessione",
       "line915JsxTextInvalidJson": "JSON non valido",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Suggerisci",
+      "suggestTitle": "Invia come suggerimento (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Server non raggiungibile",
@@ -24030,7 +24032,13 @@
       "titleEveryone": "Tutti: {level}",
       "titleShared": "Condiviso con {names}",
       "panelConfigDescription": "Persone, team e agenti con accesso raggiungono questo elemento e tutto il suo contenuto. Tutti nel workspace ricevono il livello di accesso generale.",
-      "panelDescription": "Persone, team e agenti con accesso ricevono questa cartella e tutto il suo contenuto."
+      "panelDescription": "Persone, team e agenti con accesso ricevono questa cartella e tutto il suo contenuto.",
+      "agentsLevel": {
+        "read": "Può vedere gli agenti che usa",
+        "write": "Può modificare gli agenti che usa",
+        "manage": "Può condividere gli agenti che usa"
+      },
+      "titleAgentUsers": "Chiunque possa usare {agent}: {level}"
     },
     "refusal": {
       "share_needs_manage": "Solo chi può condividere questo elemento può cambiare chi ha accesso.",
@@ -24049,6 +24057,11 @@
       "config_tree_block_upload": "Un file della configurazione del workspace si salva per intero. Aprilo e salvalo invece di caricarlo.",
       "general_access_not_stored": "Questo workspace non salva ancora l’accesso generale. Chiedi a un proprietario di disattivare e riattivare l’accesso per percorso.",
       "general_role_top_folder_only": "L’accesso di un ruolo si imposta solo su /Agents, /Skills o /Config."
+    },
+    "suggestion": {
+      "sent": "Inviato come suggerimento",
+      "request": "La richiesta di modifica #{number} attende la revisione.",
+      "open": "Apri"
     }
   },
   "genui": {

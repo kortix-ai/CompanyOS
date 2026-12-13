@@ -191,6 +191,25 @@ export function isAgentDefinitionPath(path: string): boolean {
   return path === '/Agents' || /^\/Agents\/[^/]+\.ya?ml$/i.test(path);
 }
 
+/** `foo` for `/Agents/foo.yaml`: the agent a definition file defines; null for any other path. */
+export function agentOfDefinitionPath(path: string): string | null {
+  return /^\/Agents\/([^/]+)\.ya?ml$/i.exec(path)?.[1] ?? null;
+}
+
+/**
+ * Whom general access at a config path reaches (decision AD45): on `/Agents`
+ * each person reaches only the agents they may use (`agents`); on
+ * `/Agents/<n>.yaml` only the people who may use `<n>` (`agentUsers`);
+ * elsewhere everyone in the workspace.
+ */
+export type GeneralAudience = { kind: 'workspace' } | { kind: 'agents' } | { kind: 'agentUsers'; agent: string };
+
+export function generalAudienceAt(path: string): GeneralAudience {
+  if (path === '/Agents') return { kind: 'agents' };
+  const agent = agentOfDefinitionPath(path);
+  return agent ? { kind: 'agentUsers', agent } : { kind: 'workspace' };
+}
+
 /** The server answered `view` for a config path: only a config path carries general access. */
 export function isConfigAccess(view: Pick<FolderAccessView, 'generalAccess' | 'general'>): boolean {
   return view.generalAccess !== undefined || view.general !== undefined;

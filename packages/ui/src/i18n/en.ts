@@ -2913,7 +2913,9 @@ const catalog = {
       "line869JsxTextUncommittedChanges": "Changed in this session",
       "line915JsxTextInvalidJson": "Invalid JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Suggest",
+      "suggestTitle": "Send as a suggestion (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Server not reachable",
@@ -8650,7 +8652,13 @@ const catalog = {
       "titleEveryone": "Everyone: {level}",
       "titleShared": "Shared with {names}",
       "panelConfigDescription": "People, teams and agents with access reach this and everything in it. Everyone in the workspace gets the general access level.",
-      "panelDescription": "People, teams and agents with access get this folder and everything in it."
+      "panelDescription": "People, teams and agents with access get this folder and everything in it.",
+      "agentsLevel": {
+        "read": "Can view the agents they use",
+        "write": "Can edit the agents they use",
+        "manage": "Can share the agents they use"
+      },
+      "titleAgentUsers": "Everyone who may use {agent}: {level}"
     },
     "refusal": {
       "share_needs_manage": "Only someone who can share this can change who has access.",
@@ -8669,6 +8677,11 @@ const catalog = {
       "config_tree_block_upload": "A file of the workspace setup is saved whole. Open it and save it instead of uploading.",
       "general_access_not_stored": "This workspace doesn't store general access yet. Ask a workspace owner to turn path access off and on again.",
       "general_role_top_folder_only": "A role's access is set on /Agents, /Skills or /Config only."
+    },
+    "suggestion": {
+      "sent": "Sent as a suggestion",
+      "request": "Change request #{number} waits for review.",
+      "open": "Open"
     }
   },
   "genui": {

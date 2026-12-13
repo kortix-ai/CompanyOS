@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "In dieser Session geändert",
       "line915JsxTextInvalidJson": "Ungültiges JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Vorschlagen",
+      "suggestTitle": "Als Vorschlag senden (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Server nicht erreichbar",
@@ -24030,7 +24032,13 @@
       "titleEveryone": "Alle: {level}",
       "titleShared": "Geteilt mit {names}",
       "panelConfigDescription": "Personen, Teams und Agenten mit Zugriff erreichen dies und alles darin. Alle im Workspace erhalten die Stufe des allgemeinen Zugriffs.",
-      "panelDescription": "Personen, Teams und Agenten mit Zugriff erhalten diesen Ordner und alles darin."
+      "panelDescription": "Personen, Teams und Agenten mit Zugriff erhalten diesen Ordner und alles darin.",
+      "agentsLevel": {
+        "read": "Kann die Agenten ansehen, die sie nutzen",
+        "write": "Kann die Agenten bearbeiten, die sie nutzen",
+        "manage": "Kann die Agenten teilen, die sie nutzen"
+      },
+      "titleAgentUsers": "Alle, die {agent} nutzen dürfen: {level}"
     },
     "refusal": {
       "share_needs_manage": "Nur wer dies teilen kann, kann den Zugriff ändern.",
@@ -24049,6 +24057,11 @@
       "config_tree_block_upload": "Eine Datei der Workspace-Einrichtung wird als Ganzes gespeichert. Öffne und speichere sie, statt sie hochzuladen.",
       "general_access_not_stored": "Dieser Workspace speichert den allgemeinen Zugriff noch nicht. Bitte eine Workspace-Inhaberin oder einen Inhaber, den Pfadzugriff aus- und wieder einzuschalten.",
       "general_role_top_folder_only": "Der Zugriff einer Rolle wird nur auf /Agents, /Skills oder /Config festgelegt."
+    },
+    "suggestion": {
+      "sent": "Als Vorschlag gesendet",
+      "request": "Änderungsanfrage #{number} wartet auf Prüfung.",
+      "open": "Öffnen"
     }
   },
   "genui": {

@@ -6,7 +6,7 @@ import { useAuth } from '@/features/providers/auth-provider';
 import { EditorSection } from '@kortix/ui/customize/sections/view/agent-editor-primitives';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { useFolderAccess } from '@kortix/ui/files';
-import type { FolderAccessView } from '@kortix/sdk';
+import type { FolderAccess, FolderAccessView } from '@kortix/sdk';
 import { useDriveAdminReads, useFeatureFlag } from '@kortix/sdk/react';
 import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
@@ -14,7 +14,7 @@ import { IdentificationBadgeIcon, LockIcon, ShareNetworkIcon, ShieldCheckIcon, U
 import { useMemo } from 'react';
 
 import { AccessRow, DerivedAccessRow, GrantAvatar, NotGrantableNote, folderName } from './access-rows';
-import { configAudience, folderAudience, grantKey, isConfigAccess, namedKey, workspaceLevel } from './folder-audience';
+import { configAudience, folderAudience, generalAudienceAt, grantKey, isConfigAccess, namedKey, workspaceLevel } from './folder-audience';
 
 /**
  * The open folder's access, beside the explorer: who can open it, and the
@@ -156,12 +156,32 @@ export function FolderAccessPanel({
   );
 }
 
+/**
+ * The title line of a config path that everyone in the workspace reaches at
+ * `level`, never more than decision AD45 grants: on `/Agents` the agents each
+ * person may use, on `/Agents/<n>.yaml` the people who may use `<n>`.
+ */
+export function generalAccessTitle(t: ReturnType<typeof useTranslations>, path: string, level: Exclude<FolderAccess, 'none'>): string {
+  const audience = generalAudienceAt(path);
+  if (audience.kind === 'agents') return t('folderShare.titleEveryone', { level: t(`folderShare.agentsLevel.${level}`) });
+  if (audience.kind === 'agentUsers') return t('folderShare.titleAgentUsers', { agent: audience.agent, level: t(`level.${level}`) });
+  return t('folderShare.titleEveryone', { level: t(`level.${level}`) });
+}
+
 /** A config path's access, read only: its people, teams and agents, then everyone in the workspace and each role that gets more. */
 function ConfigAccessSummary({ view }: { view: FolderAccessView }) {
   const t = useTranslations('drives');
   const audience = useMemo(() => configAudience(view), [view]);
   const everyone = view.general ? workspaceLevel(audience) : (view.generalAccess?.others ?? 'none');
-  const everyoneLabel = t('folderShare.everyone');
+  // Never more than decision AD45 grants: on /Agents the agents each person may use, on an agent's file the people who may use it.
+  const reach = generalAudienceAt(view.path);
+  const everyoneLabel = reach.kind === 'agentUsers' ? t('folderInfo.audienceAgentUsers', { agent: reach.agent }) : t('folderShare.everyone');
+  const everyoneMeta =
+    everyone === 'none'
+      ? t('folderShare.noAccess')
+      : reach.kind === 'agents'
+        ? t(`folderShare.agentsLevel.${everyone}`)
+        : t(`level.${everyone}`);
   return (
     <ul className="space-y-2">
       {audience.named.map((n) => (
@@ -175,7 +195,7 @@ function ConfigAccessSummary({ view }: { view: FolderAccessView }) {
       <AccessRow
         avatar={<EntityAvatar icon={UsersThreeIcon} label={everyoneLabel} size="sm" />}
         label={everyoneLabel}
-        meta={everyone === 'none' ? t('folderShare.noAccess') : t(`level.${everyone}`)}
+        meta={everyoneMeta}
       />
       {[...audience.roles.map((r) => ({ key: r.roleId ?? r.label, label: r.label, level: r.level })), ...audience.rolesInherited.map((r) => ({ key: r.grantId, label: r.label, level: r.level }))].map((r) => (
         <AccessRow

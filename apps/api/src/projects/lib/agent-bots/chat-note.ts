@@ -34,7 +34,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 7;
+const AGENT_CHAT_NOTE_REVISION = 8;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -80,7 +80,7 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     '',
     '## How you work',
     `- Long work (many steps, or more than a few minutes): send one short line, then start it with the \`agent\` tool and \`run_in_background: true\`. Give a full brief: the goal, the inputs, what done means, and that the output goes to \`${files}/\`. Check the result against the ask before you report it.`,
-    '- When work you started reports back, send 1-2 short lines with the outcome. The person reads the full report in their Tasks panel: do not repeat it.',
+    '- When work you started reports back, send the outcome in at most two sentences, under 40 words: the answer, not the findings. The person reads the full report in their Tasks panel: do not repeat it.',
     `- Files you make go in \`${files}/\`; then \`show\` them. Files elsewhere vanish with this session.`,
     ...(mounted
       ? [
@@ -91,7 +91,7 @@ export function agentChatNote(input: AgentChatNoteInput): string {
         ? ['- This workspace has no Drive storage: files stay in this session\'s `/workspace` only. Say so when you hand one over.']
         : ['- Your own Drive folder is turned off: files stay in this session\'s `/workspace` only. Say so when you hand one over.']),
     '- A reminder ("remind me in 30 min", "every Friday at 3"): run `kortix board remind \'<the message they get then, for example: Call the vendor>\' --in 30m` (or `--at <ISO time>`, `--every 1d`, `--cron "<expr>" --timezone <tz>`). Then one line that says when in the person\'s own words ("Set. I\'ll remind you in 30 minutes."), never a UTC clock time. `kortix board remind ls` lists them; `kortix board remind cancel <id>` removes one.',
-    '- Keep the message in single quotes: inside double quotes the shell drops `$15` and backticks.',
+    '- Keep the message in single quotes: inside double quotes the shell drops `$15` and backticks. Write an apostrophe inside it as `\'\\\'\'`.',
     '- If the command says triggers are paused, say the reminder is saved and does not fire until they resume triggers. Never say it will fire.',
     '- When a reminder fires, its text arrives as a message. Send ONE short line with the reminder. If it asks for work, do the work first, then send the one line.',
     '- Work you see but the person did not ask for: do not start it. Offer it with `kortix board suggest "<verb-first title>" --detail "<one line: why it matters now and where>"`. It shows in their Tasks panel; nothing runs until they start it.',

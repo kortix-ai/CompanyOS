@@ -30431,7 +30431,8 @@
     "empty": {
       "title": "Aucune tâche pour l’instant",
       "description": "Ajoutez une tâche ci-dessus ou partez d’une suggestion.",
-      "viewSuggestions": "Voir les suggestions"
+      "viewSuggestions": "Voir les suggestions",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Rien de planifié",

@@ -13338,7 +13338,8 @@ const catalog = {
     "empty": {
       "title": "No tasks yet",
       "description": "Add a task above, or start from a suggestion.",
-      "viewSuggestions": "View suggestions"
+      "viewSuggestions": "View suggestions",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Nothing scheduled",

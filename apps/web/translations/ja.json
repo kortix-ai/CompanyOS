@@ -30431,7 +30431,8 @@
     "empty": {
       "title": "タスクはまだありません",
       "description": "上でタスクを追加するか、提案から始めましょう。",
-      "viewSuggestions": "提案を見る"
+      "viewSuggestions": "提案を見る",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "予定はありません",

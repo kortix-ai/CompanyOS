@@ -30431,7 +30431,8 @@
     "empty": {
       "title": "还没有任务",
       "description": "在上方添加任务，或从建议开始。",
-      "viewSuggestions": "查看建议"
+      "viewSuggestions": "查看建议",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "没有安排",

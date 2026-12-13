@@ -307,10 +307,9 @@ export async function getSessionReminder(
 
 type Db = Pick<typeof db, 'select' | 'insert'>;
 
-/** Enabled, not auto-paused, and able to fire: a schedule with a next slot, or any other source (it has none). */
+/** Enabled and able to fire: a schedule with a next slot, or any other source (it has none). */
 const activeReminder = [
   eq(projectTriggerRuntime.enabled, true),
-  isNull(projectTriggerRuntime.autoPausedAt),
   or(isNotNull(projectTriggerRuntime.nextFireAt), ne(projectTriggerRuntime.triggerType, 'cron')),
   isReminderRow,
 ] as const;
@@ -578,7 +577,7 @@ export async function listActiveRemindersOfSessions(projectId: string, sessionId
   return db
     .select()
     .from(projectTriggerRuntime)
-    .where(and(eq(projectTriggerRuntime.projectId, projectId), inArray(projectTriggerRuntime.sessionId, [...new Set(sessionIds)]), ...activeReminder))
+    .where(and(eq(projectTriggerRuntime.projectId, projectId), inArray(projectTriggerRuntime.sessionId, [...new Set(sessionIds)]), isNull(projectTriggerRuntime.autoPausedAt), ...activeReminder))
     .orderBy(sql`${projectTriggerRuntime.nextFireAt} asc nulls last`, asc(projectTriggerRuntime.slug))
     .limit(REMINDER_MAX_ACTIVE_PER_PROJECT);
 }

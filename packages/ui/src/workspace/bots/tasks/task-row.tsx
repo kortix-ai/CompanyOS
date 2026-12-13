@@ -152,8 +152,9 @@ export const TaskRow = memo(function TaskRow({ task, bot, href, selected, now, o
         <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">{lines}</span>
       )}
       <span className={cn(TIME_SLOT, 'relative z-10 self-start pt-1.5')}>
-        <span className={cn('text-muted-foreground truncate text-xs whitespace-nowrap tabular-nums', (isTask || cancel) && 'group-hover/row:hidden group-focus-within/row:hidden', menuOpen && 'hidden')}>
-          <InlineMetaTime date={rowTime(task)}>{shortAge(rowTime(task), now, locale)}</InlineMetaTime>
+        <span className={cn('text-muted-foreground truncate text-xs whitespace-nowrap tabular-nums', isTask && 'group-hover/row:hidden group-focus-within/row:hidden', menuOpen && 'hidden')}>
+          {/* A reminder's line 2 is its time: an age beside it would read as when it fires. */}
+          {isTask ? <InlineMetaTime date={rowTime(task)}>{shortAge(rowTime(task), now, locale)}</InlineMetaTime> : null}
         </span>
         {isTask ? (
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
@@ -184,7 +185,7 @@ export const TaskRow = memo(function TaskRow({ task, bot, href, selected, now, o
               variant="ghost"
               size="icon-xs"
               aria-label={t('row.cancelReminderOf', { title: task.title })}
-              className="hidden group-hover/row:inline-flex group-focus-within/row:inline-flex"
+              className="opacity-0 transition-opacity duration-(--duration-fast) group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
               onClick={() => cancel(task)}
             >
               <XIcon />

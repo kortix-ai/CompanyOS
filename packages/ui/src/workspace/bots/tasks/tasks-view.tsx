@@ -1,7 +1,7 @@
 'use client';
 
-import { ApiError, type Bot, type BotTask } from '@kortix/sdk';
-import { useBotMessages, useBots, useBotTasks, useFeatureFlag, usePrefetchBotTask, useBotSuggestionsRequestedAt, useRequestBotSuggestions, useUpdateBotTask, useWorkspaceReminders } from '@kortix/sdk/react';
+import { ApiError, deleteSessionReminder, type Bot, type BotTask } from '@kortix/sdk';
+import { useBotMessages, useBots, useBotTasks, useFeatureFlag, usePrefetchBotTask, useBotSuggestionsRequestedAt, useRequestBotSuggestions, useUpdateBotTask } from '@kortix/sdk/react';
 import { CaretDownIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -45,6 +45,8 @@ import { SuggestButton, SuggestionList, useSuggestionWait } from './task-suggest
 const SPLIT_FROM_PX = 1024;
 /** Rows a loading list draws. */
 const SKELETON_ROWS = 4;
+/** An agent post this recent is an answer; an older one is history that loaded. */
+const RECENT_POST_MS = 120_000;
 
 type BotFace = Pick<Bot, 'bot_id' | 'name' | 'color' | 'builtin'>;
 
@@ -196,24 +198,22 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
     },
     [update, selected, ids, shape, select, t],
   );
-  const reminders = useWorkspaceReminders(tab === 'scheduled' ? projectId : null);
-  const removeReminder = reminders.remove.mutate;
   const refetchScheduled = scheduled.refetch;
+  const refetchFinished = done.refetch;
+  // One request per row, each with its own outcome: two quick cancels never share a callback.
   const cancelReminder = useCallback(
     (task: BotTask) => {
-      if (!task.session_id) return;
-      removeReminder(
-        { sessionId: task.session_id, reminderId: task.task_id },
-        {
-          onSuccess: () => {
-            void refetchScheduled();
-            infoToast(t('toast.reminderCancelled'), { description: task.title });
-          },
-          onError: () => errorToast(t('toast.reminderNotCancelled')),
-        },
-      );
+      if (!projectId || !task.session_id) return;
+      deleteSessionReminder(projectId, task.session_id, task.task_id)
+        .then(() => infoToast(t('toast.reminderCancelled'), { description: task.title }))
+        .catch(() => errorToast(t('toast.reminderNotCancelled')))
+        // Either way the row may be stale (it fired meanwhile): read both lists again.
+        .finally(() => {
+          void refetchScheduled();
+          void refetchFinished();
+        });
     },
-    [removeReminder, refetchScheduled, t],
+    [projectId, refetchScheduled, refetchFinished, t],
   );
   const archive = useCallback(
     (task: BotTask) => {
@@ -245,21 +245,24 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
   const newestPost = useMemo(() => newestBotPost(chat.messages), [chat.messages]);
   const wait = useSuggestionWait(useBotSuggestionsRequestedAt(projectId, askBotId).data, suggestedCount, newestPost);
   // The Bot's answer is when its work shows: a reminder it set, a task it started or finished. Read the lists again then.
+  // Only in a Bot's panel, where the chat is beside the list; the Tasks page keeps its poll.
   const postSeq = newestPost?.seq ?? null;
+  const postAt = newestPost?.at ?? 0;
   const seenPost = useRef(postSeq);
   const refetchOpen = open.refetch;
   const refetchDone = done.refetch;
   const refetchTimed = scheduled.refetch;
+  const refetchSuggested = suggested.refetch;
   useEffect(() => {
     if (postSeq === seenPost.current) return;
-    const first = seenPost.current === null;
     seenPost.current = postSeq;
-    // The first read of the chat is history, not news.
-    if (first) return;
+    // An old post is history that loaded, not news. A first answer in a new chat is recent, so it counts.
+    if (now - postAt > RECENT_POST_MS) return;
     void refetchOpen();
-    if (tab === 'scheduled') void refetchTimed();
-    if (tab === 'all') void refetchDone();
-  }, [postSeq, tab, refetchOpen, refetchDone, refetchTimed]);
+    void refetchTimed();
+    void refetchDone();
+    void refetchSuggested();
+  }, [postSeq, postAt, now, refetchOpen, refetchDone, refetchTimed, refetchSuggested]);
   // What the server said to the last request: the apps the Bot looks through, or that it holds none.
   const [asked, setAsked] = useState<{ botId: string; requested: boolean; apps: string[] } | null>(null);
   const answer = asked && asked.botId === askBotId ? asked : null;
@@ -634,6 +637,10 @@ function TaskListPane({
   } else {
     body = (
       <div className="flex flex-col gap-3 pb-6">
+        {/* Only finished work: say that nothing is open, above the folded Done group. */}
+        {compact && tab === 'all' && groups.every((group) => group.id === 'done') ? (
+          <p className="text-muted-foreground px-4.5 pt-1 text-sm">{t('empty.nothingOpen')}</p>
+        ) : null}
         {groups.map((group) => (
           <TaskGroupSection key={group.id} group={group} open={!folded.has(group.id)} onToggle={() => onToggle(group.id)} renderRow={renderRow} nested={compact} />
         ))}

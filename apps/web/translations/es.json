@@ -30431,7 +30431,8 @@
     "empty": {
       "title": "Aún no hay tareas",
       "description": "Añade una tarea arriba o empieza con una sugerencia.",
-      "viewSuggestions": "Ver sugerencias"
+      "viewSuggestions": "Ver sugerencias",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Nada programado",

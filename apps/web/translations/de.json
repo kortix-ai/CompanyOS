@@ -30431,7 +30431,8 @@
     "empty": {
       "title": "Noch keine Aufgaben",
       "description": "Füge oben eine Aufgabe hinzu oder starte mit einem Vorschlag.",
-      "viewSuggestions": "Vorschläge ansehen"
+      "viewSuggestions": "Vorschläge ansehen",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Nichts geplant",

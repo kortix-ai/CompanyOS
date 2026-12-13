@@ -30431,7 +30431,8 @@
     "empty": {
       "title": "Још нема задатака",
       "description": "Додајте задатак изнад или почните од предлога.",
-      "viewSuggestions": "Прикажи предлоге"
+      "viewSuggestions": "Прикажи предлоге",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Ништа није заказано",

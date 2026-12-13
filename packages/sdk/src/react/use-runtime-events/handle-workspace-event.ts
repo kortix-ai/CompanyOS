@@ -100,8 +100,27 @@ export function handleWorkspaceEvent(event: RuntimeEvent, ctx: HandlerContext) {
       queryClient.invalidateQueries({ queryKey: gitStatusKeys.all, type: 'active' });
       queryClient.invalidateQueries({ queryKey: runtimeKeys.vcsDiffAll(), type: 'active' });
       if (fileProps.file) {
-        queryClient.invalidateQueries({ queryKey: fileContentKeys.all, type: 'active' });
-        queryClient.invalidateQueries({ queryKey: binaryBlobKeys.all, type: 'active' });
+        const edited = fileProps.file.replace(/^\/+/, '');
+        const matchesEditedFile = (query: { queryKey: readonly unknown[] }) => {
+          const raw = query.queryKey[3];
+          if (typeof raw !== 'string') return true;
+          const qPath = raw.replace(/^\/+/, '');
+          return (
+            qPath === edited ||
+            qPath.endsWith(`/${edited}`) ||
+            edited.endsWith(`/${qPath}`)
+          );
+        };
+        queryClient.invalidateQueries({
+          queryKey: fileContentKeys.all,
+          type: 'active',
+          predicate: matchesEditedFile,
+        });
+        queryClient.invalidateQueries({
+          queryKey: binaryBlobKeys.all,
+          type: 'active',
+          predicate: matchesEditedFile,
+        });
       }
       break;
     }

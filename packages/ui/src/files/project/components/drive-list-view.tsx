@@ -56,7 +56,7 @@ function ChalkBadge({ label }: { label: string }) {
     <Badge
       variant="transparent"
       size="xs"
-      className="font-semibold backdrop-blur-sm"
+      className="font-semibold"
       style={{
         backgroundColor: chalk.background,
         color: chalk.foreground,

@@ -94,11 +94,25 @@ import {
   type ArtifactDownloadFormat,
 } from '@kortix/ui/artifacts';
 import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
+import dynamic from 'next/dynamic';
 import { AskAgentSheet, type AskRequest } from './ask-agent-sheet';
-import { DocEditor, type DocSaveStatus } from './doc-editor';
-import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
-import { CanvasEditor } from './canvas/canvas-editor';
-import { DeckEditor } from './deck/deck-editor';
+import type { DocSaveStatus } from './doc-editor';
+import type { SheetAskRequest } from './sheet/sheet-editor';
+
+const SHEET_ENTRY = /\.(xlsx|csv|tsv)$/i;
+
+const DocEditor = dynamic(() => import('./doc-editor').then((mod) => mod.DocEditor), {
+  ssr: false,
+});
+const SheetEditor = dynamic(() => import('./sheet/sheet-editor').then((mod) => mod.SheetEditor), {
+  ssr: false,
+});
+const CanvasEditor = dynamic(() => import('./canvas/canvas-editor').then((mod) => mod.CanvasEditor), {
+  ssr: false,
+});
+const DeckEditor = dynamic(() => import('./deck/deck-editor').then((mod) => mod.DeckEditor), {
+  ssr: false,
+});
 import { DECK_EXPORT_FORMATS, type DeckExportApi, type DeckExportFormat } from './deck/deck-export-formats';
 import { hasActiveContent } from './deck/deck-sanitize';
 import { isKortixDeck } from './deck/deck-template';

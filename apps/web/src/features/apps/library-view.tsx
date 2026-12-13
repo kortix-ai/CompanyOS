@@ -1,6 +1,6 @@
 'use client';
 
-import { ApiError, type App, type Artifact, type ArtifactListScope } from '@kortix/sdk';
+import { ApiError, type App, type Artifact, type ArtifactFolder, type ArtifactListScope } from '@kortix/sdk';
 import {
   useArtifactFolders,
   useArtifactMutations,
@@ -55,29 +55,20 @@ import {
   PlusIcon,
   SquaresFourIcon,
 } from '@phosphor-icons/react';
+import dynamic from 'next/dynamic';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type UIEvent } from 'react';
 
 import { AppArtifactCard, AppRow, ArtifactCard, ArtifactRow, CreatingCard } from '@/features/artifacts/artifact-card';
 import { folderChildren, folderPath } from '@/features/artifacts/artifact-folder-tree';
-import {
-  ArtifactFolderActions,
-  ArtifactFolderCrumb,
-  ArtifactFolderEditor,
-  ArtifactFolderRow,
-  ArtifactFolderTile,
-  type FolderPreviewItem,
-} from '@/features/artifacts/artifact-folders';
+import type { FolderPreviewItem } from '@/features/artifacts/artifact-folders';
 import { artifactHref } from '@/features/artifacts/artifact-meta';
-import { BLANK_DECK } from '@/features/artifacts/deck/deck-template';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { BackgroundApps, useBackgroundOpen } from './app-background-list';
 import { APP_GRID_COLUMN_OPTIONS, APP_GRID_CONTAINER, useAppGridColumns } from './app-density';
-import { BLANK_WORKBOOK_FILE, blankWorkbookBase64 } from '@kortix/ui/blank-workbook';
 import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import {
-  KIND_ICON,
   LIBRARY_TABS,
   TAB_ICON,
   artifactKind,
@@ -86,9 +77,34 @@ import {
   itemTab,
   itemTimes,
   type LibraryItem,
-  type LibraryKind,
   type LibraryTab,
 } from './apps-library';
+
+const ArtifactFolderActions = dynamic(
+  () => import('@/features/artifacts/artifact-folders').then((m) => m.ArtifactFolderActions),
+  { ssr: false },
+);
+const ArtifactFolderCrumb = dynamic(
+  () => import('@/features/artifacts/artifact-folders').then((m) => m.ArtifactFolderCrumb),
+  { ssr: false },
+);
+const ArtifactFolderEditor = dynamic(
+  () => import('@/features/artifacts/artifact-folders').then((m) => m.ArtifactFolderEditor),
+  { ssr: false },
+);
+const ArtifactFolderRow = dynamic(
+  () => import('@/features/artifacts/artifact-folders').then((m) => m.ArtifactFolderRow),
+  { ssr: false },
+);
+const ArtifactFolderTile = dynamic(
+  () => import('@/features/artifacts/artifact-folders').then((m) => m.ArtifactFolderTile),
+  { ssr: false },
+);
+
+const EMPTY_FOLDERS: ArtifactFolder[] = [];
+const EMPTY_ARTIFACTS: Artifact[] = [];
+const EMPTY_APPS: App[] = [];
+const EMPTY_PREVIEW_ITEMS: FolderPreviewItem[] = [];
 
 type LibrarySort = 'activity' | 'name' | 'created';
 const SORTS: LibrarySort[] = ['activity', 'name', 'created'];
@@ -213,10 +229,19 @@ export function LibraryView({
     router.push(`${pathname}${params.size ? `?${params}` : ''}`, { scroll: false });
   };
   const folders = useArtifactFolders(artifactsOn ? projectId : null);
-  const allFolders = folders.data ?? [];
-  const currentFolder = allFolders.find((f) => f.folder_id === folderId);
-  const ancestors = folderPath(allFolders, folderId).slice(0, -1);
-  const childFolders = folderChildren(allFolders, currentFolder ? currentFolder.folder_id : null);
+  const allFolders = folders.data ?? EMPTY_FOLDERS;
+  const currentFolder = useMemo(
+    () => (folderId ? allFolders.find((f) => f.folder_id === folderId) : undefined),
+    [allFolders, folderId],
+  );
+  const ancestors = useMemo(
+    () => (folderId ? folderPath(allFolders, folderId).slice(0, -1) : EMPTY_FOLDERS),
+    [allFolders, folderId],
+  );
+  const childFolders = useMemo(
+    () => folderChildren(allFolders, currentFolder ? currentFolder.folder_id : null),
+    [allFolders, currentFolder],
+  );
   const [creatingFolder, setCreatingFolder] = useState(false);
 
   const [pickedTab, setTab] = useState<LibraryTab>('all');
@@ -228,14 +253,21 @@ export function LibraryView({
   const [sort, setSort] = useStoredSort<LibrarySort>('kortix:apps-sort', SORTS, 'activity');
   const [layout, setLayout] = useStoredSort<LibraryLayout>('kortix:apps-view', LAYOUTS, 'grid');
   const [gridColumns] = useAppGridColumns();
-  const sortLabel: Record<LibrarySort, string> = {
-    activity: tSort('lastActivity'),
-    name: tSort('name'),
-    created: tSort('created'),
-  };
-  const tabs = (
-    mode === 'artifacts' ? ARTIFACT_TABS : mode === 'apps' ? APP_TABS : artifactsOn || flag.isLoading ? LIBRARY_TABS : APP_TABS
-  ).filter((t) => t !== 'canvas' || canvasOn);
+  const sortLabel = useMemo<Record<LibrarySort, string>>(
+    () => ({
+      activity: tSort('lastActivity'),
+      name: tSort('name'),
+      created: tSort('created'),
+    }),
+    [tSort],
+  );
+  const tabs = useMemo(
+    () =>
+      (
+        mode === 'artifacts' ? ARTIFACT_TABS : mode === 'apps' ? APP_TABS : artifactsOn || flag.isLoading ? LIBRARY_TABS : APP_TABS
+      ).filter((t) => t !== 'canvas' || canvasOn),
+    [mode, artifactsOn, flag.isLoading, canvasOn],
+  );
   // A project without artifacts has no kind tab to stay on.
   const tab: LibraryTab = tabs.includes(pickedTab) ? pickedTab : 'all';
   // Nor a scope: the scope menu is gone, so a scope picked earlier must not hide every App.
@@ -258,47 +290,69 @@ export function LibraryView({
   const useServer = listFull && (server.data !== undefined || server.isError);
   const artifactQuery = useServer ? server : artifacts;
   // A 403 after a load (read revoked) drops the cards it had cached.
-  const artifactSource = artifactsDenied ? [] : (artifactQuery.data ?? []);
-  const inView = (folder: string | null | undefined) => (folderId ? folder === folderId : flat || !folder);
-  const shownArtifacts = useServer
-    ? artifactSource
-    : artifactSource.filter((a) => inView(a.folder_id) && matchesArtifact(a, scope, query, viewerId));
+  const artifactSource = useMemo(
+    () => (artifactsDenied ? EMPTY_ARTIFACTS : (artifactQuery.data ?? EMPTY_ARTIFACTS)),
+    [artifactsDenied, artifactQuery.data],
+  );
+  const shownArtifacts = useMemo(() => {
+    if (useServer) return artifactSource;
+    const inView = (folder: string | null | undefined) => (folderId ? folder === folderId : flat || !folder);
+    return artifactSource.filter((a) => inView(a.folder_id) && matchesArtifact(a, scope, query, viewerId));
+  }, [useServer, artifactSource, folderId, flat, scope, query, viewerId]);
 
   // The App list holds only the Apps the viewer may open (the API filters it). A card is an App
   // the project lists; its tabs and the background Apps are not cards (`gridApps`).
-  const cardApps = apps.data && showsApps ? gridApps(apps.data, canAdmin) : [];
+  const cardApps = useMemo(
+    () => (apps.data && showsApps ? gridApps(apps.data, canAdmin) : EMPTY_APPS),
+    [apps.data, showsApps, canAdmin],
+  );
   // Without artifacts there are no folders to be in: every App is at the root.
-  const shownApps = cardApps.filter((app) => (!artifactsOn || inView(app.folder_id)) && matchesApp(app, scope, query));
+  const shownApps = useMemo(() => {
+    const inView = (folder: string | null | undefined) => (folderId ? folder === folderId : flat || !folder);
+    return cardApps.filter((app) => (!artifactsOn || inView(app.folder_id)) && matchesApp(app, scope, query));
+  }, [cardApps, artifactsOn, folderId, flat, scope, query]);
 
   // An item sits in its bound space, else its agent's space, else Project-wide. Spaces are work
   // in progress: with them off the page shows no filter, chip or "Move to space".
   const config = useProjectConfig(projectId);
   const spacesOn = useSpacesEnabled(projectId);
-  const { spaces, groups, spaceOf } = spaceScope<Artifact | App>(
-    [...artifactSource, ...cardApps],
-    config,
-    spacesOn,
-    (item) => ('artifact_id' in item ? item : item.display),
+  const { spaces, groups, spaceOf } = useMemo(
+    () =>
+      spaceScope<Artifact | App>(
+        [...artifactSource, ...cardApps],
+        config,
+        spacesOn,
+        (item) => ('artifact_id' in item ? item : item.display),
+      ),
+    [artifactSource, cardApps, config, spacesOn],
   );
-  const spaceLabels = new Map(groups.map((group) => [group.name, group.label]));
+  const spaceLabels = useMemo(() => new Map(groups.map((group) => [group.name, group.label])), [groups]);
   const [space, setSpace] = useSpaceFilter(projectId);
-  const inSpace = (item: Artifact | App) => space === ALL_SPACES || spaceOf(item) === space;
   const chip = (item: Artifact | App) => (spacesOn && space === ALL_SPACES ? spaceLabels.get(spaceOf(item)) : undefined);
 
-  const items = sortItems(
-    [
-      ...shownApps.filter(inSpace).map((app): LibraryItem => ({ type: 'app', app })),
-      ...shownArtifacts.filter(inSpace).map((artifact): LibraryItem => ({ type: 'artifact', artifact, kind: artifactKind(artifact) })),
-    ].filter((item) => tab === 'all' || itemTab(item) === tab),
-    sort,
-  );
+  const items = useMemo(() => {
+    const inSpace = (item: Artifact | App) => space === ALL_SPACES || spaceOf(item) === space;
+    return sortItems(
+      [
+        ...shownApps.filter(inSpace).map((app): LibraryItem => ({ type: 'app', app })),
+        ...shownArtifacts
+          .filter(inSpace)
+          .map((artifact): LibraryItem => ({ type: 'artifact', artifact, kind: artifactKind(artifact) })),
+      ].filter((item) => tab === 'all' || itemTab(item) === tab),
+      sort,
+    );
+  }, [shownApps, shownArtifacts, space, spaceOf, tab, sort]);
   const showFolders = artifactsOn && !filtered && tab === 'all';
-  const shownFolders = showFolders ? childFolders : [];
+  const shownFolders = showFolders ? childFolders : EMPTY_FOLDERS;
   // The Apps that run in the background: at the root, under All and Apps.
-  const background =
-    apps.data && showsApps && !folderId && scope === 'all' && (tab === 'all' || tab === 'app')
-      ? hiddenApps(apps.data, canAdmin).filter((app) => matchesApp(app, scope, query) && inSpace(app))
-      : [];
+  const background = useMemo(() => {
+    if (!(apps.data && showsApps && !folderId && scope === 'all' && (tab === 'all' || tab === 'app'))) {
+      return EMPTY_APPS;
+    }
+    return hiddenApps(apps.data, canAdmin).filter(
+      (app) => matchesApp(app, scope, query) && (space === ALL_SPACES || spaceOf(app) === space),
+    );
+  }, [apps.data, showsApps, folderId, scope, tab, canAdmin, query, space, spaceOf]);
   const triggers = useProjectTriggers(showsApps ? projectId : null);
   // Open or closed is the reader's call. Until they choose, it opens only with nothing above it.
   const [backgroundOpen, setBackgroundOpen] = useBackgroundOpen(projectId, items.length === 0);
@@ -319,6 +373,7 @@ export function LibraryView({
     if (tab !== 'all' && tab !== 'sheet') setTab('all');
     try {
       // An empty workbook, opened at once: its page offers Ask Kortix and the imports.
+      const { BLANK_WORKBOOK_FILE, blankWorkbookBase64 } = await import('@kortix/ui/blank-workbook');
       const a = await create.mutateAsync({
         folder_id: folderId,
         title: t('untitledSheet'),
@@ -348,6 +403,7 @@ export function LibraryView({
   const newDeck = async (replace = false) => {
     if (tab !== 'all' && tab !== 'slides') setTab('all');
     try {
+      const { BLANK_DECK } = await import('@/features/artifacts/deck/deck-template');
       const title = t('untitledDeck');
       const a = await create.mutateAsync({
         folder_id: folderId,
@@ -400,9 +456,36 @@ export function LibraryView({
   const empty = !items.length && !shownFolders.length && !background.length && !create.isPending;
 
   // The toolbar sticks under the scrolled-away title; its hairline shows only once it sticks.
+  // Cache the title's height via ResizeObserver so scroll never triggers forced synchronous layout.
   const [stuck, setStuck] = useState(false);
+  const stuckRef = useRef(false);
   const titleInBar = !folderId && mode === 'apps';
   const titleRef = useRef<HTMLDivElement>(null);
+  const titleHeightRef = useRef(0);
+  useEffect(() => {
+    const node = titleRef.current;
+    if (!node) {
+      titleHeightRef.current = 0;
+      return;
+    }
+    titleHeightRef.current = node.offsetHeight;
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const box = Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize;
+      titleHeightRef.current = box ? box.blockSize : node.offsetHeight;
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [titleInBar, folderId]);
+  const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const next = event.currentTarget.scrollTop > titleHeightRef.current;
+    if (stuckRef.current !== next) {
+      stuckRef.current = next;
+      setStuck(next);
+    }
+  }, []);
   // Search folds into its icon; "/" opens it from anywhere on the page.
   const [searchOpen, setSearchOpen] = useState(false);
   const showSearch = searchOpen || !!q;
@@ -460,14 +543,37 @@ export function LibraryView({
     sessionKinds,
   };
   const typeTabs = mode === 'apps' ? [] : tabs;
-  // What a folder card previews: its first level only, folders first, newest first.
-  const folderContents = (id: string): FolderPreviewItem[] => [
-    ...folderChildren(allFolders, id).map((f) => ({ key: f.folder_id, name: f.name, kind: 'folder' as const })),
-    ...(artifactsDenied ? [] : (artifacts.data ?? []))
-      .filter((a) => a.folder_id === id)
-      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-      .map((a) => ({ key: a.artifact_id, name: a.title, kind: artifactKind(a) })),
-  ];
+  // What each visible folder card previews: its first level only, folders first, newest first.
+  const folderContentsMap = useMemo(() => {
+    const map = new Map<string, FolderPreviewItem[]>();
+    if (!showFolders || shownFolders.length === 0) return map;
+    const artifactsByFolder = new Map<string, Artifact[]>();
+    if (!artifactsDenied && artifacts.data) {
+      for (const a of artifacts.data) {
+        if (!a.folder_id) continue;
+        let bucket = artifactsByFolder.get(a.folder_id);
+        if (!bucket) {
+          bucket = [];
+          artifactsByFolder.set(a.folder_id, bucket);
+        }
+        bucket.push(a);
+      }
+    }
+    for (const folder of shownFolders) {
+      const folderArtifacts = (artifactsByFolder.get(folder.folder_id) ?? [])
+        .slice()
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      map.set(folder.folder_id, [
+        ...folderChildren(allFolders, folder.folder_id).map((f) => ({
+          key: f.folder_id,
+          name: f.name,
+          kind: 'folder' as const,
+        })),
+        ...folderArtifacts.map((a) => ({ key: a.artifact_id, name: a.title, kind: artifactKind(a) })),
+      ]);
+    }
+    return map;
+  }, [showFolders, shownFolders, allFolders, artifactsDenied, artifacts.data]);
 
   return (
     <div role="region" aria-label={pageTitle} hidden={hidden} className="relative flex h-svh flex-col overflow-hidden">
@@ -519,7 +625,7 @@ export function LibraryView({
 
       <div
         className="min-h-0 flex-1 overflow-y-auto"
-        onScroll={(event) => setStuck(event.currentTarget.scrollTop > (titleRef.current?.offsetHeight ?? 0))}
+        onScroll={handleScroll}
       >
         {/* Apps has no tabs: its title leads the toolbar row, so the page is one line and the
             title stays in view once the bar sticks. Keyed to the section, not to a loaded flag,
@@ -763,7 +869,7 @@ export function LibraryView({
                     <ArtifactFolderTile
                       key={folder.folder_id}
                       folder={folder}
-                      contents={folderContents(folder.folder_id)}
+                      contents={folderContentsMap.get(folder.folder_id) ?? EMPTY_PREVIEW_ITEMS}
                       folders={allFolders}
                       projectId={projectId}
                       onOpen={() => setFolderId(folder.folder_id)}
@@ -937,7 +1043,6 @@ function FilterMenu({
   const t = useTranslations('artifacts');
   const tApps = useTranslations('appsList');
   const active = tab !== 'all' || !!pinned;
-  const value = (text: string) => <span className="text-muted-foreground ms-auto ps-6 text-xs">{text}</span>;
   return (
     <DropdownMenu>
       <Hint label={tApps('filterLabel')} side="bottom">

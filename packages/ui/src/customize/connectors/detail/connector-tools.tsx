@@ -586,7 +586,7 @@ export function ConnectorTools({
               </InputGroupSearch>
             ) : null}
             <Tabs value={filter} onValueChange={(value) => setFilter(value as typeof filter)}>
-              <TabsList aria-label={tRules('filterLabel')}>
+              <TabsList size="sm" aria-label={tRules('filterLabel')}>
                 <TabsTrigger value="all">{tRules('filterAll')}</TabsTrigger>
                 <TabsTrigger value="ask">{tRules('filterAsk', { count: summary.ask })}</TabsTrigger>
                 <TabsTrigger value="block">{tRules('filterBlock', { count: summary.block })}</TabsTrigger>

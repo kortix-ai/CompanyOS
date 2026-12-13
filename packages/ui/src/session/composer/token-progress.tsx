@@ -258,7 +258,7 @@ export function TokenProgress({
           </Button>
         </span>
       </HoverCardTrigger>
-      <HoverCardContent side="top" align="center" sideOffset={8} className="w-72 p-3.5 shadow-md">
+      <HoverCardContent side="top" align="center" sideOffset={8} className="w-72 p-3.5">
         <ContextUsageCard
           breakdown={breakdown}
           limit={contextLimit}

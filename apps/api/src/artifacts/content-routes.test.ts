@@ -84,10 +84,10 @@ test('in a frame, a link to another site opens in a new tab and the page stays; 
     fragment: `_self ${url}#kept`, inside: `_self ${url}other.html`, mail: '_self mailto:someone@example.com',
   };
   // A doc renders its Markdown links as plain anchors: the reported page.
-  row!.type = 'doc'; row!.entry = 'report.md'; files.set('report.md', links);
+  row = { ...row, type: 'doc', entry: 'report.md' }; files.set('report.md', links);
   expect(await clickLinks(await signed('', '', 'valid', frame), url)).toEqual({ targets: expected, text: 'Page-owned content' });
   // An html page, and the same page on its public link.
-  row!.type = 'html'; row!.entry = 'index.html'; files.set('index.html', `<!doctype html><html><body>${links}</body></html>`);
+  row = { ...row, type: 'html', entry: 'index.html' }; files.set('index.html', `<!doctype html><html><body>${links}</body></html>`);
   const page = await signed('', '', 'valid', frame);
   expect(page.headers.get('Vary')).toBe('Sec-Fetch-Dest');
   expect(await clickLinks(page, url)).toEqual({ targets: expected, text: 'Page-owned content' });
@@ -96,9 +96,10 @@ test('in a frame, a link to another site opens in a new tab and the page stays; 
 });
 
 test("a script's read of a page (an editor saves what it reads) and a download get the file as written", async () => {
-  files.set('index.html', `<!doctype html><html><body>${links}</body></html>`);
+  const html = `<!doctype html><html><body>${links}</body></html>`;
+  files.set('index.html', html);
   for (const response of [await signed(), await signed('index.html', '', 'valid', { 'Sec-Fetch-Dest': 'empty' }), await signed('index.html', '?download=1', 'valid', frame)]) {
-    expect(await response.text()).toBe(files.get('index.html')!);
+    expect(await response.text()).toBe(html);
   }
 });
 

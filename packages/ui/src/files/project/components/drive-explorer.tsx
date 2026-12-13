@@ -138,6 +138,8 @@ export function DriveExplorer({
   searchInToolbar,
   onOpenFolder,
   onTeamFolderCreated,
+  onShare,
+  canShare,
   listingAs,
   panels,
   children,
@@ -185,6 +187,9 @@ export function DriveExplorer({
    * asks who can open it. Called once it exists.
    */
   onTeamFolderCreated?: (path: string, audience: FolderAudienceMode) => void;
+  /** Share one item: a Share entry in its menu, on the items `canShare` takes. */
+  onShare?: (path: string) => void;
+  canShare?: (path: string) => boolean;
   /**
    * Element type for the listing region.
    *
@@ -517,6 +522,8 @@ export function DriveExplorer({
   const handleHistory = useCallback((node: FileNode) => {
     setHistoryPopoverPath(node.path);
   }, []);
+
+  const handleShare = useMemo(() => (onShare ? (node: FileNode) => onShare(node.path) : undefined), [onShare]);
 
   const handleCopy = useCallback(
     (node: FileNode) => {
@@ -1506,6 +1513,8 @@ export function DriveExplorer({
                       onRename={handleRename}
                       onDelete={handleDelete}
                       onHistory={handleHistory}
+                      onShare={handleShare}
+                      canShare={canShare}
                       onCopy={handleCopy}
                       onCut={handleCut}
                       onDropMove={handleDropMove}
@@ -1532,6 +1541,8 @@ export function DriveExplorer({
                       onRename={handleRename}
                       onDelete={handleDelete}
                       onHistory={handleHistory}
+                      onShare={handleShare}
+                      canShare={canShare}
                       onCopy={handleCopy}
                       onCut={handleCut}
                       onDropMove={handleDropMove}

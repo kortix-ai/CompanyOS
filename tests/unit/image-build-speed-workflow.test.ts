@@ -30,6 +30,14 @@ const RUNNER_L_ARM = "${{ vars.CI_RUNNER_L_ARM || 'ubuntu-24.04-arm' }}";
 const BUILDX = 'uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1';
 const BUILD_PUSH = 'uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0';
 
+// The layer cache of a build lives in our ECR under BUILD_CACHE, which the
+// docker-hub-cache step sets after its ECR login and leaves empty without one.
+const ECR_CACHE_TO_OPTS = 'mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true';
+const cacheFrom = (ref: string, args = 'env.BUILD_CACHE') =>
+  `cache-from: \${{ env.BUILD_CACHE && format('type=registry,ref={0}/${ref}', ${args}) || '' }}`;
+const cacheTo = (ref: string, args = 'env.BUILD_CACHE') =>
+  `cache-to: \${{ env.BUILD_CACHE && format('type=registry,ref={0}/${ref},${ECR_CACHE_TO_OPTS}', ${args}) || '' }}`;
+
 // The block of a workflow belonging to one top-level job id.
 const jobBlock = (workflow: string, jobId: string): string => {
   const start = workflow.indexOf(`\n  ${jobId}:\n`);
@@ -67,15 +75,12 @@ describe('staging image builds are native per-arch, cached, and merged', () => {
     // The registry cache is what makes an unchanged-dependency build warm:
     // measured 2026-08-25, it reused 34-45 layers where Blacksmith's sticky
     // disk reused 0. Keyed per arch so an arm64 leg never reads amd64 layers.
-    // mode=max caches intermediate stages too.
+    // mode=max caches intermediate stages too. It lives in our ECR since
+    // 2026-12-13 (see "build caches live in our ECR" below).
     expect(job).toContain(BUILDX);
     expect(job).toContain(BUILD_PUSH);
-    expect(job).toContain(
-      `cache-from: type=registry,ref=kortix/kortix-${image}:staging-buildcache-\${{ matrix.arch }}`,
-    );
-    expect(job).toContain(
-      `cache-to: type=registry,ref=kortix/kortix-${image}:staging-buildcache-\${{ matrix.arch }},mode=max`,
-    );
+    expect(job).toContain(cacheFrom(`${image}:staging-{1}`, 'env.BUILD_CACHE, matrix.arch'));
+    expect(job).toContain(cacheTo(`${image}:staging-{1}`, 'env.BUILD_CACHE, matrix.arch'));
   });
 
   it.each(IMAGES)('publishes %s by digest, never by tag, from the arch legs', (image) => {
@@ -126,10 +131,8 @@ describe('dev image builds stay single-arch and cached', () => {
     expect(job).toContain(BUILDX);
     expect(job).toContain(`file: ${DOCKERFILE[image]}`);
     expect(job).toContain(BUILD_PUSH);
-    expect(job).toContain(`cache-from: type=registry,ref=kortix/kortix-${image}:dev-buildcache`);
-    expect(job).toContain(
-      `cache-to: type=registry,ref=kortix/kortix-${image}:dev-buildcache,mode=max`,
-    );
+    expect(job).toContain(cacheFrom(`${image}:dev`));
+    expect(job).toContain(cacheTo(`${image}:dev`));
   });
 });
 
@@ -289,5 +292,98 @@ describe('CI image builds pull base images through the Docker Hub cache', () => 
     expect(buildx).toBeLessThan(build);
     expect(job.slice(buildx, build)).toContain(BUILDKIT_IMAGE);
     expect(job.slice(build)).toMatch(/build-args: \|\n +DOCKER_HUB=\$\{\{ env\.DOCKER_HUB \}\}\n/);
+  });
+});
+
+describe('build caches live in our ECR, never on Docker Hub', () => {
+  // 2026-12-13: dev deploy run 49052930230 failed in its API, gateway and
+  // frontend builds on `429 Too Many Requests` from registry-1.docker.io. The
+  // layer caches were Docker Hub tags (kortix/kortix-<image>:dev-buildcache)
+  // on the shared CI account, and a mode=max export sends one request per
+  // cached layer (143 for the API image). The caches now live in ECR
+  // (infra/terraform/security-baseline/ecr-build-cache.tf); the images stay on
+  // Docker Hub.
+  const CACHE_STEP = 'uses: ./.aws-env/.github/actions/docker-hub-cache';
+  const terraform = readRepoFile('infra/terraform/security-baseline/ecr-build-cache.tf');
+  const tfLocal = (name: string): string => {
+    const match = new RegExp(`^ +${name} += (.+)$`, 'm').exec(terraform);
+    expect(match, `local.${name}`).not.toBeNull();
+    return match![1];
+  };
+  const tfList = (name: string) => [...tfLocal(name).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+
+  const workflows = readdirSync(resolve(REPO_ROOT, '.github/workflows')).filter((name) =>
+    name.endsWith('.yml'),
+  );
+  /** Every `type=registry` cache spec outside a comment in every workflow, with its line. */
+  const caches = workflows.flatMap((file) =>
+    read(file)
+      .split('\n')
+      .flatMap((line, i) =>
+        line.trimStart().startsWith('#')
+          ? []
+          : [...line.matchAll(/type=registry[^\s'"]*/g)].map((m) => ({ at: `${file}:${i + 1}`, line, spec: m[0] })),
+      ),
+  );
+
+  it('finds the registry caches (guards the checks below from passing vacuously)', () => {
+    // deploy-dev.yml 3 builds x 2, build-staging.yml 3 builds x 2, ci.yml 1 read.
+    expect(caches.length).toBeGreaterThanOrEqual(13);
+  });
+
+  it('names no Docker Hub cache: every ref is ${BUILD_CACHE}/<image>:<tag>', () => {
+    const dockerHub = workflows.filter((file) => /kortix\/kortix-[a-z-]+:[\w.-]*buildcache/.test(read(file)));
+    expect(dockerHub).toEqual([]);
+    for (const { at, line, spec } of caches) {
+      expect(spec, at).toMatch(/^type=registry,ref=\{0\}\//);
+      // Only BUILD_CACHE fills {0}, and an empty BUILD_CACHE names no cache.
+      expect(line, at).toMatch(/\$\{\{ env\.BUILD_CACHE && format\('type=registry,ref=\{0\}\/[^']*', env\.BUILD_CACHE[,)]/);
+    }
+  });
+
+  it('caches only the images and tags the ECR lifecycle policy keeps', () => {
+    // A tag missing from build_cache_tags expires 7 days after its last push.
+    const images = tfList('build_cache_images');
+    const tags = tfList('build_cache_tags');
+    for (const { at, line, spec } of caches) {
+      const [, image, tag] = /^type=registry,ref=\{0\}\/([a-z0-9-]+):([\w{}.-]+)/.exec(spec) ?? [];
+      expect(images, at).toContain(image);
+      // {1} is the arch of a per-arch staging leg.
+      const used = tag?.includes('{1}') ? ['amd64', 'arm64'].map((arch) => tag.replace('{1}', arch)) : [tag];
+      if (tag?.includes('{1}')) expect(line, at).toContain(', env.BUILD_CACHE, matrix.arch)');
+      for (const t of used) expect(tags, at).toContain(t);
+    }
+  });
+
+  it('exports every cache as one OCI image manifest, and never fails a build on it', () => {
+    // ECR stores a BuildKit cache only as an OCI image manifest. ignore-error:
+    // a refused export (ECR down, Terraform not yet applied) costs the next
+    // build its cache, never this build.
+    const exports = caches.filter(({ line }) => /^\s+cache-to:/.test(line));
+    expect(exports.length).toBeGreaterThanOrEqual(6);
+    for (const { at, spec } of exports) {
+      const options = spec.split(',');
+      for (const option of ECR_CACHE_TO_OPTS.split(',')) expect(options, at).toContain(option);
+    }
+  });
+
+  it('logs every job that names a cache in to ECR before it builds, under the Terraform prefix', () => {
+    const action = readRepoFile('.github/actions/docker-hub-cache/action.yml');
+    expect(action).toMatch(
+      new RegExp(`^ {2}build-cache-prefix:\\n {4}required: false\\n {4}default: ${JSON.parse(tfLocal('build_cache_prefix'))}\\n`, 'm'),
+    );
+    let jobs = 0;
+    for (const file of workflows) {
+      const source = read(file);
+      for (const [, jobId] of source.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)) {
+        const job = jobBlock(source, jobId);
+        if (!job.includes('env.BUILD_CACHE')) continue;
+        jobs++;
+        const login = job.indexOf(CACHE_STEP);
+        expect(login, `${file} ${jobId}: docker-hub-cache step`).toBeGreaterThan(-1);
+        expect(login, `${file} ${jobId}`).toBeLessThan(job.indexOf(BUILD_PUSH));
+      }
+    }
+    expect(jobs).toBeGreaterThanOrEqual(7);
   });
 });

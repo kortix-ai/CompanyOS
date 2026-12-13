@@ -1392,6 +1392,10 @@
           "name": "Cache do espaço de trabalho",
           "description": "Novas sessões começam com /workspace restaurado do cache salvo deste espaço de trabalho no Platinum: um checkout pronto com node_modules e o store do pnpm, em cerca de um segundo em vez de minutos de preparação. Um administrador do espaço de trabalho salva uma sessão preparada como cache. Desligado, cada sessão começa com /workspace vazio."
         },
+        "managed_pi": {
+          "name": "Managed PI",
+          "description": "Novas sessões deste espaço de trabalho rodam nos agentes PI gerenciados do Platinum em vez do daemon Kortix no sandbox. A Kortix ativa, um espaço de trabalho por vez."
+        },
         "sidebar_rail": {
           "name": "Barra de ícones lateral",
           "description": "No desktop, uma barra fixa de ícones fica ao lado da barra lateral: Início, Buscar e Mais no topo; Ajuda, Personalizar e o botão do painel embaixo. Mais lista todas as outras páginas, e o alfinete de uma linha coloca essa página na barra. Com o painel recolhido, passar o cursor sobre Início, Espaços ou Personalizar mostra o painel nessa lista."
@@ -2473,7 +2477,8 @@
       "revertTitle": "Reverter a solicitação de alteração #{number}?",
       "revertDescription": "Um novo commit em {branch} desfaz o que esta solicitação de alteração mesclou. Os commits posteriores permanecem.",
       "revertedToast": "Solicitação de alteração #{number} revertida",
-      "revertFailed": "Não foi possível reverter a solicitação de alteração."
+      "revertFailed": "Não foi possível reverter a solicitação de alteração.",
+      "suggestionChanged": "Esta sugestão mudou: revise-a de novo antes de aceitá-la."
     }
   },
   "agents": {
@@ -2730,7 +2735,8 @@
       "scheduledFrom": "→ {amount}/mês a partir de {date}",
       "compedUntil": "Sem custo até {date}, depois Free",
       "compedNote": "Este espaço de trabalho mantém sem custo o plano do espaço de trabalho do qual foi separado até {date}. Depois, passa para o Free com créditos gratuitos mensais.",
-      "trialEnds": "Teste grátis · primeira cobrança em {date}"
+      "trialEnds": "Teste grátis · primeira cobrança em {date}",
+      "trialCredits": "{trial} créditos de teste, depois {credits} créditos / mês"
     },
     "topup": {
       "minimum": "A recarga mínima é de {amount}.",
@@ -2824,7 +2830,9 @@
         "raiseAction": "Pagar {due} e fazer upgrade",
         "cutSummary": "Sem cobrança nem reembolso. O seu plano e os seus créditos ficam até {date}; a partir daí você paga {amount} / mês.",
         "cutAction": "Fazer downgrade em {date}",
-        "subscribeSummary": "Pague {amount} hoje. {credits} créditos são adicionados na hora e depois todo mês."
+        "subscribeSummary": "Pague {amount} hoje. {credits} créditos são adicionados na hora e depois todo mês.",
+        "convertAction": "Fazer upgrade agora · pagar {amount}",
+        "convertSummary": "Encerra seu teste grátis agora. Pague {amount} hoje e {credits} créditos são adicionados na hora; depois {amount} / mês a partir de hoje."
       },
       "modal": {
         "title": "Escolha seu nível de créditos",
@@ -2849,6 +2857,7 @@
         "addLine": "Adicione créditos para manter seus agentes funcionando.",
         "raiseLine": "Aumente seu plano para manter seus agentes funcionando.",
         "subscribeLine": "Assine para manter seus agentes funcionando.",
+        "convertLine": "Faça upgrade agora para manter seus agentes funcionando.",
         "switchToMonthly": "Prefere créditos mensais? Trocar de plano",
         "autoTopupRetired": "A recarga automática não se aplica mais a este plano."
       },
@@ -9231,7 +9240,9 @@
       "line869JsxTextUncommittedChanges": "Alterado nesta sessão",
       "line915JsxTextInvalidJson": "JSON inválido",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Sugerir",
+      "suggestTitle": "Enviar como sugestão (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Servidor inacessível",
@@ -23239,7 +23250,8 @@
     "toolsAgentSharedSet": "{agent} usa o conjunto de regras \"{set}\". As mudanças valem para todo agente que o usa.",
     "toolsSummaryOutsideRole": "{count} fora do seu papel",
     "toolsGroupOutsideRole": "{count} fora do seu papel",
-    "toolsNotInRoleShort": "Fora do papel"
+    "toolsNotInRoleShort": "Fora do papel",
+    "toolsAgentRulesInYaml": "As regras de {agent} aqui são definidas em {file}. Edite esse arquivo para alterá-las."
   },
   "connectMcp": {
     "title": "Conecte o Kortix via MCP",
@@ -23999,7 +24011,62 @@
     "emptyWorkspaces": "{count, plural, one {# espaço de trabalho não tem} other {# espaços de trabalho não têm}} arquivos",
     "storageMoreWorkspaces": "{count, plural, one {Mais # espaço de trabalho} other {Mais # espaços de trabalho}}",
     "storageWorkspaceLimit": "Cada espaço de trabalho comporta até {limit}",
-    "storageShowFewer": "Mostrar menos"
+    "storageShowFewer": "Mostrar menos",
+    "folderShare": {
+      "description": "Escolha quem pode abrir esta pasta. Pessoas e equipes a abrem em Arquivos. Cada sessão de um agente escolhido a monta.",
+      "configDescription": "Escolha quem pode ver, editar ou compartilhar esta parte da configuração do espaço de trabalho. Uma alteração de quem só pode ver aguarda revisão.",
+      "audienceAdminsDescription": "Os gestores do espaço de trabalho podem abri-la. Mais ninguém a recebe até você adicionar.",
+      "audienceSpecific": "Pessoas específicas",
+      "audienceSpecificDescription": "As pessoas, equipes e agentes escolhidos podem abri-la, além dos gestores do espaço de trabalho. Cada sessão de um agente escolhido a monta.",
+      "audienceSpecificPeopleDescription": "As pessoas e equipes escolhidas podem abri-la, além dos gestores do espaço de trabalho.",
+      "peopleWithAccess": "Pessoas com acesso",
+      "addPeopleAgents": "Adicionar pessoas, equipes ou agentes",
+      "addPeople": "Adicionar pessoas ou equipes",
+      "resultSpecific": "{count, plural, one {Os gestores do espaço de trabalho e o item escolhido podem abrir esta pasta.} other {Os gestores do espaço de trabalho e os # itens escolhidos podem abrir esta pasta.}}",
+      "viewOnly": "Somente quem pode compartilhar isto pode mudar quem tem acesso.",
+      "noAccess": "Sem acesso",
+      "everyone": "Todos no espaço de trabalho",
+      "everyoneAgentsMeta": "Somente os agentes que cada pessoa pode usar",
+      "roleMeta": "Todos com esta função",
+      "generalTitle": "Acesso geral",
+      "addRole": "Adicionar uma função",
+      "generalNotStored": "Este espaço de trabalho ainda não guarda o acesso geral, então ele segue as funções e não pode ser alterado aqui.",
+      "agentEditWarning": "Quem pode editar a definição de um agente pode mudar o que o agente faz com o próprio acesso. Dê edição somente a pessoas que podem usar todo esse acesso.",
+      "titleRestricted": "Somente pessoas com acesso",
+      "titleEveryone": "Todos: {level}",
+      "titleShared": "Compartilhado com {names}",
+      "panelConfigDescription": "Pessoas, equipes e agentes com acesso chegam a isto e a tudo o que há dentro. Todos no espaço de trabalho recebem o nível de acesso geral.",
+      "panelDescription": "Pessoas, equipes e agentes com acesso recebem esta pasta e tudo o que há dentro.",
+      "agentsLevel": {
+        "read": "Pode ver os agentes que usa",
+        "write": "Pode editar os agentes que usa",
+        "manage": "Pode compartilhar os agentes que usa"
+      },
+      "titleAgentUsers": "Quem pode usar {agent}: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "Somente quem pode compartilhar isto pode mudar quem tem acesso.",
+      "level_insufficient": "Seu acesso aqui não permite esta alteração.",
+      "principal_not_accepted": "Isto não pode ser compartilhado com esse tipo de membro.",
+      "session_cannot_share": "Uma sessão não pode mudar quem tem acesso. Mude aqui, em Arquivos.",
+      "key_scope_insufficient": "Sua chave de acesso não permite mudar quem tem acesso aqui.",
+      "grantee_not_in_workspace": "Essa pessoa não está neste espaço de trabalho. Adicione-a ao espaço de trabalho primeiro e depois compartilhe.",
+      "config_path_follows_agent": "O acesso a este arquivo segue a definição do agente. Compartilhe o arquivo do agente em /Agents.",
+      "project_folder_not_shareable": "/Project segue o acesso ao repositório e não pode ser compartilhado aqui.",
+      "project_folder_follows_repository": "/Project segue o acesso ao repositório. Compartilhe com um agente ou mude o acesso da pessoa ao repositório.",
+      "agent_view_follows_release": "A visão deste agente segue a versão publicada. Altere o agente.",
+      "files_reserved_name_taken": "Uma pasta de nível superior já usa um nome reservado: {folders}. Renomeie-a e tente de novo.",
+      "files_move_crosses_config": "Nada se move entre Arquivos e a configuração do espaço de trabalho.",
+      "config_tree_folder_needs_file": "Uma pasta da configuração do espaço de trabalho aparece quando tem um arquivo. Salve um arquivo nela.",
+      "config_tree_block_upload": "Um arquivo da configuração do espaço de trabalho é salvo inteiro. Abra e salve em vez de enviar.",
+      "general_access_not_stored": "Este espaço de trabalho ainda não guarda o acesso geral. Peça a um proprietário para desativar e reativar o acesso por caminho.",
+      "general_role_top_folder_only": "O acesso de uma função só é definido em /Agents, /Skills ou /Config."
+    },
+    "suggestion": {
+      "sent": "Enviado como sugestão",
+      "request": "A solicitação de alteração #{number} aguarda revisão.",
+      "open": "Abrir"
+    }
   },
   "genui": {
     "showData": "Mostrar dados",
@@ -26361,7 +26428,8 @@
           "saved": "Salvo",
           "saving": "Salvando…",
           "unsaved": "Não salvo",
-          "error": "Não salvo"
+          "error": "Não salvo",
+          "theirs": "A alteração do agente foi mantida. Desfaça para recuperar a sua"
         },
         "done": "Concluir",
         "loadFailed": "Não foi possível abrir esta prancheta",
@@ -30599,6 +30667,7 @@
     "unsaved": "Não salvo",
     "changedCount": "{count, plural, one {# ferramenta alterada} other {# ferramentas alteradas}}",
     "saved": "{count, plural, one {Regra salva.} other {# regras salvas.}}",
+    "suggested": "Enviado como sugestão",
     "switchTitle": "{count, plural, one {Descartar # alteração não salva?} other {Descartar # alterações não salvas?}}",
     "switchBody": "Outro conjunto de regras será aberto. Salve antes para manter o que você mudou aqui.",
     "discardAndSwitch": "Descartar e trocar",
@@ -30773,6 +30842,7 @@
     "saveFailed": "Não foi possível guardar o acesso",
     "given": "{agent} já pode usar {account}",
     "levelSaved": "Acesso a {account} guardado",
+    "suggested": "Enviado como sugestão",
     "removed": "Acesso a {account} removido",
     "customizeTitle": "Ferramentas que {agent} pode executar em {account} ({connector})",
     "customizeDescription": "Permitir, Perguntar ou Bloquear por ferramenta. Uma ferramenta marcada como Predefinido segue as regras predefinidas do conector. Uma regra do workspace ganha sempre.",
@@ -30800,7 +30870,9 @@
     "giveAccess": "Dar acesso",
     "connectorAccessDescription": "Quem pode usar cada conta de {connector} e o que cada agente pode fazer com ela.",
     "accountNoAgents": "Nenhum agente usa esta conta ainda",
-    "giveAgentNoneAccount": "Todos os agentes já usam {account}."
+    "giveAgentNoneAccount": "Todos os agentes já usam {account}.",
+    "declaredTitle": "Definido em {file}",
+    "declaredOwnRules": "{count, plural, one {Regras próprias · # regra} other {Regras próprias · # regras}}"
   },
   "agentChannels": {
     "title": "Canais",

@@ -65,6 +65,7 @@ function run(env: Record<string, string> = {}) {
       CACHE_ROLE: 'arn:aws:iam::123456789012:role/stub-role',
       CACHE_REGISTRY: REGISTRY,
       CACHE_PREFIX: 'docker-hub',
+      BUILD_CACHE_PREFIX: 'kortix-buildcache',
       ...env,
     },
   });
@@ -85,11 +86,12 @@ const visible = (stdout: string) =>
     .join('\n');
 
 describe('docker-hub-cache login.sh', () => {
-  it('logs Docker in to the cache and exports its registry path', () => {
+  it('logs Docker in to ECR and exports the base image and layer cache paths', () => {
     const r = run();
 
     expect(r.status, r.stderr).toBe(0);
-    expect(r.githubEnv).toBe(`DOCKER_HUB=${REGISTRY}/docker-hub\n`);
+    // One ECR login serves the pull-through cache and the layer cache.
+    expect(r.githubEnv).toBe(`DOCKER_HUB=${REGISTRY}/docker-hub\nBUILD_CACHE=${REGISTRY}/kortix-buildcache\n`);
     // The role session lives as long as a build: an ECR token dies with it.
     const sts = r.calls.find((c) => c.startsWith('aws sts assume-role-with-web-identity'));
     expect(sts).toContain('--region eu-central-1');
@@ -106,11 +108,12 @@ describe('docker-hub-cache login.sh', () => {
     }
   });
 
-  it.each(['curl', 'sts', 'ecr', 'docker'])('falls back to docker.io with a warning when %s refuses', (step) => {
+  it.each(['curl', 'sts', 'ecr', 'docker'])('falls back to docker.io and no layer cache with a warning when %s refuses', (step) => {
     const r = run({ STUB_FAIL: step });
 
     expect(r.status, r.stderr).toBe(0);
-    expect(r.githubEnv).toBe('DOCKER_HUB=docker.io\n');
+    // An empty BUILD_CACHE makes the build run without a cache: no login, no ECR ref.
+    expect(r.githubEnv).toBe('DOCKER_HUB=docker.io\nBUILD_CACHE=\n');
     expect(r.stdout).toMatch(/^::warning title=Docker Hub cache not used::/m);
     if (step !== 'docker') expect(r.calls.some((c) => c.startsWith('docker '))).toBe(false);
     expect(visible(r.stdout)).not.toContain(PASSWORD);

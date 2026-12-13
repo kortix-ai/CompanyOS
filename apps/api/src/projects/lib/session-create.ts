@@ -1320,8 +1320,24 @@ async function resolveSessionSandboxPlacement(params: {
   }
   // The agent's environment network. My Kortix runs on its own sandbox with open internet.
   const network = platformMetaAgent ? null : networkFromLoadedAgents(agentName, loadedAgents);
+  const euBoundary = await accountDataBoundary(project.accountId);
+  // Managed PI (flag `managed_pi`, experimental): the session's runtime is a
+  // Platinum Managed PI session. Chosen here once per session, locked (it has
+  // no box to fail over), for every agent of the workspace; never for an
+  // explicit provider, an account under the EU data boundary, or an agent whose
+  // environment declares a network policy (Managed PI cannot enforce one: that
+  // session takes the normal path, which enforces it or refuses).
+  if (
+    !euBoundary &&
+    !network &&
+    !normalizeString(body.provider) &&
+    resolveFeatureFlag(project.metadata, 'managed_pi') &&
+    config.isManagedPiAvailable()
+  ) {
+    return { sandboxSlug, providerLocked: true, providerName: 'managed_pi', network: null };
+  }
   // EU data boundary: Platinum (EU) only, locked so no failover leaves the EU.
-  if (await accountDataBoundary(project.accountId)) {
+  if (euBoundary) {
     const eu = euBoundarySessionProvider(picked, (p) => config.isProviderEnabled(p as SandboxProviderName));
     if ('refused' in eu) return { error: { status: 403, body: { ...dataBoundaryRefusal('sandbox_provider') } } };
     return { sandboxSlug, providerLocked: true, providerName: eu.provider, network };
@@ -1606,7 +1622,7 @@ function buildSessionCreateMetadata(params: {
     ...(input.callerSessionId ? { spawned_by_session: input.callerSessionId } : {}),
     ...(sessionSource && sessionSource !== invocationSource ? { source: sessionSource } : {}),
     repository_access: repositoryAccess,
-    // View mode decided it (OQ3): a repository route's gate decides a stored `true` again (session-repository-access.ts).
+    // View mode decided it (M1): a repository route's gate decides a stored `true` again (session-repository-access.ts).
     ...(repositoryAccessByView ? { [REPOSITORY_ACCESS_BY_VIEW]: true } : {}),
     repository_generation: repositoryGeneration(project.metadata as Record<string, unknown>),
     // Rollback compatibility: older API replicas must also enforce this restriction.
@@ -1874,6 +1890,8 @@ async function provisionCreatedSession(params: {
   sessionModel: string | null;
   platformMetaAgent: boolean;
   repositoryAccess: boolean;
+  /** View mode decided `repositoryAccess` (M1): the box's `repos_skipped` says why. */
+  repositoryAccessByView: boolean;
   providerName: SandboxProviderName;
   providerLocked: boolean;
   initialTurn: ReturnType<typeof prepareInitialSandboxTurn> | null;
@@ -1892,6 +1910,7 @@ async function provisionCreatedSession(params: {
     sessionModel,
     platformMetaAgent,
     repositoryAccess,
+    repositoryAccessByView,
     providerName,
     providerLocked,
     initialTurn,
@@ -1924,6 +1943,7 @@ async function provisionCreatedSession(params: {
       projectMetadata: project.metadata,
       configPin: configVersion,
       repositoryAccess,
+      repositoryAccessByView,
     })
       .then((envVars) => {
         tl.mark('env-vars');
@@ -2327,6 +2347,8 @@ export async function createProjectSession(rawInput: {
           bootClaimUntil: new Date(Date.now() + BOOT_CLAIM_WINDOW_MS),
         })
       : identity.pendingPromptConversion;
+  // View mode in full (flag, seed, served volume); off or unseeded: no query.
+  const repositoryAccessByView = await repositoryAccessDecidedByView({ projectId, manifestPath: project.manifestPath, metadata: project.metadata });
   const { initiator, metadata } = buildSessionCreateMetadata({
     input,
     projectId,
@@ -2345,8 +2367,7 @@ export async function createProjectSession(rawInput: {
     sessionModelSource,
     parentSession,
     repositoryAccess,
-    // View mode in full (flag, seed, served volume); off or unseeded: no query.
-    repositoryAccessByView: await repositoryAccessDecidedByView({ projectId, manifestPath: project.manifestPath, metadata: project.metadata }),
+    repositoryAccessByView,
     sandboxSlug,
     filed: requestedSpace.filed,
     configVersion,
@@ -2580,6 +2601,7 @@ export async function createProjectSession(rawInput: {
     sessionModel,
     platformMetaAgent,
     repositoryAccess,
+    repositoryAccessByView,
     providerName,
     providerLocked,
     initialTurn,

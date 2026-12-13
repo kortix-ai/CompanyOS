@@ -18,6 +18,13 @@
  * first refused action's 403, as before, or passes when IAM grants every
  * action. A service account or a bot key never takes the level. The flag is
  * read from the row (no query).
+ *
+ * A level reads only a path a level opens (`levelOpensPath`, the served
+ * manifest's rules), as the Files tree, the raw file routes and history
+ * read it: a target that is no config path (`/Config/docs/open.md`) opens
+ * the gate only with `project.file.read`. Without it IAM's actions decide,
+ * so a member gets the 403 `project_role_insufficient` its read of the
+ * same path gets, whatever its config grant, and no suggestion is held.
  */
 import type { Context } from 'hono';
 import { PROJECT_ACTIONS } from '../../iam/actions';
@@ -25,17 +32,21 @@ import { actorOf, type Actor } from '../../iam/actor';
 import { authorize } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import {
+  configPathOf,
   configRouteGateActions,
+  generalAccessOf,
+  generalAccessOn,
   loadConfigPrincipal,
   pathLevelAtLeast,
   routeReadLevel,
   treePath,
   type ConfigRouteGate,
 } from '../../iam/path-access';
+import { levelOpensPath } from '../config-source/config-paths';
 import type { AppEnv } from '../../types';
 import { personSuggests } from '../held-changes';
 import { assertAgentSessionWorkspaceAllowsRepository, assertProjectCapability } from './access';
-import { servedConfigVolumeHead } from './config-volume-head';
+import { levelReadRules, servedConfigVolumeHead } from './config-volume-head';
 import { isRepositoryProjectAction } from './session-workspace-access';
 import type { ProjectRow } from './serializers';
 
@@ -64,13 +75,35 @@ function suggests(actor: Actor): boolean {
   return kind === 'agent_session' && !actor.credential.serviceAccountKey;
 }
 
-/** Whether `actor` reads every tree path of `targets` in `project` (`routeReadLevel`). No target: false. */
-async function readsEveryTarget(actor: Actor, projectId: string, targets: readonly string[]): Promise<boolean> {
+/**
+ * Whether `actor` reads every tree path of `targets` in `row` (`routeReadLevel`), each a path a level opens or the
+ * caller holding `project.file.read` ({@link assertConfigWriteGate}). No target: false. `project.file.read` is asked
+ * at most once, only when a target needs it; the served manifest's rules only when a target is no config path by its
+ * name alone. With stored general access (A2.12, `generalAccessOn`: the row, no query) the content rule decides first
+ * (a path no level opens needs `project.file.read`), then a person's general rows stand for the rule.
+ */
+async function readsEveryTarget(actor: Actor, row: ProjectRow, targets: readonly string[]): Promise<boolean> {
   if (targets.length === 0) return false;
-  const { grants } = await loadConfigPrincipal(actor, projectId);
+  const projectId = row.projectId;
+  const access = await loadConfigPrincipal(actor, projectId, { general: generalAccessOn(row.metadata) });
+  const { grants } = access;
+  const general = generalAccessOf(access);
+  let fileRead: Promise<boolean> | undefined;
+  const readsFiles = () => (fileRead ??= authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, { type: 'project', id: projectId }).then((v) => v.allowed));
+  // A level reads only a path a level opens: any other target needs `project.file.read`.
+  const root = row.manifestPath || 'kortix.yaml';
+  const configPaths = targets.map((tree) => configPathOf(tree, root));
+  const levelOpensEvery = async (): Promise<boolean> => {
+    if (configPaths.every((path) => path !== null && levelOpensPath(path, { manifestPath: row.manifestPath }))) return true;
+    if (await readsFiles()) return true;
+    const rules = await levelReadRules(row);
+    return configPaths.every((path) => path !== null && levelOpensPath(path, rules));
+  };
+  if (general) return (await levelOpensEvery()) && targets.every((tree) => pathLevelAtLeast(routeReadLevel(tree, false, grants, general), 'read'));
   const needsFiles = targets.some((tree) => !pathLevelAtLeast(routeReadLevel(tree, false, grants), 'read'));
-  const readsFiles = needsFiles ? (await authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, { type: 'project', id: projectId })).allowed : false;
-  return targets.every((tree) => pathLevelAtLeast(routeReadLevel(tree, readsFiles, grants), 'read'));
+  const files = needsFiles ? await readsFiles() : false;
+  if (!targets.every((tree) => pathLevelAtLeast(routeReadLevel(tree, files, grants), 'read'))) return false;
+  return levelOpensEvery();
 }
 
 /**
@@ -113,7 +146,7 @@ async function levelOpensGate(
   const trees = await targets();
   if (!trees || trees.length === 0) return false;
   if (actions.some(isRepositoryProjectAction)) await assertAgentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId);
-  if (!(await readsEveryTarget(actor, row.projectId, trees))) return false;
+  if (!(await readsEveryTarget(actor, row, trees))) return false;
   for (const action of actions) {
     const verdict = await authorize(actor, action, { type: 'project', id: row.projectId });
     // A refusal no level lifts stands (a token's scope, a closing workspace): the save never sees the write.

@@ -1392,6 +1392,10 @@
           "name": "ワークスペースキャッシュ",
           "description": "新しいセッションは、Platinum に保存されたこのワークスペースのワークスペースキャッシュから /workspace を復元して始まります。node_modules と pnpm ストアを含む準備済みのチェックアウトが、数分のセットアップではなく約 1 秒で用意されます。ワークスペース管理者が準備済みのセッションをキャッシュとして保存します。オフの場合、各セッションは空の /workspace で始まります。"
         },
+        "managed_pi": {
+          "name": "Managed PI",
+          "description": "このワークスペースの新しいセッションは、サンドボックス内の Kortix デーモンではなく、Platinum のマネージド PI エージェントで実行されます。Kortix がワークスペースごとに有効にします。"
+        },
         "sidebar_rail": {
           "name": "サイドバーのアイコンレール",
           "description": "デスクトップでは、サイドバーの横に固定のアイコンレールが表示されます。上部にホーム、検索、その他、下部にヘルプ、カスタマイズ、パネルの切り替えがあります。その他には他のすべてのページが並び、行のピンでそのページをレールに追加できます。パネルを折りたたんだ状態でホーム、スペース、カスタマイズにカーソルを合わせると、その一覧のパネルが表示されます。"
@@ -2473,7 +2477,8 @@
       "revertTitle": "変更リクエスト #{number} を取り消しますか？",
       "revertDescription": "{branch} に新しいコミットを追加し、この変更リクエストでマージした内容を取り消します。後のコミットは残ります。",
       "revertedToast": "変更リクエスト #{number} を取り消しました",
-      "revertFailed": "変更リクエストを取り消せませんでした。"
+      "revertFailed": "変更リクエストを取り消せませんでした。",
+      "suggestionChanged": "この提案は変更されました。承認する前にもう一度確認してください。"
     }
   },
   "agents": {
@@ -2730,7 +2735,8 @@
       "scheduledFrom": "→ {date} から {amount}/月",
       "compedUntil": "{date} まで無料、その後は Free",
       "compedNote": "このワークスペースは、分割元のワークスペースのプランを {date} まで無料で引き継ぎます。その後、毎月の無料クレジット付きの Free に移ります。",
-      "trialEnds": "無料トライアル · 初回請求 {date}"
+      "trialEnds": "無料トライアル · 初回請求 {date}",
+      "trialCredits": "トライアル {trial} クレジット、その後は月 {credits} クレジット"
     },
     "topup": {
       "minimum": "最低チャージ額は {amount} です。",
@@ -2824,7 +2830,9 @@
         "raiseAction": "{due}を支払ってアップグレード",
         "cutSummary": "請求も返金もありません。{date}まではプランとクレジットがそのまま残り、その後は{amount} / 月です。",
         "cutAction": "{date}にダウングレード",
-        "subscribeSummary": "本日{amount}をお支払いいただきます。{credits}クレジットがすぐに追加され、以後毎月追加されます。"
+        "subscribeSummary": "本日{amount}をお支払いいただきます。{credits}クレジットがすぐに追加され、以後毎月追加されます。",
+        "convertAction": "今すぐアップグレード · {amount}を支払う",
+        "convertSummary": "無料トライアルを今すぐ終了します。本日{amount}をお支払いいただくと{credits}クレジットがすぐに追加され、以後は本日から毎月{amount}です。"
       },
       "modal": {
         "title": "クレジットのティアを選択",
@@ -2849,6 +2857,7 @@
         "addLine": "クレジットを追加して、エージェントの実行を続けましょう。",
         "raiseLine": "プランを上げて、エージェントの実行を続けましょう。",
         "subscribeLine": "サブスクライブして、エージェントの実行を続けましょう。",
+        "convertLine": "今すぐアップグレードして、エージェントの実行を続けましょう。",
         "switchToMonthly": "月額クレジットをご希望ですか？プランを変更",
         "autoTopupRetired": "このプランでは自動チャージは適用されなくなりました。"
       },
@@ -9231,7 +9240,9 @@
       "line869JsxTextUncommittedChanges": "このセッションで変更されました",
       "line915JsxTextInvalidJson": "無効な JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "提案する",
+      "suggestTitle": "提案として送信 (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "サーバーに到達できません",
@@ -23239,7 +23250,8 @@
     "toolsAgentSharedSet": "{agent} はルールセット「{set}」を使っています。変更はそれを使うすべてのエージェントに適用されます。",
     "toolsSummaryOutsideRole": "ロール外 {count}",
     "toolsGroupOutsideRole": "ロール外 {count}",
-    "toolsNotInRoleShort": "ロール外"
+    "toolsNotInRoleShort": "ロール外",
+    "toolsAgentRulesInYaml": "ここでの {agent} のルールは {file} で設定されています。変更するにはそのファイルを編集してください。"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -23999,7 +24011,62 @@
     "emptyWorkspaces": "ファイルのないワークスペース {count, plural, other {# 件}}",
     "storageMoreWorkspaces": "他 {count, plural, other {# 件のワークスペース}}",
     "storageWorkspaceLimit": "各ワークスペースの上限は {limit} です",
-    "storageShowFewer": "表示を減らす"
+    "storageShowFewer": "表示を減らす",
+    "folderShare": {
+      "description": "このフォルダーを開ける人を選びます。ユーザーとチームはファイルで開きます。選んだエージェントのすべてのセッションがマウントします。",
+      "configDescription": "ワークスペース設定のこの部分を閲覧、編集、共有できる人を選びます。閲覧のみの人による変更はレビュー待ちになります。",
+      "audienceAdminsDescription": "ワークスペースのマネージャーが開けます。追加するまで他の人は使えません。",
+      "audienceSpecific": "特定のユーザー",
+      "audienceSpecificDescription": "選んだユーザー、チーム、エージェントとワークスペースのマネージャーが開けます。選んだエージェントのすべてのセッションがマウントします。",
+      "audienceSpecificPeopleDescription": "選んだユーザーとチーム、ワークスペースのマネージャーが開けます。",
+      "peopleWithAccess": "アクセス権のあるユーザー",
+      "addPeopleAgents": "ユーザー、チーム、エージェントを追加",
+      "addPeople": "ユーザーまたはチームを追加",
+      "resultSpecific": "{count, plural, other {ワークスペースのマネージャーと選んだ # 件がこのフォルダーを開けます。}}",
+      "viewOnly": "アクセス権を変更できるのは、これを共有できる人だけです。",
+      "noAccess": "アクセス権なし",
+      "everyone": "ワークスペースの全員",
+      "everyoneAgentsMeta": "各ユーザーが使えるエージェントのみ",
+      "roleMeta": "このロールを持つ全員",
+      "generalTitle": "一般アクセス",
+      "addRole": "ロールを追加",
+      "generalNotStored": "このワークスペースは一般アクセスをまだ保存していないため、ロールに従い、ここでは変更できません。",
+      "agentEditWarning": "エージェントの定義を編集できる人は、そのエージェントが自分のアクセス権で行うことを変更できます。編集権限は、そのアクセス権をすべて使える人にだけ与えてください。",
+      "titleRestricted": "アクセス権のあるユーザーのみ",
+      "titleEveryone": "全員: {level}",
+      "titleShared": "{names} と共有中",
+      "panelConfigDescription": "アクセス権のあるユーザー、チーム、エージェントは、これとその中のすべてにアクセスできます。ワークスペースの全員には一般アクセスのレベルが適用されます。",
+      "panelDescription": "アクセス権のあるユーザー、チーム、エージェントは、このフォルダーとその中のすべてを使えます。",
+      "agentsLevel": {
+        "read": "使用するエージェントを閲覧可",
+        "write": "使用するエージェントを編集可",
+        "manage": "使用するエージェントを共有可"
+      },
+      "titleAgentUsers": "{agent} を使えるすべての人: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "アクセス権を変更できるのは、これを共有できる人だけです。",
+      "level_insufficient": "ここでのアクセス権では、この変更はできません。",
+      "principal_not_accepted": "この種類のメンバーとは共有できません。",
+      "session_cannot_share": "セッションはアクセス権を変更できません。ここ、ファイルで変更してください。",
+      "key_scope_insufficient": "このアクセスキーでは、ここでのアクセス権を変更できません。",
+      "grantee_not_in_workspace": "このユーザーはこのワークスペースにいません。先にワークスペースに追加してから共有してください。",
+      "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Agents のエージェントのファイルを共有してください。",
+      "project_folder_not_shareable": "/Project はリポジトリのアクセス権に従うため、ここでは共有できません。",
+      "project_folder_follows_repository": "/Project はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
+      "agent_view_follows_release": "このエージェントのビューは公開済みバージョンに従います。代わりにエージェントを変更してください。",
+      "files_reserved_name_taken": "最上位のフォルダーがすでに予約名を使っています: {folders}。名前を変更してから、もう一度お試しください。",
+      "files_move_crosses_config": "ファイルとワークスペース設定の間では移動できません。",
+      "config_tree_folder_needs_file": "ワークスペース設定のフォルダーは、ファイルを含むと表示されます。その中にファイルを保存してください。",
+      "config_tree_block_upload": "ワークスペース設定のファイルは全体で保存されます。アップロードせずに、開いて保存してください。",
+      "general_access_not_stored": "このワークスペースは一般アクセスをまだ保存していません。ワークスペースのオーナーに、パスアクセスをオフにしてから再びオンにするよう依頼してください。",
+      "general_role_top_folder_only": "ロールのアクセス権は /Agents、/Skills、/Config でのみ設定できます。"
+    },
+    "suggestion": {
+      "sent": "提案として送信しました",
+      "request": "変更リクエスト #{number} はレビュー待ちです。",
+      "open": "開く"
+    }
   },
   "genui": {
     "showData": "データを表示",
@@ -26361,7 +26428,8 @@
           "saved": "保存済み",
           "saving": "保存中…",
           "unsaved": "未保存",
-          "error": "保存されていません"
+          "error": "保存されていません",
+          "theirs": "エージェントの変更を保持しました。元に戻すとあなたの変更に戻ります"
         },
         "done": "完了",
         "loadFailed": "このボードを開けませんでした",
@@ -30305,7 +30373,7 @@
       },
       "open": "タスク「{title}」を開く、{status}",
       "planning": "手順を計画しています…",
-      "earlierSteps": "{count, plural, one {以前のステップ#件} other {以前のステップ#件}}"
+      "earlierSteps": "{count, plural, other {以前のステップ#件}}"
     }
   },
   "botTasks": {
@@ -30599,6 +30667,7 @@
     "unsaved": "未保存",
     "changedCount": "{count, plural, other {# 件のツールを変更}}",
     "saved": "{count, plural, other {# 件のルールを保存しました。}}",
+    "suggested": "提案として送信しました",
     "switchTitle": "{count, plural, other {未保存の変更 # 件を破棄しますか？}}",
     "switchBody": "別のルールセットを開きます。ここでの変更を残すには先に保存してください。",
     "discardAndSwitch": "破棄して切り替え",
@@ -30773,6 +30842,7 @@
     "saveFailed": "アクセスを保存できませんでした",
     "given": "{agent} が {account} を使えるようになりました",
     "levelSaved": "{account} へのアクセスを保存しました",
+    "suggested": "提案として送信しました",
     "removed": "{account} へのアクセスを削除しました",
     "customizeTitle": "{agent} が {account}（{connector}）で実行できるツール",
     "customizeDescription": "ツールごとに許可・確認・ブロック。既定と表示されたツールはコネクタの既定ルールに従います。ワークスペースのルールが常に優先されます。",
@@ -30800,7 +30870,9 @@
     "giveAccess": "アクセスを付与",
     "connectorAccessDescription": "{connector} の各アカウントを使える人と、各エージェントがそのアカウントでできること。",
     "accountNoAgents": "このアカウントを使うエージェントはまだいません",
-    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。"
+    "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。",
+    "declaredTitle": "{file} で設定",
+    "declaredOwnRules": "{count, plural, other {独自ルール · # 件}}"
   },
   "agentChannels": {
     "title": "チャネル",

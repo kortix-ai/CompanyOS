@@ -28,6 +28,18 @@ describe('useChangeRequests', () => {
     expect(invalidated).toEqual([[...changeRequestsKey('W1')], [...qk.project.scope('W1')], [...qk.drives.scope()]]);
   });
 
+  test('a merge refused because the suggestion is not the one reviewed reads the change requests again; any other refusal reads nothing', async () => {
+    const { merge } = useChangeRequests('W1') as any;
+    await merge.onError({ status: 409, code: 'suggestion_changed', message: 'Change request #7 changed since revision 2.' });
+    expect(invalidated).toEqual([[...changeRequestsKey('W1')]]);
+    invalidated = [];
+    await merge.onError({ status: 400, code: 'expected_revision_required', message: 'Name the revision you read.' });
+    expect(invalidated).toEqual([[...changeRequestsKey('W1')]]);
+    invalidated = [];
+    await merge.onError({ status: 409, code: 'MERGE_CONFLICT', message: 'Another write changed agents/writer.yaml.' });
+    expect(invalidated).toEqual([]);
+  });
+
   test('open, close and request changes refresh the change requests only', async () => {
     const { open, close, requestChanges } = useChangeRequests('W1') as any;
     for (const mutation of [open, close, requestChanges]) {

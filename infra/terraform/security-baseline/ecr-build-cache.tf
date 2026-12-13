@@ -7,8 +7,8 @@
 # layer (143 layers for the API image). On 2026-12-13 dev deploy run
 # 49052930230 failed in its API, gateway and frontend builds on
 # `429 Too Many Requests` from registry-1.docker.io. The caches now live here.
-# The images themselves stay on Docker Hub: ECS, self-host and the release
-# flow read them there.
+# Staging and prod images stay on Docker Hub: ECS, self-host and the release
+# flow read them there. Dev images live in ECR too (ecr-dev-images.tf).
 #
 # WHO USES IT: .github/actions/docker-hub-cache logs Docker in to this registry
 # and exports BUILD_CACHE=<registry>/kortix-buildcache. The build jobs of

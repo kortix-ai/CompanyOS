@@ -22,6 +22,11 @@
 # empty BUILD_CACHE, so the build pulls from Docker Hub as before and runs
 # without a layer cache. A job without `id-token: write` fails.
 #
+# `require-login: 'true'` turns that fallback into a failed step: a job that
+# pushes or reads the dev images in ECR (deploy-dev.yml, ecr-dev-images.tf)
+# has nothing to fall back to, and failing at the login names the cause
+# minutes before a push would.
+#
 # Run it from the `.aws-env` checkout of the workflow commit, after the aws-env
 # step when the job has one: tests/unit/aws-env-action.test.ts requires the
 # aws-env step right after that checkout.
@@ -57,6 +62,12 @@ inputs:
       The ECR repository prefix of the BuildKit layer caches, one repository
       per image (security-baseline/ecr-build-cache.tf). The role's policy
       `build-cache-push-pull` (iam-gha-ecs-deploy.tf) allows push and pull there.
+  require-login:
+    required: false
+    default: 'false'
+    description: >-
+      'true' fails the step when the ECR login fails, instead of the warning
+      and the docker.io fallback. For jobs that push or read images in ECR.
 
 runs:
   using: composite
@@ -68,4 +79,5 @@ runs:
         CACHE_REGISTRY: ${{ inputs.registry }}
         CACHE_PREFIX: ${{ inputs.prefix }}
         BUILD_CACHE_PREFIX: ${{ inputs.build-cache-prefix }}
+        REQUIRE_LOGIN: ${{ inputs.require-login }}
       run: bash "$GITHUB_ACTION_PATH/login.sh"

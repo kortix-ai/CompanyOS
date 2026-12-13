@@ -337,9 +337,11 @@ export function useFileContentState({
     [readOnly],
   );
 
-  // Cmd+S handler for when CodeEditor is not mounted (e.g. markdown preview)
+  // Cmd+S handler for when CodeEditor is not mounted (e.g. markdown preview). Text only: a workbook's unsaved
+  // edits are the grid's, which saves its own bytes.
+  const isText = fileContent?.type === 'text';
   useEffect(() => {
-    if (readOnly || !isMarkdownPreview) return;
+    if (readOnly || !isMarkdownPreview || !isText) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault();
@@ -350,7 +352,7 @@ export function useFileContentState({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [readOnly, isMarkdownPreview, hasUnsavedChanges, handleSave]);
+  }, [readOnly, isMarkdownPreview, isText, hasUnsavedChanges, handleSave]);
 
   // Warn before leaving the page with unsaved changes
   useEffect(() => {

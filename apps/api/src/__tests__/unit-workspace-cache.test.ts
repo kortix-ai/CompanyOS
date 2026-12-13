@@ -180,6 +180,28 @@ describe('save', () => {
     });
   });
 
+  test('a pending commit is polled by ID and a malformed result never saves the moving head', async () => {
+    const path = `/v1/volumes/kws-${sessionId}/commit`;
+    let attempt = 0;
+    answer = () => {
+      if (++attempt === 1) return Response.json({ reason: 'commit_pending', command_ids: ['cmd_a'] }, { status: 503 });
+      if (attempt === 2) return Response.json({ code: 'rate_limited' }, { status: 429, headers: { 'retry-after': '0' } });
+      if (attempt === 3) return Response.json({ state: 'running', command_ids: ['cmd_a'] }, { status: 202 });
+      if (attempt === 4) return Response.json({ commit_id: 'selected', head_commit_id: 'later' });
+      return Response.json({ id: 'cached', key: 'ws-x' }, { status: 201 });
+    };
+    const input = { projectId: PROJECT, sessionId, sessionMetadata: metadata, key: 'ws-x' };
+    await saveWorkspaceCache(input);
+    expect(calls.filter((c) => c.path === path).map((c) => JSON.parse(c.body))).toEqual([
+      {}, { command_ids: ['cmd_a'] }, { command_ids: ['cmd_a'] }, { command_ids: ['cmd_a'] },
+    ]);
+    expect(bodyOf('POST', '/v1/caches')?.ref).toBe('selected');
+    calls = [];
+    answer = () => Response.json({ state: 'running' }, { status: 202 });
+    await expect(saveWorkspaceCache(input)).rejects.toMatchObject({ status: 502 });
+    expect(lines()).toEqual([`POST ${path}`]);
+  });
+
   test('refuses a bad key and a session without a volume before calling Platinum', async () => {
     await expect(saveWorkspaceCache({ projectId: PROJECT, sessionId, sessionMetadata: metadata, key: 'k1' })).rejects.toMatchObject({ status: 400, code: 'invalid_key' });
     await expect(saveWorkspaceCache({ projectId: PROJECT, sessionId, sessionMetadata: {}, key: 'ws-k1' })).rejects.toMatchObject({ status: 409, code: 'no_workspace_volume' });

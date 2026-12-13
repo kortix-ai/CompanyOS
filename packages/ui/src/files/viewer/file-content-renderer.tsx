@@ -245,7 +245,7 @@ export function FileContentRenderer({
   showCaption = false,
 }: FileContentRendererProps) {
   const {
-    source, Breadcrumbs, fileContent, isLoading, error,
+    source, Breadcrumbs, fileContent, isLoading, error, suggests,
     contentRevision, fetchRevision, hasUnsavedChanges, setHasUnsavedChanges, isSaving,
     saveFlash, latestContentRef, discardKey, fileName, isHeicImage,
     language, fileCategory, isMarkdownFile, isMermaidFile, hasPreviewToggle,
@@ -316,7 +316,7 @@ export function FileContentRenderer({
 
   return (
     <div className={cn('flex h-full flex-col', className)}>
-      <FileHeader {...{ showHeader, headerSlot, Breadcrumbs, filePath, readOnly, hasUnsavedChanges, saveFlash, fileDiagErrorCount, fileDiagWarningCount, fileContent, isSaving, handleSave, latestContentRef, discardLabel, handleDiscard, isHtmlFile, isHtmlPreview, setIsHtmlPreview, isJsonFile, isJsonTreeView, setIsJsonTreeView, hasPreviewToggle, isMarkdownPreview, setIsMarkdownPreview, headerActions, handleDownload, blobUrl, rawBlob, tI18nHardcoded, tHardcodedUi }} />
+      <FileHeader {...{ showHeader, headerSlot, Breadcrumbs, filePath, readOnly, hasUnsavedChanges, saveFlash, fileDiagErrorCount, fileDiagWarningCount, fileContent, isSaving, suggests, handleSave, latestContentRef, discardLabel, handleDiscard, isHtmlFile, isHtmlPreview, setIsHtmlPreview, isJsonFile, isJsonTreeView, setIsJsonTreeView, hasPreviewToggle, isMarkdownPreview, setIsMarkdownPreview, headerActions, handleDownload, blobUrl, rawBlob, tI18nHardcoded, tHardcodedUi }} />
 
       {/* Content area — readOnly uses overflow-auto so the read-only editor
           (which renders at auto height) can scroll within the fixed-size parent. */}

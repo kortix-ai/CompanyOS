@@ -77,6 +77,7 @@ import {
   sandboxMountLimit,
   sandboxMountPaths,
   sandboxVolumeMounts,
+  statVolumeFile,
   unmountGuestMountsExcept,
   unmountInGuest,
   writeVolumeFile,
@@ -713,7 +714,12 @@ export async function removeFolderGrant(drive: DriveRow, grantId: string): Promi
   await revokeAssignment(SYSTEM_ACTOR, drive.accountId, grantId, { skipWriterAuthz: true });
 }
 
-/** A person's own folder: the folder under /Users that Kortix gave them `manage` on. */
+/**
+ * A person's own folder: the folder under /Users that Kortix gave them `manage` on.
+ * It also finds the folder of a person who left the account: their own folder grant
+ * stays as the record (iam/own-folder-grant.ts). A reader that may name a person who
+ * left (a DM's person, a Bot's owner) asks {@link memberPersonalFolder}.
+ */
 export function personalFolderFor(grants: readonly FolderGrant[], userId: string): string | null {
   const own = grants.find(
     (g) =>
@@ -728,26 +734,134 @@ export function personalFolderFor(grants: readonly FolderGrant[], userId: string
 }
 
 /**
+ * {@link personalFolderFor} for a reader that may name a person who left the account
+ * (a DM's person, a Bot's owner): null once they are no member of `drive`'s account.
+ * Their folder passed to an owner (`releaseMemberDrives`); nothing of theirs resolves
+ * for a session, a turn or a wake. One membership read, only when a folder is found.
+ */
+export async function memberPersonalFolder(drive: Pick<DriveRow, 'accountId'>, grants: readonly FolderGrant[], userId: string): Promise<string | null> {
+  const folder = personalFolderFor(grants, userId);
+  return folder && (await inAccount(userId, drive.accountId)) ? folder : null;
+}
+
+/** At most this many names are looked up on the volume for one new folder; then the person's id names it. */
+const PERSONAL_FOLDER_VOLUME_CHECKS = 10;
+
+/**
+ * The stem of the id-named fallback, `<base>~<user id>`. `personalFolderName` keeps only
+ * `A-Za-z0-9._-` of a handle, so no email handle (and no `<handle>-<n>`) can name a folder in
+ * this form: a person cannot sign up as someone else's fallback.
+ */
+const personalFolderIdStem = (base: string, userId: string) => `${base}~${userId}`;
+
+/**
+ * The `/Users/<name>` names (lower case) the database says belonged to someone: every grant row on
+ * the folder or a path in it, whoever holds it (a kept record, an owner's takeover, a share), and
+ * every own folder grant the audit trail shows to someone other than `userId` (granted, revoked or
+ * expired). The trail keeps a name taken after its rows are gone: a deleted user, a cascade.
+ */
+async function takenPersonalFolderNames(drive: DriveRow, userId: string): Promise<Set<string>> {
+  const rows = (await db.execute(sql`
+    select lower(split_part(ra.object_id, '/', 3)) as name
+      from kortix.role_assignments ra
+     where ra.account_id = ${drive.accountId}::uuid
+       and ra.scope_type in ('project', 'workspace') and ra.scope_id = ${drive.projectId}::uuid
+       and ra.object_type = 'folder' and ra.object_id like '/Users/%'
+    union
+    select lower(split_part(d.row->>'object_id', '/', 3))
+      from kortix.audit_events e
+      cross join lateral (values (e.after), (e.before)) as d(row)
+     where e.account_id = ${drive.accountId}::uuid
+       and e.action in ('iam.assignment.granted', 'iam.assignment.revoked', 'iam.assignment.expired')
+       and d.row->>'object_type' = 'folder' and d.row->>'principal_type' = 'user' and d.row->>'source' = 'system'
+       and d.row->>'role_key' = 'folder-manager' and d.row->>'scope_id' = ${drive.projectId}
+       and d.row->>'object_id' like '/Users/%' and d.row->>'principal_id' <> ${userId}
+  `)) as unknown as { name: string }[];
+  return new Set(rows.map((row) => row.name).filter(Boolean));
+}
+
+/**
+ * Whether the folder exists on the drive's volume. A folder under `/Users` is made only as someone's
+ * own (people cannot make one there), so one that exists was someone's, whatever the database says.
+ * "Not found" and a drive with no volume yet: `free`. Any other storage answer: `unknown` (logged
+ * once per folder made: after one, the caller asks the volume no more).
+ */
+async function personalFolderOnVolume(drive: DriveRow, path: string): Promise<'free' | 'taken' | 'unknown'> {
+  try {
+    return await readDriveVolume(drive, async (volume) => ((await statVolumeFile(volume, path)) ? 'taken' : 'free'), () => 'free' as const);
+  } catch (err) {
+    if (err instanceof DriveStorageError && err.status === 404) return 'free';
+    logger.warn('[drives] own folder name: the volume did not answer; the person\'s id names the folder', {
+      driveId: drive.driveId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return 'unknown';
+  }
+}
+
+/**
+ * The first free name for a person's own folder. Every candidate must be free in the database (not in
+ * `taken`); a name of `<base>`, `<base>-2`, … must also be free on the volume. When the volume cannot
+ * clear one (a storage error, or {@link PERSONAL_FOLDER_VOLUME_CHECKS} names asked), the candidates
+ * become `<base>~<user id>`, then `-2`, … ({@link personalFolderIdStem}), free in the database: a
+ * storage error never blocks a person's folder and never gives a name the database or the volume
+ * gave to someone. `seen` keeps the volume's answers across calls (before and under the lock).
+ * `askVolume` false: the database decides alone (an id that is no user, which the grant refuses
+ * before any storage call, as before).
+ */
+async function freePersonalFolderName(
+  drive: DriveRow,
+  userId: string,
+  base: string,
+  taken: ReadonlySet<string>,
+  seen: Map<string, 'free' | 'taken' | 'unknown'>,
+  askVolume: boolean,
+): Promise<string> {
+  let stem = base;
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? stem : `${stem}-${n}`;
+    const key = name.toLowerCase();
+    if (taken.has(key)) continue;
+    if (!askVolume || stem !== base) return name;
+    const volumeAnswers = seen.size < PERSONAL_FOLDER_VOLUME_CHECKS && ![...seen.values()].includes('unknown');
+    if (!seen.has(key) && volumeAnswers) seen.set(key, await personalFolderOnVolume(drive, `${USERS_DIR}/${name}`));
+    const answer = seen.get(key);
+    if (answer === 'free') return name;
+    if (answer === 'taken') continue;
+    stem = personalFolderIdStem(base, userId);
+    n = 0;
+  }
+}
+
+/**
  * The person's folder, `/Users/<name>`, made the first time they need it.
+ *
+ * A name that ever belonged to someone else is never given again, whatever happened to that person
+ * (removed, left, deprovisioned, deleted, their rows cascaded away): a grant row names it, the audit
+ * trail shows it as someone's own folder, or it exists on the volume. The next free `<name>-<n>` is
+ * given instead; `<name>~<user id>` (or its next free `-<n>`) when the volume cannot answer.
  *
  * Picking a free name and granting it is one step per drive: a transaction
  * holding the drive's advisory lock re-reads the grants before choosing, so two
  * first visits whose handles match (alex@a, alex@b) cannot both pick /Users/alex.
+ * The volume answers before the lock (a network call holds no transaction); under the
+ * lock it is asked again only for a name the database took meanwhile.
  */
 export async function ensurePersonalFolder(drive: DriveRow, userId: string, grants?: FolderGrant[]): Promise<string> {
   const existing = personalFolderFor(grants ?? (await listFolderGrants(drive)), userId);
   if (existing) return existing;
-  const email = (await userEmails([userId])).get(userId) ?? null;
-  const base = personalFolderName(email, userId);
+  const [person] = (await db.execute(sql`SELECT email FROM auth.users WHERE id = ${userId}::uuid`)) as unknown as Array<{ email: string | null }>;
+  const base = personalFolderName(person?.email ?? null, userId);
+  const seen = new Map<string, 'free' | 'taken' | 'unknown'>();
+  if (person) await freePersonalFolderName(drive, userId, base, await takenPersonalFolderNames(drive, userId), seen, true);
   return withDbTransaction(async () => {
     await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`drive-personal-folder:${drive.driveId}`}, 0))`);
     const known = await listFolderGrants(drive);
     const raced = personalFolderFor(known, userId);
     if (raced) return raced;
-    const taken = new Set(known.filter((g) => g.path.startsWith(`${USERS_DIR}/`)).map((g) => g.path.split('/')[2]?.toLowerCase()));
-    let name = base;
-    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base}-${n}`;
-    const path = `${USERS_DIR}/${name}`;
+    const taken = await takenPersonalFolderNames(drive, userId);
+    for (const g of known) if (g.path.startsWith(`${USERS_DIR}/`)) taken.add(g.path.split('/')[2]!.toLowerCase());
+    const path = `${USERS_DIR}/${await freePersonalFolderName(drive, userId, base, taken, seen, !!person)}`;
     await setFolderGrant({ drive, path, principal: { type: 'user', id: userId }, level: 'manage', grantedBy: null, source: 'system' });
     return path;
   });
@@ -1042,7 +1156,7 @@ export async function sessionPrivateChannelFolder(sessionId: string): Promise<st
  * their thread files there (`memory/thread-files.ts`). Null for a private
  * channel (`sessionPrivateChannelFolder` mounts it), no space, or `chat` off.
  */
-export async function sessionSpaceFolder(projectId: string, sessionId: string, grants: readonly FolderGrant[]): Promise<string | null> {
+export async function sessionSpaceFolder(accountId: string, projectId: string, sessionId: string, grants: readonly FolderGrant[]): Promise<string | null> {
   const [row] = await db
     .select({
       kind: projectSpaces.kind,
@@ -1060,7 +1174,8 @@ export async function sessionSpaceFolder(projectId: string, sessionId: string, g
   if (!(await projectFeatureFlagEnabled(projectId, 'chat'))) return null;
   if (row.kind === 'channel') return row.slug ? (spaceDriveFolders('channel', row.slug, null)?.files ?? null) : null;
   if (!row.dmUserId || !row.dmAgentName || row.createdBy !== row.dmUserId) return null;
-  const personal = personalFolderFor(grants, row.dmUserId);
+  // A person who left takes nothing into a session, a DM's folder inside theirs included.
+  const personal = await memberPersonalFolder({ accountId }, grants, row.dmUserId);
   return personal ? (spaceDriveFolders('dm', row.dmAgentName, personal)?.files ?? null) : null;
 }
 
@@ -1452,7 +1567,7 @@ export async function planSessionDrives(input: {
     owner ? groupIdsOf(owner, accountId) : Promise.resolve(new Set<string>()),
     sessionPrivateChannelFolder(sessionId),
     projectPrivateChannelFolders(projectId),
-    sessionSpaceFolder(projectId, sessionId, grants),
+    sessionSpaceFolder(accountId, projectId, sessionId, grants),
     sessionGroupFolder(projectId, sessionId),
   ]);
   // A channel's folder wins over a space's: a session in both mounts the channel's.
@@ -3671,8 +3786,8 @@ export async function releaseMemberDrives(accountId: string, userId: string): Pr
       }
       for (const g of grants) {
         if (g.principalType === 'user' && g.principalId === userId && g.grantId) {
-          // Their own folder's system grant stays as the record of whose folder it was;
-          // it reaches nobody once they are out of the account.
+          // Their own folder's system grant stays as the record of whose folder it was (the
+          // grant delete keeps it: iam/own-folder-grant.ts); it reaches nobody once they are out of the account.
           if (g.path === own && g.source === 'system') continue;
           await removeFolderGrant(drive, g.grantId);
         }

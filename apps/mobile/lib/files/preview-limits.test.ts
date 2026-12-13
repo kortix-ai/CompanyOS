@@ -56,11 +56,14 @@ describe('previewDecision', () => {
     },
   );
 
-  test.each(['video', 'audio'])('%s previews up to 200 MB and refuses above, never truncates', (t) => {
-    expect(previewDecision({ size: 50 * MB, previewType: type(t) })).toBe('preview');
-    expect(previewDecision({ size: 200 * MB, previewType: type(t) })).toBe('preview');
-    expect(previewDecision({ size: 200 * MB + 1, previewType: type(t) })).toBe('too-large');
-  });
+  test.each(['video', 'audio'])(
+    '%s previews up to 200 MB and refuses above, never truncates',
+    (t) => {
+      expect(previewDecision({ size: 50 * MB, previewType: type(t) })).toBe('preview');
+      expect(previewDecision({ size: 200 * MB, previewType: type(t) })).toBe('preview');
+      expect(previewDecision({ size: 200 * MB + 1, previewType: type(t) })).toBe('too-large');
+    },
+  );
 });
 
 describe('truncateForPreview', () => {

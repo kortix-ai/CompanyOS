@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { FilePreviewType, getFilePreviewType, isScriptedPreview, previewFetchKind, previewReadsFromFile } from './preview-type';
+import {
+  FilePreviewType,
+  getFilePreviewType,
+  isScriptedPreview,
+  previewFetchKind,
+  previewReadsFromFile,
+} from './preview-type';
 
 describe('previewReadsFromFile', () => {
   test('images read from a cache file on both platforms', () => {
@@ -9,8 +15,10 @@ describe('previewReadsFromFile', () => {
   });
 
   test('video and audio are their own types, and read from a cache file on both platforms', () => {
-    for (const name of ['a.mp4', 'a.MOV', 'a.webm', 'a.m4v', 'a.mkv']) expect(getFilePreviewType(name)).toBe(FilePreviewType.VIDEO);
-    for (const name of ['a.mp3', 'a.wav', 'a.m4a', 'a.ogg', 'a.flac']) expect(getFilePreviewType(name)).toBe(FilePreviewType.AUDIO);
+    for (const name of ['a.mp4', 'a.MOV', 'a.webm', 'a.m4v', 'a.mkv'])
+      expect(getFilePreviewType(name)).toBe(FilePreviewType.VIDEO);
+    for (const name of ['a.mp3', 'a.wav', 'a.m4a', 'a.ogg', 'a.flac'])
+      expect(getFilePreviewType(name)).toBe(FilePreviewType.AUDIO);
     for (const type of [FilePreviewType.VIDEO, FilePreviewType.AUDIO]) {
       expect(previewFetchKind(type)).toBe('blob');
       expect(previewReadsFromFile(type, 'ios')).toBe(true);
@@ -19,7 +27,8 @@ describe('previewReadsFromFile', () => {
   });
 
   test('TIFF and AVIF are images, as on web', () => {
-    for (const name of ['a.tif', 'a.TIFF', 'a.avif']) expect(getFilePreviewType(name)).toBe(FilePreviewType.IMAGE);
+    for (const name of ['a.tif', 'a.TIFF', 'a.avif'])
+      expect(getFilePreviewType(name)).toBe(FilePreviewType.IMAGE);
   });
 
   test('a PDF reads from a file on iOS only (Android renders through pdf.js)', () => {
@@ -36,12 +45,15 @@ describe('previewReadsFromFile', () => {
   });
 });
 
-describe('spreadsheets, decks, zips and SQLite (web\'s getFileCategory)', () => {
+describe("spreadsheets, decks, zips and SQLite (web's getFileCategory)", () => {
   test('each gets its type and loads its bytes as a blob', () => {
     const cases: [string[], FilePreviewType][] = [
       [['a.xlsx', 'a.XLS'], FilePreviewType.XLSX],
       [['a.pptx', 'a.ppt'], FilePreviewType.PPTX],
-      [['a.zip', 'a.jar', 'a.war', 'a.whl', 'a.vsix', 'a.nupkg', 'a.xpi', 'a.apk'], FilePreviewType.ZIP],
+      [
+        ['a.zip', 'a.jar', 'a.war', 'a.whl', 'a.vsix', 'a.nupkg', 'a.xpi', 'a.apk'],
+        FilePreviewType.ZIP,
+      ],
       [['a.db', 'a.sqlite', 'a.SQLITE3', 'a.db3', 'a.sdb', 'a.s3db'], FilePreviewType.SQLITE],
     ];
     for (const [names, type] of cases) {

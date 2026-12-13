@@ -6,9 +6,9 @@
  * a blank viewer or a loader that never ends. Native surfaces are host stand-ins.
  */
 import { afterEach, beforeAll, expect, mock, test } from 'bun:test';
-import React from 'react';
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import type { FakeVideoPlayer } from '@/lib/testing/expo-video-mock';
+import React from 'react';
+import { type ReactTestInstance, type ReactTestRenderer, act, create } from 'react-test-renderer';
 
 type HostProps = React.PropsWithChildren<Record<string, unknown>>;
 const host =
@@ -115,7 +115,8 @@ mock.module('@/lib/files/hooks', () => ({
   },
   useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => {
     reads.push(path && `blob:${path}`);
-    if (path && blobBase64) return { data: { size: 4 }, isLoading: false, error: null, refetch: none };
+    if (path && blobBase64)
+      return { data: { size: 4 }, isLoading: false, error: null, refetch: none };
     return { data: undefined, isLoading: !!path, error: null, refetch: none };
   },
   // A file with no known type: an empty media type, as React Native's reader writes it.
@@ -310,7 +311,14 @@ test('a PDF and a DOCX open in their renderers instead of the file card', async 
 
 test('a caller with no media file (the repo Files page reads text only) gets the fallback, not a loader', async () => {
   await act(async () => {
-    tree = create(<FilePreview content="" fileName="clip.mp4" previewType={FilePreviewType.VIDEO} filePath="clip.mp4" />);
+    tree = create(
+      <FilePreview
+        content=""
+        fileName="clip.mp4"
+        previewType={FilePreviewType.VIDEO}
+        filePath="clip.mp4"
+      />,
+    );
   });
   expect(all('video')).toHaveLength(0);
   expect(all('loader')).toHaveLength(0);
@@ -318,26 +326,49 @@ test('a caller with no media file (the repo Files page reads text only) gets the
 });
 
 test.each([
-  ['forecast.xlsx', 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js', 'Loading spreadsheet'],
-  ['review.pptx', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js', 'Loading presentation'],
-  ['bundle.zip', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js', 'Loading archive'],
-  ['plugin.jar', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js', 'Loading archive'],
-  ['inventory.sqlite', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.17.0/sql-wasm.js', 'Loading database'],
-])('%s reads its bytes and opens in its WebView page, not the file card', async (name, library, loading) => {
-  blobBase64 = 'UEsDBBQAAAA=';
-  await open(`/workspace/out/${name}`);
-  expect([...new Set(reads.filter(Boolean))]).toEqual([`blob:/workspace/out/${name}`]);
-  const pages = all('webview');
-  expect(pages).toHaveLength(1);
-  const html: string = pages[0]?.props.source.html;
-  expect(html).toContain(`<script src="${library}" integrity="sha384-`);
-  expect(html).toContain(loading);
-  expect(html).toContain("atob('UEsDBBQAAAA=')");
-  // The card's name and kind are gone; Download and Add to chat stay.
-  expect(texts()).not.toContain(name);
-  expect(button('Download').props.disabled).toBe(false);
-  expect(button('Add to chat').props.disabled).toBe(false);
-});
+  [
+    'forecast.xlsx',
+    'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
+    'Loading spreadsheet',
+  ],
+  [
+    'review.pptx',
+    'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js',
+    'Loading presentation',
+  ],
+  [
+    'bundle.zip',
+    'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js',
+    'Loading archive',
+  ],
+  [
+    'plugin.jar',
+    'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js',
+    'Loading archive',
+  ],
+  [
+    'inventory.sqlite',
+    'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.17.0/sql-wasm.js',
+    'Loading database',
+  ],
+])(
+  '%s reads its bytes and opens in its WebView page, not the file card',
+  async (name, library, loading) => {
+    blobBase64 = 'UEsDBBQAAAA=';
+    await open(`/workspace/out/${name}`);
+    expect([...new Set(reads.filter(Boolean))]).toEqual([`blob:/workspace/out/${name}`]);
+    const pages = all('webview');
+    expect(pages).toHaveLength(1);
+    const html: string = pages[0]?.props.source.html;
+    expect(html).toContain(`<script src="${library}" integrity="sha384-`);
+    expect(html).toContain(loading);
+    expect(html).toContain("atob('UEsDBBQAAAA=')");
+    // The card's name and kind are gone; Download and Add to chat stay.
+    expect(texts()).not.toContain(name);
+    expect(button('Download').props.disabled).toBe(false);
+    expect(button('Add to chat').props.disabled).toBe(false);
+  },
+);
 
 test('a spreadsheet still loading shows the loader, and a tar keeps the file card with nothing read', async () => {
   await open('/workspace/out/forecast.xlsx');
@@ -357,7 +388,14 @@ test.each(['brief.docx', 'forecast.xlsx', 'inventory.sqlite'])(
   async (name) => {
     const { getFilePreviewType } = await import('@/lib/files/preview-type');
     await act(async () => {
-      tree = create(<FilePreview content="PK" fileName={name} previewType={getFilePreviewType(name)} filePath={name} />);
+      tree = create(
+        <FilePreview
+          content="PK"
+          fileName={name}
+          previewType={getFilePreviewType(name)}
+          filePath={name}
+        />,
+      );
     });
     expect(all('webview')).toHaveLength(0);
     expect(all('loader')).toHaveLength(0);

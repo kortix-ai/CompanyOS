@@ -31,7 +31,7 @@ import {
   ArrowCounterClockwiseIcon as RotateCcw,
   FloppyDiskIcon as Save,
 } from '@phosphor-icons/react';
-import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { type Variant } from 'motion/react';
 import { useReducedMotion } from '../../internal/hooks/use-reduced-motion';
 import { Disclosure, DisclosureContent } from '../../primitives/disclosure';
@@ -301,13 +301,23 @@ export function FileContentRenderer({
   // A drive mount's file (`/drives/…`) is the drive's, not the box's: an upload to the box never reaches it.
   const workbookEditable =
     editWorkbook && !readOnly && /\.xlsx$/i.test(filePath) && !sessionDriveMountPath(filePath);
-  // While the grid holds unsaved edits, a newer file (an agent's write) does not replace it: the grid keeps the
-  // bytes it opened, and Save writes the edits over the file. Once saved, the newest bytes show again.
-  const live = { blob: rawBlob, revision: contentRevision };
+  // While the grid holds unsaved edits, a newer file (an agent's write) or a Refresh does not replace it: the grid
+  // keeps the bytes it opened, and Save writes the edits over the file. Once saved, the newest bytes show again.
+  const live = { blob: rawBlob, revision: contentRevision, reload: reloadKey };
   const [workbook, setWorkbook] = useState(live);
   const holdWorkbook = workbookEditable && hasUnsavedChanges;
-  if (!holdWorkbook && (workbook.blob !== live.blob || workbook.revision !== live.revision)) setWorkbook(live);
+  if (!holdWorkbook && (workbook.blob !== live.blob || workbook.revision !== live.revision || workbook.reload !== live.reload))
+    setWorkbook(live);
   const shownWorkbook = holdWorkbook ? workbook : live;
+  // A read that fails while the grid holds unsaved edits (a background refetch) keeps the grid mounted with its
+  // edits; the failure is reported here instead of replacing it.
+  const workbookReadError = holdWorkbook ? contentError : null;
+  useEffect(() => {
+    if (!workbookReadError) return;
+    errorToast(
+      `${tHardcodedUi.raw('featuresFilesComponentsFileContentRenderer.line692JsxTextFailedToLoadFile')}: ${workbookReadError}`,
+    );
+  }, [workbookReadError, tHardcodedUi]);
   const saveWorkbook = useCallback(
     async (bytes: Uint8Array<ArrayBuffer>) => {
       try {
@@ -392,7 +402,7 @@ export function FileContentRenderer({
               hooks keep polling and the content replaces this on its own.
               Takes precedence over errorFallback: a waking box is not an
               error, so no surface gets to render it as one. */}
-          {contentError && !showLoadingState && isSandboxWaking && (
+          {contentError && !showLoadingState && isSandboxWaking && !holdWorkbook && (
             <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
               <Loading className="text-muted-foreground h-4 w-4" />
               <p className="text-muted-foreground text-sm font-medium">
@@ -407,10 +417,11 @@ export function FileContentRenderer({
             </div>
           )}
 
-          {/* Error */}
+          {/* Error — never over a workbook holding unsaved edits: the grid stays, and the failure is a toast. */}
           {contentError &&
             !showLoadingState &&
             !isSandboxWaking &&
+            !holdWorkbook &&
             (sharedImagePath && !isNotFound ? (
               // An image never shows the read's raw error text (R38).
               <div className="flex h-full items-center justify-center p-8">
@@ -512,10 +523,10 @@ export function FileContentRenderer({
           )}
 
           {/* XLSX / XLS preview */}
-          {isContentReady && fileCategory === 'xlsx' && shownWorkbook.blob && (
+          {(isContentReady || holdWorkbook) && fileCategory === 'xlsx' && shownWorkbook.blob && (
             <Suspense fallback={<RendererFallback />}>
               <XlsxRenderer
-                key={`xlsx-${filePath}-${shownWorkbook.revision}-${reloadKey}`}
+                key={`xlsx-${filePath}-${shownWorkbook.revision}-${shownWorkbook.reload}`}
                 blob={shownWorkbook.blob}
                 fileName={fileName}
                 className="h-full"

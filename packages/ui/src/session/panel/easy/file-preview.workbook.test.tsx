@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { afterAll, describe, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act } from 'react';
@@ -55,20 +55,19 @@ afterAll(async () => {
   }
 });
 
-/** What the save asked the query cache to read again, and when that read finished. */
-const refetches: Array<readonly unknown[]> = [];
-let pendingRefetches: Array<() => void> = [];
-const finishRefetch = () => {
-  for (const resolve of pendingRefetches) resolve();
-  pendingRefetches = [];
-};
-function client() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
-  queryClient.invalidateQueries = (filters) => {
-    refetches.push(filters?.queryKey ?? []);
-    return new Promise<void>((resolve) => pendingRefetches.push(resolve));
-  };
-  return queryClient;
+/**
+ * The live hooks' queries for the open file, kept active by a reader, so Save's re-read is a real React Query
+ * refetch: `nextRead` decides the next fetch's outcome.
+ */
+let nextRead: () => Promise<string> = async () => 'v1';
+const PATH = '/workspace/out/budget.xlsx';
+function Reader({ onState }: { onState: (state: { text?: string; bytes?: string; error: boolean }) => void }) {
+  const serverUrl = realSdkReact.useRuntimeStore((s) => s.getActiveServerUrl());
+  const read = () => nextRead();
+  const text = useQuery({ queryKey: realSdkReact.fileContentKeys.file(serverUrl, PATH), queryFn: read, retry: false });
+  const bytes = useQuery({ queryKey: realSdkReact.binaryBlobKeys.file(serverUrl, PATH), queryFn: read, retry: false });
+  onState({ text: text.data, bytes: bytes.data, error: !!text.error || !!bytes.error });
+  return null;
 }
 
 async function open(flag: boolean | undefined) {
@@ -77,7 +76,7 @@ async function open(flag: boolean | undefined) {
   let view: ReturnType<typeof create> | null = null;
   await act(async () => {
     view = create(
-      <QueryClientProvider client={client()}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { enabled: false } } })}>
         <FilePreview
           path="/workspace/out/budget.xlsx"
           name="budget.xlsx"
@@ -100,27 +99,75 @@ describe('session panel file preview', () => {
 
   test('Save writes over the file itself through the SDK, then resolves only after the file is read again', async () => {
     writes.length = 0;
-    refetches.length = 0;
-    const save = (await open(true))?.save;
-    if (!save) throw new Error('No save on the source');
+    const { save, state, cached } = await openWithReader();
+    expect(state()).toEqual({ text: 'v1', bytes: 'v1', error: false });
+    let finish: (value: string) => void = () => {};
+    const reread = new Promise<string>((resolve) => (finish = resolve));
+    nextRead = () => reread;
     let resolved = false;
-    const saving = save('/workspace/out/budget.xlsx', new File([new Uint8Array([80, 75, 3, 4, 255])], 'budget.xlsx')).then(() => {
+    let cachedWhenSaved: unknown[] = [];
+    const saving = save(PATH, new File([new Uint8Array([80, 75, 3, 4, 255])], 'budget.xlsx')).then(() => {
       resolved = true;
+      cachedWhenSaved = cached();
     });
     await act(async () => new Promise((r) => setTimeout(r, 0)));
-    expect(writes).toEqual([{ path: '/workspace/out/budget.xlsx', bytes: [80, 75, 3, 4, 255] }]);
-    // This file's text and bytes, in the keys the live hooks read them under.
-    const serverUrl = realSdkReact.useRuntimeStore.getState().getActiveServerUrl();
-    expect(refetches).toEqual([
-      realSdkReact.fileContentKeys.file(serverUrl, '/workspace/out/budget.xlsx'),
-      realSdkReact.binaryBlobKeys.file(serverUrl, '/workspace/out/budget.xlsx'),
-    ]);
-    // Not saved until the read-back lands: the grid then releases onto the saved bytes, not a cached older file.
+    expect(writes).toEqual([{ path: PATH, bytes: [80, 75, 3, 4, 255] }]);
+    // Not saved until the re-read lands: the grid then releases onto the saved bytes, not a cached older file.
     expect(resolved).toBe(false);
-    finishRefetch();
-    await saving;
+    await act(async () => {
+      finish('v2');
+      await saving;
+    });
     expect(resolved).toBe(true);
-    // Flag off: the plain live source, which saves nothing.
+    // When Save resolves, the file's text and bytes in the cache are already the re-read ones.
+    expect(cachedWhenSaved).toEqual(['v2', 'v2']);
+    await close();
+  });
+
+  test('a re-read that fails rejects the save, so the grid keeps its edits for the next Save', async () => {
+    const { save } = await openWithReader();
+    nextRead = async () => {
+      throw new Error('read failed');
+    };
+    await act(async () => {
+      await expect(save(PATH, new File([new Uint8Array([80, 75, 3, 4])], 'budget.xlsx'))).rejects.toThrow('read failed');
+    });
+    await close();
+  });
+
+  test('flag off: the plain live source, which saves nothing', async () => {
     expect((await open(false))?.save).toBeUndefined();
   });
 });
+
+let close: () => Promise<void> = async () => {};
+/** FilePreview with the flag on, mounted beside a reader of the same file's queries, left open. */
+async function openWithReader() {
+  flags.artifact_feature_flag = true;
+  handed.length = 0;
+  nextRead = async () => 'v1';
+  let latest: { text?: string; bytes?: string; error: boolean } = { error: false };
+  const queryClient = new QueryClient();
+  let view: ReturnType<typeof create> | null = null;
+  await act(async () => {
+    view = create(
+      <QueryClientProvider client={queryClient}>
+        <Reader onState={(state) => (latest = state)} />
+        <FilePreview path={PATH} name="budget.xlsx" shareContext={{ projectId: 'p1', sessionId: 's1' }} onClose={() => {}} />
+      </QueryClientProvider>,
+    );
+  });
+  await act(async () => new Promise((r) => setTimeout(r, 0)));
+  close = async () => {
+    await act(async () => view?.unmount());
+    queryClient.clear();
+  };
+  const save = handed.at(-1)?.save;
+  if (!save) throw new Error('No save on the source');
+  const serverUrl = realSdkReact.useRuntimeStore.getState().getActiveServerUrl();
+  const cached = () => [
+    queryClient.getQueryData(realSdkReact.fileContentKeys.file(serverUrl, PATH)),
+    queryClient.getQueryData(realSdkReact.binaryBlobKeys.file(serverUrl, PATH)),
+  ];
+  return { save, state: () => latest, cached };
+}

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { afterAll, describe, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act } from 'react';
@@ -18,9 +19,15 @@ type XlsxProps = {
 };
 const xlsx: XlsxProps[] = [];
 const csv: string[] = [];
+/** Each mount of the workbook grid: a remount would drop its unsaved edits. */
+let gridMounts = 0;
+const { useEffect } = await import('react');
 mock.module('../renderers/xlsx/xlsx-renderer', () => ({
   XlsxRenderer: (props: XlsxProps) => {
     xlsx.push(props);
+    useEffect(() => {
+      gridMounts += 1;
+    }, []);
     return null;
   },
 }));
@@ -208,6 +215,88 @@ describe('spreadsheet editing in the file viewer', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true }));
     });
     expect(uploads).toEqual([]);
+    await act(async () => view?.unmount());
+  });
+
+  test('a read that fails while the grid holds unsaved edits keeps the grid mounted and reports the failure', async () => {
+    const opened = new Blob([new Uint8Array([80, 75, 3, 4, 1])]);
+    // The bytes come from a real React Query read: a failed background refetch keeps the cached bytes and adds
+    // the error, as the live hooks see it.
+    let readBytes: () => Promise<Blob> = async () => opened;
+    const read = { data: { type: 'binary' as const, content: 'UEsDBAE=' }, isLoading: false, error: null, refetch: async () => undefined };
+    const source: FileSource = {
+      id: 'workbook-read-error',
+      useFileContent: () => read,
+      useBinaryBlob: () => {
+        const query = useQuery({ queryKey: ['workbook-bytes'], queryFn: () => readBytes(), retry: false });
+        return { blobUrl: 'blob:x', blob: query.data ?? null, isLoading: query.isLoading, error: query.error ? query.error.message : null };
+      },
+      download: async () => undefined,
+      upload: async () => undefined,
+    };
+    const queryClient = new QueryClient();
+    xlsx.length = 0;
+    toasts.length = 0;
+    gridMounts = 0;
+    let view: ReactTestRenderer | null = null;
+    await act(async () => {
+      view = create(
+        <QueryClientProvider client={queryClient}>
+          <FileSourceProvider value={source}>
+            <FileContentRenderer filePath="/workspace/out/budget.xlsx" showHeader={false} editWorkbook />
+          </FileSourceProvider>
+        </QueryClientProvider>,
+      );
+    });
+    for (let i = 0; i < 5 && xlsx.length === 0; i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
+    await act(async () => xlsx.at(-1)?.onUnsavedChange?.(true));
+    const rendered = xlsx.length;
+
+    readBytes = async () => {
+      throw new Error('read failed');
+    };
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['workbook-bytes'] });
+    });
+    // React Query notifies its observers on the next tick.
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    expect(queryClient.getQueryState(['workbook-bytes'])?.status).toBe('error');
+    expect(xlsx.length).toBeGreaterThan(rendered);
+    expect(xlsx.at(-1)?.blob).toBe(opened);
+    expect(gridMounts).toBe(1);
+    expect(toasts).toEqual(['failed: Failed to load file: read failed']);
+    await act(async () => view?.unmount());
+    queryClient.clear();
+  });
+
+  test('Refresh while the grid holds unsaved edits does not remount it; after Save it reloads', async () => {
+    const opened = new Blob([new Uint8Array([80, 75, 3, 4, 1])]);
+    const read = { data: { type: 'binary' as const, content: 'UEsDBAE=' }, isLoading: false, error: null, refetch: async () => undefined };
+    const bytes = { blobUrl: 'blob:x', blob: opened, isLoading: false, error: null };
+    const source: FileSource = {
+      id: 'workbook-refresh',
+      useFileContent: () => read,
+      useBinaryBlob: () => bytes,
+      download: async () => undefined,
+      upload: async () => undefined,
+    };
+    const tree = (reloadKey: number) => (
+      <FileSourceProvider value={source}>
+        <FileContentRenderer filePath="/workspace/out/budget.xlsx" showHeader={false} editWorkbook reloadKey={reloadKey} />
+      </FileSourceProvider>
+    );
+    xlsx.length = 0;
+    gridMounts = 0;
+    let view: ReactTestRenderer | null = null;
+    await act(async () => {
+      view = create(tree(0));
+    });
+    for (let i = 0; i < 5 && xlsx.length === 0; i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
+    await act(async () => xlsx.at(-1)?.onUnsavedChange?.(true));
+    await act(async () => view?.update(tree(1)));
+    expect(gridMounts).toBe(1);
+    await act(async () => xlsx.at(-1)?.onUnsavedChange?.(false));
+    expect(gridMounts).toBe(2);
     await act(async () => view?.unmount());
   });
 });

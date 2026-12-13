@@ -344,9 +344,10 @@ export function FilePreview({
       ...workspaceFileSource,
       save: async (filePath, file) => {
         await writeFile(filePath, file);
+        // A read-back that fails rejects the save: the grid keeps its edits for the next Save.
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: fileContentKeys.file(serverUrl, filePath) }),
-          queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(serverUrl, filePath) }),
+          queryClient.invalidateQueries({ queryKey: fileContentKeys.file(serverUrl, filePath) }, { throwOnError: true }),
+          queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(serverUrl, filePath) }, { throwOnError: true }),
         ]);
       },
     }),

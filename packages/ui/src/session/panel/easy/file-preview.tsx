@@ -36,7 +36,7 @@ import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { isSandboxNotReadyError } from '@kortix/sdk';
-import { useRuntimeConnectionStore } from '@kortix/sdk/react';
+import { useFeatureFlag, useRuntimeConnectionStore } from '@kortix/sdk/react';
 import { FileXIcon as FileWarning, PresentationIcon as Presentation } from '@phosphor-icons/react';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { CloseButton, DetailSidebarToggle } from './detail-view';
@@ -323,6 +323,10 @@ export function FilePreview({
   // from the category, not the extension, so `.PDF` and `.pdf` agree.
   const isPdf = getFileCategory(fileName) === 'pdf';
 
+  // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
+  // uses, and Save uploads its bytes over the file in the session's computer.
+  const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
+
   // The panel's width for this document. A renderer reports the intrinsic size
   // it decoded; `session-layout` turns the ratio into a split (see
   // `resolveSideSize`). Only the branches that actually SHOW a document report:
@@ -410,6 +414,7 @@ export function FilePreview({
               className="h-full"
               fitOnOpen={isPdf}
               onStatusChange={handleStatusChange}
+              editWorkbook={editWorkbook}
             />
           </PreviewFitProvider>
         </FileSourceProvider>

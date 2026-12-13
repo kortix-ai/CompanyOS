@@ -14,6 +14,7 @@ import { ImageUnavailable } from '../renderers/image-frame';
 import { StatusDot } from '../../primitives/status';
 import { MermaidDiagram } from '../renderers/mermaid/mermaid-diagram';
 import { cn } from '../../lib/utils';
+import { errorToast, successToast } from '../../primitives/toast';
 import { toSandboxAbsolutePath } from '@kortix/sdk';
 import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
 import {
@@ -221,7 +222,18 @@ export interface FileContentRendererProps {
    * tile, a `show` card.
    */
   showCaption?: boolean;
+  /**
+   * An `.xlsx` opens editable in the workbook grid, and Save writes its bytes
+   * through the source. Only for a host whose source keeps written bytes
+   * intact (a sandbox upload, not a text commit) and only while the artifact
+   * editors (`artifact_feature_flag`) are on. Never with `readOnly`; an `.xls`
+   * stays read-only (Save writes `.xlsx` bytes only).
+   */
+  editWorkbook?: boolean;
 }
+
+/** What a saved workbook is, for the source that stores it. */
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export function FileContentRenderer({
   filePath,
@@ -243,6 +255,7 @@ export function FileContentRenderer({
   codeEditorEditorClassName,
   reloadKey = 0,
   showCaption = false,
+  editWorkbook = false,
 }: FileContentRendererProps) {
   const {
     source, Breadcrumbs, fileContent, isLoading, error, suggests,
@@ -284,6 +297,25 @@ export function FileContentRenderer({
         ? source.save(filePath, file)
         : source.upload(file, filePath.substring(0, filePath.lastIndexOf('/')) || undefined),
     [source, filePath],
+  );
+  // A drive mount's file (`/drives/…`) is the drive's, not the box's: an upload to the box never reaches it.
+  const workbookEditable =
+    editWorkbook && !readOnly && /\.xlsx$/i.test(filePath) && !sessionDriveMountPath(filePath);
+  const saveWorkbook = useCallback(
+    async (bytes: Uint8Array<ArrayBuffer>) => {
+      try {
+        await saveThroughSource(new File([bytes], fileName, { type: XLSX_TYPE }));
+        successToast(tI18nHardcoded.raw('i18nComplete.text8d63209935bf'));
+      } catch (err) {
+        errorToast(
+          tHardcodedUi('i18nComplete.texta35cc9aee543', {
+            value0: err instanceof Error ? err.message : tI18nHardcoded.raw('i18nComplete.text27c2ccd962c2'),
+          }),
+        );
+        throw err;
+      }
+    },
+    [saveThroughSource, fileName, tHardcodedUi, tI18nHardcoded],
   );
 
   // ---------------------------------------------------------------------------
@@ -481,6 +513,7 @@ export function FileContentRenderer({
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}
+                {...(workbookEditable ? { onSave: saveWorkbook, onUnsavedChange: setHasUnsavedChanges } : {})}
               />
             </Suspense>
           )}

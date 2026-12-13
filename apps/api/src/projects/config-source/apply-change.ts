@@ -290,9 +290,9 @@ import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
-import { configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
+import { CANONICAL_SPELLING_RULE, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
-import { NESTED_CHECK_TOO_LARGE_CODE, NESTED_SECTIONS, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedInputsTouched, nestedReadRefusal, type NestedFiles } from './nested-references';
+import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal, type NestedFiles } from './nested-references';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
 import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
@@ -1218,9 +1218,11 @@ function configPathRefusal(
  * - Nested (A4.9): no file the manifest names newly points at content
  *   (`nestedContentDeclarations`: an eval suite's `config` file's tasks and
  *   datasets, a Postman spec's files, the imports of tool and pi package
- *   modules). Read only when the change writes such a file or edits the
- *   sections that name them (`nestedInputsTouched`): any other change reads
- *   nothing more.
+ *   modules). Read on every change (A4.9 round 6): the walk parses any file
+ *   but a JSON file or a symlink an import reaches (`tools/notes.md` too),
+ *   and a removed JSON file changes what an import resolves to (`./data`
+ *   takes `data.json` before `data/index.ts`), so no written or removed
+ *   path is safe to skip.
  * - Spelling: no walked key, and no declared import, newly holds a value not
  *   written as every reader opens it (`misspelledReferences`: `memory//x`,
  *   `./x`, `x/./y`, a leading or trailing `/`, `..`, `\`, `%2F`, `?`, `#`).
@@ -1272,7 +1274,7 @@ async function contentDeclarationRefusal(before: CompiledVersion, after: Compile
       ? ['A config change may not name workspace content (memory/, apps/<name>/, the Drive) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite, and not inside a file the config names (an eval job file, a spec file, a module import). A new key may not read content that another key reads either: workspace content is never config.']
       : []),
     ...(misspelled.length
-      ? ['A config change writes each repository path as every reader opens it: from the repository root, with no empty, "." or ".." segment, no leading or trailing "/" (a folder import may end in one), no "\\", no percent-encoded byte, no "?" or "#", and no space around it.']
+      ? [`A config change writes each repository path as every reader opens it: ${CANONICAL_SPELLING_RULE}.`]
       : []),
   ];
   return refused(400, 'config_path_invalid', why.join(' '), { paths: [...new Set([...content, ...misspelled])].sort() });
@@ -1280,14 +1282,16 @@ async function contentDeclarationRefusal(before: CompiledVersion, after: Compile
 
 /**
  * The content paths of the nested declarations (`nestedContentDeclarations`)
- * the version after the change makes and the one before does not. Empty, and
- * nothing read, when the change writes no file the nested walk reads and
- * leaves the sections that name those files as they were. Each walk reads
+ * the version after the change makes and the one before does not. Every
+ * change walks the version after it (A4.9 round 6: see
+ * `contentDeclarationRefusal`); the version before is walked only when the
+ * one after names content, to keep the pairs it held. Each walk reads
  * within the compile's read bounds. `unchecked`: the walk of the version
  * after the change passes one of its bounds (`NestedCheckTooLargeError`:
  * modules, a module's bytes, a file's bytes, the bytes read in all), and the
- * change is refused. The version before is compared by what the walk found
- * up to the bound: a change that brings a version under the bounds saves.
+ * change is refused, whatever it writes. The version before is compared by
+ * what the walk found up to the bound: a change that brings a version under
+ * the bounds saves.
  */
 async function newNestedDeclarations(
   rawBefore: Record<string, unknown> | null,
@@ -1297,9 +1301,6 @@ async function newNestedDeclarations(
 ): Promise<{ content: string[]; unchecked: NestedCheckTooLargeError | null }> {
   const none = { content: [], unchecked: null };
   if (!rawAfter || typeof rawAfter !== 'object') return none;
-  const sections = (raw: Record<string, unknown> | null) => JSON.stringify(NESTED_SECTIONS.map((key) => (raw && typeof raw === 'object' ? raw[key] : undefined) ?? null));
-  const written = [...planned.files.map((f) => f.path), ...planned.removes];
-  if (sections(rawBefore) === sections(rawAfter) && !nestedInputsTouched(rawAfter, written) && !(rawBefore && nestedInputsTouched(rawBefore, written))) return none;
   // Each walk reads within the compile's read bounds (config-volume/record.ts `boundedFileReader`), and fails closed past them.
   const filesOf = (reader: VersionReader): NestedFiles => nestedFilesOf(boundedFileReader(reader, readBudget(CONFIG_COMPILE_MAX_READ_BYTES), nestedReadRefusal));
   const walk = async (raw: Record<string, unknown>, files: NestedFiles) => {
@@ -1313,6 +1314,7 @@ async function newNestedDeclarations(
   // The version after the change through its own overlay: the reads stay out of the record the save stores.
   const after = await walk(rawAfter, filesOf(overlay(on.reader, on.record, planned).reader));
   if (after.unchecked) return { content: [], unchecked: after.unchecked };
+  if (!after.found.length) return none;
   const pairOf = ({ key, value, path }: { key: string; value: string; path: string }) => `${key}\u0000${value}\u0000${path}`;
   const had = new Set((rawBefore && typeof rawBefore === 'object' ? (await walk(rawBefore, filesOf(on.reader))).found : []).map(pairOf));
   return { content: after.found.filter((ref) => !had.has(pairOf(ref))).map(({ path }) => path), unchecked: null };

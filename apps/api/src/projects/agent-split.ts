@@ -42,7 +42,7 @@ import { agentAccessHash, loadSplitAccess, retireMovedOwnSets } from './agent-sp
 import type { AccessRefusalReason } from './agent-split-access';
 import { agentFilesFolder } from './agent-files';
 import { configReaderAt, type ConfigRefReader } from './config-source';
-import { contentDeclarations } from './config-source/config-paths';
+import { CANONICAL_SPELLING_RULE, contentDeclarations, misspelledReferences } from './config-source/config-paths';
 import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal } from './config-source/nested-references';
 import { CONFIG_COMPILE_MAX_READ_BYTES, boundedFileReader, readBudget } from './config-volume/record';
 import { isRepoFileNotFoundError } from './git/files';
@@ -203,14 +203,18 @@ export async function planAccessMoveDryRun(project: ProjectRow): Promise<AccessM
 /**
  * The switch's AD49 check (Drive-style Access Plan A4.9): throws 400
  * `config_path_invalid` when the head (`reader`) declares workspace content
- * as config, with `paths` (each content path) and `declarations` (each
- * `{ path, key }`: the manifest key or the file inside a config file that
- * names it), sorted by path, then key. The declarations are the ones the
- * config change path refuses when new (config-source/apply-change.ts
+ * as config, or holds a repository path not written as every reader opens
+ * it, with `paths` (each content path, each misspelled value as written) and
+ * `declarations` (each `{ path, key }`: the manifest key or the file inside a
+ * config file that names it), sorted by path, then key. The pairs are the
+ * ones the config change path refuses when new (config-source/apply-change.ts
  * `contentDeclarationRefusal`): every key of the manifest walk
- * (`contentDeclarations`; no command text, decision AD54) and the files the
- * manifest's files name (`nestedContentDeclarations`). A head that declares
- * none switches. A manifest that does not read declares nothing here: the
+ * (`contentDeclarations`; no command text, decision AD54), the files the
+ * manifest's files name (`nestedContentDeclarations`), and every value
+ * `misspelledReferences` names (A4.9 round 6: a value written otherwise than
+ * every reader opens it may open another path for one of them; the release
+ * builder opened `memory#x` as `memory/` before that round). A head that
+ * holds none switches. A manifest that does not read declares nothing here: the
  * split then refuses it with its own code. A head whose tools and pi
  * packages need more than the nested check reads (its module bound, or the
  * compile's read bounds) throws 400 `config_path_check_too_large` with
@@ -258,17 +262,28 @@ async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void>
       throw err;
     })),
   ];
-  if (!declared.length) return;
-  const declarations = [...new Map(declared.map(({ key, path }) => [`${path}\u0000${key}`, { path, key }])).entries()]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([, declaration]) => declaration);
+  const misspelled = misspelledReferences(raw).map(({ key, value }) => ({ key, path: value }));
+  if (!declared.length && !misspelled.length) return;
+  const sorted = (pairs: Array<{ key: string; path: string }>) =>
+    [...new Map(pairs.map(({ key, path }) => [`${path}\u0000${key}`, { path, key }])).entries()]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([, declaration]) => declaration);
+  const named = (pairs: Array<{ key: string; path: string }>) =>
+    `${pairs
+      .slice(0, 20)
+      .map(({ path, key }) => `${path} (${key})`)
+      .join(', ')}${pairs.length > 20 ? `, and ${pairs.length - 20} more` : ''}`;
+  const content = sorted(declared);
+  const spelling = sorted(misspelled);
+  const declarations = sorted([...declared, ...misspelled]);
   throw new AgentSplitRefusedError(
     'config_path_invalid',
     400,
-    `The config names workspace content (memory/, apps/<name>/, the Drive) as config, which path_access never serves as config: ${declarations
-      .slice(0, 20)
-      .map(({ path, key }) => `${path} (${key})`)
-      .join(', ')}${declarations.length > 20 ? `, and ${declarations.length - 20} more` : ''}. Point each at a config path, or remove it, then turn path_access on again. Nothing was saved.`,
+    [
+      ...(content.length ? [`The config names workspace content (memory/, apps/<name>/, the Drive) as config, which path_access never serves as config: ${named(content)}.`] : []),
+      ...(spelling.length ? [`The config writes repository paths not as every reader opens them: ${named(spelling)}. Write each ${CANONICAL_SPELLING_RULE}.`] : []),
+      'Point each at a config path, or fix it, then turn path_access on again. Nothing was saved.',
+    ].join(' '),
     { paths: [...new Set(declarations.map(({ path }) => path))].sort(), declarations },
   );
 }

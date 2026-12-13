@@ -22,6 +22,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join, posix, resolve } from 'node:path';
 import type { GitBackedProject } from '../projects/git/types';
+import { openedPath } from '../shared/config-folders';
 import { isObjectFetchTooLarge } from '../shared/over-limit-memo';
 import { bumpBounded } from '../shared/ttl-memo';
 import { CODE_FILE, IMPORT_SUFFIXES, MAX_PARSED_MODULE_BYTES, followsImport, importCandidates, importLoaderOf, parsesImports, scopeFolders } from './import-resolution';
@@ -900,9 +901,9 @@ export type AgentFileScope = 'exact' | 'folders';
 export interface AgentFileListInput {
   /** Repo-relative modules of the project tools an agent of the set may call. */
   toolModules: readonly string[];
-  /** Repo-relative folders of the registered skills an agent of the set may load. */
+  /** Repo-relative folders of the registered skills an agent of the set may load, as the manifest writes them: opened with `openedPath`. */
   skillFolders: readonly string[];
-  /** Repo-relative sources of the local pi packages an agent of the set enables: a file or a folder. */
+  /** Repo-relative sources of the local pi packages an agent of the set enables, a file or a folder, as the manifest writes them: opened with `openedPath`. */
   packageSources: readonly string[];
   /** Files taken whenever the tree holds them (the root `AGENTS.md`, the manifest). */
   rootFiles: readonly string[];
@@ -929,7 +930,12 @@ function folderOf(path: string): string {
   return cut < 0 ? '' : path.slice(0, cut + 1);
 }
 
-/** `relative` resolved against the folder of `from`, or null when it leaves the repository or is not a path. */
+/**
+ * `relative`, a skill text's link, resolved against the folder of `from`, or
+ * null when it leaves the repository or is not a path. A link's `?query` and
+ * `#anchor` are cut. A package source and a skill folder open through
+ * `openedPath` instead, as the AD49 check opens them: never cut.
+ */
 function resolveRelative(from: string, relative: string): string | null {
   const clean = relative.split(/[?#]/)[0]!.trim();
   if (!clean || /^[a-z][a-z0-9+.-]*:/i.test(clean) || clean.startsWith('/')) return null;
@@ -1028,11 +1034,11 @@ export async function agentReleaseFiles(mirror: string, rootTree: string, input:
   return agentReleaseFilesFrom(gitTreeView(mirror, rootTree), input, budget);
 }
 
-/** The folders of `skillFolders` as path prefixes (`skills/a/`), each one inside the repository. */
+/** The folders of `skillFolders` as path prefixes (`skills/a/`), each opened as the AD49 check opens it (`openedPath`); none for one no store opens. */
 function skillFolderPrefixes(skillFolders: readonly string[]): string[] {
   return skillFolders.flatMap((folder) => {
-    const clean = posix.normalize(folder.trim()).replace(/^(\.\/)+/, '').replace(/\/+$/, '');
-    return !clean || clean === '.' || clean.startsWith('../') || clean === '..' || clean.startsWith('/') ? [] : [`${clean}/`];
+    const path = openedPath(folder);
+    return path ? [`${path}/`] : [];
   });
 }
 
@@ -1050,7 +1056,7 @@ export function namedByInput(input: AgentFileListInput): (path: string) => boole
   const exact = new Set<string>([...input.rootFiles, ...input.toolModules]);
   const prefixes = skillFolderPrefixes(input.skillFolders);
   for (const source of input.packageSources) {
-    const clean = resolveRelative('', source);
+    const clean = openedPath(source);
     if (!clean) continue;
     exact.add(clean);
     prefixes.push(`${clean}/`);
@@ -1115,7 +1121,7 @@ export async function agentReleaseFilesFrom(view: ReleaseTreeView, input: AgentF
   const texts = [...textsByPath.values()];
 
   for (const source of input.packageSources) {
-    const clean = resolveRelative('', source);
+    const clean = openedPath(source);
     if (!clean) continue;
     if (tree.has(clean) && /\.[cm]?[jt]sx?$/.test(clean)) {
       const folder = folderOf(clean);

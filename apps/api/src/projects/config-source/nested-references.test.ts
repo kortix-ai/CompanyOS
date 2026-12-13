@@ -7,7 +7,7 @@
 import { describe, expect, test } from 'bun:test';
 import { boundedFileReader, readBudget, type VersionReader } from '../config-volume/record';
 import { MAX_PARSED_MODULE_BYTES } from '../../config-releases/import-resolution';
-import { MAX_NESTED_MODULES, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedInputsTouched, nestedReadRefusal, type NestedFiles } from './nested-references';
+import { MAX_NESTED_MODULES, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal, type NestedFiles } from './nested-references';
 
 /** A version that holds `tree`: reads answer its text (null when absent), listings its paths. */
 function version(tree: Record<string, string>): NestedFiles & { reads: string[] } {
@@ -269,20 +269,3 @@ describe('a listing or a read the version refuses fails the walk closed (A4.9 ro
   });
 });
 
-describe('nestedInputsTouched: a change that writes none of the inputs reads nothing more', () => {
-  const raw = {
-    evals: { nightly: { config: 'evals/job.yaml' } },
-    connectors: [{ slug: 'crm', provider: 'postman', spec: '.postman/api' }],
-    tools: { lookup: 'tools/lookup.ts' },
-  };
-  test.each([
-    [['evals/job.yaml'], true],
-    [['.postman/api_a1'], true],
-    [['tools/lib/x.ts'], true],
-    [['skills/x/helper.mjs'], true],
-    [['tools/bin/helper'], true],
-    [['agents/b.yaml', 'skills/x/SKILL.md', 'kortix.yaml', 'workflows/daily.md', 'tools/notes.md', 'tools/data.json'], false],
-  ])('%j: %p', (written, touched) => {
-    expect(nestedInputsTouched(raw, written as string[])).toBe(touched as boolean);
-  });
-});

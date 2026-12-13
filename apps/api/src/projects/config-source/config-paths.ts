@@ -34,7 +34,7 @@
  */
 
 import { isCanonicalRepoPath, walkRepositoryPaths } from '@kortix/manifest-schema';
-import { CONFIG_FOLDERS, type ConfigFolder, canonicalTreePath, configFolderOf, configRelativePath as relative } from '../../shared/config-folders';
+import { CONFIG_FOLDERS, type ConfigFolder, URI_SCHEME as SCHEME, canonicalTreePath, configFolderOf, openedPath, configRelativePath as relative } from '../../shared/config-folders';
 
 /**
  * The fixed config folders ({@link CONFIG_FOLDERS}) and the folder a path is
@@ -173,9 +173,6 @@ function table(value: unknown): Record<string, unknown> | null {
 /** The entries of a list (`connectors`); nothing for any other shape. */
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** A value that names no repository path: a URL, an `npm:` pin, any other `scheme:` value. */
-const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
-
 /** A repository path as a reference, `./` removed; null for a URL, an absolute path, `..`, or a path that names nothing. */
 export function referencePath(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -185,23 +182,12 @@ export function referencePath(value: unknown): string | null {
 }
 
 /**
- * The repository path a file read opens for `value`, a manifest key's value:
- * {@link canonicalTreePath}, the one normalizer of both config stores (the
- * git store's `normalizeTreePath`, the config volume's `volumeReadPath`), so
- * `memory//job.yaml`, `./memory/job.yaml`, `memory/./job.yaml` and
- * `memory/job.yaml/` open `memory/job.yaml`. Space around it is trimmed, as
- * `safeRepoPath` (prompt files, tools) and the Dockerfile reader
- * (`sanitizeRelPath`) trim it. Null for a value no store opens: a URL or
- * other `scheme:` value, a leading `/`, a `..` segment ({@link isCanonicalPath}
- * refuses those when new: pi and the release builder resolve them).
+ * The repository path a file read opens for `value` (shared/config-folders.ts
+ * `openedPath`): the one resolver of the AD49 check and the release builder,
+ * so `memory#x` opens `memory#x` for both. {@link isCanonicalPath} refuses a
+ * value it opens otherwise than written, when new.
  */
-export function openedPath(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (!trimmed || SCHEME.test(trimmed) || trimmed.startsWith('/')) return null;
-  const path = canonicalTreePath(trimmed);
-  return path && !path.split('/').includes('..') ? path : null;
-}
+export { openedPath };
 
 /**
  * True when `value` is a repository path written as every reader opens it,
@@ -212,10 +198,10 @@ export function openedPath(value: unknown): string | null {
  * import: a folder import ends in `/`, manifest-schema `IMPORT_PATH_PATTERN`)
  * one trailing `/` is allowed. The rule of a `manifest_path`
  * (`manifestPathRefusal`, shared/config-folders.ts), plus what a URL decoder
- * (`%2F`) and the release builder (`?`, `#`: `resolveRelative`,
- * config-releases/release-tree.ts) read otherwise. The manifest validator
- * reports the same values (manifest-schema `isCanonicalRepoPath`, Drive-style
- * Access Plan A7.8).
+ * (`%2F`) and a link reader (`?`, `#`: the release builder's `resolveRelative`
+ * for a skill text's links, config-releases/release-tree.ts) read otherwise.
+ * The manifest validator reports the same values (manifest-schema
+ * `isCanonicalRepoPath`, Drive-style Access Plan A7.8).
  */
 export const isCanonicalPath: (value: string, folderSlash?: boolean) => boolean = isCanonicalRepoPath;
 
@@ -300,13 +286,18 @@ export function manifestReferences(raw: Record<string, unknown>, importFiles: re
   return out;
 }
 
+/** How {@link isCanonicalPath} asks a path to be written: the one text a refused save and a refused switch give. */
+export const CANONICAL_SPELLING_RULE =
+  'from the repository root, with no empty, "." or ".." segment, no leading or trailing "/" (a folder import may end in one), no "\\", no percent-encoded byte, no "?" or "#", and no space around it';
+
 /**
  * The values of the walked keys ({@link walkManifest}) and of the document's
  * declared `imports` that are repository paths not written as every reader
  * opens them ({@link isCanonicalPath}): (key, value) pairs, the value as
  * written. A URL or other `scheme:` value, and a blank one, is no repository
  * path. With `path_access` on, a change may not add such a pair
- * (config-source/apply-change.ts `contentDeclarationRefusal`).
+ * (config-source/apply-change.ts `contentDeclarationRefusal`), and the switch
+ * refuses a head that holds one (agent-split.ts `refuseContentDeclarations`).
  */
 export function misspelledReferences(raw: Record<string, unknown>): Array<{ key: string; value: string }> {
   const out: Array<{ key: string; value: string }> = [];

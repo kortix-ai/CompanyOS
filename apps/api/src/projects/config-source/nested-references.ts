@@ -77,9 +77,6 @@ export function nestedReadRefusal({ path, unit, bound }: BoundedReadRefusal): Ne
   return new NestedCheckTooLargeError(unit, bound, path, []);
 }
 
-/** The sections a nested reference starts from: a change that touches none of them leaves every nested pair as it was. */
-export const NESTED_SECTIONS = ['tools', 'extensions', 'evals', 'connectors'] as const;
-
 /**
  * The most modules one walk parses (A4.9 round 2): a version whose tools and
  * pi packages need more fails the check closed ({@link NestedCheckTooLargeError}),
@@ -130,16 +127,6 @@ function tooLargeMessage(unit: NestedCheckBound, bound: number, module: string):
   }
 }
 
-/**
- * True for a file Bun runs when a module imports it: a code file, or a file
- * with no extension (Bun 1.4.3 runs `import './helper'` as JavaScript, and
- * loads `import './notes.md'` as a file without running it). A change that
- * writes one re-runs the module walk.
- */
-function runsAsModule(path: string): boolean {
-  return CODE_FILE.test(path) || posix.extname(path) === '';
-}
-
 /** The folder a session's box holds the workspace at. */
 const BOX_WORKSPACE = '/workspace/';
 
@@ -163,21 +150,6 @@ export async function nestedContentDeclarations(raw: Record<string, unknown>, fi
     throw err;
   }
   return found();
-}
-
-/**
- * The files a change must touch, or the manifest keys it must change, for
- * {@link nestedContentDeclarations} to answer differently: every eval
- * suite's `config` file, every Postman spec and the files under its
- * `.postman` folder, and every file Bun runs as a module (a code file, or
- * one with no extension). A version where a change writes none of them and
- * leaves {@link NESTED_SECTIONS} as they were keeps its nested pairs:
- * apply-change skips the walk then, and reads nothing more.
- */
-export function nestedInputsTouched(raw: Record<string, unknown>, written: readonly string[]): boolean {
-  const named = new Set(manifestReferences(raw).filter(({ key }) => key.startsWith('evals.') || key.startsWith('connectors.')).map(({ path }) => path));
-  const postmanRoots = repositorySpecs(raw).filter(({ provider }) => provider === 'postman').map(({ spec }) => posix.dirname(spec));
-  return written.some((path) => runsAsModule(path) || named.has(path) || postmanRoots.some((root) => root === '.' || path.startsWith(`${root}/`)));
 }
 
 /** The repository path an absolute or relative path a config file writes names; `/drives/...` as written; null outside the repository. */

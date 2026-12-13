@@ -30412,7 +30412,9 @@
       "markDone": "Segna «{title}» come fatta",
       "more": "Altre azioni per «{title}»",
       "open": "Apri",
-      "waiting": "In attesa della tua risposta"
+      "waiting": "In attesa della tua risposta",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "Aggiungi un’attività",
@@ -30502,7 +30504,9 @@
       "dismissFailed": "Il suggerimento non è stato ignorato",
       "dismissed": "Suggerimento ignorato",
       "suggestFailed": "La richiesta non è arrivata a {bot}",
-      "suggestLimit": "Avvia o ignora prima un suggerimento"
+      "suggestLimit": "Avvia o ignora prima un suggerimento",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {

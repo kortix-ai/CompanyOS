@@ -1,7 +1,7 @@
 'use client';
 
 import { ApiError, type Bot, type BotTask } from '@kortix/sdk';
-import { useBotMessages, useBots, useBotTasks, useFeatureFlag, usePrefetchBotTask, useBotSuggestionsRequestedAt, useRequestBotSuggestions, useUpdateBotTask } from '@kortix/sdk/react';
+import { useBotMessages, useBots, useBotTasks, useFeatureFlag, usePrefetchBotTask, useBotSuggestionsRequestedAt, useRequestBotSuggestions, useUpdateBotTask, useWorkspaceReminders } from '@kortix/sdk/react';
 import { CaretDownIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -196,6 +196,25 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
     },
     [update, selected, ids, shape, select, t],
   );
+  const reminders = useWorkspaceReminders(tab === 'scheduled' ? projectId : null);
+  const removeReminder = reminders.remove.mutate;
+  const refetchScheduled = scheduled.refetch;
+  const cancelReminder = useCallback(
+    (task: BotTask) => {
+      if (!task.session_id) return;
+      removeReminder(
+        { sessionId: task.session_id, reminderId: task.task_id },
+        {
+          onSuccess: () => {
+            void refetchScheduled();
+            infoToast(t('toast.reminderCancelled'), { description: task.title });
+          },
+          onError: () => errorToast(t('toast.reminderNotCancelled')),
+        },
+      );
+    },
+    [removeReminder, refetchScheduled, t],
+  );
   const archive = useCallback(
     (task: BotTask) => {
       // The split layout moves to the next task; the stack layout (a panel, a narrow page) goes back to its list.
@@ -225,6 +244,22 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
   const chat = useBotMessages(projectId, scoped ? askBotId : null, { enabled: false });
   const newestPost = useMemo(() => newestBotPost(chat.messages), [chat.messages]);
   const wait = useSuggestionWait(useBotSuggestionsRequestedAt(projectId, askBotId).data, suggestedCount, newestPost);
+  // The Bot's answer is when its work shows: a reminder it set, a task it started or finished. Read the lists again then.
+  const postSeq = newestPost?.seq ?? null;
+  const seenPost = useRef(postSeq);
+  const refetchOpen = open.refetch;
+  const refetchDone = done.refetch;
+  const refetchTimed = scheduled.refetch;
+  useEffect(() => {
+    if (postSeq === seenPost.current) return;
+    const first = seenPost.current === null;
+    seenPost.current = postSeq;
+    // The first read of the chat is history, not news.
+    if (first) return;
+    void refetchOpen();
+    if (tab === 'scheduled') void refetchTimed();
+    if (tab === 'all') void refetchDone();
+  }, [postSeq, tab, refetchOpen, refetchDone, refetchTimed]);
   // What the server said to the last request: the apps the Bot looks through, or that it holds none.
   const [asked, setAsked] = useState<{ botId: string; requested: boolean; apps: string[] } | null>(null);
   const answer = asked && asked.botId === askBotId ? asked : null;
@@ -430,6 +465,7 @@ export function TasksView({ projectId: projectIdProp, layout = 'auto', scope, de
           onPrefetch={prefetch}
           onDone={markDone}
           onArchive={archive}
+          onCancel={cancelReminder}
           onOpen={(row) => select(row.task_id)}
         />
       )}
@@ -571,21 +607,30 @@ function TaskListPane({
       />
     );
   } else if (groups.length === 0) {
-    body = (
+    const emptyAction =
+      tab === 'scheduled' || !onSuggest ? undefined : (
+        <Button variant="outline" onClick={onSuggest}>
+          {suggestedCount > 0 ? t('empty.viewSuggestions') : t('suggested.ask')}
+        </Button>
+      );
+    // A Bot's narrow panel says it in one quiet line; the Tasks page has room for the full empty state.
+    body = compact ? (
+      <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
+        <p className="text-muted-foreground text-sm text-pretty">{tab === 'scheduled' ? t('emptyScheduled.description') : t('empty.description')}</p>
+        {emptyAction}
+      </div>
+    ) : (
       <EmptyState
         size="sm"
         className="py-12"
         title={tab === 'scheduled' ? t('emptyScheduled.title') : t('empty.title')}
         description={tab === 'scheduled' ? t('emptyScheduled.description') : t('empty.description')}
-        action={
-          tab === 'scheduled' || !onSuggest ? undefined : (
-            <Button variant="outline" onClick={onSuggest}>
-              {suggestedCount > 0 ? t('empty.viewSuggestions') : t('suggested.ask')}
-            </Button>
-          )
-        }
+        action={emptyAction}
       />
     );
+  } else if (tab === 'scheduled') {
+    // One list under a tab that already names it: no group header.
+    body = <ul className="px-1.5 pb-6">{groups.flatMap((group) => group.tasks).map(renderRow)}</ul>;
   } else {
     body = (
       <div className="flex flex-col gap-3 pb-6">

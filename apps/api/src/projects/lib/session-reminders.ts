@@ -307,9 +307,10 @@ export async function getSessionReminder(
 
 type Db = Pick<typeof db, 'select' | 'insert'>;
 
-/** Enabled and able to fire: a schedule with a next slot, or any other source (it has none). */
+/** Enabled, not auto-paused, and able to fire: a schedule with a next slot, or any other source (it has none). */
 const activeReminder = [
   eq(projectTriggerRuntime.enabled, true),
+  isNull(projectTriggerRuntime.autoPausedAt),
   or(isNotNull(projectTriggerRuntime.nextFireAt), ne(projectTriggerRuntime.triggerType, 'cron')),
   isReminderRow,
 ] as const;

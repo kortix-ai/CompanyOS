@@ -1,7 +1,7 @@
 'use client';
 
 import type { Bot, BotTask } from '@kortix/sdk';
-import { DotsThreeIcon } from '@phosphor-icons/react';
+import { DotsThreeIcon, XIcon } from '@phosphor-icons/react';
 import { memo, useEffect, useRef, useState } from 'react';
 
 import { useLocale, useTranslations } from '../../../i18n';
@@ -15,6 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../../primitives/dropdown-menu';
+import { Hint } from '../../../primitives/hint';
 import { InlineMetaTime } from '../../../primitives/inline-meta';
 import { Skeleton } from '../../../primitives/skeleton';
 import { TextShimmer } from '../../../primitives/text-shimmer';
@@ -42,6 +43,8 @@ export interface TaskRowProps {
   /** Mark as done (after the hit stop); absent for a row that takes no PATCH (a chat reminder) or is closed. */
   onDone?: (task: BotTask) => void;
   onArchive?: (task: BotTask) => void;
+  /** Cancel a chat reminder that has not fired; absent when the person may not. */
+  onCancel?: (task: BotTask) => void;
   /** Open the task (the ⋯ menu's Open, which a menu cannot do as a link). */
   onOpen: (task: BotTask) => void;
 }
@@ -53,9 +56,10 @@ export interface TaskRowProps {
  * then, across Bots, the Bot's mark and name. No status word: the group says
  * it. On hover or focus the status glyph turns into the Mark as done
  * checkbox and the time into the ⋯ menu, in the same slots, so nothing moves.
- * A chat reminder row (`kind: 'reminder'`) is no task: no read, no menu.
+ * A chat reminder row (`kind: 'reminder'`) is no task: no read, no menu; one that has not fired
+ * takes Cancel in the time slot.
  */
-export const TaskRow = memo(function TaskRow({ task, bot, href, selected, now, onPrefetch, onDone, onArchive, onOpen }: TaskRowProps) {
+export const TaskRow = memo(function TaskRow({ task, bot, href, selected, now, onPrefetch, onDone, onArchive, onCancel, onOpen }: TaskRowProps) {
   const t = useTranslations('botTasks');
   const when = useTaskWhen();
   const locale = useLocale();
@@ -66,6 +70,7 @@ export const TaskRow = memo(function TaskRow({ task, bot, href, selected, now, o
     if (timer.current) clearTimeout(timer.current);
   }, []);
   const isTask = task.kind === 'task';
+  const cancel = !isTask && task.status === 'scheduled' ? onCancel : undefined;
   const closed = task.state === 'done' || task.state === 'archived';
   const done = !closed && isTask ? onDone : undefined;
   const complete = () => {
@@ -147,7 +152,7 @@ export const TaskRow = memo(function TaskRow({ task, bot, href, selected, now, o
         <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">{lines}</span>
       )}
       <span className={cn(TIME_SLOT, 'relative z-10 self-start pt-1.5')}>
-        <span className={cn('text-muted-foreground truncate text-xs whitespace-nowrap tabular-nums', isTask && 'group-hover/row:hidden group-focus-within/row:hidden', menuOpen && 'hidden')}>
+        <span className={cn('text-muted-foreground truncate text-xs whitespace-nowrap tabular-nums', (isTask || cancel) && 'group-hover/row:hidden group-focus-within/row:hidden', menuOpen && 'hidden')}>
           <InlineMetaTime date={rowTime(task)}>{shortAge(rowTime(task), now, locale)}</InlineMetaTime>
         </span>
         {isTask ? (
@@ -173,6 +178,18 @@ export const TaskRow = memo(function TaskRow({ task, bot, href, selected, now, o
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
+        ) : cancel ? (
+          <Hint side="left" label={t('row.cancelReminder')}>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={t('row.cancelReminderOf', { title: task.title })}
+              className="hidden group-hover/row:inline-flex group-focus-within/row:inline-flex"
+              onClick={() => cancel(task)}
+            >
+              <XIcon />
+            </Button>
+          </Hint>
         ) : null}
       </span>
     </li>

@@ -1,6 +1,16 @@
 [
   {
     "method": "ALL",
+    "path": "/internal/managed-pi/:externalId/*",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "ALL",
     "path": "/v1/llm-gateway/*",
     "typed": false,
     "operation_id": null,
@@ -1634,6 +1644,66 @@
   {
     "method": "GET",
     "path": "/health/ready",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "GET",
+    "path": "/internal/managed-pi/:externalId/kortix/health",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "GET",
+    "path": "/internal/managed-pi/:externalId/kortix/runtime/agents",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "GET",
+    "path": "/internal/managed-pi/:externalId/kortix/runtime/events",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "GET",
+    "path": "/internal/managed-pi/:externalId/kortix/runtime/log",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "GET",
+    "path": "/internal/managed-pi/:externalId/kortix/runtime/log/messages/:messageId",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "GET",
+    "path": "/internal/managed-pi/:externalId/kortix/runtime/pending",
     "typed": false,
     "operation_id": null,
     "action": null,
@@ -8367,6 +8437,36 @@
   },
   {
     "method": "POST",
+    "path": "/internal/managed-pi/:externalId/kortix/abort",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "POST",
+    "path": "/internal/managed-pi/:externalId/kortix/runtime/sessions/:root/abort",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "POST",
+    "path": "/internal/managed-pi/:externalId/kortix/runtime/sessions/:root/prompt",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "POST",
     "path": "/scim/v2/workspaces/:workspaceId/Groups",
     "typed": true,
     "operation_id": "scim.groups.create",
@@ -13726,7 +13826,7 @@
     "operation_id": "connectors.agent_access.set",
     "action": "project.agent.write",
     "exposure": "human",
-    "summary": "Set the accounts an agent runs a connector as, each with its rule set; [] returns it to kortix.yaml",
+    "summary": "Set the accounts an agent runs a connector as, each with its rule set; the accounts the caller does not see stay",
     "tags": [
       "connector"
     ]

@@ -194,6 +194,7 @@ export type { ImessageBotGate, ImessagePromptInput, ImessagePromptResult } from 
 // Session helpers (consumed by channels and provisioning).
 export {
   buildSessionSandboxEnvVars,
+  sandboxCallbackUnreachableReason,
   createProjectSession,
   resolveSessionAgentName,
 } from './lib/sessions';

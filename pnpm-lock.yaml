@@ -414,6 +414,9 @@ importers:
       eslint:
         specifier: 9.39.5
         version: 9.39.5
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
       typescript:
         specifier: ^5.4.0
         version: 5.9.3
@@ -786,6 +789,9 @@ importers:
       expo-updates:
         specifier: 58.0.20
         version: 58.0.20(expo-dev-client@58.0.18)(expo@58.0.22)(react-native@0.88.1)(react@19.3.0)
+      expo-video:
+        specifier: ~58.0.13
+        version: 58.0.14(expo@58.0.22)(react-native@0.88.1)(react@19.3.0)
       expo-web-browser:
         specifier: ~58.0.7
         version: 58.0.7(expo@58.0.22)(react-native@0.88.1)
@@ -919,6 +925,9 @@ importers:
       canvaskit-wasm:
         specifier: ^0.42.0
         version: 0.42.0
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
       maplibre-gl:
         specifier: 6.12.0
         version: 6.12.0
@@ -943,6 +952,9 @@ importers:
       sharp:
         specifier: ^0.35.5
         version: 0.35.5(@types/node@20.19.43)
+      sql.js:
+        specifier: ^1.14.1
+        version: 1.14.2
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
@@ -20716,6 +20728,18 @@ packages:
       - supports-color
     dev: false
 
+  /expo-video@58.0.14(expo@58.0.22)(react-native@0.88.1)(react@19.3.0):
+    resolution: {integrity: sha512-PYB85kvyvTN8E40TUOgHTI+nucp9O2aFYf4IULZUE71l0iW+YmXIAcp+ZwsLuMSYtdt5QRPqdpdvbyXWeEZLPw==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
+      react-native: '*'
+    dependencies:
+      expo: 58.0.22(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(expo-router@58.0.29)(react-dom@19.3.0)(react-native-web@0.21.4)(react-native-webview@14.0.1)(react-native-worklets@0.13.0)(react-native@0.88.1)(react@19.3.0)(typescript@6.0.3)
+      react: 19.3.0
+      react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.0)(@types/react@19.2.18)(react@19.3.0)
+    dev: false
+
   /expo-web-browser@58.0.7(expo@58.0.22)(react-native@0.88.1):
     resolution: {integrity: sha512-dQ2/lkw+GR0+5xG6L2cixH+Zk7tY0IeWGhS2PRw+JIPDbqU+8eAb3F0twB7vMFBls4B/DdaLYoEj/hhq7msLHQ==}
     peerDependencies:
@@ -29020,7 +29044,6 @@ packages:
 
   /sql.js@1.14.2:
     resolution: {integrity: sha512-3ZGPovObMFrdw79zrUHbfdE/DLIsy8jdNdssmMSQuRAymedU6q84asPt0kgiqrdMYlPegDItiIMfmIXzZnYFcw==}
-    dev: false
 
   /stable-hash@0.0.5:
     resolution: {integrity: sha512-+L3ccpzibovGXFK+Ap/f8LOS0ahMrHTf3xu7mMLSpEGU0EO9ucaysSylKo9eRDFNhWve/y275iPmIZ4z39a9iA==}

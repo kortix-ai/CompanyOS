@@ -223,8 +223,8 @@ function agentFixLine(agent: string, pending: RecordedDenial, granted?: string[]
     case undefined:
     case 'agent_scope_insufficient':
       return (
-        `add ${actionText} to ${C.cyan}agents.${agent}.kortix_permissions${C.reset}` +
-        `${C.dim} in kortix.yaml, then merge${C.reset}`
+        `ask for it: ${C.cyan}kortix access ask permission ${pending.action ?? '<action>'} --reason "…"${C.reset}` +
+        `${C.dim} (it adds ${actionText} to agents.${agent}.kortix_permissions once a person allows it)${C.reset}`
       );
     case 'CR_AGENT_GOVERNANCE_CHANGE':
       // Servers before the permissions-only model refuse every agent merge of

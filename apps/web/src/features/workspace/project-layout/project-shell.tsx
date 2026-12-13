@@ -6,6 +6,7 @@ import { VoiceCallCard } from '@kortix/ui/session/voice/voice-call-card';
 import { AppPreviewPoolLoader, usePreviewPoolProject } from '@/features/apps/app-preview-pool-loader';
 import { ArtifactFramePreloader } from '@/features/artifacts/artifact-frame-preloader';
 import { previewPoolAllowed } from './preview-pool-route';
+import { ProjectShellSidebar } from './project-shell-sidebar';
 import { useTranslations } from '@/i18n/use-translations';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -24,11 +25,6 @@ import { useAuth } from '@/features/providers/auth-provider';
 import { useCustomizePrefetch } from '@kortix/ui/customize/shared/use-customize-prefetch';
 import { parseSidebarStateCookie } from '@kortix/ui/workspace/layout/sidebar-cookie';
 import { useDesktopShell } from '@kortix/ui/internal/layout/sidebar-opener';
-import { openCommandPalette } from '@kortix/ui/internal/layout/open-command-palette';
-import { ProjectSidebar } from '@kortix/ui/workspace';
-import { HelpMenu } from '@/features/layout/help-menu/help-menu';
-import { useAppsModalStore } from '@kortix/ui/internal/stores/apps-modal-store';
-import { WorkspaceSwitcher } from '@/features/workspace/project-sidebar/workspace-switcher';
 import { SettingsPanel } from '@/features/workspace/settings/settings-panel';
 import {
   isAccountGraduatedSection,
@@ -59,7 +55,6 @@ import {
   useDesktopTabsEnabled,
 } from '@/features/desktop-tabs/desktop-tabs-gate';
 import { keepActivePreview } from '@/features/desktop-tabs/desktop-tabs-store';
-import { WORKSPACE_SETTINGS_RAIL_HOST } from '@/features/workspace/project-admin/workspace-settings-host';
 
 const CommandPalette = lazy(() =>
   import('@/features/workspace/command-palette').then((mod) => ({
@@ -85,13 +80,6 @@ interface ProjectShellProps {
  * the shell is gated behind client auth, so the provider never renders during
  * SSR and this cannot cause a hydration mismatch.
  */
-/**
- * The sidebar's Download app and phone app cards open Apps and extensions,
- * the app's one download surface (KRTX-5116). Module-level, so the sidebar
- * gets one stable callback.
- */
-const openAppsModal = () => useAppsModalStore.getState().setOpen(true);
-
 function readSidebarOpenCookie(): boolean | undefined {
   if (typeof document === 'undefined') return undefined;
   return parseSidebarStateCookie(document.cookie);
@@ -266,16 +254,7 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
         showSidebar
         showGlobalUserSettingsModal={false}
         defaultSidebarOpen={resolvedSidebarOpen}
-        sidebarContent={
-          <ProjectSidebar
-            projectId={projectId}
-            menu={<WorkspaceSwitcher projectId={projectId} />}
-            help={<HelpMenu />}
-            onOpenSearch={openCommandPalette}
-            onOpenDownloadApp={openAppsModal}
-            settingsHost={WORKSPACE_SETTINGS_RAIL_HOST}
-          />
-        }
+        sidebarContent={<ProjectShellSidebar projectId={projectId} />}
       >
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           <CommandPaletteBoundary>

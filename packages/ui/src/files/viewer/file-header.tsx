@@ -16,6 +16,7 @@ import {
   GlobeIcon as Globe,
   ArrowCounterClockwiseIcon as RotateCcw,
   FloppyDiskIcon as Save,
+  PaperPlaneTiltIcon,
 } from '@phosphor-icons/react';
 import type { ComponentType, ReactNode, Dispatch, SetStateAction, MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -37,6 +38,8 @@ interface FileHeaderProps {
   fileDiagWarningCount: number;
   fileContent: FileContent | undefined;
   isSaving: boolean;
+  /** A save sends a suggestion (`FileSource.suggests`): the action reads "Suggest". */
+  suggests?: boolean;
   handleSave: (content: string) => Promise<void>;
   latestContentRef: MutableRefObject<string>;
   discardLabel: string;
@@ -70,6 +73,7 @@ export function FileHeader({
   fileDiagWarningCount,
   fileContent,
   isSaving,
+  suggests = false,
   handleSave,
   latestContentRef,
   discardLabel,
@@ -94,19 +98,19 @@ export function FileHeader({
     <>
       {/* Edit state indicator */}
       {!readOnly && hasUnsavedChanges && (
-        <Badge variant="warning" size="sm" className="shrink-0">
+        <Badge variant="warning">
           <StatusDot tone="warning" pulse />
           {tI18nHardcoded.raw('i18nComplete.text7117f0807129')}
         </Badge>
       )}
       {!readOnly && saveFlash && !hasUnsavedChanges && (
-        <Badge variant="success" size="sm" className="shrink-0">
+        <Badge variant="success">
           <Check className="h-3 w-3" />
           {tI18nHardcoded.raw('i18nComplete.textb5c120b316c2')}
         </Badge>
       )}
       {readOnly && (
-        <Badge variant="muted" size="sm" className="shrink-0 tracking-wider uppercase">
+        <Badge variant="muted">
           {tHardcodedUi.raw('featuresFilesComponentsFileContentRenderer.line554JsxTextViewOnly')}
         </Badge>
       )}
@@ -141,12 +145,22 @@ export function FileHeader({
               void handleSave(latestContentRef.current).catch(() => undefined);
             }}
             disabled={isSaving}
-            title={tHardcodedUi.raw(
-              'featuresFilesComponentsFileContentRenderer.line586JsxAttrTitleSaveS',
-            )}
+            title={
+              suggests
+                ? tHardcodedUi.raw('featuresFilesComponentsFileContentRenderer.suggestTitle')
+                : tHardcodedUi.raw('featuresFilesComponentsFileContentRenderer.line586JsxAttrTitleSaveS')
+            }
           >
-            {isSaving ? <Loading className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
-            {tI18nHardcoded.raw('i18nComplete.text1509f561f241')}
+            {isSaving ? (
+              <Loading className="h-3.5 w-3.5" />
+            ) : suggests ? (
+              <PaperPlaneTiltIcon className="h-3.5 w-3.5" />
+            ) : (
+              <Save className="h-3.5 w-3.5" />
+            )}
+            {suggests
+              ? tHardcodedUi.raw('featuresFilesComponentsFileContentRenderer.suggest')
+              : tI18nHardcoded.raw('i18nComplete.text1509f561f241')}
           </Button>
           <Hint label={discardLabel} side="bottom">
             <Button

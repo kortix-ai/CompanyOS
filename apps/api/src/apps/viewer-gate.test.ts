@@ -356,6 +356,7 @@ describe('GET /_kortix/viewer', () => {
       group_ids: [GROUP_ID],
       groups: ['Finance'],
       role: 'member',
+      agent: null,
       scopes: ['profile', 'email'],
       access_token: 'kortix_oat_minted',
       expires_at: expect.any(String),

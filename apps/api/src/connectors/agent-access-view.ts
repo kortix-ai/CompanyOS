@@ -47,11 +47,20 @@ export interface AgentAccessCell {
   runs_as: { connection_id: string; label: string } | null;
   /**
    * With `path_access` on: a call that names no account runs as another
-   * member's private account, which this viewer does not see (AD53, A7.7).
-   * `runs_as` is null and names no account. Absent otherwise.
+   * member's active private account, which this viewer does not see (AD53,
+   * A7.7). `runs_as` is null and `problem` is null: the agent runs. Absent
+   * otherwise. `has_hidden_default` (below, flag on or off) is the save
+   * contract; this field is what the access view says.
    */
   runs_as_hidden?: true;
   problem: null | 'no_account' | 'ask_each_time' | 'rule_set_missing';
+  /**
+   * The default account is one the reader is not shown (another member's
+   * private account). A save keeps it the default, and only its owner moves
+   * it (AD53): a save that marks another default answers 409
+   * `default_account_not_yours`.
+   */
+  has_hidden_default: boolean;
 }
 
 /**
@@ -72,7 +81,7 @@ export function agentAccessCell(
   const rows = accessEntriesFor(grant, slug);
   if (isBuiltInConnector(slug)) {
     const set = rows[0]?.policySet ?? agentPolicySet(grant, slug);
-    return { granted: true, source: 'built_in', policy_set: set, accounts: [], runs_as: null, problem: missing(set) ? 'rule_set_missing' : null };
+    return { granted: true, source: 'built_in', policy_set: set, accounts: [], runs_as: null, problem: missing(set) ? 'rule_set_missing' : null, has_hidden_default: false };
   }
   if (rows.length > 0) {
     const byId = new Map(accounts.map((a) => [a.connection_id, a]));
@@ -106,10 +115,11 @@ export function agentAccessCell(
             : runsAs
               ? null
               : 'ask_each_time',
+      has_hidden_default: rows.some((row) => row.isDefault && row.connectionId !== null && !byId.has(row.connectionId)),
     };
   }
   if (!grant || !agentMayUseConnector(grant, slug)) {
-    return { granted: false, source: 'none', policy_set: null, accounts: [], runs_as: null, problem: null };
+    return { granted: false, source: 'none', policy_set: null, accounts: [], runs_as: null, problem: null, has_hidden_default: false };
   }
   const set = agentPolicySet(grant, slug);
   const pinned = reachable.find((a) => a.is_default) ?? (reachable.length === 1 ? reachable[0] : undefined);
@@ -120,6 +130,7 @@ export function agentAccessCell(
     accounts: reachable.map((a) => ({ connection_id: a.connection_id, label: a.label, owner_type: a.owner_type, policy_set: set, default: a === pinned })),
     runs_as: pinned ? { connection_id: pinned.connection_id, label: pinned.label } : null,
     problem: missing(set) ? 'rule_set_missing' : reachable.length === 0 ? 'no_account' : pinned ? null : 'ask_each_time',
+    has_hidden_default: false,
   };
 }
 

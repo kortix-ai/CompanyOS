@@ -1,0 +1,153 @@
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { Window } from 'happy-dom';
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+const win = new Window({ width: 1440, height: 900, url: 'http://localhost/' });
+Object.assign(globalThis, {
+  IS_REACT_ACT_ENVIRONMENT: true,
+  window: win,
+  document: win.document,
+  navigator: win.navigator,
+  localStorage: win.localStorage,
+});
+for (const key of Object.getOwnPropertyNames(win)) {
+  if (/^[A-Z]/.test(key) && !(key in globalThis)) {
+    Object.assign(globalThis, { [key]: Reflect.get(win, key) });
+  }
+}
+
+/**
+ * KRTX-5751: a composer that keeps the sent text on screen (`clearOnSend={false}`,
+ * the new-session composer) keeps its saved draft until its host takes the send.
+ * A reload while the host waits (uploads still running), or after it refuses
+ * (a failed upload), finds the draft. The model gate is the stubbed collaborator;
+ * the composer, its editor and its draft store are real.
+ */
+mock.module('../models/use-model-connection-gate', () => ({
+  useModelConnectionGate: () => ({
+    canConnectProvider: true,
+    canWriteProviders: true,
+    openConnectProvider: () => {},
+    openUpgrade: () => {},
+    modal: null,
+    hasSelectableModels: true,
+    isSelectableModel: () => true,
+    showUpgradeOption: false,
+  }),
+  projectProviderModalTab: (tab: string) => (tab === 'models' ? 'models' : 'providers'),
+  resolveGateProjectId: (id: string | null | undefined) => id ?? null,
+}));
+
+const { IntlTestProvider } = await import('../../test-utils/intl');
+const { TestUiHost } = await import('../../test-utils/ui-host');
+const { TooltipProvider } = await import('../../primitives/tooltip');
+const { Composer } = await import('./composer');
+const { readDraft, writeDraft } = await import('./draft/composer-draft-store');
+type DraftScope = import('./draft/composer-draft').DraftScope;
+
+const VIEWER = 'synthetic-viewer';
+const SCOPE: DraftScope = { kind: 'project', projectId: 'synthetic-project' };
+const DRAFT = 'Synthetic prompt: summarize the attached archive';
+const MODEL = { providerID: 'synthetic', modelID: 'synthetic-model' };
+const doc = (text: string) => ({
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+});
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+let settle: { resolve: () => void; reject: (error: Error) => void } | null = null;
+const onSend = mock(
+  () =>
+    new Promise<void>((resolve, reject) => {
+      settle = { resolve, reject };
+    }),
+);
+
+const editor = () => document.querySelector<HTMLElement>('[role="textbox"]');
+const tick = () => act(async () => await new Promise((resolve) => setTimeout(resolve, 10)));
+const stored = () => readDraft(SCOPE, VIEWER)?.doc ?? null;
+
+async function mount() {
+  // The draft a person typed earlier on this page, as the store keeps it.
+  writeDraft(SCOPE, { v: 1, u: VIEWER, doc: doc(DRAFT), files: [] });
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const created = createRoot(container);
+  host = container;
+  root = created;
+  act(() => {
+    created.render(
+      <IntlTestProvider locale="en" onError={() => {}}>
+        <TestUiHost viewerId={VIEWER}>
+          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+            <TooltipProvider>
+              <Composer
+                onSend={onSend}
+                models={[]}
+                selectedModel={MODEL}
+                draftScope={SCOPE}
+                clearOnSend={false}
+              />
+            </TooltipProvider>
+          </QueryClientProvider>
+        </TestUiHost>
+      </IntlTestProvider>,
+    );
+  });
+  // TipTap mounts its editor in an effect (`immediatelyRender: false`), then the draft restores.
+  for (let i = 0; i < 30 && editor()?.textContent !== DRAFT; i++) await tick();
+}
+
+async function pressEnter() {
+  await act(async () => {
+    editor()?.dispatchEvent(
+      new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+beforeEach(() => {
+  onSend.mockClear();
+  settle = null;
+  localStorage.clear();
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = null;
+});
+
+describe('a composer that keeps the sent text on screen', () => {
+  test('keeps the saved draft while its host waits, and after the host refuses', async () => {
+    await mount();
+    expect(editor()?.textContent).toBe(DRAFT);
+    await pressEnter();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    // The host is still waiting (its uploads run): a reload now restores the draft.
+    expect(stored()).toEqual(doc(DRAFT));
+
+    await act(async () => {
+      settle?.reject(new Error('Network error during attachment upload'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await tick();
+    expect(editor()?.textContent).toBe(DRAFT);
+    expect(stored()).toEqual(doc(DRAFT));
+  });
+
+  test('clears the saved draft once the host takes the send', async () => {
+    await mount();
+    await pressEnter();
+    await act(async () => {
+      settle?.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await tick();
+    expect(stored()).toBeNull();
+  });
+});

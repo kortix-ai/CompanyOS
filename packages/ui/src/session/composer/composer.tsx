@@ -2042,12 +2042,15 @@ function ComposerImpl(props: SessionChatInputProps) {
         setAttachedFiles([]);
       }
 
-      // At hand-off, BEFORE the host runs: a send with uploads posts later, and a
-      // reload in that window must not restore the sent draft. Explicit, NOT
-      // derived from `reset.clear`: a composer can hand a send off without
-      // emptying itself (`clearOnSend={false}`) and its saved draft still has
-      // to go. A refused send saves the draft again in `onFailed`.
-      clearSavedDraft();
+      // A composer that emptied itself hands the draft off now, BEFORE the host
+      // runs: a send with uploads posts later, and a reload in that window must
+      // not restore the sent draft. A refused send saves the draft again in
+      // `onFailed`. A composer that keeps the sent text on screen
+      // (`clearOnSend={false}`: a new session's first prompt) keeps it saved
+      // until the host takes the send: its host holds the prompt until the
+      // server does, so a reload or a failed upload in that window finds the
+      // draft.
+      if (reset.clear) clearSavedDraft();
       // The host paints the message, then returns. A send with uploads returns
       // right after the paint (`deliverAfterPaint`), so the next Send never waits
       // behind them. The host releases the uploads after its POST; a send it keeps
@@ -2059,6 +2062,7 @@ function ComposerImpl(props: SessionChatInputProps) {
         send: () =>
           onSend(trimmed, filesToSend, mentionsToSend, attachmentSubmission, placement),
         onSent: () => {
+          if (!reset.clear) clearSavedDraft();
           for (const url of reset.urlsToRevoke) revokeUnsentPreview(url);
         },
         onFailed: () => {
@@ -2100,9 +2104,8 @@ function ComposerImpl(props: SessionChatInputProps) {
           // The tray draws these files again, so the sent cache no longer owns their pictures.
           disownSentAttachmentPreviews(sentFiles);
           // The draft was cleared at hand-off; the editor holds it again, so save it. Only where
-          // Send cleared the editor — a composer that kept its draft on screen (`clearOnSend`
-          // false) never lost it, and a connector-gate Retry that sends it later must not bring
-          // it back as a saved draft.
+          // Send cleared the editor: a composer that kept its draft on screen (`clearOnSend`
+          // false) kept it saved too.
           const restoredDoc = editorRef.current?.getDocument();
           if (reset.clear && restoredDoc)
             handleDocChange(restoredDoc, editorRef.current?.isEmpty() ?? true);

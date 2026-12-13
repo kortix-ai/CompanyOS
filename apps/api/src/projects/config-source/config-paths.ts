@@ -33,7 +33,7 @@
  * names it, and the import refuses the workspace.
  */
 
-import { CONFIG_PATH_CONTROL_CHARACTER } from '@kortix/api-contract';
+import { isCanonicalRepoPath, walkRepositoryPaths } from '@kortix/manifest-schema';
 import { CONFIG_FOLDERS, type ConfigFolder, canonicalTreePath, configFolderOf, configRelativePath as relative } from '../../shared/config-folders';
 
 /**
@@ -213,18 +213,11 @@ export function openedPath(value: unknown): string | null {
  * one trailing `/` is allowed. The rule of a `manifest_path`
  * (`manifestPathRefusal`, shared/config-folders.ts), plus what a URL decoder
  * (`%2F`) and the release builder (`?`, `#`: `resolveRelative`,
- * config-releases/release-tree.ts) read otherwise.
+ * config-releases/release-tree.ts) read otherwise. The manifest validator
+ * reports the same values (manifest-schema `isCanonicalRepoPath`, Drive-style
+ * Access Plan A7.8).
  */
-export function isCanonicalPath(value: string, folderSlash = false): boolean {
-  const body = folderSlash && value.endsWith('/') ? value.slice(0, -1) : value;
-  return (
-    body !== '' &&
-    body === body.trim() &&
-    body.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..') &&
-    !/[\\?#]|%[0-9a-f]{2}/i.test(body) &&
-    !CONFIG_PATH_CONTROL_CHARACTER.test(body)
-  );
-}
+export const isCanonicalPath: (value: string, folderSlash?: boolean) => boolean = isCanonicalRepoPath;
 
 /** A connector `spec` that is a repository path (not a URL), with its provider. */
 export function repositorySpecs(raw: Record<string, unknown>): Array<{ provider: string | null; spec: string }> {
@@ -278,39 +271,19 @@ type WalkVisit = (key: string, value: unknown, folder: boolean) => void;
 /**
  * The one walk of every manifest key that names a repository file or
  * folder, in a merged manifest document (`raw`, imports resolved): the
- * imported files (`importFiles`, key `imports`), the `prompt_file` of agents
- * and commands, skill folders, tool modules, environment and template
- * `dockerfile`s, connector `spec`s, pi package sources of extensions (a
- * path, or `{ source }`), eval suite `config` files and `tasks` / `datasets`
- * folders, and a legacy manifest's OpenCode folder (`legacyOpencodeDir`).
- * A remote eval source (`git_url`) is a path in another repository: not
- * visited. The schema-driven test (config-paths.test.ts) fails when a
- * repository path field of the manifest schema is missing here.
+ * imported files (`importFiles`, key `imports`), every key of the manifest
+ * validator's walk (manifest-schema `walkRepositoryPaths`: the `prompt_file`
+ * of agents and commands, skill folders, tool modules, environment and
+ * template `dockerfile`s, connector `spec`s, pi package sources of
+ * extensions, eval suite `config` files and `tasks` / `datasets` folders),
+ * and a legacy manifest's OpenCode folder (`legacyOpencodeDir`). A remote
+ * eval source (`git_url`) is a path in another repository: not visited. The
+ * schema-driven test (config-paths.test.ts) fails when a repository path
+ * field of the manifest schema is missing here.
  */
 function walkManifest(raw: Record<string, unknown>, importFiles: readonly string[], legacyOpencodeDir: string | null, visit: WalkVisit): void {
-  const entries = (value: unknown) => Object.entries(table(value) ?? {});
-  /** A list's entries by name: the `slug`, else the index (a reorder keeps a slug's key). */
-  const named = (value: unknown) => list(value).map((entry, index) => [typeof table(entry)?.slug === 'string' ? (table(entry)!.slug as string) : String(index), table(entry)] as const);
   for (const path of importFiles) visit('imports', path, false);
-  for (const key of ['agents', 'commands']) for (const [name, entry] of entries(raw[key])) visit(`${key}.${name}.prompt_file`, table(entry)?.prompt_file, false);
-  for (const [name, value] of entries(raw.skills)) visit(`skills.${name}`, value, true);
-  for (const [name, value] of entries(raw.tools)) visit(`tools.${name}`, value, false);
-  for (const [name, entry] of entries(raw.environments)) visit(`environments.${name}.dockerfile`, table(entry)?.dockerfile, false);
-  for (const [name, entry] of named(raw.connectors)) visit(`connectors.${name}.spec`, entry?.spec, false);
-  for (const [name, entry] of entries(raw.extensions)) {
-    const pi = table(entry)?.pi;
-    visit(`extensions.${name}.pi`, table(pi) ? table(pi)!.source : pi, true);
-  }
-  for (const [name, entry] of entries(raw.evals)) {
-    const suite = table(entry);
-    visit(`evals.${name}.config`, suite?.config, false);
-    for (const kind of ['tasks', 'datasets']) {
-      const sources = typeof suite?.[kind] === 'string' ? [suite[kind]] : list(suite?.[kind]);
-      for (const source of sources) if (!table(source)?.git_url) visit(`evals.${name}.${kind}`, table(source) ? table(source)!.path : source, true);
-    }
-  }
-  for (const [slug, entry] of named(raw.sandboxes)) visit(`sandboxes.${slug}.dockerfile`, entry?.dockerfile, false);
-  for (const [slug, entry] of named(table(raw.sandbox)?.templates)) visit(`sandbox.templates.${slug}.dockerfile`, entry?.dockerfile, false);
+  walkRepositoryPaths(raw, (key, value, folder) => visit(key, value, folder));
   if (legacyOpencodeDir) visit('opencode.config_dir', legacyOpencodeDir, true);
 }
 

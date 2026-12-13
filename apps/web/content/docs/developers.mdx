@@ -737,7 +737,7 @@ The change request dialog on the Files page and on a session's change card follo
 | --- | --- |
 | `kortix review ls [--segment <s>] [--kind <k>]` | Lists items. Segments: `needs_you`, `waiting`, `done`. Kinds: `change`, `approval`, `output`, `decision`, `batch`. |
 | `kortix review show <item>` | Shows one item, with a connector call's arguments. |
-| `kortix review act <item> <verdict> [--message <t>]` | Decides one item. |
+| `kortix review act <item> <verdict> [--message <t>] [--revision <r>]` | Decides one item. `cr:<id> approve` merges the change request. With `path_access` on, a held change with a revision is accepted at a revision you saw: `--revision` names the one `kortix cr diff` printed. Without it, at a terminal, the command shows the title, the revision and the files, and merges that revision only when you confirm; a write after that read is a new revision, so the merge answers `suggestion_changed` and nothing is merged. Without a terminal, or with `--json`, it merges nothing and exits `2`. |
 | `kortix review bulk <verdict> <id>…` | Decides several agent items. It skips changes and approvals, which each need their own review. |
 | `kortix review submit --kind <k> --title <t>` | Submits an `output`, `decision` or `batch`. Options: `--summary`, `--risk` (`none`, `low`, `medium`, `high`), `--detail <json>`, `--agent`, `--session`. |
 
@@ -1250,7 +1250,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `evals` | map | — | Eval suites. Each suite runs agents on Harbor-format tasks (an instruction, a sandbox and `tests/test.sh`, which writes the reward) and scores them. A suite is a job config in the field names of a Harbor job config, or `config: <path>` to a Harbor job config file. Start one with `kortix evals run <suite>`. Needs the `evals` feature. |
 | `spaces` | map | — | Spaces: channels with configured tabs. Agents join one with `agents.<name>.space`. |
 | `builtin_agents` | map | — | Built-in agents the platform adds to this project. Each is off unless set to true. |
-| `agents` | map | — | Agent name → agent block, here or in an imported file. A name is lowercase letters, digits, `-` and `_`, at most 128 characters. See [Agent keys](#agent-keys). |
+| `agents` | map | — | Agent name → agent block, here or in an imported file. A name is lowercase letters, digits, `-` and `_`, at most 128 characters. `constructor` and `prototype` are reserved. See [Agent keys](#agent-keys). |
 
 ### Agent keys
 

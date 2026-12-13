@@ -206,6 +206,20 @@ export function getRequestContext(): RequestContext | undefined {
 }
 
 /**
+ * The Kortix session the request's credential is bound to: a session's own
+ * token (middleware/auth-principal.ts `patPrincipal` writes `authSessionId`).
+ * Null for a browser login (its `authSessionId` is a Supabase auth session,
+ * never a Kortix one), a key with no session, a sandbox token, and outside a
+ * request. The same rule as `middleware/caller-session.ts`
+ * `callerKortixSessionId`, for code that never sees the Hono context.
+ */
+export function requestCredentialSessionId(): string | null {
+  const ctx = storage.getStore();
+  if (!ctx || ctx.authType === 'supabase') return null;
+  return ctx.authSessionId || null;
+}
+
+/**
  * Set a field on the current request context.
  * Call this from auth middleware, route handlers, etc.
  *

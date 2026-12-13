@@ -180,6 +180,13 @@ export interface CreateSessionCommand {
    * Never read from a request body.
    */
   fileScopeGoalFolder?: string | null;
+  /**
+   * The workspace event that caused this create (a trigger run's,
+   * `projects/lib/trigger-fire.ts`): when a session emitted it, the new
+   * session sees at most that session's part of its person's files
+   * (`file-scope.ts`), also when the run fires later with no request.
+   */
+  fileScopeCauseEventId?: string | null;
   parentActor?: Actor;
   /**
    * The Bot whose chat this create makes (flag `kortix_bot`). Set only by

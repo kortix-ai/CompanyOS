@@ -437,6 +437,8 @@ async function fireGitTriggerOnce(input: {
   capacityRouting?: { intendedModel: string; model: string; reason: string };
   /** Authenticated session dispatcher; never supplied by the payload. */
   callerSessionId?: string | null;
+  /** A session dispatcher that is not the new session's parent (a replay): it still cuts its file scope (session-lifecycle/file-scope.ts). */
+  fileScopeFromSessionId?: string | null;
   /** The workspace event this fire reacts to (events/log.ts): a session it starts records it as its cause. */
   causedByEventId?: string | null;
   /** The platform notice the prompt carries into an existing session (enqueueTriggerPrompt). */
@@ -850,6 +852,9 @@ async function createGitTriggerSession(
     // account-local policy. Queued creates resolve it when the worker runs.
     visibility: 'private',
     callerSessionId: input.callerSessionId,
+    // The file scope also follows a dispatcher that is not the parent, and the session that emitted the cause event.
+    fileScopeFromSessionId: input.fileScopeFromSessionId ?? null,
+    fileScopeCauseEventId: input.causedByEventId ?? null,
     request: input.request,
     queuePolicy: 'on_backpressure',
     idempotencyKey: input.idempotencyKey ?? null,

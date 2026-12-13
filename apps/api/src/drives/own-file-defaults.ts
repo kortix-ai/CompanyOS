@@ -8,7 +8,7 @@
 // workspaces (`deleteMemberFileDefaults`, called by offboarding).
 
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { agentFileDefaults, projectSessions } from '@kortix/db';
+import { agentFileDefaults, projectSessions, workspaceEvents } from '@kortix/db';
 import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
 import { type StoredFileScope, fileScopeMetadata, normalizeFileScope, sessionFileScope, sessionGoalFolder, withGoalFolder, withinScope } from './own-files';
@@ -81,6 +81,55 @@ async function callerFileScope(sessionId: string): Promise<string[] | null> {
   return row ? sessionFileScope(row.metadata) : [];
 }
 
+/**
+ * The sessions a new session's file scope is cut to (AD25): it never sees
+ * more of its person's files than any of them.
+ */
+export interface FileScopeCallers {
+  /** The sessions its creator names: its parent, or the session that asked for it. One that no longer exists passes on none. */
+  named: string[];
+  /**
+   * The session the request's own credential is bound to
+   * (lib/request-context.ts `requestCredentialSessionId`), whatever the
+   * creator names: a cut only when it is a session of this workspace.
+   */
+  credential: string | null;
+  /** The workspace event that caused the create (a trigger run's): the session that emitted it counts as a named one. */
+  causeEventId: string | null;
+}
+
+/** The session that emitted a workspace event (its actor), or null when no session did. */
+async function eventSessionActor(projectId: string, eventId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ actorType: workspaceEvents.actorType, actorId: workspaceEvents.actorId })
+    .from(workspaceEvents)
+    .where(and(eq(workspaceEvents.projectId, projectId), eq(workspaceEvents.eventId, eventId)))
+    .limit(1);
+  return row?.actorType === 'session' && row.actorId ? row.actorId : null;
+}
+
+/** What each caller passes on (`callerFileScope`); a caller with the whole folder cuts nothing and is left out. */
+async function callerCuts(projectId: string, callers: FileScopeCallers): Promise<string[][]> {
+  const named = new Set(callers.named);
+  const emitter = callers.causeEventId ? await eventSessionActor(projectId, callers.causeEventId) : null;
+  if (emitter) named.add(emitter);
+  const cuts: string[][] = [];
+  for (const sessionId of named) {
+    const scope = await callerFileScope(sessionId);
+    if (scope) cuts.push(scope);
+  }
+  if (callers.credential && !named.has(callers.credential)) {
+    const [row] = await db
+      .select({ metadata: projectSessions.metadata })
+      .from(projectSessions)
+      .where(and(eq(projectSessions.sessionId, callers.credential), eq(projectSessions.projectId, projectId)))
+      .limit(1);
+    const scope = row ? sessionFileScope(row.metadata) : null;
+    if (scope) cuts.push(scope);
+  }
+  return cuts;
+}
+
 /** Why a create's `file_scope` is refused. */
 export type FileScopeRefusal = { status: 400; code: 'file_scope_unavailable' | 'invalid_file_scope'; error: string };
 
@@ -94,13 +143,14 @@ export type FileScopeRefusal = { status: 400; code: 'file_scope_unavailable' | '
  *   works in every workspace).
  * - a list: those paths (normalized; a path with `..` → 400 `invalid_file_scope`).
  * - `null`: nothing stored, the whole folder.
- * - absent: the calling session's scope (a session started from inside
+ * - absent: the calling sessions' scope (a session started from inside
  *   another), else the person's saved default for the agent, else nothing.
  *
- * A session started from inside another (`callerSessionId`: its parent, or the
- * session that asked for it without becoming its parent) never sees more of
- * the person's files than that session: its scope is cut to the caller's
- * (`withinScope`); a caller that no longer exists passes on none. Every
+ * A session started from inside another never sees more of the person's
+ * files than any of its `callers` (`FileScopeCallers`: the sessions its
+ * creator names, the session the request's credential is bound to, the
+ * session that emitted the event that caused it): its scope is cut to each
+ * (`withinScope`); a named caller that no longer exists passes on none. Every
  * creator reaches this through `projects/session-lifecycle/file-scope.ts`.
  * `agentName` null (the create names no agent and none was picked yet): no
  * default applies.
@@ -111,7 +161,7 @@ export async function resolveSessionFileScope(input: {
   userId: string;
   agentName: string | null;
   requested: readonly string[] | null | undefined;
-  callerSessionId: string | null;
+  callers: FileScopeCallers;
 }): Promise<{ scope: StoredFileScope | null } | { refused: FileScopeRefusal }> {
   const { requested } = input;
   if (!input.pathAccess) {
@@ -132,11 +182,13 @@ export async function resolveSessionFileScope(input: {
     }
     wanted = fileScopeMetadata(normalized.paths, 'session');
   }
-  const caller = input.callerSessionId ? await callerFileScope(input.callerSessionId) : null;
-  if (requested === undefined && !caller && input.agentName) {
+  const cuts = await callerCuts(input.projectId, input.callers);
+  if (requested === undefined && !cuts.length && input.agentName) {
     const saved = await readAgentFileDefault(input.projectId, input.userId, input.agentName);
     if (saved) wanted = fileScopeMetadata(saved.paths, 'default');
   }
-  if (!caller) return { scope: wanted };
-  return { scope: fileScopeMetadata(withinScope(wanted?.paths ?? null, caller), wanted?.from ?? 'parent') };
+  if (!cuts.length) return { scope: wanted };
+  let paths: string[] | null = wanted?.paths ?? null;
+  for (const cut of cuts) paths = withinScope(paths, cut);
+  return { scope: fileScopeMetadata(paths ?? [], wanted?.from ?? 'parent') };
 }

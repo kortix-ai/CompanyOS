@@ -1373,10 +1373,15 @@ export async function driveMountPlanCurrent(plan: SessionDriveMounts): Promise<b
   return !!drive && drive.platinumVolumeName === planned && !driveVolume(drive).moving;
 }
 
-/** The same plan with no folder mounted: each planned folder is skipped for `reason`. */
+/**
+ * The same plan with no folder mounted: each planned folder is skipped for
+ * `reason`, and no picked file arrives as a copy either (a box never holds
+ * copies of its person's files without their folders).
+ */
 export function withoutDriveMounts(plan: SessionDriveMounts, reason: 'region' | 'moving'): SessionDriveMounts {
+  const { copies: _copies, ...rest } = plan;
   return {
-    ...plan,
+    ...rest,
     volumes: {},
     mounts: [],
     skipped: [...plan.mounts.map((m) => ({ driveId: m.driveId, name: m.subdir, reason })), ...plan.skipped],
@@ -1712,7 +1717,8 @@ export async function sessionVolumeMounts(input: {
     logger.warn(`[drives] session ${input.sessionId}: ${skipped.length} folder(s) past the ${slots} mount slots left out`);
   }
   const copies = plan.copies ? { copies: { driveId: plan.drive.driveId, mountPath: DESKTOP_MOUNT_PATH, ...plan.copies } } : {};
-  if (!plan.mounts.length) return skipped.length || plan.copies ? { volumes: {}, mounts: [], skipped, slots, region, ...copies } : undefined;
+  // No folder mounts (no mount slot left): no picked file arrives as a copy either.
+  if (!plan.mounts.length) return skipped.length ? { volumes: {}, mounts: [], skipped, slots, region } : undefined;
   const planned: SessionDriveMounts = { volumes: {}, mounts: plan.mounts.map((p) => toRecorded(plan.drive, p)), skipped, slots, region, ...copies };
   // A region move is copying the files: a box that mounted the old volume now
   // would write where nobody reads after the move. It boots without them.
@@ -3780,7 +3786,8 @@ export async function detachPersonalDrives(projectId: string, sessionId: string,
  * A turn of another person, or of no person, runs in the session
  * (projects/lib/on-behalf-of.ts `bindSessionTurnIdentity`,
  * `markSessionReachedByTurn`), or any turn of a session that carries the
- * reach mark: when its box records a folder of its creator, or a mount pass
+ * reach mark: when its box records a folder of its creator or copies of files
+ * they picked (copies never leave a box: the turn is refused), or a mount pass
  * changes the box now (it may be attaching one), and the session is no longer
  * the creator's own, the folder leaves the box before the turn. The decision
  * runs under the box's mount lease: it waits for the pass, then reads the
@@ -3821,6 +3828,11 @@ const DROP_REFUSAL = {
   failed: "the personal folders of the session's creator did not leave the box before a turn of another person",
 } as const;
 
+/** Whether a box record holds files of its session's creator: a folder of theirs, or copies of files they picked. */
+function holdsCreatorFiles(metadata: unknown): boolean {
+  return recordedDriveMounts(metadata).some(isPersonalMount) || !!recordedDriveCopies(metadata);
+}
+
 /** `dropPersonalFoldersOfReachedSession` without its deadline. Never throws. */
 async function dropUnderMountLease(sessionId: string, until: number): Promise<'dropped' | keyof typeof DROP_REFUSAL> {
   try {
@@ -3835,8 +3847,10 @@ async function dropUnderMountLease(sessionId: string, until: number): Promise<'d
       .limit(1);
     // A box under a pass may be attaching a personal folder: its record is not
     // the box yet. A lease past its expiry counts too: its holder's renewal
-    // failed, and the pass may still attach and record what it planned.
-    if (!box || (!box.leaseCarried && !recordedDriveMounts(box.metadata).some(isPersonalMount))) return 'dropped';
+    // failed, and the pass may still attach and record what it planned. Copies
+    // of the creator's picked files are the creator's files too: they cannot
+    // leave the box, so the detach below refuses them (`detachPersonalMounts`).
+    if (!box || (!box.leaseCarried && !holdsCreatorFiles(box.metadata))) return 'dropped';
     let outcome: 'dropped' | 'stayed' = 'dropped';
     // `lapsedHolds`: the drop waits for a lapsed lease to be released (its
     // holder ends) or taken over (the drive worker's pass reaps it), never

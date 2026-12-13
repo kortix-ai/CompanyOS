@@ -9,8 +9,10 @@
  * `drives/own-file-defaults.ts` `resolveSessionFileScope` decides:
  *
  * - a session started from inside another sees at most that session's part:
- *   its parent (`callerSessionId`), or the session that asked for it without
- *   becoming its parent (`fileScopeFromSessionId`);
+ *   its parent (`callerSessionId`), the session that asked for it without
+ *   becoming its parent (`fileScopeFromSessionId`), the session the request's
+ *   own credential is bound to, and the session that emitted the event that
+ *   caused it (`fileScopeCauseEventId`), all at once (`fileScopeCallers`);
  * - else the create's `file_scope`, else the person's saved default for the
  *   agent, else the whole folder;
  * - a session of one goal also keeps that goal's folder
@@ -21,9 +23,10 @@
  */
 
 import { FILE_SCOPE_MAX_PATHS, SessionCreateInputSchema } from '@kortix/api-contract';
-import { resolveSessionFileScope } from '../../drives/own-file-defaults';
+import { type FileScopeCallers, resolveSessionFileScope } from '../../drives/own-file-defaults';
 import { FILE_SCOPE_METADATA_KEY, goalScopeFolder } from '../../drives/own-files';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { requestCredentialSessionId } from '../../lib/request-context';
 import { normalizeString } from '../lib/serializers';
 import type { SessionCreateError } from '../lib/session-create';
 import type { CreateSessionCommand } from './types';
@@ -44,7 +47,7 @@ export async function scopeCreateSessionCommand(
     userId: command.userId,
     agentName: normalizeString(body.agent_name ?? body.agentName),
     requested: parsed.data,
-    callerSessionId: command.callerSessionId ?? command.fileScopeFromSessionId ?? null,
+    callers: fileScopeCallers(command),
   });
   if ('refused' in resolved) return { error: { status: resolved.refused.status, body: { error: resolved.refused.error, code: resolved.refused.code } } };
   if (!pathAccess) return { command: { ...command, body } };
@@ -59,5 +62,23 @@ export async function scopeCreateSessionCommand(
       body,
       metadata: scope ? { ...metadata, [FILE_SCOPE_METADATA_KEY]: scope } : metadata,
     },
+  };
+}
+
+/**
+ * The sessions a create is cut to. The request's credential counts whatever
+ * the creator names, so a creator that forgets its calling session (or names
+ * none on purpose, like a trigger replay) still never widens a narrowed
+ * session's reach: a session's own token can start nothing that sees more of
+ * its person's files than the session. The one exception is a Bot chat
+ * (`botChatId`): its owner's shared session, never cut by whoever opened it
+ * (PR7f decision Q2).
+ */
+function fileScopeCallers(command: CreateSessionCommand): FileScopeCallers {
+  const named = [command.callerSessionId, command.fileScopeFromSessionId].filter((id): id is string => !!id);
+  return {
+    named,
+    credential: command.botChatId ? null : requestCredentialSessionId(),
+    causeEventId: command.fileScopeCauseEventId ?? null,
   };
 }

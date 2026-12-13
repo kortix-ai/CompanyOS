@@ -12,7 +12,12 @@
  *   (c) a session with no calling session (a scheduled trigger run, a goal a
  *       person made) gets the person's saved default for the agent;
  *   (d) a goal's own folder (`Goals/<slug>`) stays in reach of that goal's
- *       sessions, like Memory, and of no other session (AD25 clarification).
+ *       sessions, like Memory, and of no other session (AD25 clarification);
+ *   (e) a create made inside a request of a session's own credential, or
+ *       caused by an event a session emitted, is cut to that session's files
+ *       whatever its creator passes: the trigger replay route, a creator that
+ *       names no calling session, a trigger run with no request (the drain);
+ *   (f) a mount plan that mounts no folder carries no copies of picked files.
  *
  * Only `createProjectSession` (the box create) and the storage calls
  * (`drives/volumes`) are stubbed: the first records what it was asked and
@@ -20,10 +25,11 @@
  * fire, the Files routes and their authorization, the mount plan and every
  * query are real.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { accountMembers, accounts, projectGoals, projectSessions, projects, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { accountMembers, accounts, projectGoals, projectSessions, projectTriggerExecutions, projects, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import * as realVolumes from '../drives/volumes';
+import * as realTriggerEntry from '../projects/trigger-entry';
 import { insertIntoView } from './helpers/compat-views';
 
 const { config } = await import('../config');
@@ -91,12 +97,24 @@ mock.module('../drives/volumes', () => ({
   removeVolumeFile: async () => {},
 }));
 
+/** The trigger the routes find by its slug (the workspace has no kortix.yaml here); null: the real lookup. */
+let foundTrigger: Record<string, unknown> | null = null;
+mock.module('../projects/trigger-entry', () => ({
+  ...realTriggerEntry,
+  findProjectTriggerBySlug: async (...args: Parameters<typeof realTriggerEntry.findProjectTriggerBySlug>) =>
+    foundTrigger ? (foundTrigger as never) : realTriggerEntry.findProjectTriggerBySlug(...args),
+}));
+
 const { __setManagedLineupForTest } = await import('../llm-gateway/models/managed-models');
 const { TEST_MANAGED_LINEUP } = await import('./fixtures/managed-lineup');
 __setManagedLineupForTest(TEST_MANAGED_LINEUP);
 const { setVolumeOpsForTests } = await import('../memory/volume-ops');
 const { FakeVolume } = await import('./helpers/memory-fake-volume');
-const { ensurePersonalFolder, ensureProjectDrive, openVolumeFor, planSessionDrives } = await import('../drives/service');
+const { ensurePersonalFolder, ensureProjectDrive, openVolumeFor, planSessionDrives, sessionVolumeMounts, withoutDriveMounts } = await import('../drives/service');
+const { runWithContext, setContextField } = await import('../lib/request-context');
+const gitAuth = await import('../projects/lib/git');
+const agentAccess = await import('../projects/lib/agent-access');
+const { fireTriggerNow } = await import('../projects/lib/trigger-fire-now');
 const { app } = await import('../index');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
@@ -435,6 +453,102 @@ describe('(c) a session with no calling session', () => {
     expect(result).toMatchObject({ status: 'fired' });
     expect(created.length).toBe(1);
     expect(created[0]!.metadata.file_scope).toEqual(DEFAULT);
+  });
+});
+
+/** A cron trigger that runs the `kortix` agent in a fresh session. */
+function cronSpec(slug: string) {
+  return {
+    slug,
+    path: `kortix.yaml#triggers.${slug}`,
+    name: 'Synthetic scope trigger',
+    type: 'cron',
+    agent: 'kortix',
+    model: null,
+    enabled: true,
+    promptTemplate: 'Run it.',
+    cron: '0 * * * * *',
+    runAt: null,
+    timezone: 'UTC',
+    secretEnv: null,
+    sessionMode: 'fresh',
+    pinnedSessionId: null,
+    sessionKey: null,
+    filter: null,
+  } as never;
+}
+
+/** `fn` inside a request whose credential the auth middleware bound as `authType` with `authSessionId` (middleware/auth-principal.ts). */
+function inRequest<T>(authType: string, authSessionId: string, fn: () => Promise<T>): Promise<T> {
+  return runWithContext('POST', '/v1/synthetic', async () => {
+    setContextField('authType', authType);
+    setContextField('authSessionId', authSessionId);
+    return fn();
+  });
+}
+
+describe("(e) a create made for a narrowed session's credential or event is cut, whatever its creator passes", () => {
+  test("the trigger replay route, called with the narrowed chat's credential: the replay's session sees at most the chat's files and is no child of it", async () => {
+    const slug = `replay-${crypto.randomUUID().slice(0, 6)}`;
+    foundTrigger = cronSpec(slug) as never;
+    // The workspace has no repository and no kortix.yaml: the route's git and agent reads are answered here.
+    const git = spyOn(gitAuth, 'withProjectGitAuth').mockImplementation(async (row) => row as never);
+    const may = spyOn(agentAccess, 'assertMayRunAgent').mockImplementation(async () => {});
+    try {
+      const [run] = await db
+        .insert(projectTriggerExecutions)
+        .values({ projectId: PROJECT, slug, scheduleRevision: 'synthetic', scheduledFor: new Date(), status: 'failed', spec: {}, payload: { message: 'synthetic' }, source: 'cron' })
+        .returning({ id: projectTriggerExecutions.executionId });
+      const res = await app.request(`/v1/workspaces/${PROJECT}/triggers/${slug}/runs/${run!.id}/replay`, {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json', Authorization: `Bearer ${await credential(CHAT)}` },
+      });
+      const body = (await res.json()) as { session_id?: string };
+      expect(res.status).toBe(202);
+      const made = createdFor(body.session_id);
+      expect(made.metadata.file_scope).toEqual(NARROWED);
+      expect(made.callerSessionId).toBeNull();
+    } finally {
+      git.mockRestore();
+      may.mockRestore();
+      foundTrigger = null;
+    }
+  });
+
+  test("a creator that names no calling session, inside a request of the chat's credential: cut to the chat's files; a browser login, a session of another workspace and a Bot chat are no cut", async () => {
+    const bare = { source: 'ui' as const, project, userId: ANA, requestingPrincipalType: 'human' as const, body: { agent_name: 'kortix' } };
+    const cut = await inRequest('pat', CHAT, () => createSession(bare));
+    expect(createdFor(cut.sessionId).metadata.file_scope).toEqual(NARROWED);
+    // A browser login's id is a Supabase auth session, never a Kortix one (middleware/caller-session.ts).
+    const browser = await inRequest('supabase', CHAT, () => createSession(bare));
+    expect(createdFor(browser.sessionId).metadata.file_scope).toEqual(DEFAULT);
+    const elsewhere = await inRequest('pat', crypto.randomUUID(), () => createSession(bare));
+    expect(createdFor(elsewhere.sessionId).metadata.file_scope).toEqual(DEFAULT);
+    // Decision Q2: a Bot chat is its owner's shared session, never cut by whoever opened it.
+    const bot = await inRequest('pat', CHAT, () => createSession({ ...bare, botChatId: crypto.randomUUID() }));
+    expect(createdFor(bot.sessionId).metadata.file_scope).toEqual(DEFAULT);
+  });
+
+  test('a trigger run caused by an event the chat emitted, run with no request and no calling session (as the drain runs it): cut; a person’s fire gets the default', async () => {
+    const bySession = await fireTriggerNow({ projectId: PROJECT, spec: cronSpec(`event-${crypto.randomUUID().slice(0, 6)}`), payload: {}, source: 'manual', actor: { type: 'session', id: CHAT } });
+    expect(bySession.result?.result?.status).toBe('fired');
+    expect(createdFor(bySession.result?.result?.sessionId).metadata.file_scope).toEqual(NARROWED);
+    const byPerson = await fireTriggerNow({ projectId: PROJECT, spec: cronSpec(`event-${crypto.randomUUID().slice(0, 6)}`), payload: {}, source: 'manual', actor: { type: 'person', id: ANA } });
+    expect(createdFor(byPerson.result?.result?.sessionId).metadata.file_scope).toEqual(DEFAULT);
+  });
+});
+
+describe('(f) a mount plan that mounts no folder carries no copies', () => {
+  test("the chat's plan copies a.md beside its folders; the same plan with its folders left out (region, moving) or with no mount slot left has no copies", async () => {
+    const plan = (await sessionVolumeMounts({ accountId: ACCOUNT, projectId: PROJECT, sessionId: CHAT, bootingUserId: ANA, agentName: 'kortix' }))!;
+    expect(plan.copies?.files).toEqual(['a.md']);
+    expect(plan.mounts.length).toBeGreaterThan(0);
+    expect(withoutDriveMounts(plan, 'region').copies).toBeUndefined();
+    expect(withoutDriveMounts(plan, 'moving').copies).toBeUndefined();
+    const noSlot = await sessionVolumeMounts({ accountId: ACCOUNT, projectId: PROJECT, sessionId: CHAT, bootingUserId: ANA, agentName: 'kortix', reservedSlots: 8 });
+    expect(noSlot?.mounts ?? []).toEqual([]);
+    expect(noSlot?.copies).toBeUndefined();
   });
 });
 

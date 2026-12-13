@@ -147,9 +147,13 @@ mock.module('@/lib/haptics', () => ({
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 let FilePreviewBody: typeof import('./FilePreviewSheet').FilePreviewBody;
+let FilePreview: typeof import('./FilePreviewRenderers').FilePreview;
+let FilePreviewType: typeof import('@/lib/files/preview-type').FilePreviewType;
 beforeAll(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   ({ FilePreviewBody } = await import('./FilePreviewSheet'));
+  ({ FilePreview } = await import('./FilePreviewRenderers'));
+  ({ FilePreviewType } = await import('@/lib/files/preview-type'));
 });
 
 let tree: ReactTestRenderer | undefined;
@@ -297,4 +301,13 @@ test('a PDF and a DOCX open in their renderers instead of the file card', async 
   expect([...new Set(reads.filter(Boolean))]).toEqual(['blob:/workspace/out/brief.docx']);
   expect(all('loader')).toHaveLength(1);
   expect(texts()).not.toContain('brief.docx');
+});
+
+test('a caller with no media file (the repo Files page reads text only) gets the fallback, not a loader', async () => {
+  await act(async () => {
+    tree = create(<FilePreview content="" fileName="clip.mp4" previewType={FilePreviewType.VIDEO} filePath="clip.mp4" />);
+  });
+  expect(all('video')).toHaveLength(0);
+  expect(all('loader')).toHaveLength(0);
+  expect(texts()).toEqual(expect.arrayContaining(['clip.mp4', 'Preview not available']));
 });

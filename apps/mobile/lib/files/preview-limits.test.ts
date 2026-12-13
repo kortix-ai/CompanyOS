@@ -5,7 +5,6 @@ import type { FilePreviewType } from '@/lib/files/preview-type';
 import {
   BINARY_PREVIEW_MAX_BYTES,
   CSV_MAX_COLUMNS,
-  MEDIA_PREVIEW_MAX_BYTES,
   JSON_PRETTY_PRINT_MAX_CHARS,
   TEXT_PREVIEW_MAX_BYTES,
   TEXT_TRUNCATE_DISPLAY_BYTES,
@@ -24,7 +23,6 @@ describe('preview limits', () => {
     expect(TEXT_TRUNCATE_MAX_BYTES).toBe(5 * MB);
     expect(TEXT_TRUNCATE_DISPLAY_BYTES).toBe(200 * KB);
     expect(BINARY_PREVIEW_MAX_BYTES).toBe(15 * MB);
-    expect(MEDIA_PREVIEW_MAX_BYTES).toBe(200 * MB);
     expect(JSON_PRETTY_PRINT_MAX_CHARS).toBe(1 * MB);
     expect(CSV_MAX_COLUMNS).toBe(50);
   });

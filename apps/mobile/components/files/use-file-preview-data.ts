@@ -34,7 +34,8 @@ import {
 interface FilePreviewDataOptions {
   /**
    * `false`: nothing is fetched. The session's file preview sheet passes it for
-   * a file it does not render (a PDF, an Office file, an archive, media).
+   * a file it does not render (`previewsInline`: a spreadsheet, a deck, an
+   * archive, a database).
    */
   enabled?: boolean;
 }

@@ -285,6 +285,8 @@ describe('previewsInline', () => {
       'a.gz',
       'a.db',
       'a.sqlite',
+      'a.jar',
+      'a.apk',
     ]) {
       expect(previewsInline(name)).toBe(false);
     }

@@ -18,6 +18,10 @@ describe('previewReadsFromFile', () => {
     }
   });
 
+  test('TIFF and AVIF are images, as on web', () => {
+    for (const name of ['a.tif', 'a.TIFF', 'a.avif']) expect(getFilePreviewType(name)).toBe(FilePreviewType.IMAGE);
+  });
+
   test('a PDF reads from a file on iOS only (Android renders through pdf.js)', () => {
     expect(previewReadsFromFile(FilePreviewType.PDF, 'ios')).toBe(true);
     expect(previewReadsFromFile(FilePreviewType.PDF, 'android')).toBe(false);

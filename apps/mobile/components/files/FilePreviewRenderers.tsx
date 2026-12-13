@@ -26,7 +26,6 @@ import type { SharedImageSource } from '@/lib/files/shared-image';
 import {
   constructHtmlPreviewUrl,
   FilePreviewBottomInsetContext,
-  PreviewStatus,
   PreviewWebView,
   usePreviewNavigationGuard,
 } from './file-preview-webview';
@@ -484,10 +483,10 @@ export function FilePreview({
   }
 
   // Video and audio play from the cache file `useFilePreviewData` downloaded.
+  // A caller with no file (the repo Files page reads text only) gets the
+  // fallback, never a loader: nothing is loading there.
   if (isMediaPreview(previewType)) {
-    if (!blobUrl) {
-      return <PreviewStatus className="flex-1 items-center justify-center p-8" title="Loading..." />;
-    }
+    if (!blobUrl) return <FallbackPreview fileName={fileName} previewType={previewType} />;
     // One player per file: a new file starts its own load.
     return <MediaPreview key={blobUrl} uri={blobUrl} audio={previewType === FilePreviewType.AUDIO} fileName={fileName} />;
   }

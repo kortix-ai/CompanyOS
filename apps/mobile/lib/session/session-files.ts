@@ -284,8 +284,9 @@ export function appendFileMention(draft: string, label: string): string {
 
 /**
  * File types the preview sheet does not render: it fetches nothing and offers
- * Download. Web also renders spreadsheets, decks, zip and SQLite; mobile has no
- * renderer for them, so they get the card instead of their bytes as text.
+ * Download. Web renders spreadsheets, decks, zip containers and SQLite; mobile
+ * has no renderer for them yet (KRTX-5756), so they get the card instead of
+ * their bytes as text.
  */
 const NO_INLINE_PREVIEW_EXT = new Set([
   // documents, decks, sheets
@@ -311,6 +312,14 @@ const NO_INLINE_PREVIEW_EXT = new Set([
   'pkg',
   'deb',
   'rpm',
+  // zip containers web browses as archives
+  'jar',
+  'war',
+  'whl',
+  'vsix',
+  'nupkg',
+  'xpi',
+  'apk',
   // SQLite databases
   'db',
   'sqlite',

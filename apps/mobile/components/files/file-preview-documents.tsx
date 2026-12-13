@@ -119,6 +119,10 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
   
   const isAndroid = Platform.OS === 'android';
   const onShouldStartLoadWithRequest = usePreviewNavigationGuard({ allowFileUrls: !isAndroid });
+  // The page's end rests above a host's floating controls (the sheet's bar):
+  // `contentInset` on iOS; Android has none, so the WebView ends above them.
+  const bottomInset = React.useContext(FilePreviewBottomInsetContext);
+  const insetStyle = isAndroid ? { paddingBottom: bottomInset } : null;
 
   // pdf.js themes its page from `isDark` (Android); the native iOS viewer
   // does not, so a theme flip on iOS does not process the PDF again.
@@ -223,7 +227,7 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
   // Android: Use pdf.js HTML
   if (isAndroid && pdfHtml) {
     return (
-      <View className="flex-1" style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}>
+      <View className="flex-1" style={[{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }, insetStyle]}>
         <PreviewWebView
           source={{ html: pdfHtml }}
           onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
@@ -250,6 +254,7 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
     <View className="flex-1" style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}>
       <PreviewWebView
         source={{ uri: pdfFileUri! }}
+        contentInset={{ bottom: bottomInset }}
         onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
         allowFileAccess
         domStorageEnabled
@@ -283,6 +288,8 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
   const [hasError, setHasError] = useState(false);
   const [docxHtml, setDocxHtml] = useState<string | null>(null);
   const onShouldStartLoadWithRequest = usePreviewNavigationGuard();
+  // Same as the PDF: the document's end rests above a host's floating controls.
+  const bottomInset = React.useContext(FilePreviewBottomInsetContext);
 
   useEffect(() => {
     if (!blobUrl) return;
@@ -343,9 +350,15 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
   }
 
   return (
-    <View className="flex-1" style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}>
+    <View
+      className="flex-1"
+      style={[
+        { backgroundColor: isDark ? THEME.dark.background : THEME.light.background },
+        Platform.OS === 'android' ? { paddingBottom: bottomInset } : null,
+      ]}>
       <PreviewWebView
         source={{ html: docxHtml }}
+        contentInset={{ bottom: bottomInset }}
         onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
         mixedContentMode="compatibility"
         domStorageEnabled
@@ -381,17 +394,20 @@ export function MediaPreview({ uri, audio, fileName }: { uri: string; audio: boo
   // Width / height of the picture once the player knows it; 16:9 until then.
   const [ratio, setRatio] = useState(16 / 9);
   useEffect(() => {
+    const onStatus = (next: VideoPlayerStatus) => {
+      setStatus(next);
+      if (next === 'readyToPlay') setLoaded(true);
+    };
     const subscriptions = [
-      player.addListener('statusChange', (event) => {
-        setStatus(event.status);
-        if (event.status === 'readyToPlay') setLoaded(true);
-      }),
+      player.addListener('statusChange', (event) => onStatus(event.status)),
       player.addListener('videoTrackChange', ({ videoTrack }) => {
         if (videoTrack && videoTrack.size.width > 0 && videoTrack.size.height > 0) {
           setRatio(videoTrack.size.width / videoTrack.size.height);
         }
       }),
     ];
+    // A change between the first render and this subscription is not lost.
+    onStatus(player.status);
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, [player]);
 
@@ -426,7 +442,7 @@ export function MediaPreview({ uri, audio, fileName }: { uri: string; audio: boo
           style={{ flex: 1 }}
         />
         {loaded ? null : (
-          <View className="absolute inset-0 items-center justify-center">
+          <View className="absolute inset-0 items-center justify-center" pointerEvents="none">
             <KortixLoader size="small" />
           </View>
         )}

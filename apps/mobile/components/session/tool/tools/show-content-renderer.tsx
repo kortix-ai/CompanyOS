@@ -13,7 +13,7 @@
  * - HTML content → a sandboxed `WebView` (`540px` or the aspect ratio);
  * - error → `Warning` · the message; anything else → content, path, or link.
  *
- * Differences from web (no in-app viewer for these on mobile):
+ * Differences from web:
  * - video → a poster (`Play` well · file name); tap opens it: a sandbox file in
  *   the file sheet, which plays it (`MediaPreview`), a URL in the browser;
  * - audio → the web layout with an "Open" button in place of `<audio>`: the

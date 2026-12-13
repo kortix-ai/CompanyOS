@@ -186,6 +186,8 @@ function rowDetail(
   when: ReturnType<typeof useTaskWhen>,
   now: number,
 ): { text: string; shimmer?: boolean; time?: boolean } {
+  // A reminder that fired says when.
+  if (task.kind === 'reminder' && task.status === 'done') return { text: when(task.done_at, now), time: true };
   if (task.kind === 'reminder' || task.status === 'scheduled') {
     return task.next_at ? { text: when(task.next_at, now), time: true } : { text: task.current_step ?? '' };
   }

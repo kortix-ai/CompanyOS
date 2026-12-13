@@ -34,9 +34,9 @@ export function statusTone(status: BotTaskStatus): TaskTone {
   }
 }
 
-/** The group a task belongs to. A reminder row (`kind: 'reminder'`) is always Scheduled. */
+/** The group a task belongs to. A reminder row (`kind: 'reminder'`) is Scheduled until it fired, then Done. */
 export function groupOf(task: Pick<BotTask, 'kind' | 'status'>): TaskGroupId {
-  if (task.kind === 'reminder') return 'scheduled';
+  if (task.kind === 'reminder') return task.status === 'done' ? 'done' : 'scheduled';
   switch (task.status) {
     case 'needs_you':
       return 'needs_you';

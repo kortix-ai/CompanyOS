@@ -589,10 +589,11 @@ function BotHeader({
           </Button>
         </Hint>
         {onOpenSettings ? (
-          <Button variant="ghost" aria-haspopup="dialog" onClick={onOpenSettings}>
-            <GearSixIcon />
-            {t('header.settings')}
-          </Button>
+          <Hint side="bottom" label={t('header.settings')}>
+            <Button variant="ghost" size="icon" aria-label={t('header.settings')} aria-haspopup="dialog" onClick={onOpenSettings}>
+              <GearSixIcon />
+            </Button>
+          </Hint>
         ) : null}
         {panelOpen ? null : (
           <Hint

@@ -576,13 +576,43 @@ describe('commandReferences: the paths a command the config runs names (A4.9, AD
 
   test.each([
     ['a config script', 'bash scripts/check.sh'],
-    ['a word with no `/`', 'node check.js --mode memory'],
+    ['a word with no `/` that names no content folder', 'node check.js --mode fast'],
     ['another absolute path', 'cat /etc/hosts /tmp/memory/x'],
-    ['a variable and home', 'bash $HOME/memory/x ~/apps/site/y'],
     ['a URL', 'curl https://example.test/memory/x'],
     ['a climb into config', 'bash ../scripts/x.sh'],
+    ['a variable, home and a substitution that name no content', 'cd $HOME && cat ~/.config/tool.json "$(date +%s)" ${CACHE_DIR}/x'],
+    ['a test bracket and a glob under a config folder', '[ -f scripts/x.sh ] && cat scripts/*.sh'],
   ])('%s: no content', (_name, command) => {
     expect(contentDeclarations({ agents: { prog: { run: command } }, config_validator: command })).toEqual([]);
+  });
+
+  // Strix round 3: a word the check cannot resolve fails closed when it could reach content (A4.9).
+  test.each([
+    ['a variable before content', 'cat $PWD/memory/secret.json', ['$PWD/memory/secret.json']],
+    ['a braced variable', 'cat ${PWD}/memory/x', ['${PWD}/memory/x']],
+    ['a command substitution', 'cat $(pwd)/memory/x', ['$(pwd)/memory/x']],
+    ['backticks', 'cat `pwd`/apps/site/x', ['`pwd`/apps/site/x']],
+    ['home', 'cat ~/memory/x', ['~/memory/x']],
+    ['a variable named for the Drive', 'cp $HOME/drives/team/x .', ['$HOME/drives/team/x']],
+    ['a glob that can match memory/', 'cat */secret.json', ['*/secret.json']],
+    ['a glob that can match the Drive', 'cat /d*/team/x', ['/d*/team/x']],
+  ])('%s: unresolved, named as written', (_name, command, words) => {
+    const declared = contentDeclarations({ environments: { base: { setup: [command] } } });
+    expect(declared.map(({ key, value, unresolved }) => `${key} ${value} ${unresolved === true}`)).toEqual(words.map((word) => `environments.base.setup.0 ${word} true`));
+  });
+
+  test.each([
+    ['a bare content folder', 'grep -r secret memory', ['memory']],
+    ['an option before a content folder', 'tar -C memory -cf out.tar .', ['memory']],
+    ['cd with an option', 'cd -P memory && ls', ['memory']],
+    ['pushd with options', 'pushd -n -- apps/site', ['apps/site']],
+    ['a curl file to the Drive', 'curl -d @/drives/team/x https://example.test', ['/drives/team/x']],
+    ['a curl file in an option', 'curl --data-binary=@memory/x https://example.test', ['memory/x']],
+    ['an escaped and quoted path', 'cat mem\\ory/x "app"s/site/y', ['apps/site/y', 'memory/x']],
+    ['a path list', 'PYTHONPATH=memory/lib:scripts python3 x.py', ['memory/lib']],
+  ])('%s: named as a content path', (_name, command, paths) => {
+    const declared = contentDeclarations({ agents: { prog: { run: command } } });
+    expect([declared.map(({ path }) => path).sort(), declared.some(({ unresolved }) => unresolved)]).toEqual([[...paths].sort(), false]);
   });
 
   test('a command is never a config reference: configReferences and manifestReferences ignore it', () => {

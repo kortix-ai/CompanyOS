@@ -24,6 +24,7 @@ import { join, posix, resolve } from 'node:path';
 import type { GitBackedProject } from '../projects/git/types';
 import { isObjectFetchTooLarge } from '../shared/over-limit-memo';
 import { bumpBounded } from '../shared/ttl-memo';
+import { CODE_FILE, IMPORT_SUFFIXES, MAX_PARSED_MODULE_BYTES, followsImport, importCandidates, importLoaderOf, parsesImports } from './import-resolution';
 import { runGit, runProcess, scratchDir, treeObjects } from './release-tree-git';
 
 /**
@@ -490,21 +491,14 @@ const MAX_LIST_WORK = 200_000_000;
 const WORK_PER_YIELD = 200_000;
 /** Wall time one build runs at most. */
 const MAX_LIST_MILLIS = 20_000;
-/** An import specifier longer than this resolves to nothing: no tool imports a path this long. */
-const MAX_SPECIFIER_CHARS = 1_024;
 
 /** Code one build parses for imports at most. */
 const MAX_PARSED_CODE_BYTES = 32 * 1024 * 1024;
 /** Git round trips one build makes at most. */
 const MAX_LIST_GIT_CALLS = 512;
 
-/**
- * A module larger than this ships but is never read to be parsed: Bun's import
- * scan takes ~9.5 ms per MiB of plain code (measured 2026-11-24) and up to
- * ~70 ms per MiB of code built to be slow (Strix), so one parse takes at most
- * ~35 ms.
- */
-const MAX_PARSED_BLOB_BYTES = 512 * 1024;
+/** A module larger than this ships but is never read to be parsed (import-resolution.ts `MAX_PARSED_MODULE_BYTES`). */
+const MAX_PARSED_BLOB_BYTES = MAX_PARSED_MODULE_BYTES;
 /** The bytes one `git cat-file --batch` call returns at most. */
 const MAX_BLOB_READ_CHUNK_BYTES = 32 * 1024 * 1024;
 
@@ -729,12 +723,6 @@ export async function readFileTree(
   });
 }
 
-/** What Bun tries, in order, for a relative import: the path, then each extension, then a directory index. */
-const IMPORT_SUFFIXES = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json'];
-
-/** A file Bun parses for imports. */
-const CODE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-
 // replica-local: the import specifiers of a blob under a loader; a blob never changes, so a miss only parses it again.
 const parsedImports = new Map<string, string[]>();
 
@@ -821,7 +809,8 @@ async function importClosure(
       if (!file || found.has(path)) continue;
       found.set(path, file);
       added.push(file);
-      if (file[1] !== '120000' && !path.endsWith('.json')) round.push(file);
+      // The rules the AD49 nested check follows too (import-resolution.ts).
+      if (parsesImports(path, file[1])) round.push(file);
     }
     queue = [];
     // Memo hits are copied before the awaits below: another build may evict them meanwhile.
@@ -848,7 +837,7 @@ async function importClosure(
           // next return to the event loop, so many tiny modules pay as much as one large one.
           budget.spend('work', source.length + PARSE_OVERHEAD_UNITS);
           try {
-            imports = transpilerFor(loaderOf(path)).scanImports(source.toString('utf8')).map((entry) => entry.path);
+            imports = transpilerFor(importLoaderOf(path)).scanImports(source.toString('utf8')).map((entry) => entry.path);
           } catch {
             // A syntax error: the box reports it when it imports the module.
           }
@@ -859,15 +848,11 @@ async function importClosure(
       }
       for (const specifier of imports) {
         budget.spend('work', 1);
-        if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
-        if (specifier.length > MAX_SPECIFIER_CHARS) continue;
+        if (!followsImport(specifier)) continue;
         // A join, a normalize and IMPORT_SUFFIXES.length * 2 + 1 candidate strings and lookups.
         budget.spend('work', (path.length + specifier.length) * (IMPORT_SUFFIXES.length * 2 + 3));
         await budget.pace();
-        const base = posix.normalize(posix.join(posix.dirname(path), specifier));
-        // `./x.js` names `x.ts` in TypeScript, and Bun resolves it so.
-        const candidates = [...IMPORT_SUFFIXES.map((suffix) => base + suffix), base.replace(/js$/, 'ts'), ...IMPORT_SUFFIXES.slice(1).map((suffix) => `${base}/index${suffix}`)];
-        const target = candidates.find((candidate) => tree.has(candidate));
+        const target = importCandidates(path, specifier).find((candidate) => tree.has(candidate));
         if (target && !found.has(target)) queue.push(target);
       }
     }
@@ -891,14 +876,10 @@ function transpilerFor(loader: 'tsx' | 'jsx' | 'ts' | 'js'): InstanceType<typeof
   return transpiler;
 }
 
-/** The loader Bun parses a module at `path` with. */
-function loaderOf(path: string): 'tsx' | 'jsx' | 'ts' | 'js' {
-  return path.endsWith('.tsx') ? 'tsx' : path.endsWith('.jsx') ? 'jsx' : /\.[cm]?ts$/.test(path) ? 'ts' : 'js';
-}
 
 /** The memo key of a module's imports: they depend on its bytes and its loader, not on its path. */
 function importKey(blob: string, path: string): string {
-  return `${blob}\0${loaderOf(path)}`;
+  return `${blob}\0${importLoaderOf(path)}`;
 }
 
 /**

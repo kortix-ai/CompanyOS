@@ -5,7 +5,9 @@
  * every read. Every fixture is synthetic.
  */
 import { describe, expect, test } from 'bun:test';
-import { MAX_NESTED_MODULES, NestedCheckTooLargeError, nestedContentDeclarations, nestedInputsTouched, type NestedFiles } from './nested-references';
+import { boundedFileReader, readBudget, type VersionReader } from '../config-volume/record';
+import { MAX_PARSED_MODULE_BYTES } from '../../config-releases/import-resolution';
+import { MAX_NESTED_MODULES, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedInputsTouched, nestedReadRefusal, type NestedFiles } from './nested-references';
 
 /** A version that holds `tree`: reads answer its text (null when absent), listings its paths. */
 function version(tree: Record<string, string>): NestedFiles & { reads: string[] } {
@@ -16,6 +18,23 @@ function version(tree: Record<string, string>): NestedFiles & { reads: string[] 
     list: async (folder, recursive) => {
       const under = folder ? `${folder}/` : '';
       return Object.keys(tree).filter((path) => path.startsWith(under) && (recursive || !path.slice(under.length).includes('/')));
+    },
+    size: async (path) => (path in tree ? Buffer.byteLength(tree[path]!) : null),
+  };
+}
+
+/** A config volume version reader over `tree`, as the save check reads one: listings with sizes, reads by path. */
+function volume(tree: Record<string, string>): VersionReader {
+  return {
+    list: async (folder, recursive) => {
+      const under = folder ? `${folder}/` : '';
+      return Object.entries(tree)
+        .filter(([path]) => path.startsWith(under) && (recursive || !path.slice(under.length).includes('/')))
+        .map(([path, text]) => [path, Buffer.byteLength(text)] as [string, number]);
+    },
+    read: async (path) => {
+      if (!(path in tree)) throw new Error(`${path} is not in the version`);
+      return [tree[path]!, 'synthetic-sha'];
     },
   };
 }
@@ -115,7 +134,7 @@ describe('the module bound fails closed (A4.9 round 2)', () => {
     );
     expect(error).toBeInstanceOf(NestedCheckTooLargeError);
     const tooLarge = error as NestedCheckTooLargeError;
-    expect([tooLarge.bound, tooLarge.module, tooLarge.found]).toEqual([MAX_NESTED_MODULES, 'tools/m500.ts', []]);
+    expect([tooLarge.unit, tooLarge.bound, tooLarge.module, tooLarge.found]).toEqual(['modules', MAX_NESTED_MODULES, 'tools/m500.ts', []]);
     expect(tooLarge.message).toContain('500');
     expect(tooLarge.message).toContain('tools/m500.ts');
   });
@@ -123,6 +142,46 @@ describe('the module bound fails closed (A4.9 round 2)', () => {
   test('a module two tools share counts once: two roots over the same 500 modules are checked', async () => {
     const refs = await nestedContentDeclarations({ tools: { a: 'tools/m000.ts', b: 'tools/m001.ts' } }, version(chain(MAX_NESTED_MODULES)));
     expect(pairs(refs)).toEqual(['tools.a.imports memory/helper.ts ../memory/helper.ts', 'tools.b.imports memory/helper.ts ../memory/helper.ts']);
+  });
+});
+
+describe('the walk follows what the release builder follows, within the compile read budget (A4.9 round 3)', () => {
+  test('an extensionless module the version holds is followed: its import into content is found', async () => {
+    const files = version({
+      'tools/lookup.ts': "import './bin/helper';\nexport default 1;\n",
+      'tools/bin/helper': "import '../../memory/secret.md';\n",
+    });
+    expect(pairs(await nestedContentDeclarations({ tools: { lookup: 'tools/lookup.ts' } }, files))).toEqual(['tools.lookup.imports memory/secret.md ../../memory/secret.md']);
+  });
+
+  test('a JSON module is shipped, never parsed: an import-looking line in it names nothing', async () => {
+    const files = version({ 'tools/lookup.ts': "import data from './data.json';\nexport default data;\n", 'tools/data.json': '{"import": "../memory/x"}' });
+    expect(await nestedContentDeclarations({ tools: { lookup: 'tools/lookup.ts' } }, files)).toEqual([]);
+  });
+
+  test(`a module over ${MAX_PARSED_MODULE_BYTES} bytes: NestedCheckTooLargeError naming the module, unread`, async () => {
+    const big = `// ${'x'.repeat(MAX_PARSED_MODULE_BYTES)}\n`;
+    const files = version({ 'tools/lookup.ts': "import './big.ts';\n", 'tools/big.ts': big });
+    const error = (await nestedContentDeclarations({ tools: { lookup: 'tools/lookup.ts' } }, files).catch((err: unknown) => err)) as NestedCheckTooLargeError;
+    expect(error).toBeInstanceOf(NestedCheckTooLargeError);
+    expect([error.unit, error.bound, error.module]).toEqual(['module_bytes', MAX_PARSED_MODULE_BYTES, 'tools/big.ts']);
+    expect(files.reads).not.toContain('tools/big.ts');
+  });
+
+  test('past the read budget the compile uses: NestedCheckTooLargeError naming the bound and the file past it', async () => {
+    const tree = { 'tools/a.ts': "import './b.ts';\n// " + 'a'.repeat(60) + '\n', 'tools/b.ts': "import '../memory/x.md';\n// " + 'b'.repeat(60) + '\n' };
+    const budget = readBudget(100);
+    const files = nestedFilesOf(boundedFileReader(volume(tree), budget, nestedReadRefusal));
+    const error = (await nestedContentDeclarations({ tools: { a: 'tools/a.ts' } }, files).catch((err: unknown) => err)) as NestedCheckTooLargeError;
+    expect(error).toBeInstanceOf(NestedCheckTooLargeError);
+    expect([error.unit, error.bound, error.module]).toEqual(['bytes', 100, 'tools/b.ts']);
+    expect(error.message).toContain('100 bytes');
+  });
+
+  test('within the budget the same reader checks every module', async () => {
+    const tree = { 'tools/a.ts': "import './b.ts';\n", 'tools/b.ts': "import '../memory/x.md';\n" };
+    const files = nestedFilesOf(boundedFileReader(volume(tree), readBudget(10_000), nestedReadRefusal));
+    expect(pairs(await nestedContentDeclarations({ tools: { a: 'tools/a.ts' } }, files))).toEqual(['tools.a.imports memory/x.md ../memory/x.md']);
   });
 });
 
@@ -137,7 +196,8 @@ describe('nestedInputsTouched: a change that writes none of the inputs reads not
     [['.postman/api_a1'], true],
     [['tools/lib/x.ts'], true],
     [['skills/x/helper.mjs'], true],
-    [['agents/b.yaml', 'skills/x/SKILL.md', 'kortix.yaml', 'workflows/daily.md'], false],
+    [['tools/bin/helper'], true],
+    [['agents/b.yaml', 'skills/x/SKILL.md', 'kortix.yaml', 'workflows/daily.md', 'tools/notes.md', 'tools/data.json'], false],
   ])('%j: %p', (written, touched) => {
     expect(nestedInputsTouched(raw, written as string[])).toBe(touched as boolean);
   });

@@ -282,7 +282,7 @@ import {
 } from '../config-volume/index';
 import { storeCompiledVersion, versionReaderOf, type ReadBounds } from '../config-volume/compiled';
 import { CONFIG_PATH_MAX_BYTES, recordVersionPaths } from '../config-volume/paths';
-import { compileFromReader, emptyRecord, listKey, recordedFile, type CompileRecord, type CompiledVersion, type VersionReader } from '../config-volume/record';
+import { CONFIG_COMPILE_MAX_READ_BYTES, boundedFileReader, compileFromReader, emptyRecord, listKey, readBudget, recordedFile, type CompileRecord, type CompiledVersion, type VersionReader } from '../config-volume/record';
 import { normalizeTreePath } from '../git/mirror';
 import type { GitBackedProject } from '../git/types';
 import { withProjectGitAuth } from '../lib/git';
@@ -290,9 +290,9 @@ import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
-import { configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
+import { COMMAND_UNRESOLVED_CODE, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
-import { NESTED_CHECK_TOO_LARGE_CODE, NESTED_SECTIONS, NestedCheckTooLargeError, nestedContentDeclarations, nestedInputsTouched, type NestedFiles } from './nested-references';
+import { NESTED_CHECK_TOO_LARGE_CODE, NESTED_SECTIONS, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedInputsTouched, nestedReadRefusal, type NestedFiles } from './nested-references';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
 import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
@@ -1244,11 +1244,14 @@ async function contentDeclarationRefusal(before: CompiledVersion, after: Compile
   const rawBefore = parsedManifest(before);
   const rawAfter = parsedManifest(after);
   const pairs = (compiled: CompiledVersion, raw: Record<string, unknown> | null) => {
-    if (!raw || typeof raw !== 'object') return { content: [], misspelled: [] };
+    if (!raw || typeof raw !== 'object') return { content: [], misspelled: [], unresolved: [] };
     const imports = compiled.manifest?.imports?.files.map((f) => f.path) ?? [];
+    const declared = contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null);
     return {
-      content: contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null).map(({ key, value, path }) => ({ pair: `${key}\u0000${value}`, path })),
+      content: declared.filter((ref) => !ref.unresolved).map(({ key, value, path }) => ({ pair: `${key}\u0000${value}`, path })),
       misspelled: misspelledReferences(raw).map(({ key, value }) => ({ pair: `${key}\u0000${value}`, path: value })),
+      // A command word the check cannot resolve that may reach content, as written with its key (A4.9 round 3).
+      unresolved: declared.filter((ref) => ref.unresolved).map(({ key, value }) => ({ pair: `${key}\u0000${value}`, key, word: value })),
     };
   };
   const had = pairs(before, rawBefore);
@@ -1258,15 +1261,18 @@ async function contentDeclarationRefusal(before: CompiledVersion, after: Compile
     return is.flatMap(({ pair, path }) => (old.has(pair) ? [] : [path]));
   };
   const nested = await newNestedDeclarations(rawBefore, rawAfter, planned, on);
-  // A check that could not follow every module fails closed (A4.9 round 2): the first module it skipped is named.
+  // A check that could not read all it must fails closed (A4.9 rounds 2 and 3): the first file it did not check is named.
   if (nested.unchecked) {
-    return refused(400, NESTED_CHECK_TOO_LARGE_CODE, `${nested.unchecked.message} Nothing was saved. Import fewer modules from the tools and extensions, then save again.`, {
+    return refused(400, NESTED_CHECK_TOO_LARGE_CODE, `${nested.unchecked.message} Nothing was saved. Load fewer or smaller files from the tools, pi packages, eval configs and Postman specs, then save again.`, {
       paths: [nested.unchecked.module],
     });
   }
   const content = [...added(had.content, now.content), ...nested.content];
   const misspelled = added(had.misspelled, now.misspelled);
-  if (!content.length && !misspelled.length) return null;
+  if (!content.length && !misspelled.length) {
+    const old = new Set(had.unresolved.map(({ pair }) => pair));
+    return unresolvedCommandRefusal(now.unresolved.filter(({ pair }) => !old.has(pair)));
+  }
   const why = [
     ...(content.length
       ? ['A config change may not name workspace content (memory/, apps/<name>/, the Drive) as config: not as an import, a prompt_file, a skill, a tool, a dockerfile, a connector spec, an extension or an eval suite, not in a command the config runs, and not inside a file the config names (an eval job file, a spec file, a module import). A new key may not read content that another key reads either: workspace content is never config.']
@@ -1279,14 +1285,32 @@ async function contentDeclarationRefusal(before: CompiledVersion, after: Compile
 }
 
 /**
+ * 400 `config_command_unresolved` for the new command words the AD49 check
+ * cannot resolve that may reach workspace content (config-paths.ts
+ * `commandReferences`), each as `<word> (<key>)`; `paths` holds the words as
+ * written. Null when there is none.
+ */
+function unresolvedCommandRefusal(words: Array<{ key: string; word: string }>): ConfigChangeRefused | null {
+  if (!words.length) return null;
+  const named = [...new Set(words.map(({ key, word }) => `${word} (${key})`))].sort();
+  return refused(
+    400,
+    COMMAND_UNRESOLVED_CODE,
+    `A command the config runs has a word the config check cannot resolve to a path, and it may reach workspace content (memory/, apps/<name>/, the Drive): ${named.join(', ')}. A $ variable, a $(…) or backtick substitution, a leading ~ or a glob can name any folder, so the check fails closed. Write the path as a repository path (scripts/x.sh), or leave memory, apps and drives out of the word. Nothing was saved.`,
+    { paths: [...new Set(words.map(({ word }) => word))].sort() },
+  );
+}
+
+/**
  * The content paths of the nested declarations (`nestedContentDeclarations`)
  * the version after the change makes and the one before does not. Empty, and
  * nothing read, when the change writes no file the nested walk reads and
- * leaves the sections that name those files as they were. `unchecked`: the
- * version after the change needs more modules followed than the walk's
- * bound (`NestedCheckTooLargeError`), and the change is refused. The version
- * before is compared by what the walk found up to the bound: a change that
- * brings a version under the bound saves.
+ * leaves the sections that name those files as they were. Each walk reads
+ * within the compile's read bounds. `unchecked`: the walk of the version
+ * after the change passes one of its bounds (`NestedCheckTooLargeError`:
+ * modules, a module's bytes, a file's bytes, the bytes read in all), and the
+ * change is refused. The version before is compared by what the walk found
+ * up to the bound: a change that brings a version under the bounds saves.
  */
 async function newNestedDeclarations(
   rawBefore: Record<string, unknown> | null,
@@ -1299,16 +1323,8 @@ async function newNestedDeclarations(
   const sections = (raw: Record<string, unknown> | null) => JSON.stringify(NESTED_SECTIONS.map((key) => (raw && typeof raw === 'object' ? raw[key] : undefined) ?? null));
   const written = [...planned.files.map((f) => f.path), ...planned.removes];
   if (sections(rawBefore) === sections(rawAfter) && !nestedInputsTouched(rawAfter, written) && !(rawBefore && nestedInputsTouched(rawBefore, written))) return none;
-  const filesOf = (reader: VersionReader): NestedFiles => ({
-    read: async (path) => {
-      try {
-        return (await reader.read(path))[0];
-      } catch {
-        return null;
-      }
-    },
-    list: async (folder, recursive) => (await reader.list(folder, recursive)).map(([path]) => path),
-  });
+  // Each walk reads within the compile's read bounds (config-volume/record.ts `boundedFileReader`), and fails closed past them.
+  const filesOf = (reader: VersionReader): NestedFiles => nestedFilesOf(boundedFileReader(reader, readBudget(CONFIG_COMPILE_MAX_READ_BYTES), nestedReadRefusal));
   const walk = async (raw: Record<string, unknown>, files: NestedFiles) => {
     try {
       return { found: await nestedContentDeclarations(raw, files), unchecked: null };

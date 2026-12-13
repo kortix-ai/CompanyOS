@@ -42,8 +42,9 @@ import { agentAccessHash, loadSplitAccess, retireMovedOwnSets } from './agent-sp
 import type { AccessRefusalReason } from './agent-split-access';
 import { agentFilesFolder } from './agent-files';
 import { configReaderAt, type ConfigRefReader } from './config-source';
-import { contentDeclarations } from './config-source/config-paths';
-import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, type NestedFiles } from './config-source/nested-references';
+import { COMMAND_UNRESOLVED_CODE, contentDeclarations, type ConfigReference } from './config-source/config-paths';
+import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal } from './config-source/nested-references';
+import { CONFIG_COMPILE_MAX_READ_BYTES, boundedFileReader, readBudget } from './config-volume/record';
 import { isRepoFileNotFoundError } from './git/files';
 import { saveConfigChange, systemConfigWriter } from './lib/config-save';
 import { servedConfigVolumeHead } from './lib/config-volume-head';
@@ -211,8 +212,9 @@ export async function planAccessMoveDryRun(project: ProjectRow): Promise<AccessM
  * files name (`nestedContentDeclarations`). A head that declares none
  * switches. A manifest that does not read declares nothing here: the split
  * then refuses it with its own code. A head whose tools and pi packages need
- * more modules followed than the nested check's bound throws 400
- * `config_path_check_too_large` with `paths` (the first module not checked).
+ * more than the nested check reads (its module bound, or the compile's read
+ * bounds) throws 400 `config_path_check_too_large` with `paths` (the first
+ * file not checked).
  */
 async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void> {
   let raw: Record<string, unknown> | null = null;
@@ -225,29 +227,37 @@ async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void>
     return;
   }
   if (!manifest || !raw) return;
-  const files: NestedFiles = {
-    read: (path) => reader.readFile(path).catch(() => null),
-    list: async (folder, recursive) =>
-      recursive
-        ? (await reader.listFiles(folder || null)).map((entry) => entry.path)
-        : (await reader.listFolder(folder || null)).filter((entry) => entry.type === 'file').map((entry) => entry.path),
-  };
+  // The head's files within the compile's read bounds: past one, the check fails closed (A4.9 round 3).
+  const files = nestedFilesOf(
+    boundedFileReader(
+      {
+        list: async (folder, recursive) =>
+          recursive
+            ? (await reader.listFiles(folder || null)).map((entry): [string, number] => [entry.path, entry.size ?? 0])
+            : (await reader.listFolder(folder || null)).filter((entry) => entry.type === 'file').map((entry): [string, number] => [entry.path, entry.size ?? 0]),
+        read: async (path) => [await reader.readFile(path), ''],
+      },
+      readBudget(CONFIG_COMPILE_MAX_READ_BYTES),
+      nestedReadRefusal,
+    ),
+  );
+  const manifestDeclared = contentDeclarations(raw, manifest.imports?.files.map((f) => f.path) ?? [], manifest.legacy?.opencodeDir ?? null);
   const declared = [
-    ...contentDeclarations(raw, manifest.imports?.files.map((f) => f.path) ?? [], manifest.legacy?.opencodeDir ?? null),
+    ...manifestDeclared.filter((ref) => !ref.unresolved),
     ...(await nestedContentDeclarations(raw, files).catch((err: unknown) => {
-      // A head whose modules the check cannot all follow fails closed (A4.9 round 2).
+      // A head whose files the check cannot all read fails closed (A4.9 rounds 2 and 3).
       if (err instanceof NestedCheckTooLargeError) {
         throw new AgentSplitRefusedError(
           NESTED_CHECK_TOO_LARGE_CODE,
           400,
-          `${err.message} Import fewer modules from the tools and extensions, then turn path_access on again. Nothing was saved.`,
+          `${err.message} Load fewer or smaller files from the tools, pi packages, eval configs and Postman specs, then turn path_access on again. Nothing was saved.`,
           { paths: [err.module] },
         );
       }
       throw err;
     })),
   ];
-  if (!declared.length) return;
+  if (!declared.length) return refuseUnresolvedCommands(manifestDeclared.filter((ref) => ref.unresolved));
   const declarations = [...new Map(declared.map(({ key, path }) => [`${path}\u0000${key}`, { path, key }])).entries()]
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([, declaration]) => declaration);
@@ -258,6 +268,29 @@ async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void>
       .slice(0, 20)
       .map(({ path, key }) => `${path} (${key})`)
       .join(', ')}${declarations.length > 20 ? `, and ${declarations.length - 20} more` : ''}. Point each at a config path, or remove it, then turn path_access on again. Nothing was saved.`,
+    { paths: [...new Set(declarations.map(({ path }) => path))].sort(), declarations },
+  );
+}
+
+/**
+ * The switch's half of the fail-closed command rule (A4.9 round 3): 400
+ * `config_command_unresolved` when a command of the head has a word the
+ * AD49 check cannot resolve that may reach workspace content
+ * (config-paths.ts `commandReferences`), with `paths` (each word as
+ * written) and `declarations` (`{ path, key }`).
+ */
+function refuseUnresolvedCommands(words: ConfigReference[]): void {
+  if (!words.length) return;
+  const declarations = [...new Map(words.map(({ key, value }) => [`${value}\u0000${key}`, { path: value, key }])).entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, declaration]) => declaration);
+  throw new AgentSplitRefusedError(
+    COMMAND_UNRESOLVED_CODE,
+    400,
+    `A command of the config has a word the config check cannot resolve to a path, and it may reach workspace content (memory/, apps/<name>/, the Drive): ${declarations
+      .slice(0, 20)
+      .map(({ path, key }) => `${path} (${key})`)
+      .join(', ')}${declarations.length > 20 ? `, and ${declarations.length - 20} more` : ''}. Write each as a repository path, or leave memory, apps and drives out of it, then turn path_access on again. Nothing was saved.`,
     { paths: [...new Set(declarations.map(({ path }) => path))].sort(), declarations },
   );
 }

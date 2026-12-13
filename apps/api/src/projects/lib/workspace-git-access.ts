@@ -182,18 +182,38 @@ async function closedByName(actor: Actor, projectId: string, root: string): Prom
 }
 
 /**
+ * The paths a refusal may name to `actor` while IAM closes an agent or a
+ * skill to it and the config does not compile (A4.9): only a path whose name
+ * alone says whose file it is: the root manifest, and the file of an agent
+ * it may use (`/Agents/<n>.yaml`; with `path_access` on an agent file
+ * declares exactly the agent it is named for). A skill may be declared at
+ * any folder under any name (`skills: {review: library/review}`), and with
+ * the config not compiling no declaration says which, so no other path is
+ * named. Null when IAM closes none (two IAM answers): the level decides.
+ */
+async function namedWhileClosed(actor: Actor, projectId: string, root: string): Promise<((path: string) => boolean) | null> {
+  const [agent, skill] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), objectRuleFor(actor, projectId, 'skill')]);
+  if (agent.everyUsable && skill.everyUsable) return null;
+  return (path) => {
+    if (path === root) return true;
+    const name = agentOfTree(levelTreePath(path, root));
+    return name !== null && agent.usable(name);
+  };
+}
+
+/**
  * The paths of `paths` a refusal may name to `actor` when its agent and skill
  * scope cannot be decided (A4.9: a config version that does not compile): in
- * view mode, the ones its level reads ({@link viewHistoryHides}), less every
- * file of an agent or a skill IAM closes to it by the name the path takes
- * ({@link closedByName}): with the scope undecided, a name is all that says
- * whose file it is. Outside view mode no level decides what it reads, and
- * none is named. Sorted.
+ * view mode, the ones its level reads ({@link viewHistoryHides}); while IAM
+ * closes an agent or a skill to it, only those whose name says they are not
+ * a closed one's ({@link namedWhileClosed}). Outside view mode no level
+ * decides what it reads, and none is named. Sorted.
  */
 export async function namedWhenScopeUndecided(actor: Actor, project: ProjectRow, paths: readonly string[]): Promise<string[]> {
   if (!paths.length || !(await repositoryAccessDecidedByView(project))) return [];
-  const [hides, closed] = await Promise.all([viewHistoryHides(actor, project, true), closedByName(actor, project.projectId, project.manifestPath ?? MANIFEST_FILENAME)]);
-  return [...new Set(paths)].filter((path) => !hides?.(path) && !closed?.(path)).sort();
+  const root = project.manifestPath ?? MANIFEST_FILENAME;
+  const [hides, named] = await Promise.all([viewHistoryHides(actor, project, true), namedWhileClosed(actor, project.projectId, root)]);
+  return [...new Set(paths)].filter((path) => !hides?.(path) && (named?.(path) ?? true)).sort();
 }
 
 /**

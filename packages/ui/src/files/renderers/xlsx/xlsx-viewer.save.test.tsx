@@ -89,10 +89,28 @@ afterEach(async () => {
   else Reflect.deleteProperty(globalThis, 'window');
 });
 
+/** The window listeners the viewer added: the Cmd+S shortcut is one. */
+let keyListeners: Array<{ type: string; listener: (event: unknown) => void }> = [];
+function pressSave() {
+  let prevented = false;
+  const event = { key: 's', metaKey: true, ctrlKey: false, preventDefault: () => (prevented = true) };
+  for (const { type, listener } of keyListeners) if (type === 'keydown') listener(event);
+  return prevented;
+}
+
 async function open(props: Partial<React.ComponentProps<typeof XlsxViewerPreview>> = {}) {
+  keyListeners = [];
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
-    value: { location: { origin: 'http://localhost' }, addEventListener() {}, removeEventListener() {}, setTimeout, clearTimeout },
+    value: {
+      location: { origin: 'http://localhost' },
+      addEventListener: (type: string, listener: (event: unknown) => void) => keyListeners.push({ type, listener }),
+      removeEventListener: (type: string, listener: (event: unknown) => void) => {
+        keyListeners = keyListeners.filter((l) => l.type !== type || l.listener !== listener);
+      },
+      setTimeout,
+      clearTimeout,
+    },
   });
   options.length = 0;
   fake = { revision: 3, readOnly: !props.onSave, isLoading: false, error: null, sheets: [SHEET], getXlsxBytes: async () => BYTES };
@@ -185,5 +203,18 @@ describe('workbook Save', () => {
     await open({ onSave: async () => undefined });
     await act(async () => change({ error: new Error('not a workbook'), sheets: [] }));
     expect(saveButton()).toBeUndefined();
+  });
+
+  test('Cmd+S saves the grid once', async () => {
+    const saved: Uint8Array[] = [];
+    await open({ onSave: async (bytes) => void saved.push(bytes) });
+    await act(async () => change({ revision: 9 }));
+    let prevented = false;
+    await act(async () => {
+      prevented = pressSave();
+    });
+    await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(prevented).toBe(true);
+    expect(saved).toEqual([BYTES]);
   });
 });

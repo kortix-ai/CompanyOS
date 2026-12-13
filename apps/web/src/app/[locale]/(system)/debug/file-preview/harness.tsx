@@ -117,8 +117,8 @@ export function DebugFilePreviewHarness() {
 
 /**
  * An editable workbook, as the session panel opens one with the artifact editors on (`editWorkbook`): open a
- * synthetic `.xlsx`, edit it in the grid, Save. The stub keeps the bytes Save wrote and serves them back, so
- * the grid reopens what was saved; `workbook-bytes` links to them.
+ * synthetic `.xlsx`, edit it in the grid, Save. The stub's `save` keeps the bytes it was given at the path and
+ * serves them back, so the grid reopens what was saved; `workbook-bytes` links to them.
  */
 function WorkbookHarness() {
   const [blob, setBlob] = useState<Blob | null>(null);
@@ -133,7 +133,9 @@ function WorkbookHarness() {
       useFileContent: () => NO_CONTENT,
       useBinaryBlob: () => ({ blobUrl: url, blob, isLoading: false, error: null }),
       download: async () => undefined,
-      upload: async (file) => {
+      // Like the box daemon, an upload never replaces the file; Save overwrites it, as `writeFile` does.
+      upload: async () => undefined,
+      save: async (_filePath, file) => {
         setBlob(file);
         setSaves((n) => n + 1);
       },

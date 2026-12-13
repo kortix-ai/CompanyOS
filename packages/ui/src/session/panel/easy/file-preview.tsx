@@ -22,6 +22,7 @@ import Loading from '../../../primitives/loading';
 import {
   type FileCategory,
   FileContentRenderer,
+  type FileSource,
   FileSourceProvider,
   PreviewFitProvider,
   getFileCategory,
@@ -35,7 +36,7 @@ import { getFileIcon } from '../../../files/project/components/file-icon';
 import { useIsMobile } from '../../../internal/hooks';
 import { track } from '../../../lib/telemetry';
 import { useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
-import { isSandboxNotReadyError } from '@kortix/sdk';
+import { isSandboxNotReadyError, writeFile } from '@kortix/sdk';
 import { useFeatureFlag, useRuntimeConnectionStore } from '@kortix/sdk/react';
 import { FileXIcon as FileWarning, PresentationIcon as Presentation } from '@phosphor-icons/react';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
@@ -288,6 +289,15 @@ export function reportsIntrinsicSize(fileName: string): boolean {
   return isRich(fileName) && MEASURING_CATEGORIES.has(getFileCategory(fileName));
 }
 
+/**
+ * The live workspace with Save writing over the file itself: the daemon's upload never overwrites (it writes a
+ * suffixed copy), so a workbook edit goes through the SDK's atomic overwrite.
+ */
+const workbookFileSource: FileSource = {
+  ...workspaceFileSource,
+  save: (filePath, file) => writeFile(filePath, file),
+};
+
 export function FilePreview({
   path,
   name,
@@ -324,7 +334,7 @@ export function FilePreview({
   const isPdf = getFileCategory(fileName) === 'pdf';
 
   // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
-  // uses, and Save uploads its bytes over the file in the session's computer.
+  // uses, and Save writes its bytes over the file in the session's computer.
   const editWorkbook = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
 
   // The panel's width for this document. A renderer reports the intrinsic size
@@ -391,7 +401,7 @@ export function FilePreview({
         onPresent={onPresent}
         refresh={refresh}
       >
-        <FileSourceProvider value={workspaceFileSource}>
+        <FileSourceProvider value={editWorkbook ? workbookFileSource : workspaceFileSource}>
           {/* Inside the source provider, not around it: a renderer that
               measures also fetches, and nesting this way means it never has to
               choose which context it is allowed to have. */}

@@ -17,12 +17,23 @@ mock.module('@kortix/sdk/react', () => ({
     isLoading: false,
   }),
 }));
-const handed: Array<{ filePath: string; editWorkbook?: boolean }> = [];
+// The daemon's upload never overwrites; Save must reach the SDK's overwrite with the exact path and bytes.
+const writes: Array<{ path: string; bytes: number[] }> = [];
+const realSdk = await import('@kortix/sdk');
+mock.module('@kortix/sdk', () => ({
+  ...realSdk,
+  writeFile: async (path: string, content: Blob) => {
+    writes.push({ path, bytes: [...new Uint8Array(await content.arrayBuffer())] });
+    return { path, bytes: content.size };
+  },
+}));
+const { useFileSource } = await import('../../../files/viewer/file-source');
+const handed: Array<{ filePath: string; editWorkbook?: boolean; save?: (path: string, file: File) => Promise<unknown> }> = [];
 const realRenderer = await import('../../../files/viewer/file-content-renderer');
 mock.module('../../../files/viewer/file-content-renderer', () => ({
   ...realRenderer,
   FileContentRenderer: (props: { filePath: string; editWorkbook?: boolean }) => {
-    handed.push(props);
+    handed.push({ ...props, save: useFileSource().save });
     return null;
   },
 }));
@@ -69,5 +80,15 @@ describe('session panel file preview', () => {
     expect((await open(true))?.editWorkbook).toBe(true);
     expect((await open(false))?.editWorkbook).toBe(false);
     expect((await open(undefined))?.editWorkbook).toBe(false);
+  });
+
+  test('Save writes over the file itself through the SDK, not an upload beside it', async () => {
+    writes.length = 0;
+    const save = (await open(true))?.save;
+    if (!save) throw new Error('No save on the source');
+    await save('/workspace/out/budget.xlsx', new File([new Uint8Array([80, 75, 3, 4, 255])], 'budget.xlsx'));
+    expect(writes).toEqual([{ path: '/workspace/out/budget.xlsx', bytes: [80, 75, 3, 4, 255] }]);
+    // Flag off: the plain live source, which saves nothing.
+    expect((await open(false))?.save).toBeUndefined();
   });
 });

@@ -82,7 +82,7 @@ async function open(
 const win = new Window();
 const globals: Record<string, unknown> = {
   window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement,
-  IS_REACT_ACT_ENVIRONMENT: true,
+  KeyboardEvent: win.KeyboardEvent, IS_REACT_ACT_ENVIRONMENT: true,
 };
 const saved = new Map(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
@@ -108,7 +108,7 @@ describe('spreadsheet editing in the file viewer', () => {
     expect((await open('/drives/me/budget.xlsx', { editWorkbook: true })).workbook?.onSave).toBeUndefined();
   });
 
-  test('Save uploads the grid bytes unchanged over the file, as an .xlsx', async () => {
+  test('Save hands the grid bytes, unchanged, to the source as an .xlsx', async () => {
     const uploads: Array<{ file: File | Blob; target?: string }> = [];
     toasts.length = 0;
     const { save } = await open('/workspace/out/budget.xlsx', { editWorkbook: true }, async (file, target) => {
@@ -174,6 +174,40 @@ describe('spreadsheet editing in the file viewer', () => {
 
     await act(async () => xlsx.at(-1)?.onUnsavedChange?.(false));
     expect(shown()).toBe(agents);
+    await act(async () => view?.unmount());
+  });
+
+  test("Cmd+S with unsaved workbook edits makes no text write: the grid saves its own bytes", async () => {
+    const uploads: Array<File | Blob> = [];
+    const result = (content: string) => ({ data: { type: 'binary' as const, content }, isLoading: false, error: null, refetch: async () => undefined });
+    let read = result('UEsDBA==');
+    const bytes = { blobUrl: 'blob:x', blob: new Blob([new Uint8Array([80, 75, 3, 4])]), isLoading: false, error: null };
+    const source: FileSource = {
+      id: 'workbook-shortcut',
+      useFileContent: () => read,
+      useBinaryBlob: () => bytes,
+      download: async () => undefined,
+      upload: async (file) => void uploads.push(file),
+    };
+    xlsx.length = 0;
+    const tree = () => (
+      <FileSourceProvider value={source}>
+        <FileContentRenderer filePath="/workspace/out/budget.xlsx" showHeader={false} editWorkbook />
+      </FileSourceProvider>
+    );
+    let view: ReactTestRenderer | null = null;
+    await act(async () => {
+      view = create(tree());
+    });
+    for (let i = 0; i < 5 && xlsx.length === 0; i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
+    // A refresh while clean (the agent's turn end): the viewer's text draft now holds the binary read.
+    read = result('UEsDBAI=');
+    await act(async () => view?.update(tree()));
+    await act(async () => xlsx.at(-1)?.onUnsavedChange?.(true));
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true }));
+    });
+    expect(uploads).toEqual([]);
     await act(async () => view?.unmount());
   });
 });

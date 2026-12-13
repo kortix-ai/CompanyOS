@@ -26367,7 +26367,8 @@
           "saved": "Salvato",
           "saving": "Salvataggio…",
           "unsaved": "Non salvato",
-          "error": "Non salvato"
+          "error": "Non salvato",
+          "theirs": "Mantenuta la modifica dell’agente. Annulla per la tua"
         },
         "done": "Fine",
         "loadFailed": "Impossibile aprire questa tavola",

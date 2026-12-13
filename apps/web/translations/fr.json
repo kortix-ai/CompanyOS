@@ -26367,7 +26367,8 @@
           "saved": "Enregistré",
           "saving": "Enregistrement…",
           "unsaved": "Non enregistré",
-          "error": "Non enregistré"
+          "error": "Non enregistré",
+          "theirs": "Modification de l’agent conservée. Annulez pour retrouver la vôtre"
         },
         "done": "Terminé",
         "loadFailed": "Impossible d’ouvrir ce plan de travail",

@@ -26367,7 +26367,8 @@
           "saved": "Gespeichert",
           "saving": "Speichert…",
           "unsaved": "Nicht gespeichert",
-          "error": "Nicht gespeichert"
+          "error": "Nicht gespeichert",
+          "theirs": "Änderung des Agenten behalten. Rückgängig für deine"
         },
         "done": "Fertig",
         "loadFailed": "Dieses Board ließ sich nicht öffnen",

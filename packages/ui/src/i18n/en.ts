@@ -2913,7 +2913,9 @@ const catalog = {
       "line869JsxTextUncommittedChanges": "Changed in this session",
       "line915JsxTextInvalidJson": "Invalid JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Suggest",
+      "suggestTitle": "Send as a suggestion (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Server not reachable",
@@ -8625,7 +8627,62 @@ const catalog = {
     "emptyWorkspaces": "{count, plural, one {# workspace holds} other {# workspaces hold}} no files",
     "storageMoreWorkspaces": "{count, plural, one {# more workspace} other {# more workspaces}}",
     "storageWorkspaceLimit": "Each workspace holds up to {limit}",
-    "storageShowFewer": "Show fewer"
+    "storageShowFewer": "Show fewer",
+    "folderShare": {
+      "description": "Choose who can open this folder. People and teams open it in Files. Every session of a picked agent mounts it.",
+      "configDescription": "Choose who can view, edit or share this part of the workspace setup. A change from someone who can only view waits for review.",
+      "audienceAdminsDescription": "Workspace managers can open it. Nobody else gets it until you add them.",
+      "audienceSpecific": "Specific people",
+      "audienceSpecificDescription": "The people, teams and agents you pick can open it, plus workspace managers. Every session of a picked agent mounts it.",
+      "audienceSpecificPeopleDescription": "The people and teams you pick can open it, plus workspace managers.",
+      "peopleWithAccess": "People with access",
+      "addPeopleAgents": "Add people, teams or agents",
+      "addPeople": "Add people or teams",
+      "resultSpecific": "{count, plural, one {Workspace managers and the one you picked can open this folder.} other {Workspace managers and the # you picked can open this folder.}}",
+      "viewOnly": "Only someone who can share this can change who has access.",
+      "noAccess": "No access",
+      "everyone": "Everyone in the workspace",
+      "everyoneAgentsMeta": "Only the agents each person may use",
+      "roleMeta": "Everyone with this role",
+      "generalTitle": "General access",
+      "addRole": "Add a role",
+      "generalNotStored": "This workspace doesn't store general access yet, so it follows the roles and can't change here.",
+      "agentEditWarning": "Whoever can edit an agent's definition can change what the agent does with its own access. Give edit only to people who may use all of that access.",
+      "titleRestricted": "Only people with access",
+      "titleEveryone": "Everyone: {level}",
+      "titleShared": "Shared with {names}",
+      "panelConfigDescription": "People, teams and agents with access reach this and everything in it. Everyone in the workspace gets the general access level.",
+      "panelDescription": "People, teams and agents with access get this folder and everything in it.",
+      "agentsLevel": {
+        "read": "Can view the agents they use",
+        "write": "Can edit the agents they use",
+        "manage": "Can share the agents they use"
+      },
+      "titleAgentUsers": "Everyone who may use {agent}: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "Only someone who can share this can change who has access.",
+      "level_insufficient": "Your access here doesn't allow this change.",
+      "principal_not_accepted": "This can't be shared with that kind of member.",
+      "session_cannot_share": "A session can't change who has access. Change it here in Files.",
+      "key_scope_insufficient": "Your access key doesn't allow changes to who has access here.",
+      "grantee_not_in_workspace": "That person isn't in this workspace. Add them to the workspace first, then share.",
+      "config_path_follows_agent": "Access to this file follows its agent's definition. Share the agent's file in /Agents instead.",
+      "project_folder_not_shareable": "/Project follows repository access and can't be shared here.",
+      "project_folder_follows_repository": "/Project follows repository access. Share it with an agent, or change the person's repository access.",
+      "agent_view_follows_release": "This agent's view follows its released version. Change the agent instead.",
+      "files_reserved_name_taken": "A top folder already uses a reserved name: {folders}. Rename it, then try again.",
+      "files_move_crosses_config": "Nothing moves between Files and the workspace setup.",
+      "config_tree_folder_needs_file": "A folder of the workspace setup shows once it holds a file. Save a file in it.",
+      "config_tree_block_upload": "A file of the workspace setup is saved whole. Open it and save it instead of uploading.",
+      "general_access_not_stored": "This workspace doesn't store general access yet. Ask a workspace owner to turn path access off and on again.",
+      "general_role_top_folder_only": "A role's access is set on /Agents, /Skills or /Config only."
+    },
+    "suggestion": {
+      "sent": "Sent as a suggestion",
+      "request": "Change request #{number} waits for review.",
+      "open": "Open"
+    }
   },
   "genui": {
     "showData": "Show data",

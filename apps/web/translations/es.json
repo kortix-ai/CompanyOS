@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "Cambiado en esta sesión",
       "line915JsxTextInvalidJson": "JSON no válido",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Sugerir",
+      "suggestTitle": "Enviar como sugerencia (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "No se puede acceder al servidor",
@@ -24005,7 +24007,62 @@
     "emptyWorkspaces": "{count, plural, one {# espacio de trabajo no tiene} other {# espacios de trabajo no tienen}} archivos",
     "storageMoreWorkspaces": "{count, plural, one {# espacio de trabajo más} other {# espacios de trabajo más}}",
     "storageWorkspaceLimit": "Cada espacio de trabajo admite hasta {limit}",
-    "storageShowFewer": "Mostrar menos"
+    "storageShowFewer": "Mostrar menos",
+    "folderShare": {
+      "description": "Elige quién puede abrir esta carpeta. Las personas y los equipos la abren en Archivos. Cada sesión de un agente elegido la monta.",
+      "configDescription": "Elige quién puede ver, editar o compartir esta parte de la configuración del espacio de trabajo. Un cambio de alguien que solo puede ver espera revisión.",
+      "audienceAdminsDescription": "Los responsables del espacio de trabajo pueden abrirla. Nadie más la recibe hasta que lo añadas.",
+      "audienceSpecific": "Personas concretas",
+      "audienceSpecificDescription": "Las personas, equipos y agentes que elijas pueden abrirla, además de los responsables del espacio de trabajo. Cada sesión de un agente elegido la monta.",
+      "audienceSpecificPeopleDescription": "Las personas y equipos que elijas pueden abrirla, además de los responsables del espacio de trabajo.",
+      "peopleWithAccess": "Personas con acceso",
+      "addPeopleAgents": "Añadir personas, equipos o agentes",
+      "addPeople": "Añadir personas o equipos",
+      "resultSpecific": "{count, plural, one {Los responsables del espacio de trabajo y el elegido pueden abrir esta carpeta.} other {Los responsables del espacio de trabajo y los # elegidos pueden abrir esta carpeta.}}",
+      "viewOnly": "Solo quien puede compartir esto puede cambiar quién tiene acceso.",
+      "noAccess": "Sin acceso",
+      "everyone": "Todos en el espacio de trabajo",
+      "everyoneAgentsMeta": "Solo los agentes que cada persona puede usar",
+      "roleMeta": "Todos con este rol",
+      "generalTitle": "Acceso general",
+      "addRole": "Añadir un rol",
+      "generalNotStored": "Este espacio de trabajo aún no guarda el acceso general, así que sigue los roles y no se puede cambiar aquí.",
+      "agentEditWarning": "Quien puede editar la definición de un agente puede cambiar lo que el agente hace con su propio acceso. Da permiso de edición solo a personas que puedan usar todo ese acceso.",
+      "titleRestricted": "Solo personas con acceso",
+      "titleEveryone": "Todos: {level}",
+      "titleShared": "Compartido con {names}",
+      "panelConfigDescription": "Las personas, equipos y agentes con acceso llegan a esto y a todo su contenido. Todos en el espacio de trabajo reciben el nivel de acceso general.",
+      "panelDescription": "Las personas, equipos y agentes con acceso reciben esta carpeta y todo su contenido.",
+      "agentsLevel": {
+        "read": "Puede ver los agentes que usa",
+        "write": "Puede editar los agentes que usa",
+        "manage": "Puede compartir los agentes que usa"
+      },
+      "titleAgentUsers": "Quien pueda usar {agent}: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "Solo quien puede compartir esto puede cambiar quién tiene acceso.",
+      "level_insufficient": "Tu acceso aquí no permite este cambio.",
+      "principal_not_accepted": "Esto no se puede compartir con ese tipo de miembro.",
+      "session_cannot_share": "Una sesión no puede cambiar quién tiene acceso. Cámbialo aquí, en Archivos.",
+      "key_scope_insufficient": "Tu clave de acceso no permite cambiar quién tiene acceso aquí.",
+      "grantee_not_in_workspace": "Esa persona no está en este espacio de trabajo. Añádela primero al espacio de trabajo y luego comparte.",
+      "config_path_follows_agent": "El acceso a este archivo sigue la definición de su agente. Comparte el archivo del agente en /Agents.",
+      "project_folder_not_shareable": "/Project sigue el acceso al repositorio y no se puede compartir aquí.",
+      "project_folder_follows_repository": "/Project sigue el acceso al repositorio. Compártelo con un agente o cambia el acceso al repositorio de la persona.",
+      "agent_view_follows_release": "La vista de este agente sigue su versión publicada. Cambia el agente.",
+      "files_reserved_name_taken": "Una carpeta superior ya usa un nombre reservado: {folders}. Cámbiale el nombre y vuelve a intentarlo.",
+      "files_move_crosses_config": "Nada se mueve entre Archivos y la configuración del espacio de trabajo.",
+      "config_tree_folder_needs_file": "Una carpeta de la configuración del espacio de trabajo aparece cuando contiene un archivo. Guarda un archivo en ella.",
+      "config_tree_block_upload": "Un archivo de la configuración del espacio de trabajo se guarda completo. Ábrelo y guárdalo en lugar de subirlo.",
+      "general_access_not_stored": "Este espacio de trabajo aún no guarda el acceso general. Pide a un propietario que desactive y vuelva a activar el acceso por ruta.",
+      "general_role_top_folder_only": "El acceso de un rol solo se define en /Agents, /Skills o /Config."
+    },
+    "suggestion": {
+      "sent": "Enviado como sugerencia",
+      "request": "La solicitud de cambio #{number} espera revisión.",
+      "open": "Abrir"
+    }
   },
   "genui": {
     "showData": "Mostrar datos",

@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "このセッションで変更されました",
       "line915JsxTextInvalidJson": "無効な JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "提案する",
+      "suggestTitle": "提案として送信 (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "サーバーに到達できません",
@@ -24005,7 +24007,62 @@
     "emptyWorkspaces": "ファイルのないワークスペース {count, plural, other {# 件}}",
     "storageMoreWorkspaces": "他 {count, plural, other {# 件のワークスペース}}",
     "storageWorkspaceLimit": "各ワークスペースの上限は {limit} です",
-    "storageShowFewer": "表示を減らす"
+    "storageShowFewer": "表示を減らす",
+    "folderShare": {
+      "description": "このフォルダーを開ける人を選びます。ユーザーとチームはファイルで開きます。選んだエージェントのすべてのセッションがマウントします。",
+      "configDescription": "ワークスペース設定のこの部分を閲覧、編集、共有できる人を選びます。閲覧のみの人による変更はレビュー待ちになります。",
+      "audienceAdminsDescription": "ワークスペースのマネージャーが開けます。追加するまで他の人は使えません。",
+      "audienceSpecific": "特定のユーザー",
+      "audienceSpecificDescription": "選んだユーザー、チーム、エージェントとワークスペースのマネージャーが開けます。選んだエージェントのすべてのセッションがマウントします。",
+      "audienceSpecificPeopleDescription": "選んだユーザーとチーム、ワークスペースのマネージャーが開けます。",
+      "peopleWithAccess": "アクセス権のあるユーザー",
+      "addPeopleAgents": "ユーザー、チーム、エージェントを追加",
+      "addPeople": "ユーザーまたはチームを追加",
+      "resultSpecific": "{count, plural, other {ワークスペースのマネージャーと選んだ # 件がこのフォルダーを開けます。}}",
+      "viewOnly": "アクセス権を変更できるのは、これを共有できる人だけです。",
+      "noAccess": "アクセス権なし",
+      "everyone": "ワークスペースの全員",
+      "everyoneAgentsMeta": "各ユーザーが使えるエージェントのみ",
+      "roleMeta": "このロールを持つ全員",
+      "generalTitle": "一般アクセス",
+      "addRole": "ロールを追加",
+      "generalNotStored": "このワークスペースは一般アクセスをまだ保存していないため、ロールに従い、ここでは変更できません。",
+      "agentEditWarning": "エージェントの定義を編集できる人は、そのエージェントが自分のアクセス権で行うことを変更できます。編集権限は、そのアクセス権をすべて使える人にだけ与えてください。",
+      "titleRestricted": "アクセス権のあるユーザーのみ",
+      "titleEveryone": "全員: {level}",
+      "titleShared": "{names} と共有中",
+      "panelConfigDescription": "アクセス権のあるユーザー、チーム、エージェントは、これとその中のすべてにアクセスできます。ワークスペースの全員には一般アクセスのレベルが適用されます。",
+      "panelDescription": "アクセス権のあるユーザー、チーム、エージェントは、このフォルダーとその中のすべてを使えます。",
+      "agentsLevel": {
+        "read": "使用するエージェントを閲覧可",
+        "write": "使用するエージェントを編集可",
+        "manage": "使用するエージェントを共有可"
+      },
+      "titleAgentUsers": "{agent} を使えるすべての人: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "アクセス権を変更できるのは、これを共有できる人だけです。",
+      "level_insufficient": "ここでのアクセス権では、この変更はできません。",
+      "principal_not_accepted": "この種類のメンバーとは共有できません。",
+      "session_cannot_share": "セッションはアクセス権を変更できません。ここ、ファイルで変更してください。",
+      "key_scope_insufficient": "このアクセスキーでは、ここでのアクセス権を変更できません。",
+      "grantee_not_in_workspace": "このユーザーはこのワークスペースにいません。先にワークスペースに追加してから共有してください。",
+      "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Agents のエージェントのファイルを共有してください。",
+      "project_folder_not_shareable": "/Project はリポジトリのアクセス権に従うため、ここでは共有できません。",
+      "project_folder_follows_repository": "/Project はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
+      "agent_view_follows_release": "このエージェントのビューは公開済みバージョンに従います。代わりにエージェントを変更してください。",
+      "files_reserved_name_taken": "最上位のフォルダーがすでに予約名を使っています: {folders}。名前を変更してから、もう一度お試しください。",
+      "files_move_crosses_config": "ファイルとワークスペース設定の間では移動できません。",
+      "config_tree_folder_needs_file": "ワークスペース設定のフォルダーは、ファイルを含むと表示されます。その中にファイルを保存してください。",
+      "config_tree_block_upload": "ワークスペース設定のファイルは全体で保存されます。アップロードせずに、開いて保存してください。",
+      "general_access_not_stored": "このワークスペースは一般アクセスをまだ保存していません。ワークスペースのオーナーに、パスアクセスをオフにしてから再びオンにするよう依頼してください。",
+      "general_role_top_folder_only": "ロールのアクセス権は /Agents、/Skills、/Config でのみ設定できます。"
+    },
+    "suggestion": {
+      "sent": "提案として送信しました",
+      "request": "変更リクエスト #{number} はレビュー待ちです。",
+      "open": "開く"
+    }
   },
   "genui": {
     "showData": "データを表示",

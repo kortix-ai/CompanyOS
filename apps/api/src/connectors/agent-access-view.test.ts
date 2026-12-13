@@ -69,4 +69,27 @@ describe('agentAccessCell', () => {
     const cell = agentAccessCell({ slug: 'kortix_toolbox', name: 'Kortix Toolbox', policy_sets: [] }, grant, [], []);
     expect(cell).toMatchObject({ granted: true, source: 'built_in', accounts: [], problem: null });
   });
+
+  test('path_access on: a default the viewer does not see runs as another member\'s account, never "ask each time" (A7.7)', () => {
+    const grant: AgentGrant = {
+      agent: 'worker',
+      permissions: 'all',
+      connectors: [],
+      connectorAccess: [
+        { slug: 'gmail', connectionId: 'c-other', policySet: 'read_only', isDefault: true },
+        { slug: 'gmail', connectionId: 'c-sales', policySet: 'send', isDefault: false },
+      ],
+    };
+    // The viewer sees only the shared account; c-other is another member's private one.
+    const cell = agentAccessCell(gmail, grant, [sales], [], new Set(['c-other']));
+    expect(cell.accounts.map((a) => [a.label, a.default])).toEqual([['Sales team', false]]);
+    expect(cell).toMatchObject({ runs_as: null, runs_as_hidden: true, problem: null, policy_set: 'read_only' });
+    // Only the hidden account: still granted, no "no account".
+    const only: AgentGrant = { ...grant, connectorAccess: [grant.connectorAccess![0]!] };
+    expect(agentAccessCell(gmail, only, [sales], [], new Set(['c-other']))).toMatchObject({ accounts: [], runs_as: null, runs_as_hidden: true, problem: null });
+    // Flag off (no hidden set): today's answer, with no new field.
+    const off = agentAccessCell(gmail, grant, [sales], []);
+    expect(off).toEqual({ ...off, runs_as: null, problem: 'ask_each_time' });
+    expect('runs_as_hidden' in off).toBe(false);
+  });
 });

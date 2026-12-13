@@ -34,6 +34,10 @@ const AccessInputSchema = z
         }),
       )
       .max(50),
+    // With `path_access` on: when the save leaves the agent no account on the connector, the connector also
+    // leaves the agent's `connectors` list in the same version (A7.7). `all_slugs`: every connector of the
+    // workspace, to list the others when the list is `all`. Ignored with the flag off.
+    revoke: z.object({ all_slugs: z.array(z.string().min(1)).max(500) }).optional(),
   })
   .openapi('AgentConnectorAccessInput');
 
@@ -167,6 +171,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
           giver: who.sessionPrincipal ? undefined : actsAsFullIdentity(who.authType, who.actor) ? { userId: who.actor.userId } : null,
           // AD53: the save keeps the entries this person's access view does not show them.
           saverUserId: admin.userId,
+          ...(parsed.data.revoke ? { revoke: { allSlugs: parsed.data.revoke.all_slugs } } : {}),
         });
         if (!saved.ok) {
           // A suggestion (202): the held answer alone, as every config write answers it.
@@ -174,7 +179,7 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
           if (held) return c.json(held, 202);
           return c.json((saved.body ?? { error: saved.error }) as { error: string; code?: string }, saved.status as 400 | 403 | 404 | 409 | 422 | 502 | 503);
         }
-        return c.json({ ok: true, agent: agentName, slug, accounts: saved.entries }, 200);
+        return c.json({ ok: true, agent: agentName, slug, accounts: saved.entries, ...(parsed.data.revoke ? { revoked: saved.revoked } : {}) }, 200);
       }
       const result = await setAgentConnectorAccess({
         projectId,

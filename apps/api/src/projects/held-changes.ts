@@ -839,7 +839,8 @@ export async function heldManifestFor(
     return null;
   }
   const manifest = parsedManifestFromFile(compiled.manifest);
-  manifest.held = { crId: open.crId, files: read };
+  const revision = heldChangeOf(open)?.revision;
+  manifest.held = { crId: open.crId, files: read, number: open.number, ...(revision !== undefined ? { revision } : {}) };
   return manifest;
 }
 

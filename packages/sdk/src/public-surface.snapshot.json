@@ -175,6 +175,7 @@
     "addWorkspaceSpaceLink",
     "addWorkspaceSpaceMembers",
     "advanceWakeEscalation",
+    "agentConfigHeld",
     "agentMatches",
     "agentsInSpace",
     "allDescendantIds",

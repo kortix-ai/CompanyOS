@@ -1581,6 +1581,13 @@ export interface AgentConnectorAccessCell {
   accounts: Array<{ connection_id: string; label: string; owner_type: string; policy_set: string | null; default: boolean }>;
   /** The account a call that names none runs as. */
   runs_as: { connection_id: string; label: string } | null;
+  /**
+   * With `path_access` on: a call that names no account runs as another
+   * member's private account this viewer does not see. `runs_as` is null and
+   * names none; a save must not mark another default (409
+   * `default_account_not_yours`). Absent otherwise and from an older API.
+   */
+  runs_as_hidden?: true;
   problem: null | 'no_account' | 'ask_each_time' | 'rule_set_missing';
 }
 
@@ -1645,12 +1652,22 @@ export async function setAgentConnectorAccess(
   agentName: string,
   slug: string,
   accounts: AgentConnectorAccessInput[],
+  options?: {
+    /**
+     * With `path_access` on: when the save leaves the agent no account on the
+     * connector, the connector also leaves the agent's `connectors` list in
+     * the same config version. `allSlugs`: every connector of the workspace,
+     * to list the others when the list is `all`. The answer's `revoked` says
+     * whether it left; an API with the flag off ignores it (no `revoked`).
+     */
+    revoke?: { allSlugs: readonly string[] };
+  },
 ) {
   return throwIfRulesHeld(
     unwrap(
-      await backendApi.put<{ ok: true; agent: string; slug: string }>(
+      await backendApi.put<{ ok: true; agent: string; slug: string; revoked?: boolean }>(
         `/connectors/workspaces/${projectId}/agents/${encodeURIComponent(agentName)}/access/${encodeURIComponent(slug)}`,
-        { accounts },
+        { accounts, ...(options?.revoke ? { revoke: { all_slugs: [...options.revoke.allSlugs] } } : {}) },
       ),
     ),
   );

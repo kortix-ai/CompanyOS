@@ -7,7 +7,7 @@
  * for every file.
  */
 
-import { type FilePreviewType, isMediaPreview } from '@/lib/files/preview-type';
+import { type FilePreviewType, isMediaPreview, previewFetchKind } from '@/lib/files/preview-type';
 
 const KB = 1024;
 const MB = 1024 * KB;
@@ -18,7 +18,7 @@ export const TEXT_PREVIEW_MAX_BYTES = 1 * MB;
 export const TEXT_TRUNCATE_MAX_BYTES = 5 * MB;
 /** How much of a truncated text file is displayed. */
 export const TEXT_TRUNCATE_DISPLAY_BYTES = 200 * KB;
-/** Binary files (image, PDF, DOCX, spreadsheet) at or below this size are previewed. */
+/** Binary files (image, PDF, Office, archive, database) at or below this size are previewed. */
 export const BINARY_PREVIEW_MAX_BYTES = 15 * MB;
 /**
  * Video and audio at or below this size play in the sheet. They stream to a
@@ -31,9 +31,6 @@ export const JSON_PRETTY_PRINT_MAX_CHARS = 1 * MB;
 export const CSV_MAX_COLUMNS = 50;
 
 export type PreviewDecision = 'preview' | 'truncate' | 'too-large';
-
-// FilePreviewType values that are fetched as a blob instead of text.
-const BINARY_PREVIEW_TYPES: ReadonlySet<string> = new Set(['image', 'pdf', 'docx', 'xlsx', 'binary']);
 
 /**
  * Decides how a file of `size` bytes is previewed. An unknown size previews,
@@ -49,7 +46,7 @@ export function previewDecision({
   if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return 'preview';
 
   if (isMediaPreview(previewType)) return size <= MEDIA_PREVIEW_MAX_BYTES ? 'preview' : 'too-large';
-  if (BINARY_PREVIEW_TYPES.has(previewType)) {
+  if (previewFetchKind(previewType) !== 'text') {
     return size <= BINARY_PREVIEW_MAX_BYTES ? 'preview' : 'too-large';
   }
   if (size <= TEXT_PREVIEW_MAX_BYTES) return 'preview';

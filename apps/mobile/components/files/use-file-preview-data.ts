@@ -3,8 +3,9 @@
  * Shared by `FileViewer` (full screen) and the session's file preview sheet, so
  * the load rules live in one place:
  *
- * - text types load as text, image / PDF / DOCX load as a blob; spreadsheets
- *   and archives show a download prompt, so their bytes are never loaded
+ * - text types load as text; image / PDF / Office / zip / SQLite load as a
+ *   blob; other binaries show a download prompt, so their bytes are never
+ *   loaded
  * - an image, video and audio, and a PDF on iOS, stream to a cache file
  *   instead (`previewReadsFromFile`): the renderer reads `file://` and the
  *   bytes never enter JS. A failed download falls back to the blob read (an
@@ -34,8 +35,8 @@ import {
 interface FilePreviewDataOptions {
   /**
    * `false`: nothing is fetched. The session's file preview sheet passes it for
-   * a file it does not render (`previewsInline`: a spreadsheet, a deck, an
-   * archive, a database).
+   * a file it does not render (`previewsInline`: a legacy Office file, a
+   * tar).
    */
   enabled?: boolean;
 }
@@ -48,8 +49,8 @@ export function useFilePreviewData(
   const [blobUrl, setBlobUrl] = useState<string | undefined>();
 
   const previewType = file ? getFilePreviewType(file.name) : FilePreviewType.OTHER;
-  // Blobs render from a data URL, text renders as text, and the rest (spread-
-  // sheets, archives) download instead of loading.
+  // Blobs render from a data URL, text renders as text, and the rest (other
+  // binaries) download instead of loading.
   const kind = previewFetchKind(previewType);
   const isBinaryFile = kind !== 'text';
   // Size from the directory listing, when it reports one.

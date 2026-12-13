@@ -12,9 +12,11 @@
  * any more.**
  *
  * The body renders markdown, HTML, CSV, JSON, code, text, images, PDF, DOCX,
- * and plays video and audio. A file it does not render — another Office file,
- * an archive, a database (`previewsInline`) — shows its file card and fetches
- * nothing; Download saves it on the device instead (`lib/files/save-to-device`).
+ * XLSX, PPTX, zip archives and SQLite, and plays video and audio — every type
+ * web renders. A file it does not render — a legacy or non-Microsoft Office
+ * file, a tar or other archive (`previewsInline`) — shows its file card and
+ * fetches nothing; Download saves it on the device instead
+ * (`lib/files/save-to-device`).
  */
 import * as React from 'react';
 import { View } from 'react-native';
@@ -168,8 +170,8 @@ export function FilePreviewBody({
   const contentInset = file.caption ? 0 : barInset;
   const toast = useToast();
   const sandboxFile = React.useMemo(() => toSandboxFile(file), [file]);
-  // Another Office file, an archive or a database is not rendered here and
-  // nothing is fetched for it: the body is its file card.
+  // A file `previewsInline` refuses (a legacy Office file, a tar) is not
+  // rendered here and nothing is fetched for it: the body is its file card.
   // An SVG is never drawn (Jay, 2026-09-22, `lib/files/svg-policy`): it reads
   // as its markup, so the title row's Copy has something to put on the
   // clipboard and Download hands the real file to the device.

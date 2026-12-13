@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { FilePreviewType, getFilePreviewType, previewFetchKind, previewReadsFromFile } from './preview-type';
+import { FilePreviewType, getFilePreviewType, isScriptedPreview, previewFetchKind, previewReadsFromFile } from './preview-type';
 
 describe('previewReadsFromFile', () => {
   test('images read from a cache file on both platforms', () => {
@@ -33,5 +33,31 @@ describe('previewReadsFromFile', () => {
     for (const type of Object.values(FilePreviewType)) {
       if (previewReadsFromFile(type, 'ios')) expect(previewFetchKind(type)).toBe('blob');
     }
+  });
+});
+
+describe('spreadsheets, decks, zips and SQLite (web\'s getFileCategory)', () => {
+  test('each gets its type and loads its bytes as a blob', () => {
+    const cases: [string[], FilePreviewType][] = [
+      [['a.xlsx', 'a.XLS'], FilePreviewType.XLSX],
+      [['a.pptx', 'a.ppt'], FilePreviewType.PPTX],
+      [['a.zip', 'a.jar', 'a.war', 'a.whl', 'a.vsix', 'a.nupkg', 'a.xpi', 'a.apk'], FilePreviewType.ZIP],
+      [['a.db', 'a.sqlite', 'a.SQLITE3', 'a.db3', 'a.sdb', 'a.s3db'], FilePreviewType.SQLITE],
+    ];
+    for (const [names, type] of cases) {
+      for (const name of names) expect(getFilePreviewType(name)).toBe(type);
+      expect(isScriptedPreview(type)).toBe(true);
+      expect(previewFetchKind(type)).toBe('blob');
+      expect(previewReadsFromFile(type, 'ios')).toBe(false);
+    }
+  });
+
+  test('archives that are not zip stay binaries web does not open', () => {
+    for (const name of ['a.tar', 'a.gz', 'a.tgz', 'a.rar', 'a.7z']) {
+      expect(isScriptedPreview(getFilePreviewType(name))).toBe(false);
+    }
+    expect(getFilePreviewType('a.tar')).toBe(FilePreviewType.BINARY);
+    expect(previewFetchKind(FilePreviewType.BINARY)).toBe('none');
+    expect(isScriptedPreview(FilePreviewType.DOCX)).toBe(false);
   });
 });

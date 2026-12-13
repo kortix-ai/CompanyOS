@@ -284,24 +284,18 @@ export function appendFileMention(draft: string, label: string): string {
 
 /**
  * File types the preview sheet does not render: it fetches nothing and offers
- * Download. Web renders spreadsheets, decks, zip containers and SQLite; mobile
- * has no renderer for them yet (KRTX-5756), so they get the card instead of
- * their bytes as text.
+ * Download. Web renders none of these either (`getFileCategory`): legacy and
+ * non-Microsoft Office files, archives that are not zip, and executables.
  */
 const NO_INLINE_PREVIEW_EXT = new Set([
   // documents, decks, sheets
   'doc',
   'odt',
   'rtf',
-  'ppt',
-  'pptx',
   'key',
   'odp',
-  'xls',
-  'xlsx',
   'ods',
   // archives and binaries
-  'zip',
   'tar',
   'gz',
   'tgz',
@@ -312,28 +306,13 @@ const NO_INLINE_PREVIEW_EXT = new Set([
   'pkg',
   'deb',
   'rpm',
-  // zip containers web browses as archives
-  'jar',
-  'war',
-  'whl',
-  'vsix',
-  'nupkg',
-  'xpi',
-  'apk',
-  // SQLite databases
-  'db',
-  'sqlite',
-  'sqlite3',
-  'db3',
-  'sdb',
-  's3db',
 ]);
 
 /**
  * Whether the preview sheet renders the file (text, code, markdown, a page,
- * CSV, JSON, an image, a PDF, a DOCX, video, audio). Any other Office file,
- * an archive or a database is never fetched there: the sheet shows its file
- * card and Download.
+ * CSV, JSON, an image, a PDF, DOCX, XLSX, PPTX, a zip, SQLite, video, audio).
+ * Any other file in the list above is never fetched there: the sheet shows its
+ * file card and Download.
  */
 export function previewsInline(name: string): boolean {
   return !NO_INLINE_PREVIEW_EXT.has(extensionOf(name));

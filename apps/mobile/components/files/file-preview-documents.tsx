@@ -1,6 +1,8 @@
 /**
  * The blob renderers of the file preview: image, PDF (native on iOS, pdf.js on
- * Android), DOCX (mammoth.js -> HTML), video and audio (expo-video). The
+ * Android), DOCX (mammoth.js -> HTML), XLSX / PPTX / zip / SQLite (a cdnjs
+ * library in a WebView page, `./file-preview-scripted-html`), video and audio
+ * (expo-video). The
  * shared WebView plumbing lives in `./file-preview-webview`; the text renderers
  * and the `FilePreview` dispatch in `./FilePreviewRenderers`.
  */
@@ -17,7 +19,9 @@ import { Text } from '@/components/ui/text';
 import { THEME } from '@/lib/utils/theme';
 import { log } from '@/lib/logger';
 import type { SharedImageSource } from '@/lib/files/shared-image';
+import { FilePreviewType, type ScriptedPreviewType } from '@/lib/files/preview-type';
 import { generatePdfJsHtml, generateDocxHtml } from './file-preview-html';
+import { generateScriptedPreviewHtml } from './file-preview-scripted-html';
 import {
   FilePreviewBottomInsetContext,
   PreviewStatus,
@@ -278,15 +282,21 @@ export function PdfPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: 
 }
 
 /**
- * DOCX Preview Component using WebView and mammoth.js
- * Converts DOCX to HTML for rendering
+ * A document a WebView page opens from its bytes: DOCX (mammoth.js -> HTML),
+ * and XLSX, PPTX, zip and SQLite (`generateScriptedPreviewHtml`).
  */
-export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName: string }) {
+export function DocumentPreview({
+  blobUrl,
+  previewType,
+}: {
+  blobUrl?: string;
+  previewType: FilePreviewType.DOCX | ScriptedPreviewType;
+}) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
-  const [docxHtml, setDocxHtml] = useState<string | null>(null);
+  const [pageHtml, setPageHtml] = useState<string | null>(null);
   const onShouldStartLoadWithRequest = usePreviewNavigationGuard();
   // Same as the PDF: the document's end rests above a host's floating controls.
   const bottomInset = React.useContext(FilePreviewBottomInsetContext);
@@ -299,28 +309,32 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
         setIsLoading(true);
         setHasError(false);
 
-        // Extract base64 data from data URL
-        const base64Match = blobUrl.match(/^data:[^;]+;base64,(.+)$/);
+        // Extract base64 data from data URL. A file with no known type has an
+        // empty or octet-stream media type.
+        const base64Match = blobUrl.match(/^data:[^,]*;base64,(.+)$/);
         if (!base64Match) {
-          log.error('[DocxPreview] Invalid data URL format');
+          log.error('[DocumentPreview] Invalid data URL format');
           setHasError(true);
           setIsLoading(false);
           return;
         }
 
         const base64Data = base64Match[1];
-        const html = generateDocxHtml(base64Data, isDark);
-        setDocxHtml(html);
+        const html =
+          previewType === FilePreviewType.DOCX
+            ? generateDocxHtml(base64Data, isDark)
+            : generateScriptedPreviewHtml(previewType, base64Data, isDark);
+        setPageHtml(html);
         setIsLoading(false);
       } catch (error) {
-        log.error('[DocxPreview] Failed to process DOCX:', error);
+        log.error('[DocumentPreview] Failed to process the file:', error);
         setHasError(true);
         setIsLoading(false);
       }
     };
 
     processDocx();
-  }, [blobUrl, isDark]);
+  }, [blobUrl, isDark, previewType]);
 
   if (!blobUrl) {
     return (
@@ -338,7 +352,7 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
     );
   }
 
-  if (hasError || !docxHtml) {
+  if (hasError || !pageHtml) {
     return (
       <PreviewStatus
         className="flex-1 items-center justify-center p-8"
@@ -357,7 +371,7 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
         Platform.OS === 'android' ? { paddingBottom: bottomInset } : null,
       ]}>
       <PreviewWebView
-        source={{ html: docxHtml }}
+        source={{ html: pageHtml }}
         contentInset={{ bottom: bottomInset }}
         onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
         mixedContentMode="compatibility"
@@ -369,7 +383,7 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
             title="Rendering document..."
           />}
         onError={(e) => {
-          log.error('[DocxPreview] WebView error:', e.nativeEvent);
+          log.error('[DocumentPreview] WebView error:', e.nativeEvent);
           setHasError(true);
         }}
       />

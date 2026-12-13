@@ -15,8 +15,11 @@ export enum FilePreviewType {
   MERMAID = 'mermaid',
   CSV = 'csv',
   XLSX = 'xlsx',
+  PPTX = 'pptx',
   DOCX = 'docx',
   HTML = 'html',
+  ZIP = 'zip',
+  SQLITE = 'sqlite',
   VIDEO = 'video',
   AUDIO = 'audio',
   JSON = 'json',
@@ -35,6 +38,7 @@ export function getFilePreviewType(filename: string): FilePreviewType {
   const markdownExtensions = ['md', 'markdown', 'mdx'];
   const csvExtensions = ['csv', 'tsv'];
   const xlsxExtensions = ['xlsx', 'xls'];
+  const pptxExtensions = ['pptx', 'ppt'];
   const docxExtensions = ['docx'];
   const htmlExtensions = ['html', 'htm'];
   // Web's lists (`getFileCategory`, packages/ui): a format the device cannot
@@ -60,7 +64,10 @@ export function getFilePreviewType(filename: string): FilePreviewType {
     'env', 'gitignore', 'editorconfig',
   ];
   const textExtensions = ['txt', 'log', 'rtf', 'tex', 'rst', 'org', 'nfo', 'info'];
-  const binaryExtensions = ['zip', 'tar', 'gz', 'rar', '7z', 'exe', 'dmg', 'pkg', 'deb', 'rpm'];
+  // Web's zip containers and SQLite files (`getFileCategory`). `.tar.gz` is not zip.
+  const zipExtensions = ['zip', 'jar', 'war', 'whl', 'vsix', 'nupkg', 'xpi', 'apk'];
+  const sqliteExtensions = ['db', 'sqlite', 'sqlite3', 'db3', 'sdb', 's3db'];
+  const binaryExtensions = ['tar', 'gz', 'rar', '7z', 'exe', 'dmg', 'pkg', 'deb', 'rpm'];
 
   // SVG is never drawn on mobile (Jay, 2026-09-22, `lib/files/svg-policy`):
   // it reads as its markup, so Copy works, and Download hands the real file to
@@ -72,8 +79,11 @@ export function getFilePreviewType(filename: string): FilePreviewType {
   if (markdownExtensions.includes(ext)) return FilePreviewType.MARKDOWN;
   if (csvExtensions.includes(ext)) return FilePreviewType.CSV;
   if (xlsxExtensions.includes(ext)) return FilePreviewType.XLSX;
+  if (pptxExtensions.includes(ext)) return FilePreviewType.PPTX;
   if (docxExtensions.includes(ext)) return FilePreviewType.DOCX;
   if (htmlExtensions.includes(ext)) return FilePreviewType.HTML;
+  if (zipExtensions.includes(ext)) return FilePreviewType.ZIP;
+  if (sqliteExtensions.includes(ext)) return FilePreviewType.SQLITE;
   if (videoExtensions.includes(ext)) return FilePreviewType.VIDEO;
   if (audioExtensions.includes(ext)) return FilePreviewType.AUDIO;
   if (jsonExtensions.includes(ext)) return FilePreviewType.JSON;
@@ -133,18 +143,22 @@ export function getLanguageFromFilename(filename: string): string {
 }
 /**
  * How a preview's content reaches the renderer: as text (the hook fetches and
- * the renderer truncates), as a blob (image / PDF / DOCX / video / audio), or
- * not at all — spreadsheets and unknown binaries download instead of loading.
+ * the renderer truncates), as a blob (image / PDF / Office / archive /
+ * database / video / audio), or not at all — other binaries download instead
+ * of loading.
  */
 export function previewFetchKind(previewType: FilePreviewType): 'text' | 'blob' | 'none' {
   switch (previewType) {
     case FilePreviewType.IMAGE:
     case FilePreviewType.PDF:
     case FilePreviewType.DOCX:
+    case FilePreviewType.XLSX:
+    case FilePreviewType.PPTX:
+    case FilePreviewType.ZIP:
+    case FilePreviewType.SQLITE:
     case FilePreviewType.VIDEO:
     case FilePreviewType.AUDIO:
       return 'blob';
-    case FilePreviewType.XLSX:
     case FilePreviewType.BINARY:
       return 'none';
     default:
@@ -174,4 +188,22 @@ export function previewReadsFromFile(previewType: FilePreviewType, os: string): 
  */
 export function isMediaPreview(previewType: FilePreviewType): boolean {
   return previewType === FilePreviewType.VIDEO || previewType === FilePreviewType.AUDIO;
+}
+
+/** The files a WebView page opens from their bytes with a cdnjs library (`file-preview-scripted-html`). */
+export type ScriptedPreviewType =
+  | FilePreviewType.XLSX
+  | FilePreviewType.PPTX
+  | FilePreviewType.ZIP
+  | FilePreviewType.SQLITE;
+
+export function isScriptedPreview(
+  previewType: FilePreviewType,
+): previewType is ScriptedPreviewType {
+  return (
+    previewType === FilePreviewType.XLSX ||
+    previewType === FilePreviewType.PPTX ||
+    previewType === FilePreviewType.ZIP ||
+    previewType === FilePreviewType.SQLITE
+  );
 }

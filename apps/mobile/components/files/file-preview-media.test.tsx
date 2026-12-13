@@ -106,6 +106,8 @@ mock.module('@/lib/icons', () =>
 const reads: (string | undefined)[] = [];
 /** What the next cache download does: a status to fail with, or undefined to succeed. */
 let downloadFails: number | undefined;
+/** The bytes a blob read returns, base64; undefined: the read is still loading. */
+let blobBase64: string | undefined;
 mock.module('@/lib/files/hooks', () => ({
   useSandboxFileContent: (_url: string | undefined, path: string | undefined) => {
     reads.push(path && `text:${path}`);
@@ -113,9 +115,11 @@ mock.module('@/lib/files/hooks', () => ({
   },
   useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => {
     reads.push(path && `blob:${path}`);
+    if (path && blobBase64) return { data: { size: 4 }, isLoading: false, error: null, refetch: none };
     return { data: undefined, isLoading: !!path, error: null, refetch: none };
   },
-  blobToDataURL: async () => 'data:',
+  // A file with no known type: an empty media type, as React Native's reader writes it.
+  blobToDataURL: async () => `data:;base64,${blobBase64 ?? ''}`,
   downloadSandboxFileToCache: async () => 'file:///cache/download',
   downloadSandboxFileForPreview: async (_url: string, path: string) => {
     reads.push(`file:${path}`);
@@ -163,6 +167,7 @@ afterEach(async () => {
   reads.length = 0;
   deleted.length = 0;
   downloadFails = undefined;
+  blobBase64 = undefined;
 });
 
 async function open(path: string) {
@@ -311,3 +316,51 @@ test('a caller with no media file (the repo Files page reads text only) gets the
   expect(all('loader')).toHaveLength(0);
   expect(texts()).toEqual(expect.arrayContaining(['clip.mp4', 'Preview not available']));
 });
+
+test.each([
+  ['forecast.xlsx', 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js', 'Loading spreadsheet'],
+  ['review.pptx', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js', 'Loading presentation'],
+  ['bundle.zip', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js', 'Loading archive'],
+  ['plugin.jar', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.2/jszip.min.js', 'Loading archive'],
+  ['inventory.sqlite', 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.17.0/sql-wasm.js', 'Loading database'],
+])('%s reads its bytes and opens in its WebView page, not the file card', async (name, library, loading) => {
+  blobBase64 = 'UEsDBBQAAAA=';
+  await open(`/workspace/out/${name}`);
+  expect([...new Set(reads.filter(Boolean))]).toEqual([`blob:/workspace/out/${name}`]);
+  const pages = all('webview');
+  expect(pages).toHaveLength(1);
+  const html: string = pages[0]?.props.source.html;
+  expect(html).toContain(`<script src="${library}" integrity="sha384-`);
+  expect(html).toContain(loading);
+  expect(html).toContain("atob('UEsDBBQAAAA=')");
+  // The card's name and kind are gone; Download and Add to chat stay.
+  expect(texts()).not.toContain(name);
+  expect(button('Download').props.disabled).toBe(false);
+  expect(button('Add to chat').props.disabled).toBe(false);
+});
+
+test('a spreadsheet still loading shows the loader, and a tar keeps the file card with nothing read', async () => {
+  await open('/workspace/out/forecast.xlsx');
+  expect(all('loader')).toHaveLength(1);
+  expect(all('webview')).toHaveLength(0);
+  await act(async () => tree?.unmount());
+  tree = undefined;
+  reads.length = 0;
+  await open('/workspace/out/logs.tar');
+  expect(reads.filter(Boolean)).toEqual([]);
+  expect(texts()).toContain('logs.tar');
+  expect(button('Download').props.disabled).toBe(false);
+});
+
+test.each(['brief.docx', 'forecast.xlsx', 'inventory.sqlite'])(
+  'the repo Files page (text only, no sandbox URL) gives %s the fallback, not a loader that never ends',
+  async (name) => {
+    const { getFilePreviewType } = await import('@/lib/files/preview-type');
+    await act(async () => {
+      tree = create(<FilePreview content="PK" fileName={name} previewType={getFilePreviewType(name)} filePath={name} />);
+    });
+    expect(all('webview')).toHaveLength(0);
+    expect(all('loader')).toHaveLength(0);
+    expect(texts()).toEqual(expect.arrayContaining([name, 'Preview not available']));
+  },
+);

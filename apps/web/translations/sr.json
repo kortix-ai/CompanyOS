@@ -30416,7 +30416,9 @@
       "markDone": "Означи „{title}” као урађено",
       "more": "Још радњи за „{title}”",
       "open": "Отвори",
-      "waiting": "Чека ваш одговор"
+      "waiting": "Чека ваш одговор",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "Додај задатак",
@@ -30433,7 +30435,8 @@
     "empty": {
       "title": "Још нема задатака",
       "description": "Додајте задатак изнад или почните од предлога.",
-      "viewSuggestions": "Прикажи предлоге"
+      "viewSuggestions": "Прикажи предлоге",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "Ништа није заказано",
@@ -30506,7 +30509,9 @@
       "dismissFailed": "Предлог није одбачен",
       "dismissed": "Предлог је одбачен",
       "suggestFailed": "Захтев није стигао до {bot}",
-      "suggestLimit": "Прво покрените или одбаците неки предлог"
+      "suggestLimit": "Прво покрените или одбаците неки предлог",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {

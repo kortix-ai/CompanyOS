@@ -30416,7 +30416,9 @@
       "markDone": "「{title}」を完了にする",
       "more": "「{title}」のその他の操作",
       "open": "開く",
-      "waiting": "あなたの回答を待っています"
+      "waiting": "あなたの回答を待っています",
+      "cancelReminder": "Cancel reminder",
+      "cancelReminderOf": "Cancel the reminder “{title}”"
     },
     "add": {
       "label": "タスクを追加",
@@ -30433,7 +30435,8 @@
     "empty": {
       "title": "タスクはまだありません",
       "description": "上でタスクを追加するか、提案から始めましょう。",
-      "viewSuggestions": "提案を見る"
+      "viewSuggestions": "提案を見る",
+      "nothingOpen": "Nothing open."
     },
     "emptyScheduled": {
       "title": "予定はありません",
@@ -30506,7 +30509,9 @@
       "dismissFailed": "提案を閉じられませんでした",
       "dismissed": "提案を閉じました",
       "suggestFailed": "依頼が{bot}に届きませんでした",
-      "suggestLimit": "先に提案を開始するか閉じてください"
+      "suggestLimit": "先に提案を開始するか閉じてください",
+      "reminderCancelled": "Reminder cancelled",
+      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {

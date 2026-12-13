@@ -56,11 +56,10 @@ export interface KortixMember {
   accountId: string | null;
   projectId: string | null;
   /**
-   * The agent making the call. Absent on a person's own call. With
-   * `actsForPerson`, every other field names the person the agent acts for:
-   * an App that applies its member rules treats the call as that person's.
-   * Without it, `userId` is the agent's service account, with no role and no
-   * groups. Refuse agents on a sensitive action with `humanOnly`.
+   * The agent making the call. Absent on a person's own call. An agent is
+   * its own principal: `userId` is its service account, with no role and no
+   * groups, and `agent.onBehalfOf` records who asked. Admit it by its own
+   * access; refuse agents on a sensitive action with `humanOnly`.
    */
   agent?: KortixMemberAgent;
 }
@@ -73,7 +72,13 @@ export interface KortixMemberAgent {
   name: string | null;
   /** The Kortix session the call came from. Null for an agent key. */
   sessionId: string | null;
-  /** True when the agent acts for the person this member names. */
+  /** The Kortix user who asked the agent: a record of the request, never authority. Null for an unattended run. */
+  onBehalfOf: string | null;
+  /**
+   * True only when this member names a person and the agent is that person's
+   * own assistant (My Kortix). A named agent is its own principal: `userId`
+   * is its service account and this is false.
+   */
   actsForPerson: boolean;
 }
 
@@ -151,6 +156,7 @@ function readAgent(c: Claims, userId: string): KortixMemberAgent | null {
       serviceAccountId,
       name: text(act.agent),
       sessionId: text(act.session_id),
+      onBehalfOf: text(act.on_behalf_of),
       actsForPerson: agentActsForPerson(userId, serviceAccountId),
     };
   }
@@ -161,10 +167,11 @@ function readAgent(c: Claims, userId: string): KortixMemberAgent | null {
       serviceAccountId,
       name: text(agent.name),
       sessionId: text(agent.session_id) ?? text(agent.sessionId),
+      onBehalfOf: text(agent.on_behalf_of) ?? text(agent.onBehalfOfUserId) ?? text(agent.onBehalfOf),
       actsForPerson: agentActsForPerson(userId, serviceAccountId),
     };
   }
-  if (c.kind === 'agent') return { serviceAccountId: userId, name: null, sessionId: null, actsForPerson: false };
+  if (c.kind === 'agent') return { serviceAccountId: userId, name: null, sessionId: null, onBehalfOf: null, actsForPerson: false };
   return null;
 }
 

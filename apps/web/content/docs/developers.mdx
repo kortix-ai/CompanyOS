@@ -3832,18 +3832,17 @@ that lives 15 minutes. Its `aud` is the id of the App it is for.
 
 It carries
 `sub`, `email`, `name`, `picture`, `groups`, `group_ids`, `role`, `account_id`
-and `project_id`. A token an agent got also carries `kind: "agent"` and `act`
-(RFC 8693: `sub` is the agent's service account, `agent` its name,
-`session_id` its session). An agent in a session a person started or prompted
-names that person in `sub` and the profile claims, when that person may open
-the App. An unattended agent (a trigger, a schedule, a channel) names itself:
-`sub` is its service account, with no groups and no role. A token a person got in one App for an App it uses also carries
+and `project_id`. A token an agent got names the agent: `sub` is its service
+account, with no groups and no role, plus `kind: "agent"` and `act` (RFC 8693:
+`agent` its name, `session_id` its session, `on_behalf_of` the person who
+asked, a record only). An agent is a principal of its own: the App admits it
+by its own access. My Kortix, a person's own assistant, names that person. A token a person got in one App for an App it uses also carries
 `via_app_id`: the id of the App they signed in to.
 
 | Who | How they get a token |
 |---|---|
 | A person in an App | `GET /_kortix/token?audience=<slug or id>` on the App's origin: the App itself (default) or an App it uses. `kortixToken({ audience })` in `@kortix/sdk`. |
-| A member, a script, an agent session | `kortix apps token <app>` (`--json` adds `expires_at`), or `POST /v1/workspaces/<workspace_id>/apps/<app_id>/token`. An agent session gets a token that names the person it acts for, with the agent in `act`. |
+| A member, a script, an agent session | `kortix apps token <app>` (`--json` adds `expires_at`), or `POST /v1/workspaces/<workspace_id>/apps/<app_id>/token`. An agent session gets a token that names the agent, with who asked in `act.on_behalf_of`. |
 
 Any other audience answers `403 app_not_linked`. Everyone an App admits gets a
 token for every App it uses, even when they cannot open the used App
@@ -5928,9 +5927,9 @@ The gate sends these two:
 | `401` | `no_viewer_identity` | Nobody is signed in, or the viewer has no access to the App |
 | `404` | `viewer_disabled` | The App's viewer setting is `off` |
 
-An agent session gets the person it acts for, with `agent` naming the agent
-(`service_account_id`, `name`, `session_id`), and `access_token: null`. An
-unattended agent gets itself as `user_id`, with no profile. The gate never
+An agent session gets the agent as `user_id`, with no profile, `agent`
+(`service_account_id`, `name`, `session_id`, `on_behalf_of`) and
+`access_token: null`. My Kortix gets its person. The gate never
 gives an agent a token that acts as a person. The signed header on a proxied
 request carries the same `agent` object when an agent called with its session
 token.
@@ -6021,7 +6020,7 @@ export async function GET(request: Request) {
 | `KortixMemberError` | `code` is `unauthenticated` (map to `401`) or `forbidden` (map to `403`) |
 
 A `KortixMember` is `{ userId, email, name, picture, groups, groupIds, role, accountId, projectId }`,
-plus `agent: { serviceAccountId, name, sessionId, actsForPerson }` when an agent
+plus `agent: { serviceAccountId, name, sessionId, onBehalfOf, actsForPerson }` when an agent
 made the call. The token route answers `403 app_not_linked` for an App not in
 `uses`. A binding to a static App answers
 `409 app_binding_unsupported`. `kortixToken` yields `null` for every refusal

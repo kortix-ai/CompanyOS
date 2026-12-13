@@ -228,8 +228,9 @@ need.
    risk: 'read' | 'write' | 'destructive', input_schema, run(input, account, caller) } }`.
    `account.credential` is the connector account's credential, for that one
    call: never store it. `caller` is who asked, verified by the server:
-   `caller.userId` is the person the call is for, `caller.agent` names the
-   agent acting for them (null for a person's own call), and
+   `caller.userId` is the caller (a person, or the agent's service account),
+   `caller.agent` names the agent and `onBehalfOfUserId`, who asked (null for
+   a person's own call), and
    `caller.approval` (`executionId`, `approvedBy`) is set when a person
    approved the call first. `write` and `destructive` actions ask a person
    by default; mark an action `destructive` when only an approved call may

@@ -2028,8 +2028,8 @@ reaches a used App's endpoint through `/_kortix/apps/<slug>` on the same origin.
 header, sign-in token) into one `KortixMember`: `userId`, `email`, `name`,
 `picture`, `groups`, `groupIds`, `role`, `accountId`, `projectId`.
 An agent's call adds `agent` (`name`, `serviceAccountId`, `sessionId`,
-`actsForPerson`): with `actsForPerson`, the other fields name the person the
-agent acts for. `requireKortixMember` throws `KortixMemberError` (`unauthenticated` |
+`onBehalfOf`, `actsForPerson`): the agent is its own principal (`userId` is its
+service account) and `onBehalfOf` records who asked. `requireKortixMember` throws `KortixMemberError` (`unauthenticated` |
 `forbidden`); `{ humanOnly: true }` refuses every agent call. In React, read the member with a `members:me` query (`readKortixMember(await ctx.auth.getUserIdentity())` in `convex/members.ts`, then `useQuery(api.members.me)`: `undefined` loading, `null` signed out). Never call `useConvexAuth()`: it throws under a plain `ConvexProvider`. Kortix injects `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE` (the App's own id) and `KORTIX_AUTH_JWKS` into every server App, so do not set `KORTIX_AUTH_*` in its `env`. `verifyKortixToken` takes the key set inline or as an https URL
 (`auth.jwks_uri`), and refuses every token when no audience is set (option or
 `KORTIX_AUTH_AUDIENCE`): one project key signs every App's tokens, so `aud` is

@@ -10,14 +10,13 @@ mock.module('../projects/session-lifecycle/drain', () => ({
 }));
 const { registerAuthorizationMatrix } = await import('./helpers/authorization-http-matrix');
 
-type Claims = { sub: string; role?: string; kind?: string; groups?: string[]; act?: { sub: string; agent?: string; session_id?: string } };
+type Claims = { sub: string; role?: string; kind?: string; groups?: string[]; act?: { sub: string; agent?: string; session_id?: string; on_behalf_of?: string } };
 const claimsOf = (token: string): Claims => JSON.parse(Buffer.from(token.split('.')[1]!, 'base64url').toString());
 
 /**
  * Who an App sign-in token names, per caller (apps/caller-identity.ts): a
- * person names themselves; an agent acting for a person names that person
- * with `act` = the agent; a cron run names its agent alone; a service account
- * names itself.
+ * person names themselves; an agent names itself (`act.on_behalf_of` records
+ * who asked); My Kortix names its person; a service account names itself.
  */
 function expectNamed(cell: AuthorizationMatrixCell, claims: Claims) {
   switch (cell.caller) {
@@ -35,8 +34,11 @@ function expectNamed(cell: AuthorizationMatrixCell, claims: Claims) {
       return;
     case 'named-agent':
     case 'child':
-      expect(claims).toMatchObject({ sub: cell.userId, kind: 'agent', act: { agent: 'fixture-agent', session_id: cell.sessionId } });
-      expect(claims.act!.sub).not.toBe(cell.userId);
+      // The agent is its own principal; the person who asked is a record only.
+      expect(claims).toMatchObject({ kind: 'agent', act: { agent: 'fixture-agent', session_id: cell.sessionId, on_behalf_of: cell.userId } });
+      expect(claims.sub).toBe(claims.act!.sub);
+      expect(claims.sub).not.toBe(cell.userId);
+      expect(claims.role).toBeUndefined();
       return;
     case 'cron':
       // Nobody prompted it: the agent alone, never the account member who owns the session.

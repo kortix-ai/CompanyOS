@@ -1726,7 +1726,7 @@ flow(
   },
 );
 
-// ── AGP-17 — an agent calling an App acts as its person; an unattended agent as itself ──
+// ── AGP-17 — an agent calling an App is its own principal; who asked is a record ──
 flow(
   'AGP-17',
   {
@@ -1774,14 +1774,14 @@ flow(
       const serviceAccountId = await world.serviceAccountId('outreach');
 
       const attended = await world.mintAgentSession({ agent: 'outreach', launcher: human });
-      await ctx.step("the human's `outreach` session: sub = the human with their role, act = the agent and its session", async () => {
+      await ctx.step("the human's `outreach` session: sub = the agent itself, no role; act records the session and the human as on_behalf_of", async () => {
         const claims = await tokenAs(attended.client);
-        if (claims.sub !== human.userId || claims.role !== 'member' || claims.kind !== 'agent') {
+        if (claims.sub !== serviceAccountId || claims.role !== undefined || claims.kind !== 'agent') {
           throw new Error(`attended claims ${JSON.stringify(claims)}`);
         }
         const act = claims.act;
-        if (!act || act.sub !== serviceAccountId || act.agent !== 'outreach' || act.session_id !== attended.sessionId) {
-          throw new Error(`act ${JSON.stringify(act)}, expected the outreach service account and session ${attended.sessionId}`);
+        if (!act || act.sub !== serviceAccountId || act.agent !== 'outreach' || act.session_id !== attended.sessionId || act.on_behalf_of !== human.userId) {
+          throw new Error(`act ${JSON.stringify(act)}, expected outreach, session ${attended.sessionId}, on_behalf_of the human`);
         }
         if (claims.session_kind !== undefined) throw new Error('an agent token claims browser provenance');
       });
@@ -1818,7 +1818,7 @@ flow(
 
 type AppClaims = {
   sub: string; role?: string; email?: string; groups?: string[]; kind?: string; session_kind?: string;
-  act?: { sub: string; agent?: string; session_id?: string };
+  act?: { sub: string; agent?: string; session_id?: string; on_behalf_of?: string };
 };
 
 /** The claims of an App sign-in token, after checking its ES256 signature against the published key set. */

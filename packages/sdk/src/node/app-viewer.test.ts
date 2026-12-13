@@ -161,13 +161,21 @@ describe('readAppViewer: the whole member', () => {
 });
 
 describe('readAppViewer: an agent calling the App', () => {
-  test('an agent acting for a person: the person, with the agent beside them', async () => {
+  test('My Kortix (userId = its person): the person, with the agent beside them', async () => {
     const viewer = await readAppViewer(
       req({ [APP_VIEWER_HEADER]: sign(payload({ agent: { serviceAccountId: 'sa-1', name: 'outreach', sessionId: 'sess-1' } })) }),
       { secret: SECRET },
     );
     expect(viewer?.userId).toBe('user-1');
-    expect(viewer?.agent).toEqual({ serviceAccountId: 'sa-1', name: 'outreach', sessionId: 'sess-1', actsForPerson: true });
+    expect(viewer?.agent).toEqual({ serviceAccountId: 'sa-1', name: 'outreach', sessionId: 'sess-1', onBehalfOf: null, actsForPerson: true });
+  });
+
+  test('the agent carries who asked (onBehalfOfUserId in the header)', async () => {
+    const viewer = await readAppViewer(
+      req({ [APP_VIEWER_HEADER]: sign(payload({ userId: 'sa-1', groupIds: [], agent: { serviceAccountId: 'sa-1', name: 'outreach', sessionId: 's-1', onBehalfOfUserId: 'user-1' } })) }),
+      { secret: SECRET },
+    );
+    expect(viewer?.agent).toEqual({ serviceAccountId: 'sa-1', name: 'outreach', sessionId: 's-1', onBehalfOf: 'user-1', actsForPerson: false });
   });
 
   test('an unattended agent: userId is its service account and actsForPerson is false', async () => {
@@ -175,7 +183,7 @@ describe('readAppViewer: an agent calling the App', () => {
       req({ [APP_VIEWER_HEADER]: sign(payload({ userId: 'sa-1', groupIds: [], agent: { serviceAccountId: 'sa-1', name: 'outreach', sessionId: null } })) }),
       { secret: SECRET },
     );
-    expect(viewer?.agent).toEqual({ serviceAccountId: 'sa-1', name: 'outreach', sessionId: null, actsForPerson: false });
+    expect(viewer?.agent).toEqual({ serviceAccountId: 'sa-1', name: 'outreach', sessionId: null, onBehalfOf: null, actsForPerson: false });
   });
 
   test('a person\'s own request has no `agent` key', async () => {

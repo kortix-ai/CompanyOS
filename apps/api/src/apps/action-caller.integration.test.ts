@@ -89,12 +89,12 @@ describeWithDb('an App action names its caller — real PostgreSQL', () => {
     expect(viewer.agent).toBeUndefined();
   });
 
-  test('an agent acting for the person: the person, with the agent and its session', async () => {
+  test('an agent a person prompted: the agent itself, with who asked as on_behalf_of', async () => {
     await seed();
     const { tokenId, sessionId, serviceAccountId } = await agentToken(PERSON_ID);
     const viewer = viewerOf(await appActionCallerHeaders({ projectId: PROJECT_ID, app: SLUG, userId: PERSON_ID, tokenId }));
-    expect(viewer).toMatchObject({ userId: PERSON_ID, role: 'member' });
-    expect(viewer.agent).toEqual({ serviceAccountId, name: 'outreach', sessionId });
+    expect(viewer).toMatchObject({ userId: serviceAccountId, email: null, role: null, groupIds: [] });
+    expect(viewer.agent).toEqual({ serviceAccountId, name: 'outreach', sessionId, onBehalfOfUserId: PERSON_ID });
   });
 
   test('the run of an approved held call carries who approved it', async () => {
@@ -113,7 +113,7 @@ describeWithDb('an App action names its caller — real PostgreSQL', () => {
     expect(viewer.agent?.name).toBe('outreach');
   });
 
-  test('a person who may not open the App is never named: the agent alone', async () => {
+  test('a person who may not open the App is never named either: the agent itself', async () => {
     await seed('private');
     const { tokenId, serviceAccountId } = await agentToken(OUTSIDER_ID, OUTSIDER_ID);
     const viewer = viewerOf(await appActionCallerHeaders({ projectId: PROJECT_ID, app: SLUG, userId: OUTSIDER_ID, tokenId }));

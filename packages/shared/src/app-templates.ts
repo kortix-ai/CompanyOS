@@ -265,10 +265,10 @@ const CONNECTOR_SERVER = String.raw`// Kortix connector server: edit connector.j
 // events connector.js declares. An agent's action call arrives as
 // POST /kortix/actions/<name> with { input, account: { label, credential } }:
 // the credential of the account the call runs on, for this one call. The third
-// argument of run() is the caller Kortix signed into the request: the person
-// (userId, email, name, role, groups), the agent acting for them (agent), and
-// the approval when a person approved the call first (approval). Null when
-// nothing verifies.
+// argument of run() is the caller Kortix signed into the request: who called
+// (userId, email, name, role, groups: a person, or an agent's service account),
+// the agent and who asked it (agent.onBehalfOfUserId), and the approval when a
+// person approved the call first (approval). Null when nothing verifies.
 // POST /tick (an "every" trigger that targets this App) runs poll() and posts
 // the events some trigger listens to as connector.<slug>.<type>.
 const crypto = require('node:crypto');
@@ -378,9 +378,9 @@ const CONNECTOR_DEFINITION = String.raw`// What this connector emits and what it
 // actions: agents call them through Kortix (kortix connectors call <slug> <name>),
 // with the account's credential in account.credential for that one call.
 // risk: 'read' runs; 'write' and 'destructive' ask a person first by default.
-// run(input, account, caller): caller.userId is the person the call is for;
-// caller.agent names the agent acting for them (null for a person's own call);
-// caller.approval is set when a person approved this call first.
+// run(input, account, caller): caller.userId is who called (a person, or the
+// agent itself); caller.agent names the agent and who asked it (null for a
+// person's own call); caller.approval is set when a person approved first.
 // poll: optional. POST /tick calls it; return new events (each with a stable
 // id: Kortix records an id once). Only the types a trigger listens to are posted.
 

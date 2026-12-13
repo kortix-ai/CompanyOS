@@ -496,9 +496,9 @@ export async function appViewerContextHeader(
 
 /**
  * The signed identity for a request the gate admitted on a Kortix credential
- * instead of a cookie: the person a PAT or an agent session names, with the
- * agent beside them (./caller-identity.ts). Never a viewer token: an agent
- * must not get its person's App-scoped Kortix authority, and a bearer caller
+ * instead of a cookie: the person a PAT names, or the agent a session names
+ * (./caller-identity.ts). Never a viewer token: an agent must not get a
+ * person's App-scoped Kortix authority, and a bearer caller
  * already holds its own credential. A direct service-account bearer gets no
  * identity, as before.
  */
@@ -560,10 +560,9 @@ async function resolveEndpointViewer(
     ) {
       userId = principal.userId;
       if (!principal.serviceAccount) {
-        // Any agent caller, governed or not, is named as the person it acts
-        // for with the agent beside them, or as the agent alone. Minting an
-        // `api` viewer token would hand it the person's own App authority, so
-        // it gets the identity and no token.
+        // Any agent caller, governed or not, is named as the agent
+        // (./caller-identity.ts). Minting an `api` viewer token would hand it
+        // a person's App authority, so it gets the identity and no token.
         caller = await resolveAppCaller(app, bearerCallerCredential(principal), {
           personMayOpenApp: (_app, personUserId) => verifyUserAccess(app, personUserId),
         });
@@ -640,8 +639,8 @@ export async function appTokenResponse(
   if (viewer instanceof Response) return viewer;
   const { mintAppToken } = await import('./tokens');
   if (viewer.caller?.agent) {
-    // An agent: the person it acts for with `act` naming the agent, or the
-    // agent alone. No browser provenance: `session_kind` stays absent.
+    // An agent: the agent itself, `act` naming it and who asked. No browser
+    // provenance: `session_kind` stays absent.
     const minted = await mintAppToken(
       { appId: audienceAppId, projectId: app.projectId, accountId: app.accountId },
       await appCallerTokenSubject(app.accountId, viewer.caller),
@@ -764,7 +763,12 @@ export async function appViewerEndpointResponse(
       groups: identity.groups ?? [],
       role: identity.role ?? null,
       agent: caller?.agent
-        ? { service_account_id: caller.agent.serviceAccountId, name: caller.agent.name, session_id: caller.agent.sessionId }
+        ? {
+            service_account_id: caller.agent.serviceAccountId,
+            name: caller.agent.name,
+            session_id: caller.agent.sessionId,
+            on_behalf_of: caller.agent.onBehalfOfUserId ?? null,
+          }
         : null,
       scopes: minted?.scopes ?? [],
       access_token: minted?.accessToken ?? null,

@@ -1,26 +1,26 @@
 /**
- * Who a Kortix credential names to an App: the person, the agent, or both.
+ * Who a Kortix credential names to an App.
  *
  * One rule for every place Kortix tells an App who is calling: the sign-in
  * token (`POST /apps/:appId/token`, `/_kortix/token`), the viewer endpoint
- * (`/_kortix/viewer`) and the signed header on a proxied request.
+ * (`/_kortix/viewer`), the signed header on a proxied request and on an App
+ * connector action (./action-caller.ts).
  *
- *   - A person's own credential (browser, PAT): the person. No agent.
- *   - An agent session that acts for a person (`on_behalf_of`, set only for a
- *     session that person started or prompted): the PERSON, with the agent
- *     named beside them (`act` in a token, `agent` in the header). An App
- *     that ignores the agent treats the call as that person's.
- *   - An unattended agent session (trigger, schedule, channel) or an agent
- *     key: the AGENT alone. No person, no role, no groups.
- *   - A direct service-account bearer: that service account. No agent.
+ * An agent is a principal of its own, like a person. It is never named as the
+ * person it works for: an App admits it, or not, by the access the agent holds
+ * itself, and an agent that lacks it requests it.
  *
- * The person is named only when they may open the App themselves
- * (`appAccessibleToUser`, role only). Otherwise the agent alone is named: an
- * agent never carries a person into an App that person cannot open.
+ *   - A person's own credential (browser, PAT): the person.
+ *   - An agent session or an agent key: the AGENT (`sub` = its service
+ *     account), with `on_behalf_of` = the person the session acts for, when
+ *     there is one. That person is a record of who asked, never authority.
+ *   - My Kortix (a session agent with no service account of its own): the
+ *     person it belongs to, marked as an agent, when that person may open the
+ *     App; otherwise its session. My Kortix is that person's own assistant.
+ *   - A direct service-account bearer: that service account.
  *
  * Kortix still decides whether the call gets in at all: the App gate judges
- * the credential (person ∩ agent grant, or the agent's own authority). This
- * module only decides what the App is told.
+ * the credential. This module only decides what the App is told.
  */
 import type { Actor } from '../iam/actor';
 import { appAccessibleToUser } from './access';
@@ -29,18 +29,20 @@ import { resolveAppViewerIdentity } from './viewer';
 
 /** The agent behind a call. */
 export interface AppCallerAgent {
-  /** The agent's service account. Null for a session that has none (My Kortix). */
+  /** The agent's service account. Null for My Kortix, which has none. */
   serviceAccountId: string | null;
   /** The agent's name in the workspace (`agents.<name>`). Null when unknown. */
   name: string | null;
   /** The session the call came from. Null for an agent key. */
   sessionId: string | null;
+  /** The person the session acts for: who asked. A record, never authority. */
+  onBehalfOfUserId?: string | null;
 }
 
 export interface AppCaller {
-  /** The id the App sees as the caller (`sub`, `userId`): the person, else the agent's service account. */
+  /** The id the App sees as the caller (`sub`, `userId`). */
   subjectUserId: string;
-  /** The person the call is for, or null when an agent calls for nobody. */
+  /** The person whose profile the App is told, or null when the caller is an agent. */
   personUserId: string | null;
   /** The agent making the call, or null for a person's own call. */
   agent: AppCallerAgent | null;
@@ -58,8 +60,8 @@ export interface AppCallerCredential {
 }
 
 /**
- * Pure: who the credential names, before the App's own check on the person.
- * `agentName` is the service account's agent name, when it has one.
+ * Pure: who the credential names. `agentName` is the service account's agent
+ * name, when it has one.
  */
 export function decideAppCaller(credential: AppCallerCredential, agentName: string | null = null): AppCaller {
   if (credential.serviceAccount) {
@@ -70,13 +72,14 @@ export function decideAppCaller(credential: AppCallerCredential, agentName: stri
   if (!serviceAccountId && !sessionId) {
     return { subjectUserId: credential.userId, personUserId: credential.userId, agent: null };
   }
-  const agent: AppCallerAgent = { serviceAccountId, name: serviceAccountId ? agentName : null, sessionId };
-  const personUserId = credential.onBehalfOfUserId ?? null;
-  if (personUserId) return { subjectUserId: personUserId, personUserId, agent };
-  // Nobody to name: the agent's service account. A session with no service
-  // account (My Kortix) names its session, never the token user: on an
-  // unattended run that user is only the account-owner stand-in.
-  return { subjectUserId: serviceAccountId ?? `session:${sessionId}`, personUserId: null, agent };
+  const onBehalfOfUserId = credential.onBehalfOfUserId ?? null;
+  const agent: AppCallerAgent = { serviceAccountId, name: serviceAccountId ? agentName : null, sessionId, onBehalfOfUserId };
+  // A named agent is its own principal.
+  if (serviceAccountId) return { subjectUserId: serviceAccountId, personUserId: null, agent };
+  // My Kortix: its person, or its session when it acts for nobody. Never the
+  // token user: on an unattended run that user is only an owner stand-in.
+  if (onBehalfOfUserId) return { subjectUserId: onBehalfOfUserId, personUserId: onBehalfOfUserId, agent };
+  return { subjectUserId: `session:${sessionId}`, personUserId: null, agent };
 }
 
 export interface AppCallerApp {
@@ -103,8 +106,8 @@ const DEFAULT_DEPENDENCIES: AppCallerDependencies = {
 };
 
 /**
- * Who `credential` names to `app`. An agent's person is named only when that
- * person may open the App; otherwise the agent alone is named.
+ * Who `credential` names to `app`. My Kortix names its person only when that
+ * person may open the App; otherwise its session is named.
  */
 export async function resolveAppCaller(
   app: AppCallerApp,

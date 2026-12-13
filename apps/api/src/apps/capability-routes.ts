@@ -35,8 +35,8 @@ export function registerAppCapabilityRoutes(): void {
         `Capability \`member_tokens\`. A ${TOKEN_TTL_SECONDS / 60}-minute ES256 JWT from the project issuer ` +
         '(`iss` = `<API origin>/v1/projects/{projectId}`, `aud` = the App id) naming the caller (`sub` = Kortix user id, ' +
         '`email`, `role`, `groups`). The App verifies it with its `auth` values. An agent session gets `kind: "agent"` and ' +
-        '`act` (`sub` = its service account, `agent` = its name, `session_id`). When the agent acts for a person who may open ' +
-        'the App, `sub` and the profile claims name that person; an unattended agent gets `sub` = its service account, no role, no groups.',
+        '`act` (`sub` = its service account, `agent` = its name, `session_id`, `on_behalf_of` = the person who asked). `sub` is the ' +
+        "agent's service account, with no role and no groups: the agent is its own principal. My Kortix names its person.",
       request: { params: AppParams },
       responses: { 200: json(MemberToken, 'Token'), ...errors(403, 404, 409) },
     }),
@@ -48,9 +48,8 @@ export function registerAppCapabilityRoutes(): void {
       if (!app) return c.json({ error: 'Not found' }, 404);
       const refusal = capabilityRefusal(c, 'member_tokens', null, app);
       if (refusal) return refusal;
-      // An agent names the person it acts for (when that person may open the
-      // App) with itself beside them in `act`; an unattended agent names only
-      // itself. A person's own credential names the person (./caller-identity.ts).
+      // An agent names itself, with `act` recording who asked; a person's own
+      // credential names the person (./caller-identity.ts).
       const actor = await actorOf(c, app.accountId);
       const caller = await resolveAppCaller(app, await callerCredentialOf(actor, getRequestOnBehalfOf(c)));
       const minted = await mintAppToken(app, await appCallerTokenSubject(app.accountId, caller));

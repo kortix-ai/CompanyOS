@@ -260,7 +260,7 @@ describe('an agent on the gate path', () => {
       ...BASE, groupIds: ['g-sales'], agent: { serviceAccountId: 'sa-1', name: 'outreach', sessionId: 'sess-1' },
     })));
     expect(viewer?.userId).toBe('u1');
-    expect(viewer?.agent).toEqual({ serviceAccountId: 'sa-1', name: 'outreach', sessionId: 'sess-1', actsForPerson: true });
+    expect(viewer?.agent).toEqual({ serviceAccountId: 'sa-1', name: 'outreach', sessionId: 'sess-1', onBehalfOf: null, actsForPerson: true });
   });
 
   test("a person's own request has no `agent` key", async () => {

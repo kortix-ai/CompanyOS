@@ -57,9 +57,9 @@ export interface KortixAppViewer {
   /** When the signed identity expires (the gate re-signs on every request). */
   expiresAt: Date;
   /**
-   * The agent making the request. Absent on a person's own request. With
-   * `actsForPerson`, the other fields name the person the agent acts for;
-   * without it, `userId` is the agent's service account.
+   * The agent making the request. Absent on a person's own request. `userId`
+   * is the agent's service account (My Kortix: its person, `actsForPerson`);
+   * `agent.onBehalfOf` records who asked.
    */
   agent?: KortixMemberAgent;
   /**
@@ -108,7 +108,7 @@ interface SignedPayload {
   projectId?: string | null;
   accountId: string;
   accessMode: string;
-  agent?: { serviceAccountId?: unknown; name?: unknown; sessionId?: unknown } | null;
+  agent?: { serviceAccountId?: unknown; name?: unknown; sessionId?: unknown; onBehalfOfUserId?: unknown } | null;
   approval?: { executionId?: unknown; approvedBy?: unknown } | null;
   iat: number;
   exp: number;
@@ -176,8 +176,8 @@ export async function readAppViewer(
   let agent: KortixMemberAgent | null = null;
   if (payload.agent !== undefined && payload.agent !== null) {
     if (typeof payload.agent !== 'object' || Array.isArray(payload.agent)) return null;
-    const { serviceAccountId, name, sessionId } = payload.agent;
-    for (const field of [serviceAccountId, name, sessionId]) {
+    const { serviceAccountId, name, sessionId, onBehalfOfUserId } = payload.agent;
+    for (const field of [serviceAccountId, name, sessionId, onBehalfOfUserId]) {
       if (field !== undefined && field !== null && typeof field !== 'string') return null;
     }
     const serviceAccount = (serviceAccountId as string | null | undefined) ?? null;
@@ -185,6 +185,7 @@ export async function readAppViewer(
       serviceAccountId: serviceAccount,
       name: (name as string | null | undefined) ?? null,
       sessionId: (sessionId as string | null | undefined) ?? null,
+      onBehalfOf: (onBehalfOfUserId as string | null | undefined) ?? null,
       actsForPerson: agentActsForPerson(payload.userId, serviceAccount),
     };
   }

@@ -301,7 +301,7 @@ describe('/_kortix/viewer for an agent session', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toMatchObject({ user_id: 'session:sess-u', email: null, role: null, groups: [], access_token: null });
-    expect(body.agent).toEqual({ service_account_id: null, name: null, session_id: 'sess-u' });
+    expect(body.agent).toEqual({ service_account_id: null, name: null, session_id: 'sess-u', on_behalf_of: null });
     expect(minted).toEqual([]);
   });
 
@@ -336,11 +336,11 @@ describe('the signed header an App receives when an agent calls it', () => {
     return { viewer: verified.viewer, token: headers?.token };
   };
 
-  test('an agent acting for a person: the header names the person and the agent, with no viewer token', async () => {
+  test('My Kortix (no service account) acting for a person: the header names the person and the agent, with no viewer token', async () => {
     const { viewer, token } = await headerFor('kortix_pat_reporter', true);
     expect(viewer.userId).toBe(HUMAN);
     expect(viewer.email).toBe(`${HUMAN}@example.test`);
-    expect(viewer.agent).toEqual({ serviceAccountId: null, name: null, sessionId: 'sess-r' });
+    expect(viewer.agent).toEqual({ serviceAccountId: null, name: null, sessionId: 'sess-r', onBehalfOfUserId: HUMAN });
     expect(token).toBeNull();
   });
 

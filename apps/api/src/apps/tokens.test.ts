@@ -90,17 +90,18 @@ describe('the token carries the whole member, and the SDK reads it', () => {
     expect(payload.role).toBeUndefined();
   });
 
-  test('an agent acting for a person: sub and profile name the person, `act` names the agent, and the SDK reads both', async () => {
+  test('an agent: sub = its service account, no profile; `act` names it and who asked; the SDK reads both', async () => {
     const signer = generateSigner();
     const { token } = signToken(signer, target(), {
-      userId: 'person-1', email: 'p@example.test', role: 'admin', groups: ['Sales'], kind: 'agent',
-      agent: { serviceAccountId: 'sa-1', name: 'outreach', sessionId: 's-1' },
+      userId: 'sa-1', email: null, kind: 'agent',
+      agent: { serviceAccountId: 'sa-1', name: 'outreach', sessionId: 's-1', onBehalfOfUserId: 'person-1' },
     });
     expect(parts(token).payload).toMatchObject({
-      sub: 'person-1', role: 'admin', groups: ['Sales'], kind: 'agent', act: { sub: 'sa-1', agent: 'outreach', session_id: 's-1' },
+      sub: 'sa-1', groups: [], kind: 'agent', act: { sub: 'sa-1', agent: 'outreach', session_id: 's-1', on_behalf_of: 'person-1' },
     });
+    expect(parts(token).payload.role).toBeUndefined();
     const member = await verifyKortixToken(token, { jwks: signerJwks(signer), issuer: ISSUER, audience: APP });
-    expect(member.agent).toEqual({ serviceAccountId: 'sa-1', name: 'outreach', sessionId: 's-1', actsForPerson: true });
+    expect(member.agent).toEqual({ serviceAccountId: 'sa-1', name: 'outreach', sessionId: 's-1', onBehalfOf: 'person-1', actsForPerson: false });
     expect(() => requireKortixMember(member, { humanOnly: true })).toThrow();
   });
 

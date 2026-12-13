@@ -16,11 +16,11 @@
  *
  * Claims: `sub` (Kortix user id), `email`, `name`, `picture`, `groups` (group
  * names in the account), `group_ids`, `role` (account role), `account_id`,
- * `project_id`. A token an agent obtained carries `kind: "agent"` and `act`
- * (RFC 8693 actor: `sub` = the agent's service account, `agent` = its name,
- * `session_id`). When the agent acts for a person (`on_behalf_of`) who may
- * open the App, `sub` and the profile claims name that person; otherwise `sub`
- * is the service account, with no role and no groups (./caller-identity.ts).
+ * `project_id`. A token an agent obtained names the agent: `sub` = its
+ * service account, no role, no groups, `kind: "agent"` and `act` (RFC 8693
+ * actor: `sub`, `agent` = its name, `session_id`, `on_behalf_of` = the person
+ * who asked, a record only). My Kortix, which has no service account, names
+ * its person (./caller-identity.ts).
  * A token an App's viewer got
  * for an App that App uses carries `via_app_id`: the id of the App the viewer
  * signed in to. The used App checks it to serve only the readers of the Apps
@@ -166,11 +166,12 @@ export interface TokenTarget {
  * The `act` claim (RFC 8693 §4.1): who is acting. `sub` is the agent's service
  * account, or `session:<id>` for a session agent with none (My Kortix).
  */
-export function actorClaim(agent: AppCallerAgent): { sub: string; agent?: string; session_id?: string } {
+export function actorClaim(agent: AppCallerAgent): { sub: string; agent?: string; session_id?: string; on_behalf_of?: string } {
   return {
     sub: agent.serviceAccountId ?? `session:${agent.sessionId ?? 'unknown'}`,
     ...(agent.name ? { agent: agent.name } : {}),
     ...(agent.sessionId ? { session_id: agent.sessionId } : {}),
+    ...(agent.onBehalfOfUserId ? { on_behalf_of: agent.onBehalfOfUserId } : {}),
   };
 }
 

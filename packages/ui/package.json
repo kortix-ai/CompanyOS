@@ -316,6 +316,7 @@
     "./internal/lib/error-handler": "./src/internal/lib/error-handler.tsx",
     "./internal/lib/github-installations": "./src/internal/lib/github-installations.ts",
     "./internal/lib/github-user-proof": "./src/internal/lib/github-user-proof.ts",
+    "./internal/lib/held-write-toast": "./src/internal/lib/held-write-toast.ts",
     "./internal/lib/interface-theme-defaults": "./src/internal/lib/interface-theme-defaults.ts",
     "./internal/lib/kortix-cli": "./src/internal/lib/kortix-cli.ts",
     "./internal/lib/manifest-health": "./src/internal/lib/manifest-health.ts",
@@ -1758,6 +1759,10 @@
       "./internal/lib/github-user-proof": {
         "types": "./dist/internal/lib/github-user-proof.d.ts",
         "import": "./dist/internal/lib/github-user-proof.js"
+      },
+      "./internal/lib/held-write-toast": {
+        "types": "./dist/internal/lib/held-write-toast.d.ts",
+        "import": "./dist/internal/lib/held-write-toast.js"
       },
       "./internal/lib/interface-theme-defaults": {
         "types": "./dist/internal/lib/interface-theme-defaults.d.ts",

@@ -167,7 +167,7 @@ describe('removing what another principal holds a grant on needs manage (AD37)',
     const held = await change(writer.as, w, [], EXTRA);
     // AD37 has its own reason code: the change removes what another principal holds a grant on.
     expect(held).toMatchObject({ status: 202, body: { held: true, status: 'held', reason: { code: 'removal_needs_manage' } } });
-    expect(String((held.body.reason as { text: string }).text)).toContain('needs manage on /Skills/extra; the writer has write there. The change removes what another person, team or agent holds a grant on');
+    expect(String((held.body.reason as { text: string }).text)).toContain('needs manage on /Skills/extra. Its author has write there. The change removes what another person, team or agent holds a grant on');
     expect(rowsAt(await configRows(w), '/Skills/extra')).toEqual([[`user:${other}`, 'read', 'manual']]);
     expect(fx.fileAtHead(w, 'skills/extra/notes.md')).toBe('# notes\n');
 
@@ -201,7 +201,7 @@ describe('AD37 asks manage at every path the removal clears (G1)', () => {
 
     const held = await change(fileManager.as, w, [], ['skills/single/SKILL.md']);
     expect(held).toMatchObject({ status: 202, body: { held: true, reason: { code: 'removal_needs_manage' } } });
-    expect(String((held.body.reason as { text: string }).text)).toContain('needs manage on /Skills/single;');
+    expect(String((held.body.reason as { text: string }).text)).toContain('needs manage on /Skills/single. Its author has');
     expect(await folderRows()).toEqual(before);
     expect(fx.fileAtHead(w, 'skills/single/SKILL.md')).toContain('# single');
 

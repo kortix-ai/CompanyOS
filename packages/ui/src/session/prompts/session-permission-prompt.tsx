@@ -25,7 +25,7 @@ import { Button } from '../../primitives/button';
 import Loading from '../../primitives/loading';
 import { errorToast, successToast } from '../../primitives/toast';
 import { useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
-import { toastWriteFailure } from '../../internal/lib/held-write-toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectPageCans } from '../../internal/lib/use-project-can';
 import { cn } from '../../lib/utils';
@@ -169,7 +169,7 @@ export function SessionPermissionPrompt({
   sessionControls = true,
 }: SessionPermissionPromptProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const tConnections = useTranslations('agentConnections');
+  const heldToast = useHeldWriteToast();
   // Only the /workspaces/[id]/sessions/[sessionId] route has a project in scope —
   // on plain /sessions/[id], `id` IS the session, so no config surface.
   const ids = useSessionIds();
@@ -261,7 +261,7 @@ export function SessionPermissionPrompt({
           await updateAgentConfig.mutateAsync({ ...block, behavior: { ...behavior, permission: next } });
         } catch (e) {
           const failed = e instanceof Error ? e.message : tI18nComplete.raw('text14085878939d');
-          if (toastWriteFailure(e, { suggested: tConnections('suggested'), failed }) === 'failed') return;
+          if (heldToast.toastWriteFailure(e, failed) === 'failed') return;
           held = true;
         }
         const covered = permissions.filter((p) => type === '*' || p.permission === type);
@@ -279,7 +279,7 @@ export function SessionPermissionPrompt({
         setBusy(null);
       }
     },
-    [agentBlock, updateAgentConfig, permissions, tI18nComplete, tConnections, onReply],
+    [agentBlock, updateAgentConfig, permissions, tI18nComplete, heldToast, onReply],
   );
 
   // Client-side backstop for "allow everything this session": auto-approve any

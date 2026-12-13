@@ -84,7 +84,8 @@ import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import Hint from '../../primitives/hint';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '../../primitives/alert';
-import { errorToast, infoToast, successToast } from '../../primitives/toast';
+import { errorToast, successToast } from '../../primitives/toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { agentSaveMode, changedAgentKeys, saveAgentParts } from './agent-save-mode';
 import { UiLink as Link, useUiPathname, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
 import { configEntitySourcePath } from '../sections/component/config-entity-source-path';
@@ -679,7 +680,7 @@ function EditableAgentPage({
 }) {
   const tCapabilities = useI18nTranslations('agentCapabilities');
   const tTabs = useI18nTranslations('agentEditor.tabs');
-  const tConnections = useI18nTranslations('agentConnections');
+  const heldToast = useHeldWriteToast();
   const queryClient = useQueryClient();
   const connectorWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE).allowed === true;
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -779,7 +780,7 @@ function EditableAgentPage({
       // Held for a person (202): the suggestion holds the draft. Read the agent again: the
       // page then edits the person's suggestion (A7.7), so the next edit builds on it.
       editor.commit(editor.draft);
-      infoToast(tConnections('suggested'), { description: outcome.blockHeld.message });
+      heldToast.announce(outcome.blockHeld);
       void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) });
     }
     if (outcome.saved) successToast(tI18nComplete('text6b0bbffdbd6e', { value0: name }));
@@ -788,7 +789,7 @@ function EditableAgentPage({
       return false;
     }
     return true;
-  }, [dirty, pending, editor, update, rulesDraft, name, tI18nComplete, tConnections, queryClient, projectId, agent.name]);
+  }, [dirty, pending, editor, update, rulesDraft, name, tI18nComplete, heldToast, queryClient, projectId, agent.name]);
   const saveNow = useCallback(() => void onSave(), [onSave]);
 
   // Tab links change only the query on this path: the draft survives them, so

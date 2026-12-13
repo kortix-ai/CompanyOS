@@ -1622,7 +1622,7 @@ async function skillReadRefusal(input: AccessInput, root: string, verdictOf: (ac
       : skill.skill === '*'
         ? ` The change gives agent "${skill.agent}" every skill, those registered later too.`
         : ` The change adds skill "${skill.skill}" to agent "${skill.agent}".`;
-  return refused(403, SKILL_NOT_READABLE, `Saving this change needs read on ${unread.tree}; the writer has ${unread.level} there.${what}`, {
+  return refused(403, SKILL_NOT_READABLE, `Saving this change needs read on ${unread.tree}. Its author has ${levelWords(unread.level)} there.${what}`, {
     action: PROJECT_ACTIONS.PROJECT_FILE_READ,
   });
 }
@@ -1917,6 +1917,14 @@ function promptOwnersOf(...versions: CompiledVersion[]): (path: string) => reado
 export const REMOVAL_NEEDS_MANAGE = 'removal_needs_manage';
 
 /**
+ * A level as a held reason names it: `none` reads "no access". The sentence names the change's author in the third
+ * person: it is the change request's stored reason (`heldReasonText`), which the reviewer reads as well as the author.
+ */
+function levelWords(level: string): string {
+  return level === 'none' ? 'no access' : level;
+}
+
+/**
  * 403 `config_level_insufficient` (or {@link REMOVAL_NEEDS_MANAGE} for AD37): the first path below its need, the level
  * it needs and the level the writer has, and why.
  */
@@ -1948,7 +1956,7 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
   const what = section ? `${short.tree} (its sections)` : short.tree;
   // AD37: `sharedRemovalNeeds` marks a need it raised to manage `shared`; a need of manage of its own (AD13) is not marked.
   const removal = short.need === 'manage' && needs.some((n) => n.path === short.path && n.shared);
-  return refused(403, removal ? REMOVAL_NEEDS_MANAGE : 'config_level_insufficient', `Saving this change needs ${short.need} on ${what}; the writer has ${short.level} there.${why}`, {
+  return refused(403, removal ? REMOVAL_NEEDS_MANAGE : 'config_level_insufficient', `Saving this change needs ${short.need} on ${what}. Its author has ${levelWords(short.level)} there.${why}`, {
     action: treeWriteAction(short.tree, facts.root),
     paths: [short.path],
   });

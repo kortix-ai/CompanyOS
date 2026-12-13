@@ -18,7 +18,7 @@
  * written inline) is listed read-only under the list.
  */
 
-import { connectorAccountVisibility, connectorRulesHeld, getProjectDetail, listConnectors, type AdminConnector, type AgentConfigBlock } from '@kortix/sdk';
+import { connectorAccountVisibility, getProjectDetail, listConnectors, type AdminConnector, type AgentConfigBlock } from '@kortix/sdk';
 import { contract, qk, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
 import { CaretRightIcon, DotsThreeIcon, LockSimpleIcon, MagnifyingGlassIcon, PlusIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -44,7 +44,8 @@ import { Input } from '../../primitives/input';
 import { Label } from '../../primitives/label';
 import { Modal, ModalBody, ModalContent, ModalDescription, ModalHeader, ModalTitle } from '../../primitives/modal';
 import { Skeleton } from '../../primitives/skeleton';
-import { errorToast, infoToast, successToast } from '../../primitives/toast';
+import { successToast } from '../../primitives/toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { agentLocationHref } from '../agents/agent-tabs';
 import { agentGrantHref, rememberPendingAgentGrant, takePendingAgentGrant } from '../connectors/add-for-agent';
 import { connectorHref } from '../connectors/connector-routes';
@@ -68,16 +69,12 @@ type Preset = Exclude<AccessLevel, 'custom'> | 'base';
 
 /**
  * Report an access write that did not save. A change the API holds for a
- * person (202, `path_access` on) is a suggestion, not a failure: it says so
- * with the API's sentence.
+ * person (202, `path_access` on) is a suggestion, not a failure: the held toast says so.
  */
 function useWriteFailed(): (error: unknown) => void {
   const t = useTranslations('agentConnections');
-  return (error: unknown) => {
-    const held = connectorRulesHeld(error);
-    if (held) infoToast(t('suggested'), { description: held.message });
-    else errorToast((error as Error)?.message || t('saveFailed'));
-  };
+  const heldToast = useHeldWriteToast();
+  return (error: unknown) => void heldToast.toastWriteFailure(error, (error as Error)?.message || t('saveFailed'));
 }
 
 /** Where Customize… was opened: a given row, or an account about to be given. */

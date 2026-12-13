@@ -205,7 +205,7 @@ import {
   type ConfigVersionId,
 } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
-import { parseManifestText, validateManifest, type ManifestIssue } from '@kortix/manifest-schema';
+import { newManifestErrors, parseManifestText, validateManifest, type ManifestIssue } from '@kortix/manifest-schema';
 import { structuredPatch } from 'diff';
 import { createHash } from 'node:crypto';
 import { HTTPException } from 'hono/http-exception';
@@ -693,7 +693,7 @@ async function checkAt(
     if (access && !(personHold && access.holdable)) return access;
     return (await otherRefusal()) ?? access;
   };
-  if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal())?.refused ?? validationRefusal(compiled), needsPerson: null, accessOnly: false, record: after.record, before, compiled };
+  if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal())?.refused ?? validationRefusal(compiled, before), needsPerson: null, accessOnly: false, record: after.record, before, compiled };
   // Held (P4.4): checks 1 and 6 refuse, as a person cannot fix them by merging.
   const person = pathRefusal ? null : await personRefusal();
   // A person's hold (`when_access_needed`, or a join of their suggestion): only the access decision holds; any other
@@ -704,7 +704,7 @@ async function checkAt(
   // `path_access` on: what accepting the held change asks (AD17), whoever wrote it.
   const requires = principal && !pathRefusal ? await suggestionRequirements(before, compiled, planned, atBase, manifestPath) : undefined;
   return {
-    denied: pathRefusal ?? validationRefusal(compiled),
+    denied: pathRefusal ?? validationRefusal(compiled, before),
     needsPerson: person?.refused ?? null,
     accessOnly: person?.access === true,
     record: after.record,
@@ -2015,8 +2015,21 @@ function secretRefusal(scan: SecretScan, actorIsPerson: boolean, allowSecrets: b
   );
 }
 
-/** 422 `MANIFEST_INVALID` when the tree the save makes does not compile or its manifest does not validate; the merge's code and issues shape. */
-function validationRefusal(compiled: CompiledVersion): ConfigChangeRefused | null {
+/** The validator's verdict on a compiled version's manifest; null when it has none. */
+function manifestVerdict(compiled: CompiledVersion) {
+  const manifest = compiled.manifest;
+  if (!manifest?.content.trim()) return null;
+  return validateManifest(manifest.imports ? manifest.imports.raw : manifest.content);
+}
+
+/**
+ * 422 `MANIFEST_INVALID` when the tree the save makes does not compile or its
+ * manifest does not validate; the merge's code and issues shape. An error a
+ * file may keep but a save may not add (`newOnly`: a reserved agent name,
+ * Drive-style Access Plan A7.8) refuses only when `before`, the version the
+ * save is checked on, does not hold it too (`newManifestErrors`).
+ */
+function validationRefusal(compiled: CompiledVersion, before: CompiledVersion): ConfigChangeRefused | null {
   const invalid = (issues: Array<Partial<ManifestIssue> & { path: string; message: string }>) =>
     refused(422, 'MANIFEST_INVALID', 'Manifest validation failed — nothing was saved.', boundedIssues(issues));
   if (!compiled.valid) {
@@ -2026,10 +2039,11 @@ function validationRefusal(compiled: CompiledVersion): ConfigChangeRefused | nul
     });
     return invalid(issues.length ? issues : [{ path: compiled.manifest?.path ?? 'kortix.yaml', message: 'The manifest does not read.', severity: 'error' }]);
   }
-  const manifest = compiled.manifest;
-  if (!manifest?.content.trim()) return null;
-  const verdict = validateManifest(manifest.imports ? manifest.imports.raw : manifest.content);
-  return verdict.valid ? null : invalid(verdict.issues);
+  const verdict = manifestVerdict(compiled);
+  if (!verdict || verdict.valid) return null;
+  // The base is validated only when a `newOnly` error could be one it holds.
+  const standing = verdict.issues.some((issue) => issue.newOnly && issue.severity === 'error') && before.valid ? (manifestVerdict(before)?.issues ?? null) : null;
+  return newManifestErrors(verdict.issues, standing).length > 0 ? invalid(verdict.issues) : null;
 }
 
 /** The after-save steps: the compile record, the path index, the steps that read the config. Each failure is logged; none undoes the save. The caller sends the notice after the grants (T36). */

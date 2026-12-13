@@ -4,7 +4,8 @@
  * workspace content (plan task P6.1).
  */
 import { describe, expect, test } from 'bun:test';
-import { KORTIX_JSON_SCHEMA, readEvalSuites, resolveManifestImports } from '@kortix/manifest-schema';
+import { CONFIG_PATH_CONTROL_CHARACTER } from '@kortix/api-contract';
+import { KORTIX_JSON_SCHEMA, readEvalSuites, resolveManifestImports, validateManifest, walkRepositoryPaths } from '@kortix/manifest-schema';
 import { canonicalTreePath } from '../../shared/config-folders';
 import { configPathClass, configPathsByName, configReferences, contentDeclarations, isCanonicalPath, isConfigPath, isContentPath, levelOpensPath, manifestReferences, misspelledReferences, openedPath, type ConfigPathRules } from './config-paths';
 
@@ -506,4 +507,28 @@ describe('spellings: the walk records a value as the readers open it, and names 
     expect(no.filter((v) => isCanonicalPath(v))).toEqual([]);
     expect([isCanonicalPath('agents/', true), isCanonicalPath('agents//', true), isCanonicalPath('/', true), isCanonicalPath('agents/', false)]).toEqual([true, false, false, false]);
   });
+
+  test('isCanonicalPath refuses exactly the control characters a config path may not hold (CONFIG_PATH_CONTROL_CHARACTER)', () => {
+    const differ: string[] = [];
+    for (let code = 0; code <= 0x2fff; code += 1) {
+      const ch = String.fromCodePoint(code);
+      if ('/\\?#%. '.includes(ch)) continue;
+      if (isCanonicalPath(`a${ch}b`) === CONFIG_PATH_CONTROL_CHARACTER.test(ch)) differ.push(code.toString(16));
+    }
+    expect(differ).toEqual([]);
+  });
+
+  test.each([...DROPPED, ' memory/notes.md', ...NO_STORE, ...LITERAL, 'memory/notes.md\u0007'])(
+    '%j: the manifest validator reports every value misspelledReferences names (Drive-style Access Plan A7.8)',
+    (v) => {
+      const issues = validateManifest(everyKeyAt(v)).issues;
+      // The validator names a value by its issue path (`connectors[0].spec`), the walk by entry name; it checks
+      // `sandbox.templates` after its in-memory rewrite to `environments`, as every other check of that key.
+      const issuePath = new Map<string, string>([['imports', 'imports[0]']]);
+      walkRepositoryPaths(everyKeyAt(v), (key, _value, _folder, at) => issuePath.set(key, at));
+      issuePath.set('sandbox.templates.older.dockerfile', 'environments.older.dockerfile');
+      const reported = ({ key }: { key: string }) => issues.some((i) => i.path === issuePath.get(key) && (i.severity === 'error' || i.newOnly));
+      expect(misspelledReferences(everyKeyAt(v)).filter((ref) => !reported(ref))).toEqual([]);
+    },
+  );
 });

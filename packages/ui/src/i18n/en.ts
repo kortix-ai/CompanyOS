@@ -6624,7 +6624,9 @@ const catalog = {
       "triggerDueNow": "Due now",
       "textae145ed161d9": "Kortix API",
       "text5e2b8e96503d": "Sign up",
-      "text78b4910d7a6a": "A new workspace starts with a 7-day free trial: 500 credits and managed models. A card is required, and nothing is charged until the trial ends. Then the trial becomes the Credits plan until you cancel. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models."
+      "text78b4910d7a6a": "A new workspace starts with a 7-day free trial: 500 credits and managed models. A card is required, and nothing is charged until the trial ends. Then the trial becomes the Credits plan until you cancel. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models.",
+      "fileScopeInvalid": "Could not use the files you picked. Pick files inside your own folder.",
+      "fileScopeUnavailable": "Choosing your files is off in this workspace. Reload and send again."
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -13842,6 +13844,35 @@ const catalog = {
         "openAll": "Open all {count} in Files"
       }
     }
+  },
+  "fileScope": {
+    "label": "Your files",
+    "all": "All your files",
+    "none": "None of your files",
+    "choose": "Choose files…",
+    "picked": "{count} picked",
+    "chipAll": "Your files: all",
+    "chipNone": "Your files: none",
+    "chipPicked": "Your files: {count} picked",
+    "pickerTitle": "Choose your files",
+    "pickerSessionDescription": "This session sees only what you pick. Memory always stays.",
+    "pickerAgentDescription": "Sessions you start with {agent} see only what you pick. Memory always stays.",
+    "pickerRoot": "Your files",
+    "pickerPath": "Folder path",
+    "pickerEmpty": "This folder is empty",
+    "pickerLoadError": "Could not load your files",
+    "pickerLimit": "You can pick up to {max} files and folders",
+    "insidePicked": "Everything here comes with its folder",
+    "memoryAlways": "Always included",
+    "pick": "Pick {name}",
+    "open": "Open {name}",
+    "useFiles": "Use these files",
+    "saveDefault": "Save default",
+    "cancel": "Cancel",
+    "retry": "Try again",
+    "sectionTitle": "Your sessions",
+    "rowHelp": "Your own default for sessions you start. Memory always stays.",
+    "savedToast": "Default saved"
   }
 };
 

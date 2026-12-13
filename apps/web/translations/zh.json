@@ -21862,7 +21862,9 @@
       "textae145ed161d9": "Kortix API",
       "text5e2b8e96503d": "注册",
       "text13264d868d92": "注册、连接一个工具，看第一个审批关卡在运行中途拦下智能体。如果你更希望一切都运行在自己的环境中，也可以自行托管。",
-      "text78b4910d7a6a": "新工作区以 7 天免费试用开始：500 积分和托管模型。需要绑定银行卡，试用结束前不会扣款。之后试用转为 Credits 套餐，直到你取消。付费套餐按积分计费：选择每月金额，成员免费且不限人数，一个积分池覆盖整个工作区。自行托管时，由你运行基础设施，并自行支付计算和模型费用。"
+      "text78b4910d7a6a": "新工作区以 7 天免费试用开始：500 积分和托管模型。需要绑定银行卡，试用结束前不会扣款。之后试用转为 Credits 套餐，直到你取消。付费套餐按积分计费：选择每月金额，成员免费且不限人数，一个积分池覆盖整个工作区。自行托管时，由你运行基础设施，并自行支付计算和模型费用。",
+      "fileScopeInvalid": "无法使用你选择的文件。请选择你自己文件夹中的文件。",
+      "fileScopeUnavailable": "此工作区已关闭文件选择。请刷新后重新发送。"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -31023,5 +31025,34 @@
         "listNote": "之后连接的应用对 {name} 保持关闭，直到你开启。"
       }
     }
+  },
+  "fileScope": {
+    "label": "你的文件",
+    "all": "你的全部文件",
+    "none": "不使用你的文件",
+    "choose": "选择文件…",
+    "picked": "已选 {count} 项",
+    "chipAll": "你的文件：全部",
+    "chipNone": "你的文件：无",
+    "chipPicked": "你的文件：已选 {count} 项",
+    "pickerTitle": "选择你的文件",
+    "pickerSessionDescription": "此会话只能看到你选择的内容。Memory 始终保留。",
+    "pickerAgentDescription": "你用 {agent} 启动的会话只能看到你选择的内容。Memory 始终保留。",
+    "pickerRoot": "你的文件",
+    "pickerPath": "文件夹路径",
+    "pickerEmpty": "此文件夹为空",
+    "pickerLoadError": "无法加载你的文件",
+    "pickerLimit": "最多可选择 {max} 个文件和文件夹",
+    "insidePicked": "这里的所有内容都随其文件夹一起包含",
+    "memoryAlways": "始终包含",
+    "pick": "选择 {name}",
+    "open": "打开 {name}",
+    "useFiles": "使用这些文件",
+    "saveDefault": "保存默认值",
+    "cancel": "取消",
+    "retry": "重试",
+    "sectionTitle": "你的会话",
+    "rowHelp": "你自己启动的会话的默认值。Memory 始终保留。",
+    "savedToast": "默认值已保存"
   }
 }

@@ -288,6 +288,8 @@ export const qk = {
     reactions: (id: string, sessionIds: readonly string[]) => [...qk.project.reactionsScope(id), [...sessionIds].sort().join(',')] as const,
     /** `getAgentFeedback` — 👍/👎 on one agent's replies. */
     agentFeedback: (id: string, agentName: string) => [...qk.project.scope(id), 'agent-feedback', agentName] as const,
+    /** `getAgentFileScope` — the viewer's own saved file scope for one agent (flag `path_access`). */
+    agentFileScope: (id: string, agentName: string) => [...qk.project.scope(id), 'agent-file-scope', agentName] as const,
 
     /** `getReviewSummary` — the needs-you counts the always-mounted badges poll. */
     reviewSummary: (id: string) => [...qk.project.scope(id), 'review-summary'] as const,

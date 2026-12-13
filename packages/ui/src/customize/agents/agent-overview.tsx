@@ -44,6 +44,7 @@ import {
   type AgentDraft,
   useLocalizedAgentConfigCatalog,
 } from '../sections/view/agent-editor';
+import { AgentFileScopeSection } from './agent-file-scope-section';
 import { AgentInstructions } from './agent-instructions';
 import { radioStep } from './radio-step';
 
@@ -571,6 +572,13 @@ export function AgentOverview({
             sourcePath={sourcePath}
             projectId={projectId}
           />
+          {projectId ? (
+            <AgentFileScopeSection
+              projectId={projectId}
+              agentName={agent.name}
+              agentLabel={agentDisplayName(agent.name, agent.title)}
+            />
+          ) : null}
         </div>
       </EditorSectionStyleProvider>
     );

@@ -21862,7 +21862,9 @@
       "textae145ed161d9": "API Kortix",
       "text5e2b8e96503d": "S'inscrire",
       "text13264d868d92": "Inscrivez-vous, connectez un outil et regardez la première étape d'approbation arrêter un agent en pleine exécution. Hébergez-le vous-même si vous préférez que tout reste dans votre propre environnement.",
-      "text78b4910d7a6a": "Un nouvel espace de travail démarre avec un essai gratuit de 7 jours : 500 crédits et les modèles gérés. Une carte est requise, et rien n'est prélevé avant la fin de l'essai. Ensuite, l'essai devient le forfait Credits jusqu'à ce que vous l'annuliez. Les forfaits payants sont des crédits : choisissez un montant mensuel, les membres sont gratuits et illimités, et une seule réserve couvre tout l'espace de travail. En auto-hébergement, vous gérez l'infrastructure et payez votre propre calcul et vos modèles."
+      "text78b4910d7a6a": "Un nouvel espace de travail démarre avec un essai gratuit de 7 jours : 500 crédits et les modèles gérés. Une carte est requise, et rien n'est prélevé avant la fin de l'essai. Ensuite, l'essai devient le forfait Credits jusqu'à ce que vous l'annuliez. Les forfaits payants sont des crédits : choisissez un montant mensuel, les membres sont gratuits et illimités, et une seule réserve couvre tout l'espace de travail. En auto-hébergement, vous gérez l'infrastructure et payez votre propre calcul et vos modèles.",
+      "fileScopeInvalid": "Impossible d’utiliser les fichiers choisis. Choisissez des fichiers dans votre propre dossier.",
+      "fileScopeUnavailable": "Le choix de vos fichiers est désactivé dans cet espace de travail. Rechargez et renvoyez."
     },
     "publicShareConfirm": {
       "title": "Créer un lien public ?",
@@ -31023,5 +31025,34 @@
         "listNote": "Les apps connectées plus tard restent désactivées pour {name} jusqu’à ce que vous les activiez."
       }
     }
+  },
+  "fileScope": {
+    "label": "Vos fichiers",
+    "all": "Tous vos fichiers",
+    "none": "Aucun de vos fichiers",
+    "choose": "Choisir des fichiers…",
+    "picked": "{count} choisis",
+    "chipAll": "Vos fichiers : tous",
+    "chipNone": "Vos fichiers : aucun",
+    "chipPicked": "Vos fichiers : {count} choisis",
+    "pickerTitle": "Choisir vos fichiers",
+    "pickerSessionDescription": "Cette session ne voit que ce que vous choisissez. Memory reste toujours.",
+    "pickerAgentDescription": "Les sessions que vous lancez avec {agent} ne voient que ce que vous choisissez. Memory reste toujours.",
+    "pickerRoot": "Vos fichiers",
+    "pickerPath": "Chemin du dossier",
+    "pickerEmpty": "Ce dossier est vide",
+    "pickerLoadError": "Impossible de charger vos fichiers",
+    "pickerLimit": "Vous pouvez choisir jusqu’à {max} fichiers et dossiers",
+    "insidePicked": "Tout ce qui est ici suit son dossier",
+    "memoryAlways": "Toujours inclus",
+    "pick": "Choisir {name}",
+    "open": "Ouvrir {name}",
+    "useFiles": "Utiliser ces fichiers",
+    "saveDefault": "Enregistrer par défaut",
+    "cancel": "Annuler",
+    "retry": "Réessayer",
+    "sectionTitle": "Vos sessions",
+    "rowHelp": "Votre propre réglage par défaut pour les sessions que vous lancez. Memory reste toujours.",
+    "savedToast": "Défaut enregistré"
   }
 }

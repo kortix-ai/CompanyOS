@@ -21862,7 +21862,9 @@
       "textae145ed161d9": "Kortix-API",
       "text5e2b8e96503d": "Registrieren",
       "text13264d868d92": "Registriere dich, verbinde ein Tool und sieh zu, wie die erste Freigabe einen Agenten mitten im Lauf stoppt. Hoste es selbst, wenn das Ganze lieber in deiner eigenen Umgebung laufen soll.",
-      "text78b4910d7a6a": "Ein neuer Workspace startet mit einer 7-tägigen kostenlosen Testphase: 500 Credits und verwaltete Modelle. Eine Karte ist erforderlich, und bis zum Ende der Testphase wird nichts abgebucht. Danach wird die Testphase zum Credits-Plan, bis du kündigst. Bezahlte Pläne sind Credits: Wähle einen Monatsbetrag, Mitglieder sind kostenlos und unbegrenzt, und ein Pool deckt den ganzen Workspace ab. Beim Self-Hosting betreibst du die Infrastruktur und zahlst deine eigene Rechenleistung und Modelle."
+      "text78b4910d7a6a": "Ein neuer Workspace startet mit einer 7-tägigen kostenlosen Testphase: 500 Credits und verwaltete Modelle. Eine Karte ist erforderlich, und bis zum Ende der Testphase wird nichts abgebucht. Danach wird die Testphase zum Credits-Plan, bis du kündigst. Bezahlte Pläne sind Credits: Wähle einen Monatsbetrag, Mitglieder sind kostenlos und unbegrenzt, und ein Pool deckt den ganzen Workspace ab. Beim Self-Hosting betreibst du die Infrastruktur und zahlst deine eigene Rechenleistung und Modelle.",
+      "fileScopeInvalid": "Die ausgewählten Dateien konnten nicht verwendet werden. Wähle Dateien in deinem eigenen Ordner.",
+      "fileScopeUnavailable": "Die Auswahl deiner Dateien ist in diesem Workspace aus. Lade neu und sende erneut."
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -31023,5 +31025,34 @@
         "listNote": "Später verbundene Apps bleiben für {name} aus, bis du sie einschaltest."
       }
     }
+  },
+  "fileScope": {
+    "label": "Deine Dateien",
+    "all": "Alle deine Dateien",
+    "none": "Keine deiner Dateien",
+    "choose": "Dateien auswählen…",
+    "picked": "{count} ausgewählt",
+    "chipAll": "Deine Dateien: alle",
+    "chipNone": "Deine Dateien: keine",
+    "chipPicked": "Deine Dateien: {count} ausgewählt",
+    "pickerTitle": "Deine Dateien auswählen",
+    "pickerSessionDescription": "Diese Session sieht nur, was du auswählst. Memory bleibt immer.",
+    "pickerAgentDescription": "Sessions, die du mit {agent} startest, sehen nur, was du auswählst. Memory bleibt immer.",
+    "pickerRoot": "Deine Dateien",
+    "pickerPath": "Ordnerpfad",
+    "pickerEmpty": "Dieser Ordner ist leer",
+    "pickerLoadError": "Deine Dateien konnten nicht geladen werden",
+    "pickerLimit": "Du kannst bis zu {max} Dateien und Ordner auswählen",
+    "insidePicked": "Alles hier gehört zu seinem Ordner",
+    "memoryAlways": "Immer enthalten",
+    "pick": "{name} auswählen",
+    "open": "{name} öffnen",
+    "useFiles": "Diese Dateien verwenden",
+    "saveDefault": "Standard speichern",
+    "cancel": "Abbrechen",
+    "retry": "Nochmal versuchen",
+    "sectionTitle": "Deine Sessions",
+    "rowHelp": "Dein eigener Standard für Sessions, die du startest. Memory bleibt immer.",
+    "savedToast": "Standard gespeichert"
   }
 }

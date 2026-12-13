@@ -33,6 +33,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `getAgentFileScope(projectId, agentName)` and `setAgentFileScope(projectId, agentName, paths)`
   (`AgentFileScope`): your saved default per agent; `null` removes it. On the facade:
   `kortix.project(id).agentFileScope.get(agent)` and `.set(agent, paths)`.
+- `useAgentFileScope(projectId, agentName, { enabled? })` and `useSetAgentFileScope(projectId,
+  agentName)` (`@kortix/sdk/react`): the read and the save of that default. The read sends no
+  request while `path_access` is off; a save answers the read at once
+  (`qk.project.agentFileScope`).
 
 ### Added (the agent page with `path_access` on: Save or Suggest)
 - `isHeldWrite(error)`: true for a write the API held for a person (`status` 202, a suggestion,

@@ -21862,7 +21862,9 @@
       "textae145ed161d9": "API di Kortix",
       "text5e2b8e96503d": "Registrati",
       "text13264d868d92": "Registrati, collega uno strumento e guarda il primo controllo di approvazione fermare un agente a metà esecuzione. Ospitalo tu se preferisci che tutto resti nel tuo ambiente.",
-      "text78b4910d7a6a": "Un nuovo workspace parte con una prova gratuita di 7 giorni: 500 crediti e i modelli gestiti. È richiesta una carta e non viene addebitato nulla fino alla fine della prova. Poi la prova diventa il piano Credits finché non la annulli. I piani a pagamento sono crediti: scegli un importo mensile, i membri sono gratuiti e illimitati e un unico pool copre tutto il workspace. Con il self-hosting gestisci tu l'infrastruttura e paghi calcolo e modelli."
+      "text78b4910d7a6a": "Un nuovo workspace parte con una prova gratuita di 7 giorni: 500 crediti e i modelli gestiti. È richiesta una carta e non viene addebitato nulla fino alla fine della prova. Poi la prova diventa il piano Credits finché non la annulli. I piani a pagamento sono crediti: scegli un importo mensile, i membri sono gratuiti e illimitati e un unico pool copre tutto il workspace. Con il self-hosting gestisci tu l'infrastruttura e paghi calcolo e modelli.",
+      "fileScopeInvalid": "Impossibile usare i file scelti. Scegli file nella tua cartella.",
+      "fileScopeUnavailable": "La scelta dei tuoi file è disattivata in questo workspace. Ricarica e invia di nuovo."
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -31023,5 +31025,34 @@
         "listNote": "Le app collegate in seguito restano disattivate per {name} finché non le attivi."
       }
     }
+  },
+  "fileScope": {
+    "label": "I tuoi file",
+    "all": "Tutti i tuoi file",
+    "none": "Nessuno dei tuoi file",
+    "choose": "Scegli file…",
+    "picked": "{count} scelti",
+    "chipAll": "I tuoi file: tutti",
+    "chipNone": "I tuoi file: nessuno",
+    "chipPicked": "I tuoi file: {count} scelti",
+    "pickerTitle": "Scegli i tuoi file",
+    "pickerSessionDescription": "Questa sessione vede solo ciò che scegli. Memory resta sempre.",
+    "pickerAgentDescription": "Le sessioni che avvii con {agent} vedono solo ciò che scegli. Memory resta sempre.",
+    "pickerRoot": "I tuoi file",
+    "pickerPath": "Percorso della cartella",
+    "pickerEmpty": "Questa cartella è vuota",
+    "pickerLoadError": "Impossibile caricare i tuoi file",
+    "pickerLimit": "Puoi scegliere fino a {max} file e cartelle",
+    "insidePicked": "Tutto ciò che è qui segue la sua cartella",
+    "memoryAlways": "Sempre inclusa",
+    "pick": "Scegli {name}",
+    "open": "Apri {name}",
+    "useFiles": "Usa questi file",
+    "saveDefault": "Salva predefinito",
+    "cancel": "Annulla",
+    "retry": "Riprova",
+    "sectionTitle": "Le tue sessioni",
+    "rowHelp": "Il tuo predefinito per le sessioni che avvii. Memory resta sempre.",
+    "savedToast": "Predefinito salvato"
   }
 }

@@ -1,5 +1,6 @@
 import { roleAssignments } from '@kortix/db';
 import { sql } from 'drizzle-orm';
+import { qualifiedColumn } from '../shared/sql-qualified-column';
 
 /** `/Users/<name>`, one level (drives/folders.ts `personalFolderOf`). A leaf module: IAM imports no drive code. */
 const OWN_FOLDER_PATH = /^\/Users\/[^/]+$/;
@@ -48,9 +49,9 @@ export function isOwnFolderGrant(row: {
  * `role_assignments` alone.
  */
 export function notAnOwnFolderGrant() {
-  return sql`not coalesce(${roleAssignments.objectType} = 'folder'
-    and ${roleAssignments.source} = 'system'
-    and ${roleAssignments.principalType} = 'user'
-    and ${roleAssignments.objectId} ~ '^/Users/[^/]+$'
-    and ${roleAssignments.roleId} in (select ofg.role_id from kortix.roles ofg where ofg.account_id is null and ofg.key = 'folder-manager'), false)`;
+  return sql`not coalesce(${qualifiedColumn(roleAssignments.objectType)} = 'folder'
+    and ${qualifiedColumn(roleAssignments.source)} = 'system'
+    and ${qualifiedColumn(roleAssignments.principalType)} = 'user'
+    and ${qualifiedColumn(roleAssignments.objectId)} ~ '^/Users/[^/]+$'
+    and ${qualifiedColumn(roleAssignments.roleId)} in (select ofg.role_id from kortix.roles ofg where ofg.account_id is null and ofg.key = 'folder-manager'), false)`;
 }

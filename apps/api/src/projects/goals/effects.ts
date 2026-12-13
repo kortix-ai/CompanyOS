@@ -42,6 +42,13 @@ export interface GoalSessionInput {
   metadata: Record<string, unknown>;
   /** The session this one continues (a successor, a handover). */
   parentSessionId?: string | null;
+  /**
+   * The session that asked for this one without becoming its parent: the chat
+   * that made the goal, the owner that asks for its verifier. The new session
+   * sees at most that session's part of its person's files
+   * (`CreateSessionCommand.fileScopeFromSessionId`).
+   */
+  fileScopeFromSessionId?: string | null;
 }
 
 export interface GoalEffects {
@@ -64,6 +71,7 @@ const liveEffects: GoalEffects = {
       metadata: input.metadata,
       inSession: false,
       callerSessionId: input.parentSessionId ?? null,
+      fileScopeFromSessionId: input.fileScopeFromSessionId ?? null,
       // No idempotency key: a stored failure would replay on every retry. The
       // fixed session id is the dedupe (setup skips a session that exists).
     });

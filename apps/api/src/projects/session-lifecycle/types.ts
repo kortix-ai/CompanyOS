@@ -165,6 +165,14 @@ export interface CreateSessionCommand {
   apiKeyType?: string | null;
   inSession?: boolean | null;
   callerSessionId?: string | null;
+  /**
+   * The session that asked for this one when the new session is not its child
+   * (a goal's owner or verifier, a chat post, a build fix, an eval trial): the
+   * new session sees at most that session's part of its person's files
+   * (`file-scope.ts`). It makes no parent link; a child passes
+   * `callerSessionId`, which cuts the same way.
+   */
+  fileScopeFromSessionId?: string | null;
   parentActor?: Actor;
   /**
    * The Bot whose chat this create makes (flag `kortix_bot`). Set only by

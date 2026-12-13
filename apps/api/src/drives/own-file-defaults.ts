@@ -64,6 +64,16 @@ export async function fileScopeOfSession(sessionId: string): Promise<string[] | 
   return row ? sessionFileScope(row.metadata) : null;
 }
 
+/**
+ * The part of its person's files a calling session passes on: its own scope,
+ * null for the whole folder, or none (`[]`, the memory folder only) when the
+ * session no longer exists, so a lost caller never widens a session.
+ */
+async function callerFileScope(sessionId: string): Promise<string[] | null> {
+  const [row] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+  return row ? sessionFileScope(row.metadata) : [];
+}
+
 /** Why a create's `file_scope` is refused. */
 export type FileScopeRefusal = { status: 400; code: 'file_scope_unavailable' | 'invalid_file_scope'; error: string };
 
@@ -80,10 +90,13 @@ export type FileScopeRefusal = { status: 400; code: 'file_scope_unavailable' | '
  * - absent: the calling session's scope (a session started from inside
  *   another), else the person's saved default for the agent, else nothing.
  *
- * A session started from inside another (`callerSessionId`) never sees more of
- * the person's files than the one that started it: its scope is cut to the
- * caller's (`withinScope`). `agentName` null (the create names no agent and
- * none was picked yet): no default applies.
+ * A session started from inside another (`callerSessionId`: its parent, or the
+ * session that asked for it without becoming its parent) never sees more of
+ * the person's files than that session: its scope is cut to the caller's
+ * (`withinScope`); a caller that no longer exists passes on none. Every
+ * creator reaches this through `projects/session-lifecycle/file-scope.ts`.
+ * `agentName` null (the create names no agent and none was picked yet): no
+ * default applies.
  */
 export async function resolveSessionFileScope(input: {
   pathAccess: boolean;
@@ -112,7 +125,7 @@ export async function resolveSessionFileScope(input: {
     }
     wanted = fileScopeMetadata(normalized.paths, 'session');
   }
-  const caller = input.callerSessionId ? await fileScopeOfSession(input.callerSessionId) : null;
+  const caller = input.callerSessionId ? await callerFileScope(input.callerSessionId) : null;
   if (requested === undefined && !caller && input.agentName) {
     const saved = await readAgentFileDefault(input.projectId, input.userId, input.agentName);
     if (saved) wanted = fileScopeMetadata(saved.paths, 'default');

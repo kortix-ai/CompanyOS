@@ -24,7 +24,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { projectSessions } from '@kortix/db';
-import { FILE_SCOPE_MAX_PATHS, SessionUpdateInputSchema } from '@kortix/api-contract';
+import { SessionUpdateInputSchema } from '@kortix/api-contract';
 import { and, eq, sql } from 'drizzle-orm';
 import { agentSessionReadRefusal, callerHasManagerStanding, loadProjectForUser, loadVisibleSession, resolveSessionOwnerIdentities, assertProjectCapability, projectCapabilityAllowed, sessionIsTombstoned, sessionProjectId } from '../lib/access';
 import { OkSchema, SessionCreateAcceptedSchema, SessionCreateInputSchema, SessionDeleteResultSchema, SessionSchema, projectsApp, sessionsApp } from '../lib/app';
@@ -77,8 +77,6 @@ import { sessionCreateSurface } from '../lib/session-surface';
 import { readSessionsWorking } from '../lib/session-working-read';
 import { HIDDEN_SESSION_BOARD, readSessionBoards } from '../lib/session-board';
 import { teamCreateMetadataError } from '../team-tasks/service';
-import { resolveSessionFileScope } from '../../drives/own-file-defaults';
-import { FILE_SCOPE_METADATA_KEY } from '../../drives/own-files';
 import { readSessionReplyCounts } from '../lib/session-reply-counts';
 import { readActiveChildAgents } from '../lib/session-active-child';
 import { turnPublishVerdict } from '../lib/http-session-access';
@@ -349,23 +347,8 @@ export function registerProjectSessionsRoutes(): void {
     if (!launchAgent && agentAccess.memberTier && agentAccess.agentName) {
       body.agent_name = agentAccess.agentName;
     }
-    // Which of the person's own files the session sees (drives/own-file-defaults.ts):
-    // stored as server-managed metadata, after the client metadata check above.
-    const fileScopeInput = SessionCreateInputSchema.shape.file_scope.safeParse(body.file_scope);
-    if (!fileScopeInput.success) {
-      return c.json({ error: `file_scope is a list of at most ${FILE_SCOPE_MAX_PATHS} paths in your folder, or null`, code: 'invalid_file_scope' }, 400);
-    }
-    const fileScope = await resolveSessionFileScope({
-      pathAccess: resolveFeatureFlag(loaded.row.metadata, 'path_access'),
-      projectId,
-      userId: loaded.userId,
-      agentName: normalizeString(body.agent_name ?? body.agentName),
-      requested: fileScopeInput.data,
-      callerSessionId: callerKortixSessionId(c),
-    });
-    if ('refused' in fileScope) return c.json({ error: fileScope.refused.error, code: fileScope.refused.code }, 400);
-    delete body.file_scope;
-    if (fileScope.scope) body.metadata = { ...((body.metadata as Record<string, unknown> | undefined) ?? {}), [FILE_SCOPE_METADATA_KEY]: fileScope.scope };
+    // `body.file_scope` (which of the person's own files the session sees) is
+    // decided by `createSession` for every creator (session-lifecycle/file-scope.ts).
     if (body.provider_secret_pools !== undefined) {
       for (const [providerId, ids] of Object.entries(body.provider_secret_pools as Record<string, string[]>)) {
         const invalid = await validateProviderSecretPool({

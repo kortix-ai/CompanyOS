@@ -45,9 +45,9 @@ import {
   XIcon as X,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { ChangeFiles } from './change-files';
+import { ChangeFiles } from '../../files/project/components/change-files';
 import { isSuggestionItem, isSuggestionRef } from './map';
-import { SuggestionFacts } from './suggestion-facts';
+import { SuggestionFacts } from '../../files/project/components/suggestion-facts';
 import { formatItemAgeLong } from './review-actions';
 import {
   APPROVAL_ACTION_ICON,

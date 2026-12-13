@@ -257,8 +257,8 @@ export async function listOpenAsks(input: {
       agent_name: null,
       request_id: q.requestId,
       title: questionTitle(q.questions),
-      asked_at: q.askedAt,
-      expires_at: q.expiresAt,
+      asked_at: toIso(q.askedAt),
+      expires_at: q.expiresAt ? toIso(q.expiresAt) : null,
       question: { questions: q.questions },
     })),
     ...permissions.map((p): Extract<SessionAsk, { kind: 'permission' }> => ({
@@ -269,8 +269,8 @@ export async function listOpenAsks(input: {
       agent_name: null,
       request_id: p.requestId,
       title: permissionTitle(p.tool, p.patterns),
-      asked_at: p.askedAt,
-      expires_at: p.expiresAt,
+      asked_at: toIso(p.askedAt),
+      expires_at: p.expiresAt ? toIso(p.expiresAt) : null,
       permission: { tool: p.tool, permission: p.permission, patterns: Array.isArray(p.patterns) ? (p.patterns as string[]) : [], args: p.args },
     })),
     ...approvals
@@ -319,6 +319,7 @@ export async function listOpenAsks(input: {
       },
     })),
   ].filter((ask) => !input.surfaceSessionId || ask.surface_session_id === input.surfaceSessionId);
+  // Every asked_at is ISO 8601 in UTC (`toIso`), so the text order is the time order.
   asks.sort((a, b) => (a.asked_at < b.asked_at ? 1 : a.asked_at > b.asked_at ? -1 : 0));
   const shown = asks.slice(0, limit);
   // The agent that asks: the agent of the session a person opens. One read for the page.

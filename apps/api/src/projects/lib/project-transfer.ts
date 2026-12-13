@@ -25,7 +25,7 @@
  */
 import { and, eq, getTableName, inArray, sql } from 'drizzle-orm';
 import type { PgTable } from 'drizzle-orm/pg-core';
-import { artifacts, evalJobs, projectGoals, sessionSandboxIdentities, projectSessionGroups, projectSpaces, rooms, sessionIdleWatches, accountModelPreferences, accountSecretResources, accountSecretGrants, accountTokens, appArtifacts, appDomains, apps, browserAccountRuns, browserAccounts, changeRequests, connectorAttachments, connectorCalls, connectorHeldCalls, connectorConnections, connectionOAuthApplications, connectionOAuthSessions, connectors, drives, gatewayApiKeys, projectAccessRequests, projectGitConnections, projectGitCredentials, projectMonitorBoxes, projectSessionConnectorBindings, projectSessionPublicShares, projectSessions, projectSnapshotBuilds, projectTriggerEventSubscriptions, projectTriggerEventPolls, iamRoles, promptAttachments, providerTransitions, reviewItems, roleAssignments, sandboxTemplates, serviceAccounts, sessionColleagueAccess, sessionContentPurges, sessionLifecycleCommands, sessionLogs, sessionPendingPermissions, sessionMessageReactions, sessionPendingQuestions, sessionRuntimeProjections, sessionSandboxes, sessionTurns } from '@kortix/db';
+import { accessGrantRequests, artifacts, evalJobs, projectGoals, sessionSandboxIdentities, projectSessionGroups, projectSpaces, rooms, sessionIdleWatches, accountModelPreferences, accountSecretResources, accountSecretGrants, accountTokens, appArtifacts, appDomains, apps, browserAccountRuns, browserAccounts, changeRequests, connectorAttachments, connectorCalls, connectorHeldCalls, connectorConnections, connectionOAuthApplications, connectionOAuthSessions, connectors, drives, gatewayApiKeys, projectAccessRequests, projectGitConnections, projectGitCredentials, projectMonitorBoxes, projectSessionConnectorBindings, projectSessionPublicShares, projectSessions, projectSnapshotBuilds, projectTriggerEventSubscriptions, projectTriggerEventPolls, iamRoles, promptAttachments, providerTransitions, reviewItems, roleAssignments, sandboxTemplates, serviceAccounts, sessionColleagueAccess, sessionContentPurges, sessionLifecycleCommands, sessionLogs, sessionPendingPermissions, sessionMessageReactions, sessionPendingQuestions, sessionRuntimeProjections, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { db } from '../../shared/db';
 import { logger } from '../../lib/logger';
 import { decryptAccountSecret, encryptAccountSecret } from '../../secrets/account-resource';
@@ -74,6 +74,9 @@ export const PROJECT_TRANSFER_TABLES: readonly PgTable[] = [
   // A colleague access ask and its allow: a person of the project decides it,
   // and the colleague's grant reads it on every turn.
   sessionColleagueAccess,
+  // An access request a person or an agent of the project made: a person of
+  // the project decides it (grant-requests.ts).
+  accessGrantRequests,
   sandboxTemplates,
   projectSnapshotBuilds,
   providerTransitions,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from '../../i18n';
+import { useTranslations } from '../../../i18n';
 /**
  * The "Changes" section of a change's review page: every file the branch
  * touched, each with its live diff open underneath. Reuses the project-files
@@ -9,13 +9,13 @@ import { useTranslations } from '../../i18n';
  * cr id + ProjectFilesProvider, which the connected inbox provides).
  */
 
-import { Button } from '../../primitives/button';
-import { Skeleton } from '../../primitives/skeleton';
-import { DiffStat } from '../../primitives/status';
-import { splitPath, splitUnifiedPatch } from '../../changes';
-import { DiffRenderer } from '../../files/project/components/diff-renderer';
-import { useChangeRequestDiff } from '../../files/project/hooks/use-change-requests';
-import { cn } from '../../internal/lib/utils';
+import { Button } from '../../../primitives/button';
+import { Skeleton } from '../../../primitives/skeleton';
+import { DiffStat } from '../../../primitives/status';
+import { splitPath, splitUnifiedPatch } from '../../../changes';
+import { DiffRenderer } from './diff-renderer';
+import { useChangeRequestDiff } from '../hooks/use-change-requests';
+import { cn } from '../../../internal/lib/utils';
 import { CaretDownIcon as ChevronDown } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 

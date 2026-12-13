@@ -28,7 +28,7 @@ for (const key of ['window', 'document', 'navigator', 'getComputedStyle', 'HTMLE
 }
 // The diff renderer is a web component happy-dom cannot build; the stub reads the same diff query and prints it.
 const { useChangeRequestDiff } = await import('../../../files/project/hooks/use-change-requests');
-mock.module('../../../workspace/review/change-files', () => ({
+mock.module('../../../files/project/components/change-files', () => ({
   ChangeFiles: ({ crId }: { crId: string }) => {
     const diff = useChangeRequestDiff(crId).data;
     return <pre data-testid="change-files">{diff ? `${diff.files.map((f) => f.path).join('\n')}\n${diff.patch}` : ''}</pre>;

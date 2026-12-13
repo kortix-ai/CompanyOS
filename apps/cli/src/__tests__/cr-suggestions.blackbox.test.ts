@@ -421,8 +421,8 @@ describe('kortix cr merge of a suggestion', () => {
     [
       'skill_not_readable',
       403,
-      { action: 'project.file.read', error: 'Accepting this suggestion needs read on /Skills/vault; the merging person has none there. It adds that skill to an agent.' },
-      'You may not accept #12: it adds a skill you do not read to an agent. Accepting this suggestion needs read on /Skills/vault; the merging person has none there. It adds that skill to an agent.',
+      { action: 'project.file.read', error: 'Accepting this suggestion needs read on /Skills/vault. You have no access there. It adds that skill to an agent.' },
+      'You may not accept #12: it adds a skill you do not read to an agent. Accepting this suggestion needs read on /Skills/vault. You have no access there. It adds that skill to an agent.',
     ],
     ['suggestion_changed', 409, { revision: 3, error: 'Change request #12 changed since revision 2.' }, '#12 changed since you read it (now revision 3): review it again with kortix cr diff 12, then merge it with the revision it prints.'],
     ['CR_HELD_NEEDS_PERSON', 403, { error: "Change request #12 holds a person's suggestion. A person accepts it." }, 'Only a person accepts #12: a session, a service account or a key never does.'],

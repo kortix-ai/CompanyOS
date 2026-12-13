@@ -63,6 +63,14 @@ export interface BinaryBlobResult {
  * unconditionally at the top level on every render, so adapter implementations
  * must obey the rules of hooks (no conditional calls inside them).
  */
+/**
+ * What `FileSource.save` resolves when the write saved nothing because it went
+ * to a person as a suggestion, and the source already said so. The viewer
+ * shows no "Saved" state and puts the file's own content back in the editor:
+ * the change lives in the suggestion, and a second save would send it again.
+ */
+export const FILE_SAVE_SUGGESTED = 'suggested';
+
 export interface FileSource {
   /**
    * Stable identity of this source's hook implementation, unique per
@@ -89,7 +97,16 @@ export interface FileSource {
    * changed since it was read (a conditional write) rather than clobber it.
    */
   editablePreview?: boolean;
+  /**
+   * Resolves {@link FILE_SAVE_SUGGESTED} when the write saved nothing and went
+   * to a person as a suggestion, which the source announced itself.
+   */
   save?: (filePath: string, file: File, revision?: string) => Promise<unknown>;
+  /**
+   * A save of this file becomes a suggestion a person reviews (the caller may
+   * only read it): the viewer names the save action "Suggest".
+   */
+  suggests?: boolean;
   /**
    * Every byte the viewer shows comes from this source, which owns the
    * authorization. Previewers that otherwise read a sandbox path themselves

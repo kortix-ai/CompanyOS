@@ -124,9 +124,9 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       // non-escalation check (iam/agent-grant-ceiling.ts) extended to accounts.
       'x-kortix-exposure': 'human',
       tags: ['connector'],
-      summary: 'Set the accounts an agent runs a connector as, each with its rule set; [] returns it to kortix.yaml',
+      summary: 'Set the accounts an agent runs a connector as, each with its rule set; the accounts the caller does not see stay',
       description:
-        'With `path_access` on, the agent\'s file holds its accounts and rule sets (`accounts`, `policy_sets` in `agents/<name>.yaml`): this route writes them there. Manage on the file saves (200); a lower level makes it a suggestion (202, the held change); a person who does not see the agent gets 404. 409 `agent_access_in_yaml`: the account\'s name is not unique on the connector, and the file names an account by its name. The save keeps every account the caller does not see (another member\'s private account the body does not name); 409 `default_account_not_yours`: such an account is the default and the body marks another, or the save would make it the default.',
+        'With `path_access` on, the agent\'s file holds its accounts and rule sets (`accounts`, `policy_sets` in `agents/<name>.yaml`): this route writes them there. Manage on the file saves (200); a lower level makes it a suggestion (202, the held change); a person who does not see the agent gets 404. 409 `agent_access_in_yaml`: the account\'s name is not unique on the connector, and the file names an account by its name. With the flag on or off, the save keeps every account the caller does not see (another member\'s private account the body does not name), and `[]` removes only the accounts the caller sees; 409 `default_account_not_yours`: such an account is the default and the body marks another, or the save would make it the default.',
       ...auth,
       request: { params: AgentSlugParam, body: { content: { 'application/json': { schema: AccessInputSchema } } } },
       responses: { 200: json(OpaqueSchema, 'Access set'), ...HELD_CHANGE_RESPONSE, ...errors(400, 403, 404, 409, 422, 502, 503) },

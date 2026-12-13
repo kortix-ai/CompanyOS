@@ -18,7 +18,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   it inline in the agent's file. The call keeps every account the caller does not see (another
   member's private account the call does not name), with its rule set and default. When such an
   account is the default and the call marks another, or the call would make it the default, the API
-  answers 409 `default_account_not_yours`.
+  answers 409 `default_account_not_yours`. With `path_access` off the call keeps those accounts too,
+  with the same 409: before, it replaced every account of the agent on the connector.
+- `AgentConnectorAccessCell.has_hidden_default` (optional `boolean`): the cell's default account is one
+  the caller is not shown (another member's private account), so `accounts` lists no default. A
+  `setAgentConnectorAccess` call that marks a default then answers 409 `default_account_not_yours`:
+  send the shown accounts without a default mark. An API older than this field omits it.
 
 ### Added (turn errors: a provider content filter)
 - `TURN_ERROR_CODES` and `TurnErrorCode` gain `content_filter`. The daemon writes it with a

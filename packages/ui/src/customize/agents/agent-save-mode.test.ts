@@ -32,6 +32,15 @@ describe('agentSaveMode (A7.2): the level on the agent\'s file decides Save or S
     expect(agentSaveMode(WRITE, ['prompt'], false, true)).toBe('suggest');
   });
 
+  test('a reader suggests every change, the prompt included (AD2: read makes a change request)', () => {
+    // The API names no key a reader's save applies; the mode does not lean on that list.
+    for (const saves of [[], WRITE.saves]) {
+      expect(agentSaveMode({ level: 'read', saves }, ['prompt'], false)).toBe('suggest');
+      expect(agentSaveMode({ level: 'read', saves }, ['description'], false)).toBe('suggest');
+      expect(agentSaveMode({ level: 'read', saves }, [], true)).toBe('suggest');
+    }
+  });
+
   test('manage saves everything; with the flag off (no access) Save saves', () => {
     expect(agentSaveMode({ level: 'manage', saves: WRITE.saves }, ['connectors'], true)).toBe('save');
     expect(agentSaveMode(undefined, ['connectors'], true)).toBe('save');

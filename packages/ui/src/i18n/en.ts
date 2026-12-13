@@ -9120,8 +9120,7 @@ const catalog = {
       "suggestChanges": "Suggest changes",
       "suggestNote": "{changed}. A person with manage on this agent accepts them.",
       "accessSuggestNote": "Access changes are suggestions. A person with manage on this agent accepts them.",
-      "suggestionOpen": "Suggestion #{number} open",
-      "readOnlyFileBody": "You can read its file, <code></code>. A person with write on it can change the agent."
+      "suggestionOpen": "Suggestion #{number} open"
     },
     "myKortix": {
       "allowed": "Allowed",

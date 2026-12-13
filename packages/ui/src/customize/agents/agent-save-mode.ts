@@ -39,9 +39,11 @@ export function changedAgentKeys(base: AgentConfigBlock, draft: AgentConfigBlock
 }
 
 /**
- * Save or Suggest for this draft. `rulesChanged`: the Kortix rules editor
- * holds a draft too (rules are permission lines). `suggestionOpen`: the
- * person has an open suggestion; every save of theirs joins it (P4.4).
+ * Save or Suggest for this draft. Manage saves; read suggests every change
+ * (AD2: read makes a change request); write saves its keys (`saves`) and
+ * suggests the rest. `rulesChanged`: the Kortix rules editor holds a draft
+ * too (rules are permission lines). `suggestionOpen`: the person has an open
+ * suggestion; every save of theirs joins it (P4.4).
  */
 export function agentSaveMode(
   access: AgentConfigAccess | undefined,
@@ -50,7 +52,7 @@ export function agentSaveMode(
   suggestionOpen = false,
 ): AgentSaveMode {
   if (!access || access.level === 'manage') return 'save';
-  if (rulesChanged || suggestionOpen) return 'suggest';
+  if (access.level === 'read' || rulesChanged || suggestionOpen) return 'suggest';
   const saves = new Set(access.saves);
   return changed.some((key) => !saves.has(key)) ? 'suggest' : 'save';
 }

@@ -8,9 +8,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { useState } from 'react';
 
-import { isHeldWrite, queryRetryDelay, shouldRetryMutation, shouldRetryQuery } from '@/lib/query-retry';
+import { queryRetryDelay, shouldRetryMutation, shouldRetryQuery } from '@/lib/query-retry';
 
-import { isRuntimeNotReadyResponse } from '@kortix/sdk';
+import { isHeldWrite, isRuntimeNotReadyResponse } from '@kortix/sdk';
 import { isBillingError } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
 

@@ -25908,8 +25908,7 @@
       "suggestChanges": "建议更改",
       "suggestNote": "{changed}。拥有此代理管理权限的人会接受它们。",
       "accessSuggestNote": "访问权限的更改是建议。拥有此代理管理权限的人会接受它们。",
-      "suggestionOpen": "建议 #{number} 待处理",
-      "readOnlyFileBody": "你可以读取它的文件 <code></code>。拥有写入权限的人可以更改此代理。"
+      "suggestionOpen": "建议 #{number} 待处理"
     },
     "myKortix": {
       "allowed": "已允许",

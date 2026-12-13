@@ -25908,8 +25908,7 @@
       "suggestChanges": "変更を提案",
       "suggestNote": "{changed}。このエージェントの管理権限を持つ人が承認します。",
       "accessSuggestNote": "アクセスの変更は提案になります。このエージェントの管理権限を持つ人が承認します。",
-      "suggestionOpen": "提案 #{number} が未処理",
-      "readOnlyFileBody": "このエージェントのファイル <code></code> を読めます。書き込み権限を持つ人がエージェントを変更できます。"
+      "suggestionOpen": "提案 #{number} が未処理"
     },
     "myKortix": {
       "allowed": "許可",

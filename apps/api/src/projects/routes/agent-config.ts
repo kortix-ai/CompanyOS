@@ -73,7 +73,7 @@ import { workspaceIdParam } from '../../shared/route-params';
 import { metadataMerge, projectsView, updateProjectRows } from '../../workspaces/rows';
 import { agentTreePath } from '../../iam/path-access';
 import { assertConfigWriteGate } from '../lib/config-write-gate';
-import { agentConfigAccessFor, agentPageReadsLevel, agentSuggestionOf, personHeldReader } from '../lib/agent-config-access';
+import { agentConfigAccessFor, agentPageReadsLevel, agentSuggestionOf, agentWriteSuggestsAtRead, personHeldReader } from '../lib/agent-config-access';
 
 // A grant set on the wire: an allowlist, or the "all"/"none" sentinels. The
 // deep per-entry validation (grantable kortix_permissions actions, etc.) happens in
@@ -634,7 +634,10 @@ export function registerAgentConfigRoutes(): void {
 
       // A declared agent outside the caller's agent scope is not written: it answers as an undeclared one, as on GET.
       // Declared: in the head config or in this manifest. Any other name is created, as for any caller with project.agent.write.
-      const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest);
+      // With `path_access` on, a reader without `project.agent.write` suggests (AD2): a read grant opens the name.
+      const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest, {
+        suggestsAtRead: await agentWriteSuggestsAtRead(loaded.actor, loaded.row),
+      });
       if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
 
       if (typeof governanceBlock.environment === 'string') {

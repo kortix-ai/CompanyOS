@@ -86,7 +86,6 @@ import Hint from '../../primitives/hint';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '../../primitives/alert';
 import { errorToast, infoToast, successToast } from '../../primitives/toast';
 import { agentSaveMode, changedAgentKeys, saveAgentParts } from './agent-save-mode';
-import { agentBlockFile } from '../connectors/tools/policy-sets';
 import { UiLink as Link, useUiPathname, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
 import { configEntitySourcePath } from '../sections/component/config-entity-source-path';
 import {
@@ -193,10 +192,11 @@ export function AgentPage({
   // long as the slowest single read, not three in a row.
   const configQuery = useAgentConfig(projectId, agentName);
   // A7.2: with `path_access` on, the read names the person's level on the agent's
-  // file, and it decides: manage saves, write saves or suggests, read is view only.
+  // file, and it decides: manage saves, write saves or suggests, read suggests every
+  // change (AD2). No level: the read names none, and the page answers as before.
   // Flag off (no `access`): `project.agent.write` decides, as before.
   const access = configQuery.data?.access;
-  const canWrite = access ? access.level !== 'read' : agentWrite;
+  const canWrite = access ? true : agentWrite;
   const editorOptionQueries = agentEditorOptionQueries(projectId);
   useQueries({
     queries: [editorOptionQueries.secrets, editorOptionQueries.connectors, editorOptionQueries.environments].map(
@@ -327,7 +327,6 @@ export function AgentPage({
       config={config}
       block={configQuery.data?.block ?? agentBlockFromScope(agent)}
       canWrite={canWrite}
-      readsFile={access?.level === 'read'}
     />
   );
 }
@@ -933,9 +932,9 @@ function EditableAgentPage({
                 kortixHref={sectionLocationHref(pathname, 'actions')}
                 onSaved={onConnectionsSaved}
                 block={draft}
-                // A7.2: with `path_access` on, a person who writes the agent's file changes its accounts (a
+                // A7.2: with `path_access` on, a person who reads the agent's file changes its accounts (a
                 // suggestion below manage); the access routes still ask `project.connector.write`.
-                canEdit={access ? access.level !== 'read' && connectorWrite : undefined}
+                canEdit={access ? connectorWrite : undefined}
               />
             </AgentTabBody>
           );
@@ -1027,8 +1026,8 @@ function EditableAgentPage({
           }
         />
         <RailLayout rail={<AgentRail groups={railGroups} active={railKeyOf(location)} dirty={dirtyItems} desktop={!agentRailOn} />}>
-          {access?.level === 'write' && location.tab === 'access' ? (
-            // A7.2: at write, every Access change waits for a person with manage on the agent.
+          {access && access.level !== 'manage' && location.tab === 'access' ? (
+            // A7.2: below manage (write or read), every Access change waits for a person with manage on the agent.
             <div className="w-full px-4 pt-4 md:px-8">
               <p className={`${RAIL_COLUMN} text-muted-foreground text-xs`} data-testid="agent-access-suggest-note">
                 {tTabs('accessSuggestNote')}
@@ -1086,7 +1085,6 @@ function ReadOnlyAgentPage({
   config,
   block,
   canWrite,
-  readsFile = false,
 }: {
   projectId: string;
   agent: Agent;
@@ -1094,8 +1092,6 @@ function ReadOnlyAgentPage({
   block: AgentConfigBlock;
   /** A writer on a read-only answer keeps Make default and Ask My Kortix to edit. */
   canWrite: boolean;
-  /** With `path_access` on: the person reads the agent's file; a person with write on it edits (A7.2). */
-  readsFile?: boolean;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -1126,9 +1122,7 @@ function ReadOnlyAgentPage({
   // Access row shows its grant by name on the Overview and links nowhere.
   const banner = (
     <BannerAlert variant="default" ><BannerAlertMedia><LockSimpleIcon /></BannerAlertMedia><BannerAlertTitle>{t('readOnlyTitle')}</BannerAlertTitle><BannerAlertDescription>
-      {readsFile
-        ? t.rich('readOnlyFileBody', { code: () => <span className="font-mono">{agentBlockFile(agent.name, true)}</span> })
-        : t.rich('readOnlyBody', { code: (chunks) => <span className="font-mono">{chunks}</span> })}
+      {t.rich('readOnlyBody', { code: (chunks) => <span className="font-mono">{chunks}</span> })}
     </BannerAlertDescription></BannerAlert>
   );
 

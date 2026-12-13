@@ -25908,8 +25908,7 @@
       "suggestChanges": "Suggérer les modifications",
       "suggestNote": "{changed}. Une personne qui gère cet agent les accepte.",
       "accessSuggestNote": "Les modifications d’accès sont des suggestions. Une personne qui gère cet agent les accepte.",
-      "suggestionOpen": "Suggestion n° {number} ouverte",
-      "readOnlyFileBody": "Vous pouvez lire son fichier, <code></code>. Une personne qui peut l’écrire peut modifier l’agent."
+      "suggestionOpen": "Suggestion n° {number} ouverte"
     },
     "myKortix": {
       "allowed": "Autorisé",

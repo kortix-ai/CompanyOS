@@ -62,7 +62,7 @@ import { agentBlockFile, isAgentOwnStoredSet } from '../connectors/tools/policy-
 import { declaredAccessRows, type DeclaredRules } from './declared-access';
 import { useConnectorLogos } from './use-connector-logos';
 import { useAgentConnections, useConnectorAgents, type ConnectionRow, type ConnectorAccount, type LevelPick } from './use-agent-connections';
-import { useAgentConnectorAccess } from './use-connector-access';
+import { useHiddenDefaultConnectors } from './use-connector-access';
 
 type Preset = Exclude<AccessLevel, 'custom'> | 'base';
 
@@ -111,10 +111,9 @@ export function AgentConnections({
   const editable = canEdit ?? agentAccess.canEdit;
   const queryClient = useQueryClient();
   const data = useAgentConnections(projectId, agentName, onSaved);
-  // A7.7: a connector whose default account is another member's private one (`runs_as_hidden`, path_access on).
+  // A7.7: a connector whose default account is another member's private one (`has_hidden_default`, AD53).
   // The same cached read the rows come from; it names no account.
-  const cells = useAgentConnectorAccess(projectId, agentName).data?.connectors;
-  const hiddenDefaults = useMemo(() => (cells ?? []).filter((cell) => cell.runs_as_hidden === true), [cells]);
+  const hiddenDefaults = useHiddenDefaultConnectors(projectId, agentName);
   const logoOf = useConnectorLogos(projectId);
   const [adding, setAdding] = useState(false);
   const [customizing, setCustomizing] = useState<Customizing | null>(null);

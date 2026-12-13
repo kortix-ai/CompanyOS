@@ -18,6 +18,7 @@ import {
 } from '@kortix/sdk';
 import { qk, useFeatureFlag } from '@kortix/sdk/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
 
 import { withConnectorGrant } from '../connectors/agent-access';
 
@@ -29,6 +30,17 @@ export function useAgentConnectorAccess(projectId: string, agentName: string) {
     queryFn: () => getAgentConnectorAccess(projectId, agentName),
     retry: false,
   });
+}
+
+/**
+ * The connectors whose default account is one the caller is not shown
+ * (another member's private account, `has_hidden_default`, AD53): the agent
+ * page says each runs as another member's account. Flag on or off, as the
+ * API answers it; an older API sends no field and lists none.
+ */
+export function useHiddenDefaultConnectors(projectId: string, agentName: string) {
+  const cells = useAgentConnectorAccess(projectId, agentName).data?.connectors;
+  return useMemo(() => (cells ?? []).filter((cell) => cell.has_hidden_default === true), [cells]);
 }
 
 /** Every connector × every agent, in one request: the Connectors table reads it. */

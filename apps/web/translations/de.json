@@ -25908,8 +25908,7 @@
       "suggestChanges": "Änderungen vorschlagen",
       "suggestNote": "{changed}. Eine Person mit Verwalten-Recht für diesen Agenten nimmt sie an.",
       "accessSuggestNote": "Zugriffsänderungen sind Vorschläge. Eine Person mit Verwalten-Recht für diesen Agenten nimmt sie an.",
-      "suggestionOpen": "Vorschlag #{number} offen",
-      "readOnlyFileBody": "Du kannst seine Datei lesen, <code></code>. Eine Person mit Schreibrecht darauf kann den Agenten ändern."
+      "suggestionOpen": "Vorschlag #{number} offen"
     },
     "myKortix": {
       "allowed": "Erlaubt",

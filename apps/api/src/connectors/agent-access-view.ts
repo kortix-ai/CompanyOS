@@ -19,8 +19,7 @@ import { db } from '../shared/db';
 import { joinAgentConnectorAccess } from './agent-access';
 import { KORTIX_CONNECTOR_SLUG } from '../iam/kortix-rules';
 import { ensurePlatformConnectors, lacksKortixConnector } from './kortix-agent/ensure';
-import { manifestAgentGrantsOf } from './manifest-policies';
-import { resolveFeatureFlag } from '../feature-flags/registry';
+import { manifestAgentGrantsFor } from './manifest-policies';
 
 export interface AccessAccount {
   connection_id: string;
@@ -45,14 +44,6 @@ export interface AgentAccessCell {
   accounts: Array<{ connection_id: string; label: string; owner_type: string; policy_set: string | null; default: boolean }>;
   /** The account a call that names none runs as. */
   runs_as: { connection_id: string; label: string } | null;
-  /**
-   * With `path_access` on: a call that names no account runs as another
-   * member's active private account, which this viewer does not see (AD53,
-   * A7.7). `runs_as` is null and `problem` is null: the agent runs. Absent
-   * otherwise. `has_hidden_default` (below, flag on or off) is the save
-   * contract; this field is what the access view says.
-   */
-  runs_as_hidden?: true;
   problem: null | 'no_account' | 'ask_each_time' | 'rule_set_missing';
   /**
    * The default account is one the reader is not shown (another member's
@@ -63,18 +54,12 @@ export interface AgentAccessCell {
   has_hidden_default: boolean;
 }
 
-/**
- * One agent × one connector. Pure. `reachable`: the accounts kortix.yaml's
- * grant reaches. `hidden`: with `path_access` on, the active accounts of the
- * connector this viewer does not see (another member's private ones); a
- * default among them is `runs_as_hidden`, never "ask each time".
- */
+/** One agent × one connector. Pure. `reachable`: the accounts kortix.yaml's grant reaches. */
 export function agentAccessCell(
   connector: AccessConnector,
   grant: AgentGrant | null,
   accounts: readonly AccessAccount[],
   reachable: readonly AccessAccount[],
-  hidden?: ReadonlySet<string>,
 ): AgentAccessCell {
   const slug = connector.slug;
   const missing = (set: string | null) => set !== null && !connector.policy_sets.includes(set);
@@ -97,24 +82,20 @@ export function agentAccessCell(
       given.map((a) => ({ connectionId: a.connection_id, label: a.label })),
     );
     const runsAs = pick.kind === 'one' ? given.find((a) => a.connection_id === pick.connectionId) ?? null : null;
-    const runsAsHidden = pick.kind === 'one' && !runsAs && hidden?.has(pick.connectionId) === true;
-    const set = runsAs?.policy_set ?? (runsAsHidden ? rows.find((row) => row.connectionId === (pick as { connectionId: string }).connectionId)?.policySet : undefined) ?? rows[0]!.policySet;
+    const set = runsAs?.policy_set ?? rows[0]!.policySet;
     return {
       granted: true,
       source: 'access',
       policy_set: set,
       accounts: given,
       runs_as: runsAs ? { connection_id: runsAs.connection_id, label: runsAs.label } : null,
-      ...(runsAsHidden ? { runs_as_hidden: true as const } : {}),
       problem: rows.some((row) => missing(row.policySet))
         ? 'rule_set_missing'
-        : runsAsHidden
-          ? null
-          : given.length === 0
-            ? 'no_account'
-            : runsAs
-              ? null
-              : 'ask_each_time',
+        : given.length === 0
+          ? 'no_account'
+          : runsAs
+            ? null
+            : 'ask_each_time',
       has_hidden_default: rows.some((row) => row.isDefault && row.connectionId !== null && !byId.has(row.connectionId)),
     };
   }
@@ -142,11 +123,8 @@ export interface AgentAccessView {
 /** Every declared agent × every enabled connector of a project. Null: the manifest cannot be read. */
 /** `viewerUserId`: the person reading. Of the private accounts, only their own are offered. */
 export async function agentAccessView(projectId: string, accountId: string, viewerUserId: string): Promise<AgentAccessView | null> {
-  // The one project row read `manifestAgentGrantsFor` made, with its metadata.
-  const read = await manifestAgentGrantsOf(projectId);
-  const manifestGrants = read?.grants ?? null;
+  const manifestGrants = await manifestAgentGrantsFor(projectId);
   if (!manifestGrants) return null;
-  const pathAccess = resolveFeatureFlag(read!.metadata, 'path_access');
   const readConnectorRows = () =>
     db
       .select({
@@ -219,16 +197,6 @@ export async function agentAccessView(projectId: string, accountId: string, view
       .sort((a, b) => Number(b.built_in) - Number(a.built_in) || a.name.localeCompare(b.name)),
     agents: [],
   };
-  // With `path_access` on: per connector, the active private accounts of other members (the viewer does not see them).
-  const hiddenByConnector = new Map<string, Set<string>>();
-  if (pathAccess) {
-    for (const a of accountRows) {
-      if (a.ownerType !== 'member' || a.ownerId === viewerUserId) continue;
-      const set = hiddenByConnector.get(a.connectorId) ?? new Set<string>();
-      set.add(a.connectionId);
-      hiddenByConnector.set(a.connectorId, set);
-    }
-  }
   const saByAgent = new Map(agentIdentities.map((sa) => [sa.name, sa.serviceAccountId]));
   const names = [...manifestGrants.keys()].sort((a, b) => a.localeCompare(b));
   const joined = await joinAgentConnectorAccess(projectId, null, names.map((name) => manifestGrants.get(name)!));
@@ -252,7 +220,7 @@ export async function agentAccessView(projectId: string, accountId: string, view
         owner_type: a.ownerType,
         is_default: a.isDefault,
       }));
-      cells[connector.slug] = agentAccessCell(connector, grant, connector.available_accounts, reach, pathAccess ? hiddenByConnector.get(row.connectorId) : undefined);
+      cells[connector.slug] = agentAccessCell(connector, grant, connector.available_accounts, reach);
     }
     view.agents.push({ agent: name, cells });
   }

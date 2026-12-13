@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { isHeldWrite, queryRetryDelay, retryAfterMs, shouldRetryMutation, shouldRetryQuery } from './query-retry';
+import { queryRetryDelay, retryAfterMs, shouldRetryMutation, shouldRetryQuery } from './query-retry';
 
 const limited = (headers: Record<string, string> = {}) => ({
   status: 429,
@@ -58,9 +58,7 @@ describe('queryRetryDelay', () => {
 
 describe('shouldRetryMutation', () => {
   test('a write held as a suggestion (202) is final: sending it again would join the suggestion again', () => {
-    const held = { status: 202, code: 'agent_config_held' };
-    expect(isHeldWrite(held)).toBe(true);
-    expect(shouldRetryMutation(0, held)).toBe(false);
+    expect(shouldRetryMutation(0, { status: 202, code: 'agent_config_held' })).toBe(false);
   });
 
   test('a 4xx is final; a 5xx or a network error is sent once more, as before', () => {
@@ -68,6 +66,5 @@ describe('shouldRetryMutation', () => {
     expect(shouldRetryMutation(0, { status: 503 })).toBe(true);
     expect(shouldRetryMutation(1, { status: 503 })).toBe(false);
     expect(shouldRetryMutation(0, new TypeError('Failed to fetch'))).toBe(true);
-    expect(isHeldWrite(new TypeError('Failed to fetch'))).toBe(false);
   });
 });

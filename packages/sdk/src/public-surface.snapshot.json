@@ -967,6 +967,7 @@
     "isExternalUrl",
     "isFeatureDisabledError",
     "isFilePart",
+    "isHeldWrite",
     "isImpersonationSessionLive",
     "isInstanceDetailPath",
     "isInstanceScopedAppPath",

@@ -11,8 +11,7 @@
  * - The access route's `revoke`: removing an agent's last account on a
  *   connector drops the connector from its `connectors` list in the same
  *   version (one version, not two).
- * - The access view: a default the viewer does not see (another member's
- *   private account) is `runs_as_hidden`, never "ask each time".
+ * - A reader suggests (AD2): their level saves nothing, and a save is held.
  *
  * A split config served from its config volume; the writer and the reader
  * hold a share of `/Agents/alpha.yaml`. Every fixture is synthetic.
@@ -142,7 +141,26 @@ describe('the agent page reads the person\'s level and their own suggestion (A7.
   });
 });
 
-describe('access removal and a hidden default (A7.7)', () => {
+describe('a reader suggests (AD2: read makes a change request)', () => {
+  test('a reader\'s level saves nothing: a prompt change is held (202), the head keeps its prompt, and the reader reads their suggestion back', async () => {
+    const { w, reader } = await world();
+    const first = await call(fx.as(w, reader.bearer), 'GET', configPath(w));
+    expect(first.status).toBe(200);
+    expect(first.body.access).toEqual({ level: 'read', saves: [] });
+
+    const block = first.body.block as { behavior?: Record<string, unknown> };
+    const held = await call(fx.as(w, reader.bearer), 'PUT', configPath(w), { ...block, behavior: { ...block.behavior, prompt: 'You are alpha, as a reader suggests.' } });
+    expect(held.status).toBe(202);
+    const crId = (held.body.change_request as { cr_id: string }).cr_id;
+    expect(alphaBlock(w).prompt).toBe('You are alpha.');
+
+    const mine = await call(fx.as(w, reader.bearer), 'GET', configPath(w));
+    expect(mine.body.suggestion).toMatchObject({ cr_id: crId, revision: 1 });
+    expect((mine.body.block as { behavior: { prompt: string } }).behavior.prompt).toBe('You are alpha, as a reader suggests.');
+  });
+});
+
+describe('access removal (A7.7)', () => {
   test('removing the last account with `revoke` saves one version: the accounts and the grant together', async () => {
     const { w } = await world();
     const [crm] = await db.select({ id: connectors.connectorId }).from(connectors).where(and(eq(connectors.projectId, w.projectId), eq(connectors.slug, CRM)));
@@ -163,27 +181,5 @@ describe('access removal and a hidden default (A7.7)', () => {
     const block = alphaBlock(w);
     expect(block.connectors).toEqual([]);
     expect(block.accounts).toBeUndefined();
-  });
-
-  test('a default the viewer does not see: runs as another member\'s account, not "ask each time"', async () => {
-    const other = crypto.randomUUID();
-    const { w } = await world([`{ account: Private inbox, owner: ${other} }`, '{ account: Shared inbox }']);
-    const [crm] = await db.select({ id: connectors.connectorId }).from(connectors).where(and(eq(connectors.projectId, w.projectId), eq(connectors.slug, CRM)));
-    await db.insert(connectorConnections).values([
-      { accountId: w.accountId, projectId: w.projectId, connectorId: crm!.id, ownerType: 'member', ownerId: other, label: 'Private inbox', status: 'active' },
-      { accountId: w.accountId, projectId: w.projectId, connectorId: crm!.id, ownerType: 'project', ownerId: null, label: 'Shared inbox', status: 'active' },
-    ]);
-    await sync.syncProjectConnectors(w.projectId, w.accountId);
-    const view = await call(w, 'GET', `/v1/connectors/projects/${w.projectId}/agents/alpha/access`);
-    expect(view.status).toBe(200);
-    const cell = (view.body.connectors as Array<Record<string, unknown>>).find((c) => c.slug === CRM)!;
-    expect(cell).toMatchObject({ runs_as: null, runs_as_hidden: true, problem: null });
-    expect((cell.accounts as Array<{ label: string; default: boolean }>).map((a) => [a.label, a.default])).toEqual([['Shared inbox', false]]);
-
-    // Flag off: the view answers as before, with no new field.
-    await setFlags(w, false);
-    const off = await call(w, 'GET', `/v1/connectors/projects/${w.projectId}/agents/alpha/access`);
-    const offCell = (off.body.connectors as Array<Record<string, unknown>>).find((c) => c.slug === CRM)!;
-    expect('runs_as_hidden' in offCell).toBe(false);
   });
 });

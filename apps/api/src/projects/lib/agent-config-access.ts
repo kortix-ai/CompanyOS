@@ -14,9 +14,14 @@ import { AGENT_CONTENT_KEYS, AGENT_FILE_MANAGE_ACTION, AGENT_WRITE_KEYS, general
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { actsAsPerson } from '../held-changes';
 import type { ConfigWriterRef } from './config-save';
+import { suggestsByLevel } from './config-write-gate';
 import type { HeldRead } from '../trigger-types';
 
-/** The caller's level on an agent's file and the keys a save at `write` applies (`GET …/agents/:name/config` `access`). */
+/**
+ * The caller's level on an agent's file and the keys their save applies
+ * (`GET …/agents/:name/config` `access`). At `read` none: every change is a
+ * suggestion (AD2: read makes a change request).
+ */
 export interface AgentConfigAccess {
   level: 'read' | 'write' | 'manage';
   saves: string[];
@@ -46,7 +51,20 @@ export async function agentConfigAccessFor(
     ? 'manage'
     : await personAgentFileLevel(actor, project.projectId, agentName, { general: generalAccessOn(project.metadata) });
   if (level === 'none') return null;
-  return { level, saves: [...AGENT_SAVES_AT_WRITE] };
+  return { level, saves: level === 'read' ? [] : [...AGENT_SAVES_AT_WRITE] };
+}
+
+/**
+ * AD2 (read makes a change request): with `path_access` on, a person or an
+ * agent session who does not hold `project.agent.write` reaches an agent's
+ * save at read on its file (`hiddenResourcesForWrite` `suggestsAtRead`), and
+ * the save holds the change for a person with manage. A holder of the action
+ * keeps the rule that a read grant opens no write: their save is not held.
+ * Flag off: false, with no query.
+ */
+export async function agentWriteSuggestsAtRead(actor: Actor, project: { projectId: string; metadata: unknown }): Promise<boolean> {
+  if (!resolveFeatureFlag(project.metadata, 'path_access') || !suggestsByLevel(actor)) return false;
+  return !(await authorize(actor, AGENT_FILE_MANAGE_ACTION, { type: 'project', id: project.projectId })).allowed;
 }
 
 /**

@@ -1581,13 +1581,6 @@ export interface AgentConnectorAccessCell {
   accounts: Array<{ connection_id: string; label: string; owner_type: string; policy_set: string | null; default: boolean }>;
   /** The account a call that names none runs as. */
   runs_as: { connection_id: string; label: string } | null;
-  /**
-   * With `path_access` on: a call that names no account runs as another
-   * member's private account this viewer does not see. `runs_as` is null and
-   * names none; a save must not mark another default (409
-   * `default_account_not_yours`). Absent otherwise and from an older API.
-   */
-  runs_as_hidden?: true;
   problem: null | 'no_account' | 'ask_each_time' | 'rule_set_missing';
   /**
    * The default account is one the caller is not shown (another member's

@@ -1393,8 +1393,8 @@
           "description": "Nove sesije počinju sa /workspace vraćenim iz sačuvanog keša ovog radnog prostora na Platinumu: pripremljen checkout sa node_modules i pnpm skladištem, za oko sekundu umesto minuta pripreme. Administrator radnog prostora čuva pripremljenu sesiju kao keš. Isključeno, svaka sesija počinje sa praznim /workspace."
         },
         "managed_pi": {
-          "name": "Upravljani PI",
-          "description": "Nove sesije u ovom radnom prostoru izvršavaju se na upravljanim PI agentima platforme Platinum. Kortix uključuje ovu funkciju za svaki radni prostor pojedinačno."
+          "name": "Managed PI",
+          "description": "Nove sesije ovog radnog prostora rade na Platinumovim upravljanim PI agentima umesto na Kortix daemonu u sandboxu. Kortix ga uključuje, jedan radni prostor po jedan."
         },
         "sidebar_rail": {
           "name": "Трака са иконама",

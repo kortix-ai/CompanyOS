@@ -1393,8 +1393,8 @@
           "description": "Les nouvelles sessions démarrent avec /workspace restauré depuis le cache enregistré de cet espace de travail sur Platinum : un checkout préparé avec ses node_modules et le store pnpm, en une seconde environ au lieu de minutes d'installation. Un administrateur de l’espace de travail enregistre une session préparée comme cache. Désactivé, chaque session démarre avec un /workspace vide."
         },
         "managed_pi": {
-          "name": "PI géré",
-          "description": "Les nouvelles sessions de cet espace de travail s’exécutent sur les agents PI gérés de Platinum. Kortix active cette fonctionnalité espace par espace."
+          "name": "Managed PI",
+          "description": "Les nouvelles sessions de cet espace de travail s'exécutent sur les agents PI gérés de Platinum au lieu du daemon Kortix dans la sandbox. Kortix l'active, un espace de travail à la fois."
         },
         "sidebar_rail": {
           "name": "Barre d'icônes latérale",

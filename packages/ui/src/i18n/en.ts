@@ -894,7 +894,7 @@ const catalog = {
         },
         "managed_pi": {
           "name": "Managed PI",
-          "description": "New sessions in this workspace run on Platinum’s managed PI agents. Kortix enables it one workspace at a time."
+          "description": "New sessions in this workspace run on Platinum's managed PI agents instead of the Kortix daemon in the sandbox. Kortix turns it on, one workspace at a time."
         },
         "sidebar_rail": {
           "name": "Sidebar rail",

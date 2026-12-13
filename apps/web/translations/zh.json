@@ -1393,8 +1393,8 @@
           "description": "新会话会从本工作区保存在 Platinum 上的工作区缓存恢复 /workspace：一个已准备好的代码检出，包含 node_modules 和 pnpm 存储，大约一秒即可就绪，而不是数分钟的安装。工作区管理员将准备好的会话保存为缓存。关闭时，每个会话都从空的 /workspace 开始。"
         },
         "managed_pi": {
-          "name": "托管 PI",
-          "description": "此工作区中的新会话在 Platinum 的托管 PI 智能体上运行。Kortix 按工作区逐个启用此功能。"
+          "name": "Managed PI",
+          "description": "本工作区的新会话在 Platinum 的托管 PI 智能体上运行，而不是沙箱中的 Kortix 守护进程。Kortix 逐个工作区开启。"
         },
         "sidebar_rail": {
           "name": "侧边栏图标栏",

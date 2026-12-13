@@ -45,6 +45,7 @@ import { configReaderAt, type ConfigRefReader } from './config-source';
 import { CANONICAL_SPELLING_RULE, contentDeclarations, misspelledReferences } from './config-source/config-paths';
 import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal } from './config-source/nested-references';
 import { CONFIG_COMPILE_MAX_READ_BYTES, boundedFileReader, readBudget } from './config-volume/record';
+import { findConfigVolumeRow } from './config-volume/rows';
 import { isRepoFileNotFoundError } from './git/files';
 import { saveConfigChange, systemConfigWriter } from './lib/config-save';
 import { servedConfigVolumeHead } from './lib/config-volume-head';
@@ -86,10 +87,10 @@ export interface AgentSplitAccessResult {
   hash: string;
 }
 
-/** What a split did: the version it saved, or `unchanged` when the tree already had the layout. */
+/** What a split did: the version it saved, or `unchanged` when the tree already had the layout. `versionId`: the version the switch checked, which the flag write must still find at the head. */
 export type AgentSplitResult =
   | { status: 'split'; versionId: string; agents: number; etagUnchanged: boolean; access: AgentSplitAccessResult }
-  | { status: 'unchanged'; agents: number; access: AgentSplitAccessResult };
+  | { status: 'unchanged'; versionId: string; agents: number; access: AgentSplitAccessResult };
 
 /** 409 `agent_split_access_moved`: an access row was written while the switch moved them. */
 function accessMovedError(): AgentSplitRefusedError {
@@ -98,6 +99,19 @@ function accessMovedError(): AgentSplitRefusedError {
     409,
     "An agent's connector access changed while the switch moved it into the agents' files. path_access is still off. Turn it on again.",
   );
+}
+
+/**
+ * The second race guard of the flag write: throws 409 `agent_split_head_moved`
+ * when the config volume's head is no longer `expected`, the version the
+ * switch checked (A4.9, {@link refuseContentDeclarations}) and split. A save
+ * that lands before the flag write runs with `path_access` off, so it may
+ * declare workspace content, and no later save checks what its base already
+ * holds. `executor` is the flag write's transaction.
+ */
+export async function refuseMovedConfigHead(projectId: string, expected: string, executor?: Parameters<typeof findConfigVolumeRow>[1]): Promise<void> {
+  if ((await findConfigVolumeRow(projectId, executor))?.headVersionId === expected) return;
+  throw new AgentSplitRefusedError('agent_split_head_moved', 409, 'The config changed while path_access was turned on. path_access is still off. Turn it on again.');
 }
 
 /**
@@ -137,7 +151,7 @@ export async function splitAgentsForPathAccess(project: ProjectRow): Promise<Age
     refuseMisfiledAgents(input);
     const plan = planAgentSplit(input);
     if (plan.status === 'refused') throw new AgentSplitRefusedError(plan.code, plan.httpStatus, plan.error, plan.detail);
-    if (plan.status === 'unchanged') return { status: 'unchanged', agents: plan.agents, access: accessResult(plan.access, input.access.hash) };
+    if (plan.status === 'unchanged') return { status: 'unchanged', versionId: head, agents: plan.agents, access: accessResult(plan.access, input.access.hash) };
     const saved = await save(project, head, input.rootPath, plan.files, plan.removes);
     if (saved.ok) {
       let hash = input.access.hash;

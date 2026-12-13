@@ -108,6 +108,19 @@ describe('module imports of tools and pi packages', () => {
     expect(await nestedContentDeclarations({ tools: { clean: 'tools/clean.ts' } }, files)).toEqual([]);
   });
 
+  test('a module whose name has a `:` is a file, not a URL: followed like any other, by a relative and by a /workspace path', async () => {
+    const files = version({
+      'tools/a/lookup.ts': "import '../../c:x.ts';\n",
+      'tools/b/rooted.ts': "import '/workspace/c:y.ts';\n",
+      'c:x.ts': "import './memory/secret.ts';\n",
+      'c:y.ts': "import './apps/site/secret.ts';\n",
+    });
+    expect(pairs(await nestedContentDeclarations({ tools: { lookup: 'tools/a/lookup.ts', rooted: 'tools/b/rooted.ts' } }, files))).toEqual([
+      'tools.lookup.imports memory/secret.ts ./memory/secret.ts',
+      'tools.rooted.imports apps/site/secret.ts ./apps/site/secret.ts',
+    ]);
+  });
+
   test('an import cycle ends', async () => {
     const files = version({ 'tools/a.ts': "import './b';\n", 'tools/b.ts': "import './a';\nimport '../memory/z';\n" });
     expect(pairs(await nestedContentDeclarations({ tools: { a: 'tools/a.ts' } }, files))).toEqual(['tools.a.imports memory/z ../memory/z']);

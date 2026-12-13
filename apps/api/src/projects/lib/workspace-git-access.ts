@@ -39,6 +39,7 @@ import {
   skillSlugOfTree,
   type ConfigAccessFacts,
 } from '../../iam/path-access';
+import { agentFilePath } from '../agent-files';
 import { levelOpensPath } from '../config-source/config-paths';
 import type { ResourceDenier } from './project-resources';
 import type { ProjectRow } from './serializers';
@@ -184,20 +185,21 @@ async function closedByName(actor: Actor, projectId: string, root: string): Prom
 /**
  * The paths a refusal may name to `actor` while IAM closes an agent or a
  * skill to it and the config does not compile (A4.9): only a path whose name
- * alone says whose file it is: the root manifest, and the file of an agent
- * it may use (`/Agents/<n>.yaml`; with `path_access` on an agent file
- * declares exactly the agent it is named for). A skill may be declared at
- * any folder under any name (`skills: {review: library/review}`), and with
- * the config not compiling no declaration says which, so no other path is
- * named. Null when IAM closes none (two IAM answers): the level decides.
+ * alone says whose file it is: the root manifest, and, while no skill is
+ * closed, the file of an agent it may use (`agents/<n>.yaml`; with
+ * `path_access` on an agent file declares exactly the agent it is named
+ * for). A skill may be declared at any folder (`skills: {review:
+ * agents/b/review}`), and so may an agent's prompt file. With the config not
+ * compiling no declaration says which, so no other path is named. Null when
+ * IAM closes none (two IAM answers): the level decides.
  */
 async function namedWhileClosed(actor: Actor, projectId: string, root: string): Promise<((path: string) => boolean) | null> {
   const [agent, skill] = await Promise.all([objectRuleFor(actor, projectId, 'agent'), objectRuleFor(actor, projectId, 'skill')]);
   if (agent.everyUsable && skill.everyUsable) return null;
   return (path) => {
     if (path === root) return true;
-    const name = agentOfTree(levelTreePath(path, root));
-    return name !== null && agent.usable(name);
+    const name = skill.everyUsable ? agentOfTree(levelTreePath(path, root)) : null;
+    return name !== null && path === agentFilePath(root, name) && agent.usable(name);
   };
 }
 

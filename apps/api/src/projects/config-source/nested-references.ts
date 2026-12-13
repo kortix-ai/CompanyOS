@@ -36,6 +36,7 @@
 import { posix } from 'node:path';
 import { parseYamlText, readEvalSuites } from '@kortix/manifest-schema';
 import { resolvePostmanSource } from '../../connectors/postman-source';
+import { canonicalTreePath } from '../../shared/config-folders';
 import { CODE_FILE, MAX_PARSED_MODULE_BYTES, followsImport, importCandidates, importLoaderOf, parsesImports, resolutionCandidates, scopeFolders } from '../../config-releases/import-resolution';
 import type { BoundedReadRefusal, SizedVersionReader } from '../config-volume/record';
 import { BOX_DRIVES_ROOT, manifestReferences, namesContent, openedPath, repositorySpecs, type ConfigReference } from './config-paths';
@@ -152,15 +153,19 @@ export async function nestedContentDeclarations(raw: Record<string, unknown>, fi
   return found();
 }
 
-/** The repository path an absolute or relative path a config file writes names; `/drives/...` as written; null outside the repository. */
+/**
+ * The repository path an import of a module in folder `from` names; `/drives/...` as written; null outside the
+ * repository. A `:` in it is part of a file name (`c:x.ts`), as the release builder reads it: the scheme rule of
+ * `openedPath` is for manifest values alone.
+ */
 function nestedPath(value: string, from: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
   if (trimmed === BOX_DRIVES_ROOT || trimmed.startsWith(`${BOX_DRIVES_ROOT}/`)) return posix.normalize(trimmed);
-  if (trimmed.startsWith(BOX_WORKSPACE)) return openedPath(posix.normalize(trimmed.slice(BOX_WORKSPACE.length)));
-  if (trimmed.startsWith('/')) return null;
-  const joined = posix.normalize(posix.join(from, trimmed));
-  return joined === '..' || joined.startsWith('../') ? null : openedPath(joined);
+  const inWorkspace = trimmed.startsWith(BOX_WORKSPACE);
+  if (!inWorkspace && trimmed.startsWith('/')) return null;
+  const path = posix.normalize(inWorkspace ? trimmed.slice(BOX_WORKSPACE.length) : posix.join(from, trimmed));
+  return path === '..' || path.startsWith('../') ? null : canonicalTreePath(path) || null;
 }
 
 /** Each eval suite's `config` file: the `tasks` and `datasets` paths it names, as the manifest's own eval keys read them. */

@@ -22,7 +22,7 @@
  * follows IAM for both, and CLOSED takes the archive of `apps/plain`. Every
  * fixture is synthetic.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
 
 const { CONFIG, LISTS, pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
@@ -426,6 +426,32 @@ describe('the switch refuses only a real declaration of content, naming each pat
     expect(String(r.body.error)).toContain('memory/helper.ts (tools.lookup.imports)');
     const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId));
     expect((row!.metadata as { experimental?: Record<string, unknown> }).experimental?.path_access ?? null).toBeNull();
+  });
+
+  test('a save that declares content after the switch checked the head and before the flag write: 409 agent_split_head_moved, the flag stays off; on again refuses the declaration', async () => {
+    const w = await beforeSwitch({ ...CONFIG, ...CONTENT });
+    const seeding = await import('../projects/path-access-seed');
+    const original = seeding.seedPathAccess;
+    const root = () => fx.fileAtHead(w, 'kortix.yaml')!;
+    const seed = spyOn(seeding, 'seedPathAccess').mockImplementationOnce(async (...args) => {
+      const saved = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+        base: fx.headOf(w),
+        message: 'synthetic: declared during the switch',
+        files: [{ path: 'kortix.yaml', content: section(root(), 'skills', '  vault: memory/skills/vault\n') }],
+        removes: [],
+      });
+      expect([saved.status, saved.body.status]).toEqual([200, 'applied']);
+      return original(...args);
+    });
+    const stored = async () => ((await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId)))[0]!.metadata as { experimental?: Record<string, unknown> }).experimental?.path_access ?? null;
+    try {
+      const moved = await world.operatorPut(w.projectId, 'path_access', true);
+      expect([moved.status, moved.body.code, await stored()]).toEqual([409, 'agent_split_head_moved', null]);
+    } finally {
+      seed.mockRestore();
+    }
+    const again = await world.operatorPut(w.projectId, 'path_access', true);
+    expect([again.status, again.body.code, again.body.paths, await stored()]).toEqual([400, 'config_path_invalid', ['memory/skills/vault'], null]);
   });
 
   test('a head with workspace content on its volume that no field names, and fields that name config paths: the switch passes (200)', async () => {

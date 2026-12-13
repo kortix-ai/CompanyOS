@@ -253,6 +253,21 @@ describe('4. a write whose scope the config cannot decide (A4.9)', () => {
     expect(fx.headOf(w)).toBe(head);
   });
 
+  test("view mode: the same skill declared under the folder of an agent the member may use (agents/b/review), and a file beside it: 409 config_invalid naming no file", async () => {
+    const w = await workspace(true);
+    const member = await scopedMember(w);
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: 'review', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const head = await landed(w, {
+      'kortix.yaml': 'default_agent: worker\nimports:\n  - agents/\n  - agents/b/review/extra.yaml\nskills:\n  review: agents/b/review\nproject:\n  name: Synthetic\n',
+      'agents/b/review/SKILL.md': '---\nname: review\ndescription: synthetic\n---\n',
+      'agents/b/review/extra.yaml': 'agents:\n  x: [unclosed\n',
+    });
+    const r = await push(w, member.bearer.token, 'agents/b.yaml', FIX);
+    expect([r.status, r.body.code, r.body.files, r.body.version]).toEqual([409, 'config_invalid', undefined, head]);
+    expect(JSON.stringify(r.body).includes('review')).toBe(false);
+  });
+
   test('flag off: the same write answers as before', async () => {
     const w = await workspace(false);
     const member = await scopedMember(w);

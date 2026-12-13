@@ -102,6 +102,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'credit_code_redemptions',
   ],
   workspace_owned: [
+    // An access request (2026-12-13, #14442): account_id and project_id NOT NULL.
+    'access_grant_requests',
     // App custom domains (2026-12-05, #13778) and Browser accounts (#13788): both keys NOT NULL.
     'app_domains',
     'browser_account_runs',

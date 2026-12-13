@@ -2293,6 +2293,17 @@ export function configRouteGateActions(gate: ConfigRouteGate): readonly string[]
 export const AGENT_FILE_MANAGE_ACTION = PROJECT_ACTIONS.PROJECT_AGENT_WRITE;
 
 /**
+ * The action an operation that writes one agent's file declares as its
+ * `x-kortix-action` (`agents.scope.set`, `agents.grants.add`,
+ * `secrets.grant`): the agent rule gate checks it against the calling
+ * agent's list, and the operation catalog names it. It decides no path: the
+ * handler asks route gate `agent` ({@link configRouteGateActions}, the level
+ * with `path_access` on) and the save decides between a save and a
+ * suggestion.
+ */
+export const AGENT_FILE_WRITE_OPERATION_ACTION = PROJECT_ACTIONS.PROJECT_AGENT_WRITE;
+
+/**
  * The level a route gate reads at `tree` with `path_access` on (PR4): read
  * when the principal's rule reads that folder (`/Agents`: every member, by
  * `project.read`, which the route's project load asked; `/Skills` and

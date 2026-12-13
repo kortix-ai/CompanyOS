@@ -609,6 +609,8 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/projects/:workspaceId/access/pending-invites/:inviteId/resend': { action: 'project.invite.resend', title: 'Resent pending project invitation' },
   'GET /v1/projects/:workspaceId/agents/:agentName/config': { action: 'agent.config.read', title: 'Viewed agent configuration' },
   'PUT /v1/projects/:workspaceId/agents/:agentName/config': { action: 'agent.config.update', title: 'Updated agent configuration' },
+  'GET /v1/projects/:workspaceId/agents/:agentName/file-scope': { action: 'agent.file_scope.read', title: 'Viewed an agent\'s session file defaults' },
+  'PUT /v1/projects/:workspaceId/agents/:agentName/file-scope': { action: 'agent.file_scope.update', title: 'Set an agent\'s session file defaults' },
   'POST /v1/projects/:workspaceId/agents/:agentName/grants': { action: 'agent.grant.add', title: 'Granted access to an agent' },
   'PUT /v1/projects/:workspaceId/agents/:agentName/scope': { action: 'agent.scope.update', title: 'Updated agent access scope' },
   'GET /v1/projects/:workspaceId/asks': { action: 'session.ask.list', title: 'Listed open agent asks' },

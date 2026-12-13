@@ -115,6 +115,18 @@ async function typeAtEnd(text: string) {
   });
 }
 
+/** Pastes `text` into the live editor, as the clipboard would hand it over. */
+async function paste(text: string) {
+  const event = new window.Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', {
+    value: { files: [], items: [], getData: (type: string) => (type === 'text/plain' ? text : '') },
+  });
+  await act(async () => {
+    editor()?.dispatchEvent(event);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 async function pressEnter() {
   await act(async () => {
     editor()?.dispatchEvent(
@@ -168,6 +180,23 @@ describe('a composer that keeps the sent text on screen', () => {
     });
     await tick();
     expect(JSON.stringify(stored())).toContain('Newer synthetic edit.');
+  });
+
+  test('keeps a passage pasted while the host waited, after the host takes the original send', async () => {
+    await mount();
+    await pressEnter();
+    // A long paste becomes a tile and leaves the editor's document as it was.
+    const passage = Array.from({ length: 30 }, (_, i) => `Synthetic pasted line ${i + 1}`).join('\n');
+    await paste(passage);
+    window.dispatchEvent(new window.Event('pagehide'));
+    expect(readDraft(SCOPE, VIEWER)?.pastes?.map((tile) => tile.text)).toEqual([passage]);
+
+    await act(async () => {
+      settle?.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await tick();
+    expect(readDraft(SCOPE, VIEWER)?.pastes?.map((tile) => tile.text)).toEqual([passage]);
   });
 
   test('clears the saved draft once the host takes the send', async () => {

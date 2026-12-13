@@ -2051,6 +2051,17 @@ function ComposerImpl(props: SessionChatInputProps) {
       // server does, so a reload or a failed upload in that window finds the
       // draft.
       if (reset.clear) clearSavedDraft();
+      // What the kept draft holds now. Only this snapshot is spent when the host
+      // takes the send: anything added while it waited (project home's billing
+      // check runs before it locks) is a new draft.
+      const draftSnapshot = () =>
+        JSON.stringify([
+          editorRef.current?.getDocument() ?? null,
+          quotesRef.current.map((quote) => quote.text),
+          pastesRef.current,
+          attachedFilesRef.current.map((file) => (file.kind === 'remote' ? file.url : file.uploadId)),
+        ]);
+      const sentDraft = reset.clear ? null : draftSnapshot();
       // The host paints the message, then returns. A send with uploads returns
       // right after the paint (`deliverAfterPaint`), so the next Send never waits
       // behind them. The host releases the uploads after its POST; a send it keeps
@@ -2062,12 +2073,7 @@ function ComposerImpl(props: SessionChatInputProps) {
         send: () =>
           onSend(trimmed, filesToSend, mentionsToSend, attachmentSubmission, placement),
         onSent: () => {
-          // Only the sent snapshot is spent: text edited while the host waited
-          // (project home's billing check runs before it locks) is a new draft.
-          const unchanged =
-            JSON.stringify(editorRef.current?.getDocument() ?? null) ===
-            JSON.stringify(submittedDoc);
-          if (!reset.clear && unchanged) clearSavedDraft();
+          if (sentDraft !== null && draftSnapshot() === sentDraft) clearSavedDraft();
           for (const url of reset.urlsToRevoke) revokeUnsentPreview(url);
         },
         onFailed: () => {

@@ -26367,7 +26367,8 @@
           "saved": "Guardado",
           "saving": "Guardando…",
           "unsaved": "Sin guardar",
-          "error": "No guardado"
+          "error": "No guardado",
+          "theirs": "Se conservó el cambio del agente. Deshaz para recuperar el tuyo"
         },
         "done": "Listo",
         "loadFailed": "No se pudo abrir este tablero",

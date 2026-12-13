@@ -26367,7 +26367,8 @@
           "saved": "Sačuvano",
           "saving": "Čuvanje…",
           "unsaved": "Nije sačuvano",
-          "error": "Nije sačuvano"
+          "error": "Nije sačuvano",
+          "theirs": "Zadržana je izmena agenta. Opozovi za svoju"
         },
         "done": "Gotovo",
         "loadFailed": "Ovu tablu nije moguće otvoriti",

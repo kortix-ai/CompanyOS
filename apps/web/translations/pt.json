@@ -26367,7 +26367,8 @@
           "saved": "Salvo",
           "saving": "Salvando…",
           "unsaved": "Não salvo",
-          "error": "Não salvo"
+          "error": "Não salvo",
+          "theirs": "A alteração do agente foi mantida. Desfaça para recuperar a sua"
         },
         "done": "Concluir",
         "loadFailed": "Não foi possível abrir esta prancheta",

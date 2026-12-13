@@ -40,7 +40,7 @@ import {
   type ConfigAccessFacts,
 } from '../../iam/path-access';
 import { agentFilePath } from '../agent-files';
-import { levelOpensPath } from '../config-source/config-paths';
+import { isWorkspaceContent, levelOpensPath } from '../config-source/config-paths';
 import type { ResourceDenier } from './project-resources';
 import type { ProjectRow } from './serializers';
 import { repositoryAccessDecidedByView, type ViewedProject } from './session-repository-access';
@@ -209,13 +209,16 @@ async function namedWhileClosed(actor: Actor, projectId: string, root: string): 
  * view mode, the ones its level reads ({@link viewHistoryHides}); while IAM
  * closes an agent or a skill to it, only those whose name says they are not
  * a closed one's ({@link namedWhileClosed}). Outside view mode no level
- * decides what it reads, and none is named. Sorted.
+ * decides what it reads, and none is named. Workspace content (`memory/`,
+ * `apps/<name>/`) is never named: it is the repository's, not the config's.
+ * `levelOnly`: an agent session that reads the config alone, as
+ * {@link viewHistoryHides} takes it. Sorted.
  */
-export async function namedWhenScopeUndecided(actor: Actor, project: ProjectRow, paths: readonly string[]): Promise<string[]> {
+export async function namedWhenScopeUndecided(actor: Actor, project: ProjectRow, paths: readonly string[], levelOnly: boolean): Promise<string[]> {
   if (!paths.length || !(await repositoryAccessDecidedByView(project))) return [];
   const root = project.manifestPath ?? MANIFEST_FILENAME;
-  const [hides, named] = await Promise.all([viewHistoryHides(actor, project, true), namedWhileClosed(actor, project.projectId, root)]);
-  return [...new Set(paths)].filter((path) => !hides?.(path) && (named?.(path) ?? true)).sort();
+  const [hides, named] = await Promise.all([viewHistoryHides(actor, project, true, levelOnly), namedWhileClosed(actor, project.projectId, root)]);
+  return [...new Set(paths)].filter((path) => !isWorkspaceContent(path) && !hides?.(path) && (named?.(path) ?? true)).sort();
 }
 
 /**

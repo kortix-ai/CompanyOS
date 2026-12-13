@@ -260,7 +260,7 @@ async function forWrite(c: Context<AppEnv>, paths: readonly string[] | null) {
     hold: await configHoldRule(caller, loaded.row),
     hiddenAt: hiddenAt(c, loaded, cv.head!, 'write'),
     ...(resolveFeatureFlag(loaded.row.metadata, 'path_access') ? { readHiddenAt: hiddenAt(c, loaded, cv.head!, 'read') } : {}),
-    ...(resolveFeatureFlag(loaded.row.metadata, 'path_access') && UNDECIDED_SCOPE_REFUSES ? { undecidedRefusal: (versions: readonly string[]) => undecidedScopeRefusal(loaded, versions) } : {}),
+    ...(resolveFeatureFlag(loaded.row.metadata, 'path_access') && UNDECIDED_SCOPE_REFUSES ? { undecidedRefusal: (versions: readonly string[]) => undecidedScopeRefusal(loaded, versions, sessionReadsConfigOnly(c)) } : {}),
   };
   const denied = await directApplyRefusal(writer, loaded.row);
   if (denied) return { response: refuse(c, denied) };
@@ -284,11 +284,12 @@ const UNDECIDED_SCOPE_REFUSES = true;
  * break each version that does not compile (the file of a syntax issue; for
  * an import issue, the imported file its message names first, else the
  * root), named only in view mode and only when the writer's level reads
- * them (`namedWhenScopeUndecided`). A file over the size bound is not named.
+ * them (`namedWhenScopeUndecided`); `configOnly`: an agent session that reads
+ * the config alone (`sessionReadsConfigOnly`). A file over the size bound is not named.
  * Null when none of `versions` is a version that does not compile: the scope
  * failed for another reason, and the write answers 404.
  */
-async function undecidedScopeRefusal(loaded: Loaded, versions: readonly string[]): Promise<ConfigRouteRefusal | null> {
+async function undecidedScopeRefusal(loaded: Loaded, versions: readonly string[], configOnly: boolean): Promise<ConfigRouteRefusal | null> {
   const manifestPath = loaded.row.manifestPath ?? null;
   const reads = await Promise.all(versions.map((at) => readCompiledConfig(loaded.row.projectId, { manifestPath, at })));
   const invalid = versions.filter((_at, i) => reads[i]?.status === 'invalid');
@@ -298,7 +299,7 @@ async function undecidedScopeRefusal(loaded: Loaded, versions: readonly string[]
       ? []
       : read.issues.flatMap((issue) => (issue.code === 'file_too_large' ? [] : [(issue.code === 'manifest_import' ? /^([^\s:]+): /.exec(issue.message)?.[1] : undefined) ?? issue.file])),
   );
-  return configInvalidRefusal(invalid[0]!, await namedWhenScopeUndecided(loaded.actor, loaded.row, broken));
+  return configInvalidRefusal(invalid[0]!, await namedWhenScopeUndecided(loaded.actor, loaded.row, broken, configOnly));
 }
 
 const WRITE_ERRORS = errors(400, 401, 403, 404, 409, 422, 503);

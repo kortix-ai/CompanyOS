@@ -268,6 +268,34 @@ describe('4. a write whose scope the config cannot decide (A4.9)', () => {
     expect(JSON.stringify(r.body).includes('review')).toBe(false);
   });
 
+  // A My Kortix session has no agent account: IAM asks its person's agent and skill scope (an activated agent's session has none).
+  test('view mode: workspace content breaks the config; a session that acts for a member with project.file.read gets 409 config_invalid naming no file', async () => {
+    const w = await workspace(true);
+    const member = await scopedMember(w);
+    const s = await fx.myKortixSession(w, member.userId);
+    const head = await landed(w, {
+      'kortix.yaml': 'default_agent: worker\nimports:\n  - agents/\n  - memory/extra.yaml\nproject:\n  name: Synthetic\n',
+      'memory/extra.yaml': 'agents:\n  x: [unclosed\n',
+    });
+    const r = await push(w, s.bearer.token, 'agents/b.yaml', FIX);
+    expect([r.status, r.body.code, r.body.files, r.body.version]).toEqual([409, 'config_invalid', undefined, head]);
+    expect(JSON.stringify(r.body).includes('memory')).toBe(false);
+  });
+
+  test("view mode: everyone's access on /Agents is removed; agents/b.yaml does not parse: the session of a member who may use agent b gets 409 config_invalid naming no file its level does not read", async () => {
+    const w = await workspace(true);
+    const member = await scopedMember(w);
+    const s = await fx.myKortixSession(w, member.userId);
+    const head = await landed(w, broken('b'));
+    const { db } = await import('../shared/db');
+    const { sql } = await import('drizzle-orm');
+    await db.execute(sql`delete from kortix.role_assignments where scope_id = ${w.projectId} and object_type = 'config' and object_id = '/Agents' and principal_type <> 'service_account'`);
+    await db.execute(sql`update kortix.projects set metadata = jsonb_set(metadata, '{path_access_seed}', coalesce(metadata->'path_access_seed', '{"version":"synthetic","at":"2026-01-01T00:00:00Z"}'::jsonb) || '{"general": true}'::jsonb) where project_id = ${w.projectId}`);
+    clearAuthorizeCaches();
+    const r = await push(w, s.bearer.token, 'agents/b.yaml', FIX);
+    expect([r.status, r.body.code, r.body.files, r.body.version]).toEqual([409, 'config_invalid', undefined, head]);
+  });
+
   test('flag off: the same write answers as before', async () => {
     const w = await workspace(false);
     const member = await scopedMember(w);

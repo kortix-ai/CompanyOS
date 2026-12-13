@@ -10,9 +10,12 @@
  * - the folder exists on the drive's volume.
  * Each case below removes every trace but one, then a newcomer with the same
  * email handle asks for a folder: they get `<name>-2`, and the departed
- * person's files stay out of their reach. When the volume cannot answer, the
- * folder is named with the person's id (no one else can have had it), and
- * nothing blocks. Every fixture is synthetic.
+ * person's files stay out of their reach. When the volume cannot answer (a
+ * storage error, or every name it is asked about exists), the folder is
+ * `<name>~<user id>`, and nothing blocks. That fallback passes the same
+ * database check (a held one takes the next `-<n>`), and no email handle can
+ * produce it: a member who signs up as `<name>-<user id>` never shares a
+ * folder with that person. Every fixture is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
 import { accountMembers, accountMemberships, accounts, projects } from '@kortix/db';
@@ -24,7 +27,10 @@ import { insertIntoView } from './helpers/compat-views';
 
 /** The fake volume: every path a write stored; a folder exists when a stored path is in it. */
 const stored = new Map<string, string>();
-let outageStats = 0;
+/** Path prefixes whose stat fails with a storage error, and how often each was asked. */
+const outages = new Map<string, number>();
+/** Path prefixes the volume reports as existing folders (a crowded name). */
+const crowded = new Set<string>();
 const exists = (path: string) => stored.has(path) || [...stored.keys()].some((p) => p.startsWith(`${path}/`));
 mock.module('../drives/volumes', () => ({
   ...realVolumes,
@@ -43,12 +49,13 @@ mock.module('../drives/volumes', () => ({
   listVolumeFilesPage: async () => ({ entries: [], next_cursor: null }),
   statVolumeFile: async (_v: string, path: string) => {
     // A storage outage for one handle: Platinum answers 503 (the volumes module's DriveStorageError).
-    if (path.startsWith('/Users/reuse-outage-')) {
-      outageStats += 1;
+    for (const [prefix, asked] of outages) {
+      if (!path.startsWith(prefix)) continue;
+      outages.set(prefix, asked + 1);
       throw new realVolumes.DriveStorageError(503, 'Drive storage is unavailable, try again shortly', 'unavailable');
     }
     if (stored.has(path)) return { path, type: 'file', size: stored.get(path)!.length, mtime: 1 };
-    if (exists(path)) return { path, type: 'dir', size: 0, mtime: 1 };
+    if (exists(path) || [...crowded].some((prefix) => path.startsWith(prefix))) return { path, type: 'dir', size: 0, mtime: 1 };
     throw new realVolumes.DriveStorageError(404, 'not found');
   },
 }));
@@ -59,6 +66,7 @@ const { app } = await import('../index');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { ensurePersonalFolder, ensureProjectDrive, openVolumeFor, setFolderGrant } = await import('../drives/service');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
+const { personalFolderName } = await import('../drives/folders');
 
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
@@ -81,6 +89,13 @@ async function member(email: string): Promise<{ id: string; token: string }> {
   await insertIntoView(db, accountMembers, { accountId: ACCOUNT, userId: id, accountRole: 'member' });
   clearAuthorizeCaches();
   return { id, token: (await createAccountToken({ accountId: ACCOUNT, userId: id, name: `reuse-${id.slice(0, 8)}` })).secretKey };
+}
+
+/** The caller's own folder, as the Drive list returns it (made on this first visit). */
+async function personalFolderOf(token: string): Promise<string | null | undefined> {
+  const res = await as(token, `/v1/drives?projectId=${PROJECT}`);
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { drives: Array<{ personalFolder: string | null }> }).drives[0]?.personalFolder;
 }
 
 const content = (path: string) => `/v1/drives/${driveId}/files/content?path=${encodeURIComponent(path)}`;
@@ -171,14 +186,13 @@ describe('a new member never gets a folder that belonged to someone else', () =>
 
   test('the volume cannot answer: the person still gets a folder, named with their id', async () => {
     const handle = `reuse-outage-${crypto.randomUUID().slice(0, 6)}`;
+    outages.set(`/Users/${handle}`, 0);
     const person = await member(`${handle}@example.test`);
-    const res = await as(person.token, `/v1/drives?projectId=${PROJECT}`);
-    expect(res.status).toBe(200);
-    const folder = `/Users/${handle}-${person.id}`;
-    expect(((await res.json()) as { drives: Array<{ personalFolder: string | null }> }).drives[0]?.personalFolder).toBe(folder);
+    const folder = `/Users/${handle}~${person.id}`;
+    expect(await personalFolderOf(person.token)).toBe(folder);
     expect((await as(person.token, content(`${folder}/notes.md`), { method: 'PUT', body: 'mine' })).status).toBe(200);
     // Asked once (before the lock); under the lock the answer is reused, so the warning is logged once.
-    expect(outageStats).toBe(1);
+    expect(outages.get(`/Users/${handle}`)).toBe(1);
   });
 
   test('a name with no trace is given as it is', async () => {
@@ -186,5 +200,78 @@ describe('a new member never gets a folder that belonged to someone else', () =>
     const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
     const folder = await ensurePersonalFolder(drive, fresh.id);
     expect(folder).toMatch(/^\/Users\/reuse-fresh-[0-9a-f]{6}$/);
+  });
+});
+
+/**
+ * A member whose email handle is another person's id-named fallback in the old form,
+ * `<victim handle>-<victim id>`: they get that folder while the volume answers and keep a file in it.
+ * A handle keeps 48 characters, so the victim's handle is short (9 + 1 + 36), as a real one often is.
+ */
+async function squatter(victimHandle: string, victimId: string, separator = '-') {
+  const person = await member(`${victimHandle}${separator}${victimId}@example.test`);
+  const folder = await personalFolderOf(person.token);
+  expect(folder).toBe(`/Users/${victimHandle}-${victimId}`);
+  expect((await as(person.token, content(`${folder}/secret.md`), { method: 'PUT', body: 'the squatter keeps this' })).status).toBe(200);
+  return { ...person, folder: folder! };
+}
+
+/** The victim's own folder may not be the squatter's: no read of the squatter's file, which the squatter still reads. */
+async function apart(victim: { token: string }, squat: { token: string; folder: string }) {
+  expect((await as(victim.token, content(`${squat.folder}/secret.md`))).status).toBe(404);
+  expect((await as(squat.token, content(`${squat.folder}/secret.md`))).status).toBe(200);
+}
+
+describe('the id-named fallback passes the same database check as every other name', () => {
+  test('a storage error on the first visit: the victim never gets the folder of a member named `<victim>-<victim id>`', async () => {
+    const handle = `sq-${crypto.randomUUID().slice(0, 6)}`;
+    const victim = await member(`${handle}@example.test`);
+    const squat = await squatter(handle, victim.id);
+    outages.set(`/Users/${handle}`, 0);
+    const folder = await personalFolderOf(victim.token);
+    outages.delete(`/Users/${handle}`);
+    expect(folder).not.toBe(squat.folder);
+    expect(folder).toBe(`/Users/${handle}~${victim.id}`);
+    await apart(victim, squat);
+  });
+
+  test('the volume holds every name it is asked about: the victim never gets the folder of a member named `<victim>-<victim id>`', async () => {
+    const handle = `cr-${crypto.randomUUID().slice(0, 6)}`;
+    const victim = await member(`${handle}@example.test`);
+    const squat = await squatter(handle, victim.id);
+    crowded.add(`/Users/${handle}`);
+    const folder = await personalFolderOf(victim.token);
+    crowded.delete(`/Users/${handle}`);
+    expect(folder).not.toBe(squat.folder);
+    expect(folder).toBe(`/Users/${handle}~${victim.id}`);
+    await apart(victim, squat);
+  });
+
+  test('a grant already names `<victim>~<victim id>`: the fallback takes the next free `-<n>`', async () => {
+    const handle = `hd-${crypto.randomUUID().slice(0, 6)}`;
+    const victim = await member(`${handle}@example.test`);
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    await setFolderGrant({ drive, path: `/Users/${handle}~${victim.id}`, principal: { type: 'user', id: OWNER }, level: 'manage', grantedBy: null, source: 'manual' });
+    outages.set(`/Users/${handle}`, 0);
+    const folder = await personalFolderOf(victim.token);
+    outages.delete(`/Users/${handle}`);
+    expect(folder).toBe(`/Users/${handle}~${victim.id}-2`);
+  });
+
+  test('no email handle names a folder in the fallback form: `~` never survives the handle rule', async () => {
+    const victimId = crypto.randomUUID();
+    // ASCII tilde, fullwidth tilde (NFKD makes it `~`), small tilde, tilde runs, a handle of only tildes.
+    for (const email of [`v~${victimId}@example.test`, `v\uFF5E${victimId}@example.test`, `v\u02DC${victimId}@example.test`, '~~v~~@example.test', '~@example.test']) {
+      expect(personalFolderName(email, victimId)).not.toContain('~');
+    }
+    // A member who writes the victim's fallback into their email gets a plain name, never the fallback.
+    const handle = `tl-${crypto.randomUUID().slice(0, 6)}`;
+    const victim = await member(`${handle}@example.test`);
+    const squat = await squatter(handle, victim.id, '~');
+    outages.set(`/Users/${handle}`, 0);
+    const folder = await personalFolderOf(victim.token);
+    outages.delete(`/Users/${handle}`);
+    expect(folder).toBe(`/Users/${handle}~${victim.id}`);
+    await apart(victim, squat);
   });
 });

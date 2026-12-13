@@ -748,6 +748,13 @@ export async function memberPersonalFolder(drive: Pick<DriveRow, 'accountId'>, g
 const PERSONAL_FOLDER_VOLUME_CHECKS = 10;
 
 /**
+ * The stem of the id-named fallback, `<base>~<user id>`. `personalFolderName` keeps only
+ * `A-Za-z0-9._-` of a handle, so no email handle (and no `<handle>-<n>`) can name a folder in
+ * this form: a person cannot sign up as someone else's fallback.
+ */
+const personalFolderIdStem = (base: string, userId: string) => `${base}~${userId}`;
+
+/**
  * The `/Users/<name>` names (lower case) the database says belonged to someone: every grant row on
  * the folder or a path in it, whoever holds it (a kept record, an owner's takeover, a share), and
  * every own folder grant the audit trail shows to someone other than `userId` (granted, revoked or
@@ -777,7 +784,7 @@ async function takenPersonalFolderNames(drive: DriveRow, userId: string): Promis
  * Whether the folder exists on the drive's volume. A folder under `/Users` is made only as someone's
  * own (people cannot make one there), so one that exists was someone's, whatever the database says.
  * "Not found" and a drive with no volume yet: `free`. Any other storage answer: `unknown` (logged
- * once per folder made: the caller asks each name once).
+ * once per folder made: after one, the caller asks the volume no more).
  */
 async function personalFolderOnVolume(drive: DriveRow, path: string): Promise<'free' | 'taken' | 'unknown'> {
   try {
@@ -793,12 +800,14 @@ async function personalFolderOnVolume(drive: DriveRow, path: string): Promise<'f
 }
 
 /**
- * The first of `<base>`, `<base>-2`, … that is not `taken` and not on the volume; `seen` keeps the
- * volume's answers. `<base>-<user id>`, which no one else can have had, when the volume cannot
- * answer or after {@link PERSONAL_FOLDER_VOLUME_CHECKS} names it holds: a storage error never
- * blocks a person's folder and never gives a name the volume could not clear. `askVolume` false:
- * the database decides alone (an id that is no user, which the grant refuses before any storage
- * call, as before).
+ * The first free name for a person's own folder. Every candidate must be free in the database (not in
+ * `taken`); a name of `<base>`, `<base>-2`, … must also be free on the volume. When the volume cannot
+ * clear one (a storage error, or {@link PERSONAL_FOLDER_VOLUME_CHECKS} names asked), the candidates
+ * become `<base>~<user id>`, then `-2`, … ({@link personalFolderIdStem}), free in the database: a
+ * storage error never blocks a person's folder and never gives a name the database or the volume
+ * gave to someone. `seen` keeps the volume's answers across calls (before and under the lock).
+ * `askVolume` false: the database decides alone (an id that is no user, which the grant refuses
+ * before any storage call, as before).
  */
 async function freePersonalFolderName(
   drive: DriveRow,
@@ -808,19 +817,19 @@ async function freePersonalFolderName(
   seen: Map<string, 'free' | 'taken' | 'unknown'>,
   askVolume: boolean,
 ): Promise<string> {
-  let looked = 0;
+  let stem = base;
   for (let n = 1; ; n++) {
-    const name = n === 1 ? base : `${base}-${n}`;
+    const name = n === 1 ? stem : `${stem}-${n}`;
     const key = name.toLowerCase();
     if (taken.has(key)) continue;
-    if (!askVolume) return name;
-    if (!seen.has(key)) {
-      if (looked++ >= PERSONAL_FOLDER_VOLUME_CHECKS) return `${base}-${userId}`;
-      seen.set(key, await personalFolderOnVolume(drive, `${USERS_DIR}/${name}`));
-    }
+    if (!askVolume || stem !== base) return name;
+    const volumeAnswers = seen.size < PERSONAL_FOLDER_VOLUME_CHECKS && ![...seen.values()].includes('unknown');
+    if (!seen.has(key) && volumeAnswers) seen.set(key, await personalFolderOnVolume(drive, `${USERS_DIR}/${name}`));
     const answer = seen.get(key);
     if (answer === 'free') return name;
-    if (answer === 'unknown') return `${base}-${userId}`;
+    if (answer === 'taken') continue;
+    stem = personalFolderIdStem(base, userId);
+    n = 0;
   }
 }
 
@@ -830,7 +839,7 @@ async function freePersonalFolderName(
  * A name that ever belonged to someone else is never given again, whatever happened to that person
  * (removed, left, deprovisioned, deleted, their rows cascaded away): a grant row names it, the audit
  * trail shows it as someone's own folder, or it exists on the volume. The next free `<name>-<n>` is
- * given instead; `<name>-<user id>` when the volume cannot answer.
+ * given instead; `<name>~<user id>` (or its next free `-<n>`) when the volume cannot answer.
  *
  * Picking a free name and granting it is one step per drive: a transaction
  * holding the drive's advisory lock re-reads the grants before choosing, so two

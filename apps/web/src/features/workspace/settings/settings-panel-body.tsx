@@ -23,7 +23,7 @@ import {
 import { useIsMobile, cn, hasOpenFloatingLayer, hasOpenNestedDialog } from '@kortix/ui';
 import { useTranslations as useI18nTranslations } from '@/i18n/use-translations';
 import { useSettingsPanelStore, type MembersTab } from '@kortix/ui/internal/stores/settings-panel-store';
-import { getProjectDetail } from '@kortix/sdk';
+import { getProject } from '@kortix/sdk';
 import { isTextEntry } from './text-entry';
 import { contract, qk } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
@@ -159,18 +159,21 @@ export function SettingsPanelBody({ projectId }: { projectId?: string }) {
   const memberships = useAccountMemberships();
   const profile = useProfileIdentity(open);
 
-  const detail = useQuery({
-    queryKey: qk.project.detail(projectId ?? ''),
-    queryFn: () => getProjectDetail(projectId!),
+  // Read the bare project row (`qk.project.summary`, already warm in cache from
+  // ProjectShell) instead of git-backed `getProjectDetail` (0.5–2.6 s) just to
+  // resolve `account_id`.
+  const projectSummary = useQuery({
+    queryKey: qk.project.summary(projectId ?? ''),
+    queryFn: () => getProject(projectId!),
     enabled: open && !!projectId,
     ...contract('config'),
   });
-  const project = projectId ? detail.data?.project : undefined;
+  const projectAccountId = projectId ? projectSummary.data?.account_id : undefined;
 
   // Still resolved, still passed down: `ConnectedAccountsTab` takes an account
   // id. The batched IAM probe that used to sit here went with the
   // account-scoped tabs — see `ACCOUNT_SCOPED_SETTINGS_TABS` above.
-  const resolvedAccountId = useSettingsAccountId(project?.account_id);
+  const resolvedAccountId = useSettingsAccountId(projectAccountId);
 
   // Kortix in Chrome exists only where the API serves it (KORTIX_CHROME_ENABLED):
   // a self-hosted server answers the browser list with 404.

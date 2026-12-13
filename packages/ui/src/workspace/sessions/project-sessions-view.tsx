@@ -13,14 +13,6 @@ import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { useSessionNeedsYouCounts } from '../../internal/hooks/use-review-session-summary';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
-import { RenameSessionModal } from '../sidebar/modal/rename-session-modal';
-import { SessionLabelsModal } from '../sidebar/modal/session-labels-modal';
-import {
-  RESTORE_DAYS,
-  restoreWhenRemoved,
-  SessionDeleteModal,
-} from '../../session/actions/session-delete-modal';
-import { ShareSessionModal } from '../sidebar/modal/share-session-modal';
 import {
   projectSessionsRefetchInterval,
   resolveSessionListViewState,
@@ -69,7 +61,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { format, formatDistanceToNowStrict } from 'date-fns';
 import { useUiPathname, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
 import { useSessionListActions } from '../../session/actions/use-session-list-actions';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import {
   cachedSessionsScope,
@@ -82,13 +74,33 @@ import {
 } from './project-sessions-helpers';
 import { DeletedSessionRow } from './deleted-session-row';
 import { SessionDetail } from './session-detail';
-import { SessionsBulkDeleteDialog } from './sessions-bulk-delete-dialog';
 import { SessionRow, type SessionRowActions } from './session-row';
 import { SessionsEmptyState } from './sessions-empty-state';
 import { SessionsSelectionBar } from './sessions-selection-bar';
 import { SessionsToolbar } from './sessions-toolbar';
 import { sessionsLayoutOf, withSessionsLayout, type SessionsLayout } from './board-dispatch';
-import { SessionsBoard } from './sessions-board';
+
+const SessionsBoard = lazy(() =>
+  import('./sessions-board').then((m) => ({ default: m.SessionsBoard })),
+);
+const SessionsBulkDeleteDialog = lazy(() =>
+  import('./sessions-bulk-delete-dialog').then((m) => ({ default: m.SessionsBulkDeleteDialog })),
+);
+const ShareSessionModal = lazy(() =>
+  import('../sidebar/modal/share-session-modal').then((m) => ({ default: m.ShareSessionModal })),
+);
+const SessionLabelsModal = lazy(() =>
+  import('../sidebar/modal/session-labels-modal').then((m) => ({ default: m.SessionLabelsModal })),
+);
+const RenameSessionModal = lazy(() =>
+  import('../sidebar/modal/rename-session-modal').then((m) => ({ default: m.RenameSessionModal })),
+);
+const SessionDeleteModal = lazy(() =>
+  import('../../session/actions/session-delete-modal').then((m) => ({ default: m.SessionDeleteModal })),
+);
+
+/** Matches `RESTORE_DAYS` in `session-delete-modal.tsx` (`SESSION_DELETE_ROWS_DAYS` in the API). */
+const RESTORE_DAYS = 30;
 
 /**
  * This page's view state is its OWN — narrowing the manager inventory here must not
@@ -355,6 +367,9 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
   } as const;
   const sessionsQuery = useProjectSessions(projectId, {
     enabled: !manage.isLoading,
+    // Keep previous rows on screen during tab/search/label transitions so the
+    // list does not flash back to a skeleton on every click or debounced search.
+    keepPreviousData: true,
     // 'project' scope: the manager-only lifecycle inventory — a
     // DIFFERENT server request than the default 'visible' scope every other
     // reader uses. It includes accessible warm and soft-deleted rows, but never
@@ -469,12 +484,20 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     [visibleSessions],
   );
 
+  // Guard transitions to/from the Recently deleted tab: placeholder rows from
+  // the opposite view have different row shapes (DeletedSessionRow vs SessionRow).
+  const showingStaleDeletedTransition =
+    sessionsQuery.isPlaceholderData &&
+    (deletedTab
+      ? sessions.some((session) => !session.deleted_at)
+      : sessions.some((session) => Boolean(session.deleted_at)));
+
   // The sidebar's rule: rows win over a failed refetch, and a first load that
   // has not run yet (waiting on the manager probe, or paused offline) is
   // loading, never "No sessions yet". No-matches is decided below from
   // `grouped`, which also sees hidden sections.
   const listState = resolveSessionListViewState({
-    hasData: sessionsQuery.data !== undefined,
+    hasData: sessionsQuery.data !== undefined && !showingStaleDeletedTransition,
     isError: sessionsQuery.isError,
     totalCount: sessions.length,
     visibleCount: visibleSessions.length,
@@ -649,7 +672,10 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
   // Recently deleted: take one back. The row leaves this tab and the session
   // returns to every list (the prefix invalidation reaches both scopes).
   const restoreMutation = useMutation({
-    mutationFn: (session: ProjectSession) => restoreWhenRemoved(projectId, session.session_id),
+    mutationFn: async (session: ProjectSession) => {
+      const { restoreWhenRemoved } = await import('../../session/actions/session-delete-modal');
+      return restoreWhenRemoved(projectId, session.session_id);
+    },
     onSuccess: (_result, session) => {
       successToast(tSessionDelete('restored'), {
         actions: [
@@ -704,26 +730,42 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     ? bulkDeleteMutation.variables.length
     : visibleSelection.size;
 
+  const expandedParentSet = useMemo(() => new Set(expandedParents), [expandedParents]);
+  const closedInSearchSet = useMemo(
+    () => new Set(closedInSearch.q === searchQuery ? closedInSearch.ids : []),
+    [closedInSearch, searchQuery],
+  );
+  const childMatchSessionIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const session of sessions) {
+      if (session.search_match === 'child') ids.add(session.session_id);
+    }
+    return ids;
+  }, [sessions]);
+
   const isParentOpen = (session: ProjectSession) => {
     if (searching && session.search_match === 'child') {
-      return !(closedInSearch.q === searchQuery && closedInSearch.ids.includes(session.session_id));
+      return !closedInSearchSet.has(session.session_id);
     }
-    return expandedParents.includes(session.session_id);
+    return expandedParentSet.has(session.session_id);
   };
-  const handleToggleChildren = (session: ProjectSession) => {
-    if (searching && session.search_match === 'child') {
-      const ids =
-        closedInSearch.q === searchQuery ? closedInSearch.ids : ([] as string[]);
-      setClosedInSearch({
-        q: searchQuery,
-        ids: ids.includes(session.session_id)
-          ? ids.filter((id) => id !== session.session_id)
-          : [...ids, session.session_id],
-      });
-      return;
-    }
-    toggleExpandedParent(projectId, session.session_id);
-  };
+  // Shared callback across all parent rows so SessionRow's React.memo stays intact.
+  const handleToggleChildren = useCallback(
+    (sessionId: string) => {
+      if (searching && childMatchSessionIds.has(sessionId)) {
+        setClosedInSearch((prev) => {
+          const ids = prev.q === searchQuery ? prev.ids : [];
+          return {
+            q: searchQuery,
+            ids: ids.includes(sessionId) ? ids.filter((id) => id !== sessionId) : [...ids, sessionId],
+          };
+        });
+        return;
+      }
+      toggleExpandedParent(projectId, sessionId);
+    },
+    [searching, childMatchSessionIds, searchQuery, toggleExpandedParent, projectId],
+  );
 
   /** One session row. Top-level rows carry the spawned-sessions toggle and the
    *  rows beneath it; a spawned row is a plain row (no orphan, no nesting). */
@@ -752,7 +794,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
           needsYouCount={needsYouBySession[session.session_id] ?? 0}
           childCount={childCount}
           childrenOpen={childrenOpen}
-          onToggleChildren={() => handleToggleChildren(session)}
+          onToggleChildren={childCount > 0 ? handleToggleChildren : undefined}
         >
           {/* Mounted only while expanded — 27 collapsed detail grids
               would otherwise all format timestamps on every render. */}
@@ -852,7 +894,9 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
 
         <div className={cn('mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col px-4 pb-4')}>
           {layout === 'board' ? (
-            <SessionsBoard projectId={projectId} />
+            <Suspense fallback={<SessionListSkeleton />}>
+              <SessionsBoard projectId={projectId} />
+            </Suspense>
           ) : (
           <>
           <Tabs
@@ -958,7 +1002,13 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
             <div className="relative min-h-0 flex-1">
               <div className="absolute inset-0">
                 <FadedScrollArea fadeColor="from-background" className="pt-4">
-                  <div className="space-y-4 pb-6" aria-live="polite">
+                  <div
+                    className={cn(
+                      'space-y-4 pb-6 transition-opacity duration-(--duration-fast)',
+                      sessionsQuery.isPlaceholderData && 'opacity-70',
+                    )}
+                    aria-live="polite"
+                  >
                     {grouped.sections.map((section) => (
                       <SessionsSection
                         key={section.id}
@@ -981,46 +1031,66 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
         </div>
       </div>
 
-      <SessionsBulkDeleteDialog
-        count={selectedCount}
-        open={bulkConfirmOpen}
-        isPending={bulkDeleteMutation.isPending}
-        onOpenChange={setBulkConfirmOpen}
-        onConfirm={() => bulkDeleteMutation.mutate([...visibleSelection])}
-      />
+      {bulkConfirmOpen ? (
+        <Suspense fallback={null}>
+          <SessionsBulkDeleteDialog
+            count={selectedCount}
+            open={bulkConfirmOpen}
+            isPending={bulkDeleteMutation.isPending}
+            onOpenChange={setBulkConfirmOpen}
+            onConfirm={() => bulkDeleteMutation.mutate([...visibleSelection])}
+          />
+        </Suspense>
+      ) : null}
 
-      <ShareSessionModal
-        projectId={projectId}
-        session={sessionToShare}
-        open={!!sessionToShare}
-        onOpenChange={(open) => !open && setSessionToShare(null)}
-        onSaved={invalidateSessions}
-      />
-      <SessionLabelsModal
-        projectId={projectId}
-        session={sessionToLabel}
-        open={!!sessionToLabel}
-        onOpenChange={(open) => !open && setSessionToLabel(null)}
-      />
-      <RenameSessionModal
-        projectId={projectId}
-        sessionId={sessionToRename?.id ?? null}
-        currentName={sessionToRename?.name}
-        open={!!sessionToRename}
-        onOpenChange={(open) => !open && setSessionToRename(null)}
-      />
-      <SessionDeleteModal
-        projectId={projectId}
-        sessionId={sessionToDelete?.id ?? null}
-        sessionLabel={sessionToDelete?.label}
-        open={!!sessionToDelete}
-        onOpenChange={(open) => !open && setSessionToDelete(null)}
-        // The modal's own onSuccess already invalidates qk.project.sessionsScope
-        // — the prefix that reaches the 'project'-scoped key this view reads
-        // — so this is a harmless duplicate, kept so the two do not silently
-        // diverge again if either is edited independently.
-        onDeleted={invalidateSessions}
-      />
+      {sessionToShare ? (
+        <Suspense fallback={null}>
+          <ShareSessionModal
+            projectId={projectId}
+            session={sessionToShare}
+            open={!!sessionToShare}
+            onOpenChange={(open) => !open && setSessionToShare(null)}
+            onSaved={invalidateSessions}
+          />
+        </Suspense>
+      ) : null}
+      {sessionToLabel ? (
+        <Suspense fallback={null}>
+          <SessionLabelsModal
+            projectId={projectId}
+            session={sessionToLabel}
+            open={!!sessionToLabel}
+            onOpenChange={(open) => !open && setSessionToLabel(null)}
+          />
+        </Suspense>
+      ) : null}
+      {sessionToRename ? (
+        <Suspense fallback={null}>
+          <RenameSessionModal
+            projectId={projectId}
+            sessionId={sessionToRename.id}
+            currentName={sessionToRename.name}
+            open={!!sessionToRename}
+            onOpenChange={(open) => !open && setSessionToRename(null)}
+          />
+        </Suspense>
+      ) : null}
+      {sessionToDelete ? (
+        <Suspense fallback={null}>
+          <SessionDeleteModal
+            projectId={projectId}
+            sessionId={sessionToDelete.id}
+            sessionLabel={sessionToDelete.label}
+            open={!!sessionToDelete}
+            onOpenChange={(open) => !open && setSessionToDelete(null)}
+            // The modal's own onSuccess already invalidates qk.project.sessionsScope
+            // — the prefix that reaches the 'project'-scoped key this view reads
+            // — so this is a harmless duplicate, kept so the two do not silently
+            // diverge again if either is edited independently.
+            onDeleted={invalidateSessions}
+          />
+        </Suspense>
+      ) : null}
     </>
   );
 }

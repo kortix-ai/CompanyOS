@@ -18,8 +18,6 @@ import {
   SidebarRail,
   useSidebar,
 } from '../../primitives/sidebar';
-import { ComputerConnectModal } from '../../internal/tunnel/computer-connect';
-import { ConnectMcpModal } from '../../internal/layout/connect-mcp-modal';
 import { ProjectPromoCards } from './footer/project-promo-cards';
 import { ProjectManifestIssuesAlert } from './footer/project-manifest-issues-alert';
 import { ProjectSandboxAlert } from './footer/project-sandbox-alert';
@@ -41,7 +39,6 @@ import { useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
 import { useFeatureFlag } from '@kortix/sdk/react';
-import { AppsModal } from '../../internal/apps-and-extensions/apps-modal';
 import { useAppsModalStore } from '../../internal/stores/apps-modal-store';
 import {
   ArrowUpRightIcon,
@@ -61,9 +58,21 @@ import { AgentPlacePanel, PlaceTitle, useAgentComposer } from './agent-rail/plac
 import { useRailPlace } from './agent-rail/use-rail-place';
 import type { RailPlace } from './agent-rail/place';
 import { newSessionHref } from '../../lib/routes';
-import { SpaceFormModal } from '../session-spaces/space-form-modal';
 import { isProjectAdminPath } from '../../internal/layout/project-capability-nav';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+
+const ComputerConnectModal = lazy(() =>
+  import('../../internal/tunnel/computer-connect').then((m) => ({ default: m.ComputerConnectModal })),
+);
+const ConnectMcpModal = lazy(() =>
+  import('../../internal/layout/connect-mcp-modal').then((m) => ({ default: m.ConnectMcpModal })),
+);
+const AppsModal = lazy(() =>
+  import('../../internal/apps-and-extensions/apps-modal').then((m) => ({ default: m.AppsModal })),
+);
+const SpaceFormModal = lazy(() =>
+  import('../session-spaces/space-form-modal').then((m) => ({ default: m.SpaceFormModal })),
+);
 import { SidebarBalanceWarning } from './footer/project-balance-warning';
 import { SidebarUpgradeButton } from './footer/project-upgrade-button';
 import { SidebarGlyph as PanelLeft } from '../../icons/sidebar-toggle';
@@ -796,30 +805,64 @@ export function ProjectSidebar({
         }
       />
     )}
-    <ComputerConnectModal
-      projectId={projectId}
-      open={computerConnectOpen}
-      onOpenChange={setComputerConnectOpen}
-    />
-    {railed ? (
-      <SpaceFormModal
-        projectId={projectId}
-        space={null}
-        open={newSpaceOpen}
-        onOpenChange={setNewSpaceOpen}
-        onSaved={(space) => {
-          const href = uiRoutes().sessionSpace?.(projectId, space.group_id);
-          if (href) router.push(href);
-        }}
-      />
+    {computerConnectOpen ? (
+      <Suspense fallback={null}>
+        <ComputerConnectModal
+          projectId={projectId}
+          open={computerConnectOpen}
+          onOpenChange={setComputerConnectOpen}
+        />
+      </Suspense>
     ) : null}
-    <AppsModal
+    {railed && newSpaceOpen ? (
+      <Suspense fallback={null}>
+        <SpaceFormModal
+          projectId={projectId}
+          space={null}
+          open={newSpaceOpen}
+          onOpenChange={setNewSpaceOpen}
+          onSaved={(space) => {
+            const href = uiRoutes().sessionSpace?.(projectId, space.group_id);
+            if (href) router.push(href);
+          }}
+        />
+      </Suspense>
+    ) : null}
+    <LazyAppsModalHost
       chrome={chrome}
       onOpenComputer={() => setComputerConnectOpen(true)}
       onOpenMcp={() => setConnectMcpOpen(true)}
     />
-    <ConnectMcpModal open={connectMcpOpen} onOpenChange={setConnectMcpOpen} />
+    {connectMcpOpen ? (
+      <Suspense fallback={null}>
+        <ConnectMcpModal open={connectMcpOpen} onOpenChange={setConnectMcpOpen} />
+      </Suspense>
+    ) : null}
     </NewAgentModalProvider>
+  );
+}
+
+function LazyAppsModalHost({
+  chrome,
+  onOpenComputer,
+  onOpenMcp,
+}: {
+  chrome: boolean;
+  onOpenComputer: () => void;
+  onOpenMcp: () => void;
+}) {
+  const open = useAppsModalStore((s) => s.open);
+  const [everOpened, setEverOpened] = useState(open);
+  if (open && !everOpened) setEverOpened(true);
+  if (!everOpened) return null;
+  return (
+    <Suspense fallback={null}>
+      <AppsModal
+        chrome={chrome}
+        onOpenComputer={onOpenComputer}
+        onOpenMcp={onOpenMcp}
+      />
+    </Suspense>
   );
 }
 

@@ -27,7 +27,12 @@ import {
 } from '@kortix/ui/files';
 import Hint from '@kortix/ui/hint';
 import { useOptionalSidebar } from '@kortix/ui/sidebar';
-import { ProjectFilesView, SidebarToggle } from '@kortix/ui/workspace';
+import { SidebarToggle } from '@kortix/ui/workspace';
+
+const ProjectFilesView = dynamic(
+  () => import('@kortix/ui/workspace').then((m) => m.ProjectFilesView),
+  { ssr: false },
+);
 import { sessionOversightQueryKey } from '@kortix/ui/access/iam/session-oversight-card';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useTranslations } from '@/i18n/use-translations';
@@ -46,6 +51,7 @@ import {
   MagnifyingGlassIcon,
 } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
+import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useDebounce } from '@kortix/ui';
 import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from 'react';
@@ -65,7 +71,10 @@ import {
 } from './drive-explorer-source';
 import { useBoxPaths } from './drive-box-path';
 import { DriveFolderTree } from './drive-folder-tree';
-import { FolderAccessDialog } from './folder-access-dialog';
+const FolderAccessDialog = dynamic(
+  () => import('./folder-access-dialog').then((m) => m.FolderAccessDialog),
+  { ssr: false },
+);
 import { FolderAccessPanel, generalAccessTitle } from './folder-access-panel';
 import { configAudience, folderAudience, isConfigAccess, isConfigTreePath, workspaceLevel } from './folder-audience';
 
@@ -392,18 +401,20 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
         }
       />
       <DriveConflictsBar driveId={drive.driveId} onOpenFolder={open} />
-      <FolderAccessDialog
-        driveId={drive.driveId}
-        projectId={projectId}
-        accountId={drive.accountId}
-        path={sharedItem ?? path}
-        open={sharing || sharedItem !== null}
-        onOpenChange={(next) => {
-          setSharing(next);
-          if (!next) setSharedItem(null);
-        }}
-        sharedDrives={!!drive.sharedDrives}
-      />
+      {(sharing || sharedItem !== null) && (
+        <FolderAccessDialog
+          driveId={drive.driveId}
+          projectId={projectId}
+          accountId={drive.accountId}
+          path={sharedItem ?? path}
+          open={sharing || sharedItem !== null}
+          onOpenChange={(next) => {
+            setSharing(next);
+            if (!next) setSharedItem(null);
+          }}
+          sharedDrives={!!drive.sharedDrives}
+        />
+      )}
     </FileExplorerSourceProvider>
   );
 }

@@ -737,7 +737,7 @@ The change request dialog on the Files page and on a session's change card follo
 | --- | --- |
 | `kortix review ls [--segment <s>] [--kind <k>]` | Lists items. Segments: `needs_you`, `waiting`, `done`. Kinds: `change`, `approval`, `output`, `decision`, `batch`. |
 | `kortix review show <item>` | Shows one item, with a connector call's arguments. |
-| `kortix review act <item> <verdict> [--message <t>]` | Decides one item. |
+| `kortix review act <item> <verdict> [--message <t>] [--revision <r>]` | Decides one item. `cr:<id> approve` merges the change request. With `path_access` on, a held change with a revision is accepted at a revision you saw: `--revision` names the one `kortix cr diff` printed. Without it, at a terminal, the command shows the title, the revision and the files, and merges that revision only when you confirm; a write after that read is a new revision, so the merge answers `suggestion_changed` and nothing is merged. Without a terminal, or with `--json`, it merges nothing and exits `2`. |
 | `kortix review bulk <verdict> <id>…` | Decides several agent items. It skips changes and approvals, which each need their own review. |
 | `kortix review submit --kind <k> --title <t>` | Submits an `output`, `decision` or `batch`. Options: `--summary`, `--risk` (`none`, `low`, `medium`, `high`), `--detail <json>`, `--agent`, `--session`. |
 

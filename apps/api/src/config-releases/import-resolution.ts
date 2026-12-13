@@ -1,10 +1,12 @@
 /**
- * How a tool's relative imports resolve to the files a release ships: the
- * rules of the release builder's import closure (release-tree.ts
- * `importClosure`), shared with the AD49 nested check of a config change
- * (projects/config-source/nested-references.ts), so the two follow the same
- * files and can never differ (Drive-style Access Plan A4.9, Strix round 3).
- * Pure: no read, no state.
+ * Which files the release builder reads for a tool: how a tool's relative
+ * imports resolve (release-tree.ts `importClosure`), and the folders a
+ * `folders` scope release reads around them ({@link scopeFolders},
+ * release-tree.ts `agentReleaseFilesFrom`). Shared with the AD49 nested
+ * check of a config change (projects/config-source/nested-references.ts),
+ * so the two read the same files and can never differ (Drive-style Access
+ * Plan A4.9, Strix rounds 3 and 4). No read and no state of its own: the
+ * caller's steps read.
  */
 import { posix } from 'node:path';
 
@@ -55,4 +57,52 @@ export function parsesImports(path: string, mode: string | null = null): boolean
 /** The loader Bun parses a module at `path` with. */
 export function importLoaderOf(path: string): 'tsx' | 'jsx' | 'ts' | 'js' {
   return path.endsWith('.tsx') ? 'tsx' : path.endsWith('.jsx') ? 'jsx' : /\.[cm]?ts$/.test(path) ? 'ts' : 'js';
+}
+
+/** The folder, with its trailing `/`, whose code files the `folders` scope reads once a release takes `path`; null for a file at the repository root, which brings no folder. */
+export function scopeFolderOf(path: string): string | null {
+  const cut = path.lastIndexOf('/');
+  return cut < 0 ? null : path.slice(0, cut + 1);
+}
+
+/** The reads {@link scopeFolders} asks its caller for, and the caller's bounds. */
+export interface ScopeFolderSteps {
+  /** The code files ({@link CODE_FILE}) under `folder` (a {@link scopeFolderOf} prefix) the release has not taken yet. */
+  codeUnder(folder: string): Promise<string[]>;
+  /** Follows the imports of `modules` (`importClosure`); the files it newly takes, those modules included. */
+  follow(modules: string[]): Promise<string[]>;
+  /** Called once per round (the builder's `folderRounds` budget). */
+  round?(): void;
+  /** Called for each file a round looks at (the builder's work budget). */
+  file?(path: string): void;
+  /** Called for each folder taken, with how many are taken (the builder's folder bound). */
+  folder?(folder: string, taken: number): void;
+}
+
+/**
+ * The `folders` scope of a tool's release (release-tree.ts: a session WITH
+ * repository access, `repo-agent:` releases and `agentReleaseClosure`):
+ * from the files the import closure took (`added`), the folder of each one
+ * (not the root), once each, and every code file under it, followed as an
+ * import closure; again for what that takes, until it takes nothing new.
+ * Returns the folders taken. The builder ships them whole; the AD49 check
+ * reads every module this takes.
+ */
+export async function scopeFolders(added: readonly string[], steps: ScopeFolderSteps): Promise<Set<string>> {
+  const folders = new Set<string>();
+  let next = [...added];
+  while (next.length > 0) {
+    steps.round?.();
+    const code: string[] = [];
+    for (const path of next) {
+      steps.file?.(path);
+      const folder = scopeFolderOf(path);
+      if (!folder || folders.has(folder)) continue;
+      folders.add(folder);
+      steps.folder?.(folder, folders.size);
+      code.push(...(await steps.codeUnder(folder)));
+    }
+    next = await steps.follow(code);
+  }
+  return folders;
 }

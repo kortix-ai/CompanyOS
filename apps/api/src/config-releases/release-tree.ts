@@ -24,7 +24,7 @@ import { join, posix, resolve } from 'node:path';
 import type { GitBackedProject } from '../projects/git/types';
 import { isObjectFetchTooLarge } from '../shared/over-limit-memo';
 import { bumpBounded } from '../shared/ttl-memo';
-import { CODE_FILE, IMPORT_SUFFIXES, MAX_PARSED_MODULE_BYTES, followsImport, importCandidates, importLoaderOf, parsesImports } from './import-resolution';
+import { CODE_FILE, IMPORT_SUFFIXES, MAX_PARSED_MODULE_BYTES, followsImport, importCandidates, importLoaderOf, parsesImports, scopeFolders } from './import-resolution';
 import { runGit, runProcess, scratchDir, treeObjects } from './release-tree-git';
 
 /**
@@ -1163,25 +1163,28 @@ export async function agentReleaseFilesFrom(view: ReleaseTreeView, input: AgentF
   }
 
   const tools = new Map<string, ConfigReleaseFile>();
-  let added = await importClosure(view, tree, input.toolModules, tools, budget);
+  const added = await importClosure(view, tree, input.toolModules, tools, budget);
   if (input.scope === 'folders') {
-    // A worklist: each folder is taken once, and only the code files it adds are parsed.
-    const folders = new Set<string>();
-    while (added.length > 0) {
-      budget.spend('folderRounds', 1);
-      const code: string[] = [];
-      for (const [path] of added) {
-        const folder = folderOf(path);
-        budget.spend('work', path.length);
-        if (!folder || folders.has(folder)) continue;
-        folders.add(folder);
-        if (folders.size > MAX_TOOL_FOLDERS) throw new ConfigArchiveTooLargeError(MAX_CONFIG_TAR_BYTES);
-        await filesUnder(folder, ([candidate]) => {
-          if (CODE_FILE.test(candidate) && !tools.has(candidate)) code.push(candidate);
-        });
-      }
-      added = await importClosure(view, tree, code, tools, budget);
-    }
+    // A worklist: each folder is taken once, and only the code files it adds are parsed. The rule the AD49
+    // nested check reads by too (import-resolution.ts `scopeFolders`).
+    const folders = await scopeFolders(
+      added.map(([path]) => path),
+      {
+        round: () => budget.spend('folderRounds', 1),
+        file: (path) => budget.spend('work', path.length),
+        folder: (_folder, taken) => {
+          if (taken > MAX_TOOL_FOLDERS) throw new ConfigArchiveTooLargeError(MAX_CONFIG_TAR_BYTES);
+        },
+        codeUnder: async (folder) => {
+          const code: string[] = [];
+          await filesUnder(folder, ([candidate]) => {
+            if (CODE_FILE.test(candidate) && !tools.has(candidate)) code.push(candidate);
+          });
+          return code;
+        },
+        follow: async (code) => (await importClosure(view, tree, code, tools, budget)).map(([path]) => path),
+      },
+    );
     for (const folder of folders) await underFolder(folder);
     // Every folder from a tool file up to the root, built prefix by prefix and paid by its length.
     const dirs = new Set<string>(['']);

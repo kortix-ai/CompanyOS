@@ -564,6 +564,25 @@ describe('Strix round 3 on the AD49 command and module checks (A4.9)', () => {
     expect(fx.headOf(w)).toBe(head);
   });
 
+  test("round 4: an un-imported module in a tool's folder that imports memory/: 400 config_path_invalid naming it; one beside that folder saves", async () => {
+    const w = await workspaceAt('seeded', { ...CONFIG, ...CONTENT, ...NESTED_BASE });
+    const head = fx.headOf(w);
+    const root = section(fx.fileAtHead(w, 'kortix.yaml')!, 'tools', '  lookup: tools/lookup/index.ts\n');
+    const refused = await changeOf(
+      w,
+      { 'kortix.yaml': root, 'tools/lookup/index.ts': 'export default 1;\n', 'tools/lookup/helper.ts': "import '../../memory/helper.ts';\n" },
+      'synthetic: a helper in the tool folder',
+    );
+    expect([refused.status, refused.body.code, refused.body.paths]).toEqual([400, 'config_path_invalid', ['memory/helper.ts']]);
+    expect(fx.headOf(w)).toBe(head);
+    const saved = await changeOf(
+      w,
+      { 'kortix.yaml': root, 'tools/lookup/index.ts': 'export default 1;\n', 'tools/other.ts': "import '../memory/helper.ts';\n" },
+      'synthetic: a helper beside the tool folder',
+    );
+    expect([saved.status, saved.body.status, saved.body.code ?? null]).toEqual([200, 'applied', null]);
+  });
+
   test('a tool module over 512 KiB: 400 config_path_check_too_large naming it and the bound, nothing saved', async () => {
     const w = await workspaceAt('seeded', { ...CONFIG, ...CONTENT, ...NESTED_BASE });
     const head = fx.headOf(w);

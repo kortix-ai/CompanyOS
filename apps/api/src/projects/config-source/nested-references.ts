@@ -16,7 +16,9 @@
  *   `importClosure` uses too): a relative import resolves against the
  *   module's folder to the first file the version holds for it, whatever its
  *   name (an extensionless module too); `/workspace/<path>` is `<path>`;
- *   `/drives/...` is the Drive.
+ *   `/drives/...` is the Drive. A tool's modules are read as its `folders`
+ *   scope release reads them (`scopeFolders`): every code file under the
+ *   folder of each file the tool takes, imported or not.
  *
  * Each is a {@link ConfigReference} keyed by the manifest key that leads to
  * it (`evals.<name>.config.tasks`, `connectors.<slug>.spec.files`,
@@ -34,7 +36,7 @@
 import { posix } from 'node:path';
 import { parseYamlText, readEvalSuites } from '@kortix/manifest-schema';
 import { resolvePostmanSource } from '../../connectors/postman-source';
-import { CODE_FILE, MAX_PARSED_MODULE_BYTES, followsImport, importCandidates, importLoaderOf, parsesImports, resolutionCandidates } from '../../config-releases/import-resolution';
+import { CODE_FILE, MAX_PARSED_MODULE_BYTES, followsImport, importCandidates, importLoaderOf, parsesImports, resolutionCandidates, scopeFolders } from '../../config-releases/import-resolution';
 import type { BoundedReadRefusal, SizedVersionReader, VersionReader } from '../config-volume/record';
 import { BOX_DRIVES_ROOT, manifestReferences, namesContent, openedPath, repositorySpecs, type ConfigReference } from './config-paths';
 
@@ -250,17 +252,26 @@ async function postmanSpecReferences(raw: Record<string, unknown>, files: Nested
  * manifest loads, followed through the version as the release builder
  * follows them (config-releases/import-resolution.ts): a relative import
  * goes to the first file the version holds for it, whatever its name, and
- * every such file but a JSON file is parsed. Each module is parsed once (a
- * module two roots share counts once). Throws
- * {@link NestedCheckTooLargeError} past {@link MAX_NESTED_MODULES} modules
- * or at a module over `MAX_PARSED_MODULE_BYTES`.
+ * every such file but a JSON file is parsed. A tool is read in its widest
+ * release, the `folders` scope (`scopeFolders`): every code file under the
+ * folder of each file the tool takes is read and followed too, imported or
+ * not. A view and an `agent:` release read less (`exact`), but
+ * `agentReleaseClosure` reads every agent's tools in this scope (the files
+ * the config import keeps as config, change request governance), and a
+ * `repo-agent:` archive does; the check reads the union. A pi package is not
+ * a tool: the builder ships its folder and parses none of it, so the check
+ * follows its modules' imports only. Each module is parsed once (a module
+ * two roots share counts once). Throws {@link NestedCheckTooLargeError} past
+ * {@link MAX_NESTED_MODULES} modules or at a module over
+ * `MAX_PARSED_MODULE_BYTES`.
  */
 async function moduleImportReferences(raw: Record<string, unknown>, files: NestedFiles, out: ConfigReference[]): Promise<void> {
-  const roots: Array<{ key: string; modules: string[] }> = [];
+  const roots: Array<{ key: string; modules: string[]; tool: boolean }> = [];
   for (const ref of manifestReferences({ tools: raw.tools, extensions: raw.extensions })) {
     const key = `${ref.key}.imports`;
-    if (ref.key.startsWith('tools.') || CODE_FILE.test(ref.path)) roots.push({ key, modules: [ref.path] });
-    else roots.push({ key, modules: (await files.list(ref.path, true).catch(() => [])).filter((path) => CODE_FILE.test(path)) });
+    const tool = ref.key.startsWith('tools.');
+    if (tool || CODE_FILE.test(ref.path)) roots.push({ key, modules: [ref.path], tool });
+    else roots.push({ key, modules: (await files.list(ref.path, true).catch(() => [])).filter((path) => CODE_FILE.test(path)), tool });
   }
   const listings = new Map<string, Promise<Set<string>>>();
   const holds = async (path: string) => {
@@ -269,10 +280,17 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
     if (!listing) listings.set(folder, (listing = files.list(folder, false).then((paths) => new Set(paths), () => new Set<string>())));
     return (await listing).has(path);
   };
+  const trees = new Map<string, Promise<string[]>>();
+  // Every code file under `folder` (a `scopeFolderOf` prefix, `tools/`), from one recursive listing per folder.
+  const codeUnder = async (folder: string): Promise<string[]> => {
+    let listing = trees.get(folder);
+    if (!listing) trees.set(folder, (listing = files.list(folder.slice(0, -1), true).then((paths) => paths.filter((path) => CODE_FILE.test(path)), () => [])));
+    return listing;
+  };
   let count = 0;
   // The import specifiers of `module`, null when the version does not hold it.
   const importsAt = async (module: string): Promise<string[] | null> => {
-    if (!parsesImports(module)) return [];
+    if (!parsesImports(module)) return (await holds(module)) ? [] : null;
     const listed = await files.size?.(module);
     if (listed != null && listed > MAX_PARSED_MODULE_BYTES) throw new NestedCheckTooLargeError('module_bytes', MAX_PARSED_MODULE_BYTES, module, []);
     const text = await files.read(module);
@@ -283,15 +301,19 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
     return importsOf(module, text);
   };
   const parsed = new Map<string, string[] | null>();
-  for (const { key, modules } of roots) {
-    const seen = new Set<string>();
+  // Follows the imports of `modules` for `key`: the modules it newly takes that the version holds.
+  const follow = async (key: string, seen: Set<string>, modules: readonly string[]): Promise<string[]> => {
+    const taken: string[] = [];
     const queue = [...modules];
     while (queue.length > 0) {
       const module = queue.shift()!;
       if (seen.has(module)) continue;
       seen.add(module);
       if (!parsed.has(module)) parsed.set(module, await importsAt(module));
-      for (const specifier of parsed.get(module) ?? []) {
+      const imports = parsed.get(module);
+      if (imports === null || imports === undefined) continue;
+      taken.push(module);
+      for (const specifier of imports) {
         const relative = specifier.startsWith('./') || specifier.startsWith('../');
         if (!relative && !specifier.startsWith('/')) continue;
         const path = nestedPath(specifier, posix.dirname(module));
@@ -310,6 +332,17 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
           }
         }
       }
+    }
+    return taken;
+  };
+  for (const { key, modules, tool } of roots) {
+    const seen = new Set<string>();
+    const taken = await follow(key, seen, modules);
+    if (tool) {
+      await scopeFolders(taken, {
+        codeUnder: async (folder) => (await codeUnder(folder)).filter((path) => !seen.has(path)),
+        follow: (code) => follow(key, seen, code),
+      });
     }
   }
 }

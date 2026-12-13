@@ -185,6 +185,41 @@ describe('the walk follows what the release builder follows, within the compile 
   });
 });
 
+describe("the walk reads a tool's folders as the builder's `folders` scope does (A4.9 round 4)", () => {
+  test("an un-imported module in a tool's folder that imports memory/: found under the tool's key", async () => {
+    const files = version({
+      'tools/lookup.ts': 'export default 1;\n',
+      'tools/helper.ts': "import '../memory/x.md';\n",
+    });
+    expect(pairs(await nestedContentDeclarations({ tools: { lookup: 'tools/lookup.ts' } }, files))).toEqual(['tools.lookup.imports memory/x.md ../memory/x.md']);
+  });
+
+  test('a module under a sub-folder of a tool folder, and the folder of a file the tool imports, are read too', async () => {
+    const files = version({
+      'tools/lookup.ts': "import '../lib/a.ts';\n",
+      'tools/deep/nested.ts': "import '../../memory/deep.md';\n",
+      'lib/a.ts': 'export const a = 1;\n',
+      'lib/b.ts': "import '../apps/site/x.ts';\n",
+    });
+    expect(pairs(await nestedContentDeclarations({ tools: { lookup: 'tools/lookup.ts' } }, files))).toEqual([
+      'tools.lookup.imports apps/site/x.ts ../apps/site/x.ts',
+      'tools.lookup.imports memory/deep.md ../../memory/deep.md',
+    ]);
+  });
+
+  test("a code file outside every tool's folder, and one beside a tool at the repository root, are not read: the builder takes no root folder", async () => {
+    const files = version({
+      'lookup.ts': 'export default 1;\n',
+      'root-helper.ts': "import './memory/x.md';\n",
+      'tools/lookup.ts': 'export default 1;\n',
+      'scripts/helper.ts': "import '../memory/x.md';\n",
+    });
+    expect(await nestedContentDeclarations({ tools: { lookup: 'tools/lookup.ts', root: 'lookup.ts' } }, files)).toEqual([]);
+    expect(files.reads).not.toContain('root-helper.ts');
+    expect(files.reads).not.toContain('scripts/helper.ts');
+  });
+});
+
 describe('nestedInputsTouched: a change that writes none of the inputs reads nothing more', () => {
   const raw = {
     evals: { nightly: { config: 'evals/job.yaml' } },

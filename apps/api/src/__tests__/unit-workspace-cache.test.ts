@@ -3,7 +3,7 @@
  * flag `platinum_cache` (platform/services/workspace-volume.ts).
  *
  * - A cached session's volume is restored from the project's namespace, newest
- *   `ws-` key, in `git` sync mode, instead of opened empty.
+ *   `ws-` key, without pinning a sync mode, instead of opened empty.
  * - Any failed restore (a 5xx, an org without caches) opens the volume the
  *   ordinary way: the cache never fails a session.
  * - The record keeps the namespace, and only a valid one; the box gets the
@@ -85,7 +85,6 @@ describe('restore at session create', () => {
       namespace: NS,
       restore_keys: ['ws-'],
       name: `kws-${sessionId}`,
-      sync_mode: 'git',
     });
   });
 
@@ -101,7 +100,7 @@ describe('restore at session create', () => {
       startWorkspaceVolume({ sessionId, location: undefined, cacheNamespace: NS });
       await settled(2);
       expect(lines().filter((l) => l !== 'POST /v1/caches/restore')).toEqual([`PUT /v1/volumes/kws-${sessionId}`]);
-      expect(bodyOf('PUT', `/v1/volumes/kws-${sessionId}`)).toEqual({ sync_mode: 'git' });
+      expect(bodyOf('PUT', `/v1/volumes/kws-${sessionId}`)).toEqual({ type: 'block' });
     }
   });
 

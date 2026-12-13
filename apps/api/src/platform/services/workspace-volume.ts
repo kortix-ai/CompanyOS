@@ -263,7 +263,6 @@ async function restoreWorkspaceVolume(sessionId: string, volume: WorkspaceVolume
           namespace: volume.cache?.namespace,
           restore_keys: [WORKSPACE_CACHE_KEY_PREFIX],
           name: volume.name,
-          sync_mode: 'git',
         }),
         signal: AbortSignal.timeout(15_000),
       },
@@ -339,7 +338,7 @@ const OPEN_TRIES = 3;
 const OPEN_RATE_LIMIT_WAITS = 4;
 
 /**
- * Open-or-create in its region, `git` sync (a single-writer working copy). A 429
+ * Open or create a block volume in its region. A 429
  * is waited out as Platinum asks (`retry-after`); any other 4xx is final.
  */
 async function openWorkspaceVolume(sessionId: string, volume: WorkspaceVolume): Promise<void> {
@@ -351,8 +350,8 @@ async function openWorkspaceVolume(sessionId: string, volume: WorkspaceVolume): 
     try {
       const body = await platinumJson<{ region?: string }>(
         `/v1/volumes/${encodeURIComponent(volume.name)}`,
-        // Always explicit: Platinum's code default is `drive` (live sync, keep-both).
-        { method: 'PUT', body: JSON.stringify({ sync_mode: 'git' }), signal: AbortSignal.timeout(15_000) },
+        // An untyped open can create Shared storage. Leave existing block volumes in their recorded mode.
+        { method: 'PUT', body: JSON.stringify({ type: 'block' }), signal: AbortSignal.timeout(15_000) },
         origin,
       );
       if (volume.location && body.region && body.region !== volume.location) {

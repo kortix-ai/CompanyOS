@@ -159,7 +159,7 @@ describe('workspace_volume', () => {
     expect(volume).toEqual({ name: `kws-${sessionId}`, location: 'us-east' });
     await newSessionWithId(sessionId, volume);
     expect(await resolveWorkspaceVolume(sessionId)).toEqual(volume);
-    expect(calls).toEqual([{ method: 'PUT', url: `${PT_US}/v1/volumes/kws-${sessionId}`, body: '{"sync_mode":"git"}' }]);
+    expect(calls).toEqual([{ method: 'PUT', url: `${PT_US}/v1/volumes/kws-${sessionId}`, body: '{"type":"block"}' }]);
 
     // A later box: the kill switch is on. The record decides.
     calls = [];

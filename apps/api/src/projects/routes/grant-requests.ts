@@ -75,9 +75,15 @@ export function serializeGrantRequest(row: GrantRequestRow) {
     reason: row.reason,
     title: grantRequestTitle(row),
     status: (row.decision === 'allow' ? 'allowed' : row.decision === 'deny' ? 'denied' : 'open') as 'open' | 'allowed' | 'denied',
-    asked_at: new Date(row.askedAt).toISOString(),
-    expires_at: new Date(row.expiresAt).toISOString(),
+    asked_at: isoTimestamp(row.askedAt),
+    expires_at: isoTimestamp(row.expiresAt),
   };
+}
+
+/** A `mode: 'string'` timestamp (Postgres text) as ISO 8601. */
+function isoTimestamp(value: string): string {
+  const parsed = Date.parse(value.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00'));
+  return Number.isNaN(parsed) ? value : new Date(parsed).toISOString();
 }
 
 /** Who is asking: the agent behind a session or key, My Kortix's person, or the person themselves. */

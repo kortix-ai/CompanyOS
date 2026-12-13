@@ -344,7 +344,11 @@ function notInClosedBotTask(column: AnyColumn): SQL {
 }
 
 function toIso(value: unknown): string {
-  return value instanceof Date ? value.toISOString() : String(value);
+  if (value instanceof Date) return value.toISOString();
+  // A `mode: 'string'` timestamp reads as Postgres text (`2026-12-13 02:45:24.7+00`): give it as ISO 8601.
+  const text = String(value);
+  const parsed = Date.parse(text.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00'));
+  return Number.isNaN(parsed) ? text : new Date(parsed).toISOString();
 }
 
 /** Parse `<kind>:<id>`. Null: not an ask id. */

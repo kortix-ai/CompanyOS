@@ -76,7 +76,7 @@ export async function fileScopeOfSession(sessionId: string): Promise<string[] | 
  * session no longer exists, so a lost caller never widens a session. A goal
  * session's goal folder is not passed on (`withGoalFolder`).
  */
-async function callerFileScope(sessionId: string): Promise<string[] | null> {
+export async function callerFileScope(sessionId: string): Promise<string[] | null> {
   const [row] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
   return row ? sessionFileScope(row.metadata) : [];
 }

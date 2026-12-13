@@ -215,7 +215,7 @@ flow(
         (await session.client.put(FILE_SCOPE, { file_scope: ['a.md'] }, { params: scopeParams })).status(403);
       });
 
-      await ctx.step("a narrowed session starts a goal through the goals route → 201: the goal names that session as its file scope source, so its owner session sees at most the session's files; a goal the member starts with no session names none", async () => {
+      await ctx.step("a narrowed session starts a goal through the goals route → 201 (503 drive_storage_unavailable and no goal without drive storage): the goal names that session as its file scope source, so its owner session sees at most the session's files; a goal the member starts with no session names none", async () => {
         await setFeatureAsOperator(ctx, project.id, 'reminders', true);
         await setFeatureAsOperator(ctx, project.id, 'goals', true);
         const source = async (goalId: string) =>
@@ -223,8 +223,16 @@ flow(
         const brief = () => `Publish the synthetic report ${randomUUID().slice(0, 6)}\nFrom a narrowed chat.`;
         const narrowed = await boundSession(ctx, world, member, member.userId!, { file_scope: { paths: ['a.md'], from: 'session' } });
         const fromChat = randomUUID();
-        (await narrowed.client.post(GOALS, { goal_id: fromChat, brief: brief(), agent: AGENT }, { params, timeoutMs: 60_000 })).status(201).body().has('$.goal.goal_id', fromChat);
-        check((await source(fromChat)) === narrowed.sessionId, 'the goal names the narrowed session', await source(fromChat));
+        // The goal makes its own folder in Files first (AD25 clarification, round 8): without drive storage (the local profile) it answers 503 and makes no goal.
+        const made = await narrowed.client.post(GOALS, { goal_id: fromChat, brief: brief(), agent: AGENT }, { params, timeoutMs: 60_000 });
+        made.status([201, 503]);
+        if (made.statusCode === 503) {
+          made.body().has('$.code', 'drive_storage_unavailable');
+          check((await source(fromChat)) === null, 'no goal is made', await source(fromChat));
+        } else {
+          made.body().has('$.goal.goal_id', fromChat);
+          check((await source(fromChat)) === narrowed.sessionId, 'the goal names the narrowed session', await source(fromChat));
+        }
         const fromPerson = randomUUID();
         (await person.post(GOALS, { goal_id: fromPerson, brief: brief(), agent: AGENT }, { params, timeoutMs: 60_000 })).status(201);
         check((await source(fromPerson)) === null, 'a goal with no session names no source', await source(fromPerson));

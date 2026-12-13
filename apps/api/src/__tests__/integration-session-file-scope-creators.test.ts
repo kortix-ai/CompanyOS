@@ -422,6 +422,30 @@ describe("(d) a goal's own folder", () => {
     expect(createdFor(result.sessionId).metadata.file_scope).toEqual(NARROWED);
     expect(await write(result.sessionId!, `${goal.folder}/notes.md`)).toBe(404);
   });
+
+  test("a narrowed chat's goal never takes over an existing Goals/ folder: it gets the next free slug, and its sessions get 404 in the old one", async () => {
+    const tag = crypto.randomUUID().slice(0, 6).replace(/[^a-f]/g, 'x');
+    const slug = `synthetic-folder-${tag}`;
+    // Ana's own folder under Goals/ that no goal made: no goal row, no GOAL.md, a private file; and an empty one beside it.
+    volume.put(`${own}/Goals/${slug}/secret.md`, 'private notes');
+    await volume.createFolder({} as never, `${own}/Goals/${slug}-2`);
+    const goal = await goals.createGoal(ctx(asSession(CHAT)), { goal_id: crypto.randomUUID(), brief: `Synthetic folder ${tag}\nFrom the chat.`, criteria: ['The folder is ready'], agent: 'kortix' });
+    expect([goal.slug, goal.folder]).toEqual([`${slug}-3`, `${own}/Goals/${slug}-3`]);
+    const owner = goal.ownerSessionId!;
+    expect(createdFor(owner).metadata.file_scope).toEqual({ ...NARROWED, goal_folder: `Goals/${slug}-3` });
+    expect(await read(owner, `${own}/Goals/${slug}/secret.md`)).toBe(404);
+    expect(await write(owner, `${own}/Goals/${slug}-2/notes.md`)).toBe(404);
+    expect(await write(owner, `${goal.folder}/notes.md`)).toBe(200);
+    expect(volume.files.get(`${own}/Goals/${slug}/secret.md`)?.text).toBe('private notes');
+  });
+
+  test('a goal a person starts still takes an existing Goals/ folder no goal made, as before', async () => {
+    const tag = crypto.randomUUID().slice(0, 6).replace(/[^a-f]/g, 'x');
+    const slug = `synthetic-person-${tag}`;
+    volume.put(`${own}/Goals/${slug}/brief-notes.md`, 'notes');
+    const goal = await goals.createGoal(ctx(ana), { goal_id: crypto.randomUUID(), brief: `Synthetic person ${tag}\nFrom Ana.`, criteria: ['The folder is ready'], agent: 'kortix' });
+    expect([goal.slug, goal.folder]).toEqual([slug, `${own}/Goals/${slug}`]);
+  });
 });
 
 describe('(c) a session with no calling session', () => {

@@ -1201,18 +1201,21 @@ export function pathAccessSeedOf(metadata: unknown): PathAccessSeedMarker | null
   return typeof version === 'string' && typeof at === 'string' ? { version, at } : null;
 }
 
-/** An agent's level at each top folder of the tree, as its live rule answers it (A2.3). */
+/** An agent's level at each top folder of the tree at the seed (A2.3). */
 export interface AgentSeedLevels {
-  agents: 'manage' | 'read';
+  agents: 'manage' | 'read' | 'none';
   skills: PathLevel;
   config: PathLevel;
 }
 
 /**
- * The live agent rule at the top of each tree folder, the automerge term
- * included (design §1 `agentRule`, trap T3: an agent whose change is held
- * today is held after the seed): `/Agents` manage with `project.agent.write`
- * and automerge, else read; `/Skills` write with `project.skill.write` and
+ * The level an agent starts with at the top of each tree folder: the live
+ * agent rule, the automerge term included (design §1 `agentRule`, trap T3: an
+ * agent whose change is held today is held after the seed), but for
+ * `/Agents`. There only an agent that may edit agents starts with a level
+ * (decision AD56): manage with `project.agent.write` and automerge, read with
+ * `project.agent.write` alone, else none. Every agent reads its own file
+ * ({@link agentSeedGrants}). `/Skills` write with `project.skill.write` and
  * automerge, read with `project.file.read`, else none; `/Config` the same
  * with `project.file.write`. `may` is IAM's answer for the agent (its list
  * ∩ its ceiling); `automerge` is `agentMayAutomerge`.
@@ -1220,7 +1223,7 @@ export interface AgentSeedLevels {
 export function agentSeedLevels(may: (action: string) => boolean, automerge: boolean): AgentSeedLevels {
   const reads: PathLevel = may(PROJECT_ACTIONS.PROJECT_FILE_READ) ? 'read' : 'none';
   return {
-    agents: automerge && may(PROJECT_ACTIONS.PROJECT_AGENT_WRITE) ? 'manage' : 'read',
+    agents: may(PROJECT_ACTIONS.PROJECT_AGENT_WRITE) ? (automerge ? 'manage' : 'read') : 'none',
     skills: automerge && may(PROJECT_ACTIONS.PROJECT_SKILL_WRITE) ? 'write' : reads,
     config: automerge && may(PROJECT_ACTIONS.PROJECT_FILE_WRITE) ? 'write' : reads,
   };
@@ -1264,7 +1267,8 @@ export interface GeneralSeedRow {
  */
 export function generalSeedLevels(actions: ReadonlySet<string>): Record<string, PathLevel> {
   const levels = agentSeedLevels((action) => actions.has(action), true);
-  return { [CONFIG_TREE.agents]: levels.agents, [CONFIG_TREE.skills]: levels.skills, [CONFIG_TREE.config]: levels.config };
+  // A person's live rule reads `/Agents` with no write action; only an agent starts without it (AD56).
+  return { [CONFIG_TREE.agents]: levels.agents === 'none' ? 'read' : levels.agents, [CONFIG_TREE.skills]: levels.skills, [CONFIG_TREE.config]: levels.config };
 }
 
 /**

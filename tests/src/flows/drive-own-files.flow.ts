@@ -12,7 +12,8 @@
  * folder. The member's `Memory` folder stays in reach whatever the scope says
  * (AD25 clarification). A narrowed session that starts a goal through the
  * goals route is recorded as the goal's file scope source, so the goal's
- * owner session sees at most its files (every creator:
+ * owner session sees at most its files, plus the goal's own folder, which a
+ * session of that goal always reaches and no other session does (every creator:
  * apps/api/src/__tests__/integration-session-file-scope-creators.test.ts).
  * When OWNER removes the member, the member's saved
  * defaults in the workspace go; OWNER's stay. The local profile has no drive storage: an authorized write answers
@@ -227,6 +228,20 @@ flow(
         const fromPerson = randomUUID();
         (await person.post(GOALS, { goal_id: fromPerson, brief: brief(), agent: AGENT }, { params, timeoutMs: 60_000 })).status(201);
         check((await source(fromPerson)) === null, 'a goal with no session names no source', await source(fromPerson));
+      });
+
+      await ctx.step("a session of the goal keeps the goal's own folder in reach (AD25 clarification): a write there passes authorization, another goal's folder and c.md → 404; a session with the same picks and no goal → 404 there", async () => {
+        const goalFolder = `Goals/synthetic-${randomUUID().slice(0, 6)}`;
+        const ofGoal = await boundSession(ctx, world, member, member.userId!, { file_scope: { paths: ['a.md'], from: 'parent', goal_folder: goalFolder } });
+        const ofNoGoal = await boundSession(ctx, world, member, member.userId!, { file_scope: { paths: ['a.md'], from: 'parent' } });
+        const put = (client: typeof ofGoal.client, path: string) =>
+          client.put(CONTENT, '# synthetic\n', { params: { driveId }, query: { path }, headers: { 'content-type': 'application/octet-stream' }, raw: true });
+        const passed = await put(ofGoal.client, `${own}/${goalFolder}/notes.md`);
+        passed.status([200, 503]);
+        if (passed.statusCode === 503) passed.body().has('$.code', 'drive_storage_unavailable');
+        (await put(ofGoal.client, `${own}/Goals/another-goal/notes.md`)).status(404);
+        (await put(ofGoal.client, `${own}/c.md`)).status(404);
+        (await put(ofNoGoal.client, `${own}/${goalFolder}/notes.md`)).status(404);
       });
 
       await ctx.step("OWNER removes the member (DELETE …/members/:userId → 200): the member's saved defaults in the workspace are gone; OWNER's own stays", async () => {

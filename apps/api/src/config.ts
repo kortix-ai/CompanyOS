@@ -818,6 +818,22 @@ const envSchema = z.object({
   // `partial`: commits, then trees and files only when a read names them.
   // `full`: the whole-history clone of before 2026-11-02 (the kill switch).
   KORTIX_GIT_OBJECT_STORE: z.enum(['partial', 'full']).optional().default('partial'),
+  // An optional primary for prebuilt snapshots and package bundles. Keep the
+  // original S3 settings as a read-only fallback until the old objects expire.
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_BUCKET: optStr,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_ENDPOINT: optUrl('').refine((value) => {
+    if (!value) return true;
+    try {
+      const url = new URL(value);
+      const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+      return (url.protocol === 'https:' || loopback) && !url.username && !url.password &&
+        !url.search && !url.hash && ['/', '/v1/s3', '/v1/s3/'].includes(url.pathname);
+    } catch {
+      return false;
+    }
+  }, { message: 'Use an HTTPS S3 origin or /v1/s3 endpoint. Only loopback may use HTTP.' }),
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_ACCESS_KEY_ID: optStr,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_SECRET_ACCESS_KEY: optStr,
   KORTIX_PROJECT_SNAPSHOT_S3_BUCKET: optStr,
   KORTIX_PROJECT_SNAPSHOT_S3_REGION: optStr,
   KORTIX_PROJECT_SNAPSHOT_S3_ENDPOINT: optUrl(''),
@@ -955,6 +971,12 @@ const envSchema = z.object({
   KORTIX_CAPTURE_S3_CREATE_BUCKET: optBoolFalse,
   KORTIX_CAPTURE_S3_ACCESS_KEY_ID: optStr,
   KORTIX_CAPTURE_S3_SECRET_ACCESS_KEY: optStr,
+  // Managed Capture on Platinum. The server uses the S3 pair. Only the API
+  // mints short-lived device credentials with the volume-scoped API key.
+  KORTIX_CAPTURE_PLATINUM_VOLUME_ID: optStr,
+  KORTIX_CAPTURE_PLATINUM_API_KEY: optStr,
+  KORTIX_CAPTURE_PLATINUM_ACCESS_KEY_ID: optStr,
+  KORTIX_CAPTURE_PLATINUM_SECRET_ACCESS_KEY: optStr,
   // Credential issuer: STS AssumeRole with an inline session policy that
   // narrows the role to one device's prefix. AWS: the Terraform device role
   // (trusts the API task role). MinIO: any ARN; MinIO enforces the session
@@ -1382,6 +1404,42 @@ function validateEnv(): z.infer<typeof envSchema> {
 
   // Use raw values for conditional checks (schema may have failed)
   const raw = result.success ? result.data : (process.env as Record<string, string | undefined>);
+
+  // A partial override could send default task credentials to the wrong
+  // endpoint, or silently resume writing to the old bucket during a rollout.
+  if (result.success) {
+    const settings = result.data;
+    const capture = [
+      settings.KORTIX_CAPTURE_PLATINUM_VOLUME_ID,
+      settings.KORTIX_CAPTURE_PLATINUM_API_KEY,
+      settings.KORTIX_CAPTURE_PLATINUM_ACCESS_KEY_ID,
+      settings.KORTIX_CAPTURE_PLATINUM_SECRET_ACCESS_KEY,
+    ].map((value) => value.trim());
+    if (capture.some(Boolean) && (
+      !capture.every(Boolean) || !/^vol_[A-Z0-9]{26}$/.test(capture[0]!) ||
+      settings.KORTIX_CAPTURE_S3_CREATE_BUCKET || settings.KORTIX_CAPTURE_S3_PROXY_TARGET ||
+      settings.KORTIX_CAPTURE_INDEX_POLL_SECONDS < 1
+    )) {
+      issues.push({
+        var: 'KORTIX_CAPTURE_PLATINUM_VOLUME_ID',
+        message: 'Set the Capture volume ID, volume-scoped API key and S3 pair together. Enable index polling and disable bucket creation and proxying.',
+        level: 'error',
+      });
+    }
+    const target = [
+      settings.KORTIX_PROJECT_SNAPSHOT_PLATINUM_BUCKET,
+      settings.KORTIX_PROJECT_SNAPSHOT_PLATINUM_ENDPOINT,
+      settings.KORTIX_PROJECT_SNAPSHOT_PLATINUM_ACCESS_KEY_ID,
+      settings.KORTIX_PROJECT_SNAPSHOT_PLATINUM_SECRET_ACCESS_KEY,
+    ].map((value) => value.trim());
+    if (target.some(Boolean) && (!target.every(Boolean) || settings.KORTIX_PROJECT_SNAPSHOT_S3_CREATE_BUCKET)) {
+      issues.push({
+        var: 'KORTIX_PROJECT_SNAPSHOT_PLATINUM_BUCKET',
+        message: 'Set the bucket, endpoint and both scoped credentials together, with automatic bucket creation off.',
+        level: 'error',
+      });
+    }
+  }
 
   // ── Conditional: sandbox provider credentials ───────────────────────────
   // On the managed cloud (billing on) a missing provider key is a hard error —
@@ -1838,6 +1896,10 @@ export const config = {
   KORTIX_HOSTING_IN_EU: env.KORTIX_HOSTING_IN_EU,
   KORTIX_PROJECT_SNAPSHOT_MODE: env.KORTIX_PROJECT_SNAPSHOT_MODE,
   KORTIX_GIT_OBJECT_STORE: env.KORTIX_GIT_OBJECT_STORE,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_BUCKET: env.KORTIX_PROJECT_SNAPSHOT_PLATINUM_BUCKET,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_ENDPOINT: env.KORTIX_PROJECT_SNAPSHOT_PLATINUM_ENDPOINT,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_ACCESS_KEY_ID: env.KORTIX_PROJECT_SNAPSHOT_PLATINUM_ACCESS_KEY_ID,
+  KORTIX_PROJECT_SNAPSHOT_PLATINUM_SECRET_ACCESS_KEY: env.KORTIX_PROJECT_SNAPSHOT_PLATINUM_SECRET_ACCESS_KEY,
   KORTIX_PROJECT_SNAPSHOT_S3_BUCKET: env.KORTIX_PROJECT_SNAPSHOT_S3_BUCKET,
   KORTIX_PROJECT_SNAPSHOT_S3_REGION: env.KORTIX_PROJECT_SNAPSHOT_S3_REGION,
   KORTIX_PROJECT_SNAPSHOT_S3_ENDPOINT: env.KORTIX_PROJECT_SNAPSHOT_S3_ENDPOINT,
@@ -1867,6 +1929,10 @@ export const config = {
   KORTIX_CAPTURE_S3_CREATE_BUCKET: env.KORTIX_CAPTURE_S3_CREATE_BUCKET,
   KORTIX_CAPTURE_S3_ACCESS_KEY_ID: env.KORTIX_CAPTURE_S3_ACCESS_KEY_ID,
   KORTIX_CAPTURE_S3_SECRET_ACCESS_KEY: env.KORTIX_CAPTURE_S3_SECRET_ACCESS_KEY,
+  KORTIX_CAPTURE_PLATINUM_VOLUME_ID: env.KORTIX_CAPTURE_PLATINUM_VOLUME_ID,
+  KORTIX_CAPTURE_PLATINUM_API_KEY: env.KORTIX_CAPTURE_PLATINUM_API_KEY,
+  KORTIX_CAPTURE_PLATINUM_ACCESS_KEY_ID: env.KORTIX_CAPTURE_PLATINUM_ACCESS_KEY_ID,
+  KORTIX_CAPTURE_PLATINUM_SECRET_ACCESS_KEY: env.KORTIX_CAPTURE_PLATINUM_SECRET_ACCESS_KEY,
   KORTIX_CAPTURE_STS_ROLE_ARN: env.KORTIX_CAPTURE_STS_ROLE_ARN,
   KORTIX_CAPTURE_STS_ENDPOINT: env.KORTIX_CAPTURE_STS_ENDPOINT,
   KORTIX_CAPTURE_SQS_QUEUE_URL: env.KORTIX_CAPTURE_SQS_QUEUE_URL,

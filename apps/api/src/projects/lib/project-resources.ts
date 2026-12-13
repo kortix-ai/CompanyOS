@@ -893,9 +893,15 @@ export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Pro
  * ({@link hiddenResourcesForRequest}). Null when the scope does not apply to
  * the caller.
  */
-export async function hiddenResourcesForWrite(ctx: ResourceAccessContext, written: { raw: Record<string, unknown> } | null): Promise<HiddenResources | null> {
-  // A write by name: a config grant opens a name IAM closes only at write or above.
-  const closed = await hiddenResourcesForRequest({ ...ctx, need: 'write' });
+export async function hiddenResourcesForWrite(
+  ctx: ResourceAccessContext,
+  written: { raw: Record<string, unknown> } | null,
+  options: { suggestsAtRead?: boolean } = {},
+): Promise<HiddenResources | null> {
+  // A write by name: a config grant opens a name IAM closes only at write or above. `suggestsAtRead`:
+  // the route knows the save holds this caller's change for a person (AD2: read makes a change
+  // request), so a read grant opens the name too.
+  const closed = await hiddenResourcesForRequest({ ...ctx, need: options.suggestsAtRead ? 'read' : 'write' });
   if (!closed) return null;
   const head = (await headScope(ctx, { forceRefresh: written === null }))?.declared;
   const own: DeclaredResources | null = written ? writtenScope(written.raw) : {};

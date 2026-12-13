@@ -165,6 +165,7 @@
     "./internal/lib/error-handler",
     "./internal/lib/github-installations",
     "./internal/lib/github-user-proof",
+    "./internal/lib/held-write-toast",
     "./internal/lib/interface-theme-defaults",
     "./internal/lib/kortix-cli",
     "./internal/lib/manifest-health",

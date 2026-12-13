@@ -1658,6 +1658,11 @@ try {
 }
 ```
 
+- A held write rejects with an `ApiError` of `status` 202: `isHeldWrite(err)`
+  is true for every kind (`driveWriteHeld`, `agentConfigHeld`,
+  `connectorRulesHeld` read the suggestion). It is an outcome, not a
+  failure: a retry policy skips it, since a second send joins the same
+  suggestion again.
 - `DRIVE_ACCESS_REFUSAL_CODES` lists every code. The SDK names the
   refusals an API sends without a code:
   - `level_insufficient` (403): the caller has less than write to write.

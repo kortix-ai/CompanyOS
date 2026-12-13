@@ -5891,6 +5891,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/grant-requests",
+    "typed": true,
+    "operation_id": "grant_requests.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List open access requests",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/group-grants",
     "typed": true,
     "operation_id": "group_grants.list",
@@ -10605,6 +10617,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/agents/:agentName/grants",
+    "typed": true,
+    "operation_id": "agents.grants.add",
+    "action": "project.agent.write",
+    "exposure": "agent",
+    "summary": "Give an agent one App, connector, secret or Kortix permission",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/approvals/:executionId",
     "typed": true,
     "operation_id": "approvals.resolve",
@@ -12239,6 +12263,30 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "Wait on the goal's creator",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/grant-requests",
+    "typed": true,
+    "operation_id": "grant_requests.create",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Ask for access to one resource",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/grant-requests/:requestId/decide",
+    "typed": true,
+    "operation_id": "grant_requests.decide",
+    "action": "project.read",
+    "exposure": "internal",
+    "summary": "Allow or deny an access request",
     "tags": [
       "workspaces"
     ]

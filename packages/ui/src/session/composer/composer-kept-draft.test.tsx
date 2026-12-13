@@ -46,6 +46,7 @@ const { TooltipProvider } = await import('../../primitives/tooltip');
 const { Composer } = await import('./composer');
 const { readDraft, writeDraft } = await import('./draft/composer-draft-store');
 type DraftScope = import('./draft/composer-draft').DraftScope;
+type Editor = import('@tiptap/core').Editor;
 
 const VIEWER = 'synthetic-viewer';
 const SCOPE: DraftScope = { kind: 'project', projectId: 'synthetic-project' };
@@ -101,6 +102,19 @@ async function mount() {
   for (let i = 0; i < 30 && editor()?.textContent !== DRAFT; i++) await tick();
 }
 
+const isEditor = (value: unknown): value is Editor =>
+  typeof value === 'object' && value !== null && 'commands' in value;
+
+/** Types at the end of the live editor, as a person would: TipTap keeps itself on its DOM node. */
+async function typeAtEnd(text: string) {
+  const tiptap: unknown = Reflect.get(editor() ?? {}, 'editor');
+  if (!isEditor(tiptap)) throw new Error('The composer editor is not mounted');
+  await act(async () => {
+    tiptap.chain().focus('end').insertContent(text).run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 async function pressEnter() {
   await act(async () => {
     editor()?.dispatchEvent(
@@ -138,6 +152,22 @@ describe('a composer that keeps the sent text on screen', () => {
     await tick();
     expect(editor()?.textContent).toBe(DRAFT);
     expect(stored()).toEqual(doc(DRAFT));
+  });
+
+  test('keeps text edited while the host waited, after the host takes the original send', async () => {
+    await mount();
+    await pressEnter();
+    // The host is still deciding (project home's billing check runs before it locks the composer).
+    await typeAtEnd(' Newer synthetic edit.');
+    window.dispatchEvent(new window.Event('pagehide'));
+    expect(JSON.stringify(stored())).toContain('Newer synthetic edit.');
+
+    await act(async () => {
+      settle?.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await tick();
+    expect(JSON.stringify(stored())).toContain('Newer synthetic edit.');
   });
 
   test('clears the saved draft once the host takes the send', async () => {

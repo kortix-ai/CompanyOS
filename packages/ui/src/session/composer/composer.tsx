@@ -2062,7 +2062,12 @@ function ComposerImpl(props: SessionChatInputProps) {
         send: () =>
           onSend(trimmed, filesToSend, mentionsToSend, attachmentSubmission, placement),
         onSent: () => {
-          if (!reset.clear) clearSavedDraft();
+          // Only the sent snapshot is spent: text edited while the host waited
+          // (project home's billing check runs before it locks) is a new draft.
+          const unchanged =
+            JSON.stringify(editorRef.current?.getDocument() ?? null) ===
+            JSON.stringify(submittedDoc);
+          if (!reset.clear && unchanged) clearSavedDraft();
           for (const url of reset.urlsToRevoke) revokeUnsentPreview(url);
         },
         onFailed: () => {

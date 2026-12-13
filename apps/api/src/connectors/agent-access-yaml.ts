@@ -18,9 +18,10 @@
  * the untrimmed label unique: " Inbox" and "Inbox"), cannot be named, and
  * the write answers 409 {@link AGENT_ACCESS_IN_YAML_CODE}.
  *
- * A save keeps the entries the saver cannot see
- * ({@link SAVE_KEEPS_ACCOUNTS_THE_SAVER_CANNOT_SEE}, AD53), and a 200 save
- * records `connector.agent_access.set` as the database path does.
+ * A save keeps the entries the saver cannot see (AD53: the one switch
+ * `SAVE_KEEPS_ACCOUNTS_THE_SAVER_CANNOT_SEE` in `agent-access.ts`, which
+ * the database path follows too), and a 200 save records
+ * `connector.agent_access.set` as the database path does.
  */
 import type { AgentConnectorAccessEntry } from '@kortix/db';
 import { connectorConnections, connectors } from '@kortix/db';
@@ -32,7 +33,7 @@ import { ungivablePrivateAccounts, type ConfigWriterRef } from '../projects/surf
 import { recordAuditEvent } from '../shared/audit';
 import { canonicalConnectorAlias } from '../shared/connector-alias';
 import { db } from '../shared/db';
-import type { AgentAccessInput } from './agent-access';
+import { keptDefaultRefusal, keptFromSaver, type AgentAccessInput, type KeptDefaultRefusal } from './agent-access';
 import { connectorEntries } from './manifest-policies';
 import { mutateProjectConnectorManifest } from './manifest-mutation';
 import { isPrototypeKey, ownValue } from './request-names';
@@ -43,24 +44,6 @@ import { isPrototypeKey, ownValue } from './request-names';
  * connector, and an agent's file names an account by its label (AD42).
  */
 export const AGENT_ACCESS_IN_YAML_CODE = 'agent_access_in_yaml';
-
-/**
- * Decision AD53 (Drive-style Access Plan A7.4, fail closed): a save keeps
- * every entry of the agent's `accounts.<slug>` list that the saver cannot
- * see, and replaces only the entries the saver sees. The saver sees what the
- * access view shows them (`agent-access-view.ts`): workspace accounts and
- * their own private accounts. Another member's private account that the
- * request does not name stays as written: same place in the list, same
- * `policy_set`, same `default`. A default that is such an account stays the
- * default: a request that marks another default, or a save that would make
- * such an account the default, answers 409 {@link DEFAULT_ACCOUNT_NOT_YOURS_CODE}.
- * False: the request replaces the whole list, as the database path does
- * with `path_access` off (A7.6 tracks that path).
- */
-export const SAVE_KEEPS_ACCOUNTS_THE_SAVER_CANNOT_SEE = true;
-
-/** The 409 of a save that would move the default away from, or onto, an account the saver cannot see (AD53). */
-export const DEFAULT_ACCOUNT_NOT_YOURS_CODE = 'default_account_not_yours';
 
 export type SetAgentAccessInYamlResult =
   | { ok: true; entries: AgentConnectorAccessEntry[] }
@@ -84,9 +67,6 @@ export interface NamedAccount {
   owner: string | null;
 }
 
-/** Why {@link writeAccessIntoBlock} refused: the default account is, or would become, one the saver cannot see (AD53). */
-export type KeptDefaultRefusal = 'second_default' | 'would_become_default';
-
 /**
  * Write the entries of one agent × connector into the agent's block (pure):
  * an account connector's `accounts.<slug>`, a built-in connector's
@@ -97,10 +77,11 @@ export type KeptDefaultRefusal = 'second_default' | 'would_become_default';
  * the inline table included: the agent runs under the base rules again.
  *
  * `saver`: the user id whose private accounts the saver sees (null: none).
- * With {@link SAVE_KEEPS_ACCOUNTS_THE_SAVER_CANNOT_SEE}, an entry for
- * another member's private account that `entries` does not name is kept in
- * place, and the entries replace the rest at the first replaced entry's
- * place (at the end when there is none). Written: the index in `entries`
+ * With `SAVE_KEEPS_ACCOUNTS_THE_SAVER_CANNOT_SEE` (AD53, `agent-access.ts`),
+ * an entry for another member's private account that `entries` does not
+ * name is kept in place, with its `policy_set` and `default`, and the
+ * entries replace the rest at the first replaced entry's place (at the end
+ * when there is none). Written: the index in `entries`
  * of the default account, -1 when it is a kept entry or there is none.
  * Refused: the block is unchanged.
  */
@@ -142,12 +123,11 @@ export function writeAccessIntoBlock(
     };
   });
   const before: unknown[] = key !== null && Array.isArray(accounts[key]) ? (accounts[key] as unknown[]) : [];
-  const saver = input.saver?.trim().toLowerCase() ?? null;
   // AD53: an entry for another member's private account that the request does not name.
   const kept = (value: unknown): boolean => {
     const entry = tableOf(value);
-    const owner = typeof entry?.owner === 'string' && entry.owner.trim() ? entry.owner.trim().toLowerCase() : null;
-    if (!SAVE_KEEPS_ACCOUNTS_THE_SAVER_CANNOT_SEE || owner === null || owner === saver) return false;
+    const owner = typeof entry?.owner === 'string' ? entry.owner.trim().toLowerCase() : null;
+    if (!keptFromSaver(owner, input.saver)) return false;
     const label = typeof entry!.account === 'string' ? entry!.account.trim() : '';
     return !named.some((account) => account.label === label && account.owner?.trim().toLowerCase() === owner);
   };
@@ -204,8 +184,9 @@ const fail = (status: number, code: string, error: string) => ({ ok: false as co
  * whose change the save holds for the account's owner. `saverUserId`: the
  * person saving, as the access route resolves them: the accounts they see
  * (AD53) and the actor of the audit record. 409
- * {@link DEFAULT_ACCOUNT_NOT_YOURS_CODE}: see AD53. The answer's entries are
- * the request's, each with whether it is now the default.
+ * `default_account_not_yours`: see AD53 (`keptDefaultRefusal`). The
+ * answer's entries are the request's, each with whether it is now the
+ * default.
  */
 export async function setAgentConnectorAccessInYaml(input: {
   projectId: string;
@@ -292,14 +273,8 @@ export async function setAgentConnectorAccessInYaml(input: {
       const before = structuredClone(block);
       const written = writeAccessIntoBlock(block, { agentName: input.agentName, slug: connector.slug, builtIn, entries: input.entries, accounts: named, saver: input.saverUserId });
       if (!written.ok) {
-        const where = `${input.agentName} on ${connector.slug}`;
-        return fail(
-          409,
-          DEFAULT_ACCOUNT_NOT_YOURS_CODE,
-          written.refusal === 'second_default'
-            ? `The default account of ${where} is another member's private account, and only its owner can change that. Save without marking a default, or ask its owner.`
-            : `After this save, another member's private account would become the default account of ${where}, and only its owner can make it the default. Keep one of your accounts, or ask its owner.`,
-        );
+        const refused = keptDefaultRefusal(written.refusal, input.agentName, connector.slug);
+        return fail(refused.status, refused.code, refused.error);
       }
       defaultEntry = written.defaultEntry;
       if (isDeepStrictEqual(before, block)) return { ok: true, commitMessage: null };

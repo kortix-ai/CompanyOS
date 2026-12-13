@@ -74,6 +74,8 @@ interface ListRowProps {
   onRename?: (node: FileNode, newName: string) => void;
   onDelete?: (node: FileNode) => void;
   onHistory?: (node: FileNode) => void;
+  /** Share this item: a Share entry in its menu. */
+  onShare?: (node: FileNode) => void;
   onCopy?: (node: FileNode) => void;
   onCut?: (node: FileNode) => void;
   onDropMove?: (sourcePath: string, targetDirPath: string) => void;
@@ -98,6 +100,7 @@ function ListRow({
   onRename,
   onDelete,
   onHistory,
+  onShare,
   onCopy,
   onCut,
   onDropMove,
@@ -146,6 +149,7 @@ function ListRow({
     node,
     onClick,
     onDownload,
+    onShare,
     onCopy,
     onCut,
     onRename,
@@ -162,6 +166,7 @@ function ListRow({
     onClick,
     onDownload,
     onHistory,
+    onShare,
     onCopy,
     onCut,
     onRename,
@@ -271,7 +276,7 @@ function ListRow({
                       <MoreVertical className="text-muted-foreground size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuContent align="end">
                     {isDir ? (
                       <FolderDriveMenuItems
                         Item={DropdownMenuItem}
@@ -342,7 +347,10 @@ export function DriveListView(props: DriveListViewProps) {
     isDrive,
     uploadingPaths,
     sortDisabled = false,
+    onShare,
+    canShare,
   } = props;
+  const shareOf = (node: FileNode) => (canShare?.(node.path) ? onShare : undefined);
   // Drives first, then folders, then files: a drive is never one of the folders.
   const drives = isDrive ? dirs.filter((node) => isDrive(node.path)) : [];
   const folders = drives.length > 0 ? dirs.filter((node) => !isDrive?.(node.path)) : dirs;
@@ -410,6 +418,7 @@ export function DriveListView(props: DriveListViewProps) {
               drive={i < drives.length}
               onClick={() => onNavigateToDir(node)}
               onDownload={onDownloadDir}
+              onShare={shareOf(node)}
               isDownloadingItem={isDirDownloading(node.path)}
               onRename={isFixed?.(node.path) ? undefined : onRename}
               onDelete={isFixed?.(node.path) ? undefined : onDelete}
@@ -432,6 +441,7 @@ export function DriveListView(props: DriveListViewProps) {
               onRename={onRename}
               onDelete={onDelete}
               onHistory={onHistory}
+              onShare={shareOf(node)}
               onCopy={onCopy}
               onCut={onCut}
               gitStatus={gitStatusMap.get(node.path)}

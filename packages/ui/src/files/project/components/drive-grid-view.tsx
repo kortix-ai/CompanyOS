@@ -33,6 +33,7 @@ import {
   HardDriveIcon,
   PencilSimpleIcon,
   ScissorsIcon as Scissors,
+  ShareNetworkIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useTranslations } from '../../../i18n';
@@ -54,6 +55,8 @@ interface DriveGridItemProps {
   onRename?: (node: FileNode, newName: string) => void;
   onDelete?: (node: FileNode) => void;
   onHistory?: (node: FileNode) => void;
+  /** Share this item: a Share entry in its menu. */
+  onShare?: (node: FileNode) => void;
   onCopy?: (node: FileNode) => void;
   onCut?: (node: FileNode) => void;
   onDropMove?: (sourcePath: string, targetDirPath: string) => void;
@@ -84,6 +87,7 @@ interface FolderDriveMenuProps {
   node: FileNode;
   onClick: () => void;
   onDownload?: (node: FileNode) => void;
+  onShare?: (node: FileNode) => void;
   onCopy?: (node: FileNode) => void;
   onCut?: (node: FileNode) => void;
   onRename?: (node: FileNode, newName: string) => void;
@@ -92,6 +96,18 @@ interface FolderDriveMenuProps {
   isDownloadingItem?: boolean;
   openFolderLabel: string;
   copyPathLabel: string;
+}
+
+/** Share, when the item takes it: the same on a folder and a file. */
+function DriveMenuShareItem({ Item, node, onShare }: { Item: DriveMenuItemComponent; node: FileNode; onShare?: (node: FileNode) => void }) {
+  const tDrives = useTranslations('drives');
+  if (!onShare) return null;
+  return (
+    <Item onClick={() => onShare(node)}>
+      <ShareNetworkIcon />
+      {tDrives('shareFolder')}
+    </Item>
+  );
 }
 
 /** Copy, cut, copy path, rename and delete: the same on a folder and a file. */
@@ -165,6 +181,7 @@ export function FolderDriveMenuItems({
   node,
   onClick,
   onDownload,
+  onShare,
   onCopy,
   onCut,
   onRename,
@@ -188,6 +205,7 @@ export function FolderDriveMenuItems({
           {isDownloadingItem ? 'Zipping...' : tI18nComplete.raw('textdda839b13617')}
         </Item>
       )}
+      <DriveMenuShareItem Item={Item} node={node} onShare={onShare} />
       <Separator />
       <DriveMenuSharedItems
         Item={Item}
@@ -211,6 +229,7 @@ interface FileDriveMenuProps {
   onClick: () => void;
   onDownload?: (node: FileNode) => void;
   onHistory?: (node: FileNode) => void;
+  onShare?: (node: FileNode) => void;
   onCopy?: (node: FileNode) => void;
   onCut?: (node: FileNode) => void;
   onRename?: (node: FileNode, newName: string) => void;
@@ -227,6 +246,7 @@ export function FileDriveMenuItems({
   onClick,
   onDownload,
   onHistory,
+  onShare,
   onCopy,
   onCut,
   onRename,
@@ -255,6 +275,7 @@ export function FileDriveMenuItems({
           {checkpointHistoryLabel}
         </Item>
       )}
+      <DriveMenuShareItem Item={Item} node={node} onShare={onShare} />
       <Separator />
       <DriveMenuSharedItems
         Item={Item}
@@ -286,6 +307,7 @@ const FolderCard = memo(function FolderCard({
   node,
   onClick,
   onDownload,
+  onShare,
   onRename,
   onDelete,
   onCopy,
@@ -320,6 +342,7 @@ const FolderCard = memo(function FolderCard({
     node,
     onClick: open,
     onDownload,
+    onShare,
     onCopy,
     onCut,
     onRename,
@@ -374,7 +397,7 @@ const FolderCard = memo(function FolderCard({
                   <MoreVertical weight="bold" className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuContent align="end">
                 <FolderDriveMenuItems
                   Item={DropdownMenuItem}
                   Separator={DropdownMenuSeparator}
@@ -432,6 +455,7 @@ const FileCard = memo(function FileCard({
   onRename,
   onDelete,
   onHistory,
+  onShare,
   onCopy,
   onCut,
   isCut,
@@ -460,6 +484,7 @@ const FileCard = memo(function FileCard({
     onClick: open,
     onDownload,
     onHistory,
+    onShare,
     onCopy,
     onCut,
     onRename,
@@ -524,7 +549,7 @@ const FileCard = memo(function FileCard({
                   <MoreVertical weight="bold" className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuContent align="end">
                 <FileDriveMenuItems
                   Item={DropdownMenuItem}
                   Separator={DropdownMenuSeparator}
@@ -595,9 +620,12 @@ export function DriveGridView(props: DriveListingProps) {
     isFixed,
     isDrive,
     uploadingPaths,
+    onShare,
+    canShare,
   } = props;
   const { onRename, onDelete, onCopy, onCut, onDropMove, onDropUpload } = listingWriteHandlers(props);
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const shareOf = (node: FileNode) => (canShare?.(node.path) ? onShare : undefined);
   return (
     <div className="space-y-7 p-5">
       {dirs.length > 0 && (
@@ -614,6 +642,7 @@ export function DriveGridView(props: DriveListingProps) {
                 drive={isDrive?.(node.path)}
                 onClick={onNavigateToDir}
                 onDownload={onDownloadDir}
+                onShare={shareOf(node)}
                 isDownloadingItem={isDirDownloading(node.path)}
                 onRename={isFixed?.(node.path) ? undefined : onRename}
                 onDelete={isFixed?.(node.path) ? undefined : onDelete}
@@ -646,6 +675,7 @@ export function DriveGridView(props: DriveListingProps) {
                 onRename={onRename}
                 onDelete={onDelete}
                 onHistory={onHistory}
+                onShare={shareOf(node)}
                 onCopy={onCopy}
                 onCut={onCut}
                 gitStatus={gitStatusMap.get(node.path)}

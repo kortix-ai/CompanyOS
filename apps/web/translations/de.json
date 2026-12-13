@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "In dieser Session geändert",
       "line915JsxTextInvalidJson": "Ungültiges JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Vorschlagen",
+      "suggestTitle": "Als Vorschlag senden (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Server nicht erreichbar",
@@ -24005,7 +24007,62 @@
     "emptyWorkspaces": "{count, plural, one {# Workspace enthält} other {# Workspaces enthalten}} keine Dateien",
     "storageMoreWorkspaces": "{count, plural, one {# weiterer Workspace} other {# weitere Workspaces}}",
     "storageWorkspaceLimit": "Jeder Workspace fasst bis zu {limit}",
-    "storageShowFewer": "Weniger anzeigen"
+    "storageShowFewer": "Weniger anzeigen",
+    "folderShare": {
+      "description": "Wähle, wer diesen Ordner öffnen kann. Personen und Teams öffnen ihn in Dateien. Jede Sitzung eines gewählten Agenten bindet ihn ein.",
+      "configDescription": "Wähle, wer diesen Teil der Workspace-Einrichtung ansehen, bearbeiten oder teilen kann. Eine Änderung von jemandem, der nur ansehen kann, wartet auf Prüfung.",
+      "audienceAdminsDescription": "Workspace-Manager können ihn öffnen. Sonst niemand, bis du jemanden hinzufügst.",
+      "audienceSpecific": "Bestimmte Personen",
+      "audienceSpecificDescription": "Die gewählten Personen, Teams und Agenten können ihn öffnen, dazu Workspace-Manager. Jede Sitzung eines gewählten Agenten bindet ihn ein.",
+      "audienceSpecificPeopleDescription": "Die gewählten Personen und Teams können ihn öffnen, dazu Workspace-Manager.",
+      "peopleWithAccess": "Personen mit Zugriff",
+      "addPeopleAgents": "Personen, Teams oder Agenten hinzufügen",
+      "addPeople": "Personen oder Teams hinzufügen",
+      "resultSpecific": "{count, plural, one {Workspace-Manager und der gewählte Eintrag können diesen Ordner öffnen.} other {Workspace-Manager und die # gewählten Einträge können diesen Ordner öffnen.}}",
+      "viewOnly": "Nur wer dies teilen kann, kann den Zugriff ändern.",
+      "noAccess": "Kein Zugriff",
+      "everyone": "Alle im Workspace",
+      "everyoneAgentsMeta": "Nur die Agenten, die jede Person nutzen darf",
+      "roleMeta": "Alle mit dieser Rolle",
+      "generalTitle": "Allgemeiner Zugriff",
+      "addRole": "Rolle hinzufügen",
+      "generalNotStored": "Dieser Workspace speichert den allgemeinen Zugriff noch nicht. Er folgt den Rollen und lässt sich hier nicht ändern.",
+      "agentEditWarning": "Wer die Definition eines Agenten bearbeiten kann, kann ändern, was der Agent mit seinem eigenen Zugriff tut. Gib Bearbeiten nur Personen, die diesen ganzen Zugriff nutzen dürfen.",
+      "titleRestricted": "Nur Personen mit Zugriff",
+      "titleEveryone": "Alle: {level}",
+      "titleShared": "Geteilt mit {names}",
+      "panelConfigDescription": "Personen, Teams und Agenten mit Zugriff erreichen dies und alles darin. Alle im Workspace erhalten die Stufe des allgemeinen Zugriffs.",
+      "panelDescription": "Personen, Teams und Agenten mit Zugriff erhalten diesen Ordner und alles darin.",
+      "agentsLevel": {
+        "read": "Kann die Agenten ansehen, die sie nutzen",
+        "write": "Kann die Agenten bearbeiten, die sie nutzen",
+        "manage": "Kann die Agenten teilen, die sie nutzen"
+      },
+      "titleAgentUsers": "Alle, die {agent} nutzen dürfen: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "Nur wer dies teilen kann, kann den Zugriff ändern.",
+      "level_insufficient": "Dein Zugriff hier erlaubt diese Änderung nicht.",
+      "principal_not_accepted": "Dies kann nicht mit dieser Art von Mitglied geteilt werden.",
+      "session_cannot_share": "Eine Sitzung kann den Zugriff nicht ändern. Ändere ihn hier in Dateien.",
+      "key_scope_insufficient": "Dein Zugriffsschlüssel erlaubt hier keine Änderung des Zugriffs.",
+      "grantee_not_in_workspace": "Diese Person ist nicht in diesem Workspace. Füge sie zuerst dem Workspace hinzu und teile dann.",
+      "config_path_follows_agent": "Der Zugriff auf diese Datei folgt der Definition ihres Agenten. Teile stattdessen die Datei des Agenten in /Agents.",
+      "project_folder_not_shareable": "/Project folgt dem Repository-Zugriff und kann hier nicht geteilt werden.",
+      "project_folder_follows_repository": "/Project folgt dem Repository-Zugriff. Teile es mit einem Agenten oder ändere den Repository-Zugriff der Person.",
+      "agent_view_follows_release": "Die Ansicht dieses Agenten folgt seiner veröffentlichten Version. Ändere stattdessen den Agenten.",
+      "files_reserved_name_taken": "Ein oberster Ordner nutzt bereits einen reservierten Namen: {folders}. Benenne ihn um und versuche es erneut.",
+      "files_move_crosses_config": "Zwischen Dateien und der Workspace-Einrichtung wird nichts verschoben.",
+      "config_tree_folder_needs_file": "Ein Ordner der Workspace-Einrichtung erscheint, sobald er eine Datei enthält. Speichere eine Datei darin.",
+      "config_tree_block_upload": "Eine Datei der Workspace-Einrichtung wird als Ganzes gespeichert. Öffne und speichere sie, statt sie hochzuladen.",
+      "general_access_not_stored": "Dieser Workspace speichert den allgemeinen Zugriff noch nicht. Bitte eine Workspace-Inhaberin oder einen Inhaber, den Pfadzugriff aus- und wieder einzuschalten.",
+      "general_role_top_folder_only": "Der Zugriff einer Rolle wird nur auf /Agents, /Skills oder /Config festgelegt."
+    },
+    "suggestion": {
+      "sent": "Als Vorschlag gesendet",
+      "request": "Änderungsanfrage #{number} wartet auf Prüfung.",
+      "open": "Öffnen"
+    }
   },
   "genui": {
     "showData": "Daten anzeigen",

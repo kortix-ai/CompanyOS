@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "在此会话中已更改",
       "line915JsxTextInvalidJson": "无效的 JSON",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "提出建议",
+      "suggestTitle": "作为建议发送 (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "服务器不可达",
@@ -24005,7 +24007,62 @@
     "emptyWorkspaces": "{count, plural, other {# 个工作区}}没有文件",
     "storageMoreWorkspaces": "另外 {count, plural, other {# 个工作区}}",
     "storageWorkspaceLimit": "每个工作区最多可存储 {limit}",
-    "storageShowFewer": "收起"
+    "storageShowFewer": "收起",
+    "folderShare": {
+      "description": "选择谁可以打开此文件夹。成员和团队在“文件”中打开它。所选智能体的每个会话都会挂载它。",
+      "configDescription": "选择谁可以查看、编辑或共享工作区设置的这一部分。只能查看的人所做的更改需等待审核。",
+      "audienceAdminsDescription": "工作区管理者可以打开它。在你添加之前，其他人都无法获得。",
+      "audienceSpecific": "指定成员",
+      "audienceSpecificDescription": "你选择的成员、团队和智能体以及工作区管理者可以打开它。所选智能体的每个会话都会挂载它。",
+      "audienceSpecificPeopleDescription": "你选择的成员和团队以及工作区管理者可以打开它。",
+      "peopleWithAccess": "有访问权限的成员",
+      "addPeopleAgents": "添加成员、团队或智能体",
+      "addPeople": "添加成员或团队",
+      "resultSpecific": "{count, plural, other {工作区管理者和你选择的 # 项可以打开此文件夹。}}",
+      "viewOnly": "只有可以共享此项的人才能更改访问权限。",
+      "noAccess": "无访问权限",
+      "everyone": "工作区中的所有人",
+      "everyoneAgentsMeta": "仅限每个人可使用的智能体",
+      "roleMeta": "拥有此角色的所有人",
+      "generalTitle": "常规访问权限",
+      "addRole": "添加角色",
+      "generalNotStored": "此工作区尚未保存常规访问权限，因此它遵循角色设置，无法在此更改。",
+      "agentEditWarning": "能编辑智能体定义的人，可以更改该智能体用自身访问权限所做的事。只把编辑权限给可以使用全部这些访问权限的人。",
+      "titleRestricted": "仅限有访问权限的成员",
+      "titleEveryone": "所有人：{level}",
+      "titleShared": "已与 {names} 共享",
+      "panelConfigDescription": "有访问权限的成员、团队和智能体可以访问此项及其中的全部内容。工作区中的所有人获得常规访问级别。",
+      "panelDescription": "有访问权限的成员、团队和智能体可以获得此文件夹及其中的全部内容。",
+      "agentsLevel": {
+        "read": "可查看其使用的智能体",
+        "write": "可编辑其使用的智能体",
+        "manage": "可共享其使用的智能体"
+      },
+      "titleAgentUsers": "所有可以使用 {agent} 的人：{level}"
+    },
+    "refusal": {
+      "share_needs_manage": "只有可以共享此项的人才能更改访问权限。",
+      "level_insufficient": "你在此处的访问权限不允许此更改。",
+      "principal_not_accepted": "无法与此类成员共享。",
+      "session_cannot_share": "会话无法更改访问权限。请在“文件”中更改。",
+      "key_scope_insufficient": "你的访问密钥不允许更改此处的访问权限。",
+      "grantee_not_in_workspace": "此人不在该工作区中。请先将其添加到工作区，然后再共享。",
+      "config_path_follows_agent": "此文件的访问权限跟随其智能体的定义。请改为共享 /Agents 中该智能体的文件。",
+      "project_folder_not_shareable": "/Project 跟随仓库访问权限，无法在此共享。",
+      "project_folder_follows_repository": "/Project 跟随仓库访问权限。请与智能体共享，或更改此人的仓库访问权限。",
+      "agent_view_follows_release": "此智能体的视图跟随其已发布版本。请改为修改智能体。",
+      "files_reserved_name_taken": "已有顶层文件夹使用了保留名称：{folders}。请重命名后重试。",
+      "files_move_crosses_config": "文件与工作区设置之间不能移动内容。",
+      "config_tree_folder_needs_file": "工作区设置中的文件夹在包含文件后才会显示。请在其中保存一个文件。",
+      "config_tree_block_upload": "工作区设置中的文件需整体保存。请打开并保存，而不是上传。",
+      "general_access_not_stored": "此工作区尚未保存常规访问权限。请让工作区所有者关闭再重新开启路径访问。",
+      "general_role_top_folder_only": "角色的访问权限只能在 /Agents、/Skills 或 /Config 上设置。"
+    },
+    "suggestion": {
+      "sent": "已作为建议发送",
+      "request": "变更请求 #{number} 等待审核。",
+      "open": "打开"
+    }
   },
   "genui": {
     "showData": "显示数据",

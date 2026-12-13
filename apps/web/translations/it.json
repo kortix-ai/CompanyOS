@@ -9236,7 +9236,9 @@
       "line869JsxTextUncommittedChanges": "Modificato in questa sessione",
       "line915JsxTextInvalidJson": "JSON non valido",
       "line963JsxTextQuot": "\"",
-      "line963JsxTextQuotb4125902": "\""
+      "line963JsxTextQuotb4125902": "\"",
+      "suggest": "Suggerisci",
+      "suggestTitle": "Invia come suggerimento (⌘S)"
     },
     "featuresFilesComponentsFileExplorerPage": {
       "line546JsxTextServerNotReachable": "Server non raggiungibile",
@@ -24005,7 +24007,62 @@
     "emptyWorkspaces": "{count, plural, one {# workspace non contiene} other {# workspace non contengono}} file",
     "storageMoreWorkspaces": "{count, plural, one {Altro # workspace} other {Altri # workspace}}",
     "storageWorkspaceLimit": "Ogni workspace può contenere fino a {limit}",
-    "storageShowFewer": "Mostra meno"
+    "storageShowFewer": "Mostra meno",
+    "folderShare": {
+      "description": "Scegli chi può aprire questa cartella. Persone e team la aprono in File. Ogni sessione di un agente scelto la monta.",
+      "configDescription": "Scegli chi può vedere, modificare o condividere questa parte della configurazione del workspace. Una modifica di chi può solo vedere attende una revisione.",
+      "audienceAdminsDescription": "I responsabili del workspace possono aprirla. Nessun altro la riceve finché non lo aggiungi.",
+      "audienceSpecific": "Persone specifiche",
+      "audienceSpecificDescription": "Le persone, i team e gli agenti scelti possono aprirla, oltre ai responsabili del workspace. Ogni sessione di un agente scelto la monta.",
+      "audienceSpecificPeopleDescription": "Le persone e i team scelti possono aprirla, oltre ai responsabili del workspace.",
+      "peopleWithAccess": "Persone con accesso",
+      "addPeopleAgents": "Aggiungi persone, team o agenti",
+      "addPeople": "Aggiungi persone o team",
+      "resultSpecific": "{count, plural, one {I responsabili del workspace e l’elemento scelto possono aprire questa cartella.} other {I responsabili del workspace e i # elementi scelti possono aprire questa cartella.}}",
+      "viewOnly": "Solo chi può condividere questo elemento può cambiare chi ha accesso.",
+      "noAccess": "Nessun accesso",
+      "everyone": "Tutti nel workspace",
+      "everyoneAgentsMeta": "Solo gli agenti che ogni persona può usare",
+      "roleMeta": "Tutti con questo ruolo",
+      "generalTitle": "Accesso generale",
+      "addRole": "Aggiungi un ruolo",
+      "generalNotStored": "Questo workspace non salva ancora l’accesso generale: segue i ruoli e qui non si può cambiare.",
+      "agentEditWarning": "Chi può modificare la definizione di un agente può cambiare ciò che l’agente fa con il proprio accesso. Concedi la modifica solo a persone che possono usare tutto quell’accesso.",
+      "titleRestricted": "Solo persone con accesso",
+      "titleEveryone": "Tutti: {level}",
+      "titleShared": "Condiviso con {names}",
+      "panelConfigDescription": "Persone, team e agenti con accesso raggiungono questo elemento e tutto il suo contenuto. Tutti nel workspace ricevono il livello di accesso generale.",
+      "panelDescription": "Persone, team e agenti con accesso ricevono questa cartella e tutto il suo contenuto.",
+      "agentsLevel": {
+        "read": "Può vedere gli agenti che usa",
+        "write": "Può modificare gli agenti che usa",
+        "manage": "Può condividere gli agenti che usa"
+      },
+      "titleAgentUsers": "Chiunque possa usare {agent}: {level}"
+    },
+    "refusal": {
+      "share_needs_manage": "Solo chi può condividere questo elemento può cambiare chi ha accesso.",
+      "level_insufficient": "Il tuo accesso qui non consente questa modifica.",
+      "principal_not_accepted": "Non è possibile condividerlo con questo tipo di membro.",
+      "session_cannot_share": "Una sessione non può cambiare chi ha accesso. Cambialo qui, in File.",
+      "key_scope_insufficient": "La tua chiave di accesso non consente di cambiare chi ha accesso qui.",
+      "grantee_not_in_workspace": "Questa persona non è in questo workspace. Aggiungila prima al workspace, poi condividi.",
+      "config_path_follows_agent": "L’accesso a questo file segue la definizione del suo agente. Condividi invece il file dell’agente in /Agents.",
+      "project_folder_not_shareable": "/Project segue l’accesso al repository e qui non si può condividere.",
+      "project_folder_follows_repository": "/Project segue l’accesso al repository. Condividilo con un agente o cambia l’accesso al repository della persona.",
+      "agent_view_follows_release": "La vista di questo agente segue la sua versione pubblicata. Modifica invece l’agente.",
+      "files_reserved_name_taken": "Una cartella principale usa già un nome riservato: {folders}. Rinominala, poi riprova.",
+      "files_move_crosses_config": "Nulla si sposta tra File e la configurazione del workspace.",
+      "config_tree_folder_needs_file": "Una cartella della configurazione del workspace appare quando contiene un file. Salva un file al suo interno.",
+      "config_tree_block_upload": "Un file della configurazione del workspace si salva per intero. Aprilo e salvalo invece di caricarlo.",
+      "general_access_not_stored": "Questo workspace non salva ancora l’accesso generale. Chiedi a un proprietario di disattivare e riattivare l’accesso per percorso.",
+      "general_role_top_folder_only": "L’accesso di un ruolo si imposta solo su /Agents, /Skills o /Config."
+    },
+    "suggestion": {
+      "sent": "Inviato come suggerimento",
+      "request": "La richiesta di modifica #{number} attende la revisione.",
+      "open": "Apri"
+    }
   },
   "genui": {
     "showData": "Mostra dati",

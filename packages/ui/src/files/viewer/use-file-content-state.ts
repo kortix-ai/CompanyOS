@@ -8,7 +8,7 @@ import { isHeicFile } from '../../internal/lib/utils/heic-convert';
 import { findDiagnosticsForFile, useDiagnosticsStore } from '../../internal/stores/diagnostics-store';
 import { isRuntimeStartingError } from '@kortix/sdk';
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { type SharedImageResult, useFileSource } from './file-source';
+import { FILE_SAVE_SUGGESTED, type SharedImageResult, useFileSource } from './file-source';
 import { useFileCaption } from '../../internal/stores/file-preview-store';
 import { useFileAnnotations } from './file-annotations';
 import { getFileCategory, getLanguageFromExt, type FileCategory } from './preview-policy';
@@ -272,7 +272,15 @@ export function useFileContentState({
         const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
         const file = new File([blob], fileName, { type: 'text/plain' });
         if (source.save) {
-          await source.save(filePath, file, draftRevisionRef.current);
+          const outcome = await source.save(filePath, file, draftRevisionRef.current);
+          if (outcome === FILE_SAVE_SUGGESTED) {
+            // Nothing was saved and the source said where the change went: back to the file's own content.
+            if (draftGeneration.current !== generation) return;
+            latestContentRef.current = fileContent?.content ?? '';
+            setHasUnsavedChanges(false);
+            setDiscardKey((k) => k + 1);
+            return;
+          }
         } else {
           const parentPath = filePath.substring(0, filePath.lastIndexOf('/'));
           await source.upload(file, parentPath || undefined);
@@ -308,7 +316,7 @@ export function useFileContentState({
         setIsSaving(false);
       }
     },
-    [filePath, fileName, refetch, onSaved, readOnly, source, tHardcodedUi, tI18nHardcoded],
+    [filePath, fileName, refetch, onSaved, readOnly, source, tHardcodedUi, tI18nHardcoded, fileContent?.content],
   );
 
   // Discard handler — force-remounts CodeEditor so it re-initialises from fileContent.content.
@@ -449,7 +457,7 @@ export function useFileContentState({
   }, [previewFit, imageProducedNothing]);
 
   return {
-    source, Breadcrumbs, fileContent, isLoading, error,
+    source, Breadcrumbs, fileContent, isLoading, error, suggests: !!source.suggests,
     contentRevision, fetchRevision, hasUnsavedChanges, setHasUnsavedChanges, isSaving,
     saveFlash, latestContentRef, discardKey, fileName, isHeicImage,
     language, fileCategory, isMarkdownFile, isMermaidFile, hasPreviewToggle,

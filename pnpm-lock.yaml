@@ -414,6 +414,9 @@ importers:
       eslint:
         specifier: 9.39.5
         version: 9.39.5
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
       typescript:
         specifier: ^5.4.0
         version: 5.9.3

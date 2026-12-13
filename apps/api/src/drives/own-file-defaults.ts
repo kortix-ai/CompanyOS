@@ -11,7 +11,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { agentFileDefaults, projectSessions } from '@kortix/db';
 import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
-import { type StoredFileScope, fileScopeMetadata, normalizeFileScope, sessionFileScope, withinScope } from './own-files';
+import { type StoredFileScope, fileScopeMetadata, normalizeFileScope, sessionFileScope, sessionGoalFolder, withGoalFolder, withinScope } from './own-files';
 
 export interface AgentFileDefault {
   paths: string[];
@@ -58,16 +58,23 @@ export async function deleteMemberFileDefaults(accountId: string, userId: string
   await db.delete(agentFileDefaults).where(and(eq(agentFileDefaults.userId, userId), inArray(agentFileDefaults.projectId, accountWorkspaces)));
 }
 
-/** The file scope stored on a session (`sessionFileScope`): null for the whole folder, or for no such session. */
+/**
+ * What a session's credential reaches of its person's folder besides Memory:
+ * its stored file scope (`sessionFileScope`), with its goal's folder for a
+ * session of one goal (`withGoalFolder`). Null for the whole folder, or for no
+ * such session.
+ */
 export async function fileScopeOfSession(sessionId: string): Promise<string[] | null> {
   const [row] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
-  return row ? sessionFileScope(row.metadata) : null;
+  const paths = row ? sessionFileScope(row.metadata) : null;
+  return paths ? withGoalFolder(paths, sessionGoalFolder(row!.metadata)) : null;
 }
 
 /**
- * The part of its person's files a calling session passes on: its own scope,
+ * The part of its person's files a calling session passes on: its own picks,
  * null for the whole folder, or none (`[]`, the memory folder only) when the
- * session no longer exists, so a lost caller never widens a session.
+ * session no longer exists, so a lost caller never widens a session. A goal
+ * session's goal folder is not passed on (`withGoalFolder`).
  */
 async function callerFileScope(sessionId: string): Promise<string[] | null> {
   const [row] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);

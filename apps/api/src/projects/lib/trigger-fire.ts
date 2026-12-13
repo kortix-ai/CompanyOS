@@ -31,6 +31,7 @@ import { triggerChecksOverlap, triggerOverlapReason } from './trigger-overlap';
 import { captureAccountProductEvent } from '../../iam/account-analytics';
 import { admitReminderFire, goalForSession, goalSuccessorAllowed, goalSuccessorMetadata } from '../goals/admission';
 import { GOAL_SESSION_SOURCE } from '../goals/effects';
+import { goalFileScopeFolder } from '../goals/rules';
 
 /**
  * Find a user we can attribute trigger-spawned sessions to. Git-backed
@@ -712,6 +713,8 @@ async function fireReminderSuccessor(
     userId: actor,
     requestingPrincipalType: 'human',
     callerSessionId: failedSessionId,
+    // A goal's successor is a session of that goal: it keeps the goal's folder (drives/own-files.ts withGoalFolder).
+    fileScopeGoalFolder: goal.goal ? goalFileScopeFolder(goal.goal) : null,
     request: input.request,
     queuePolicy: 'on_backpressure',
     idempotencyKey: input.idempotencyKey ?? null,

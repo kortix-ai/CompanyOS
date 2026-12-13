@@ -10,15 +10,20 @@
  *   (b) a session's own child (`callerSessionId`: what the sessions route
  *       passes for a session credential) sees at most its parent's files;
  *   (c) a session with no calling session (a scheduled trigger run, a goal a
- *       person made) gets the person's saved default for the agent.
+ *       person made) gets the person's saved default for the agent;
+ *   (d) a goal's own folder (`Goals/<slug>`) stays in reach of that goal's
+ *       sessions, like Memory, and of no other session (AD25 clarification).
  *
- * Only `createProjectSession` (the box create) is stubbed: it records what it
- * was asked and writes the session row. The goal service, the lifecycle
- * create, the trigger fire and every query are real.
+ * Only `createProjectSession` (the box create) and the storage calls
+ * (`drives/volumes`) are stubbed: the first records what it was asked and
+ * writes the session row. The goal service, the lifecycle create, the trigger
+ * fire, the Files routes and their authorization, the mount plan and every
+ * query are real.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { accountMembers, accounts, projectGoals, projectSessions, projects, sessionLifecycleCommands } from '@kortix/db';
+import { accountMembers, accounts, projectGoals, projectSessions, projects, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
+import * as realVolumes from '../drives/volumes';
 import { insertIntoView } from './helpers/compat-views';
 
 const { config } = await import('../config');
@@ -72,12 +77,29 @@ mock.module('../projects/lib/sessions', () => ({
   },
 }));
 
+// Storage: a path ending in `.md` is a file, anything else a folder; reads and writes succeed.
+mock.module('../drives/volumes', () => ({
+  ...realVolumes,
+  driveStorageAvailable: () => true,
+  openDriveVolume: async (name: string) => ({ name, id: 'vol', head_commit_id: null }),
+  getDriveVolume: async (name: string) => ({ name, id: 'vol', head_commit_id: 'c0' }),
+  sandboxMountLimit: async () => 8,
+  writeVolumeFile: async (_v: string, path: string, body: Uint8Array) => ({ path, size: body.byteLength }),
+  readVolumeFile: async (_v: string, path: string) => new Response(`content of ${path}`, { status: 200 }),
+  listVolumeFilesPage: async () => ({ entries: [], next_cursor: null }),
+  statVolumeFile: async (_v: string, path: string) => ({ path, type: path.endsWith('.md') ? 'file' : 'dir', size: 0, mtime: 1 }),
+  removeVolumeFile: async () => {},
+}));
+
 const { __setManagedLineupForTest } = await import('../llm-gateway/models/managed-models');
 const { TEST_MANAGED_LINEUP } = await import('./fixtures/managed-lineup');
 __setManagedLineupForTest(TEST_MANAGED_LINEUP);
 const { setVolumeOpsForTests } = await import('../memory/volume-ops');
 const { FakeVolume } = await import('./helpers/memory-fake-volume');
-const { ensureProjectDrive } = await import('../drives/service');
+const { ensurePersonalFolder, ensureProjectDrive, openVolumeFor, planSessionDrives } = await import('../drives/service');
+const { app } = await import('../index');
+const { createAccountToken } = await import('../repositories/account-tokens');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { writeAgentFileDefault } = await import('../drives/own-file-defaults');
 const { fileScopeMetadata } = await import('../drives/own-files');
 const { setGoalEffectsForTests } = await import('../projects/goals/effects');
@@ -97,8 +119,8 @@ const CHAT = crypto.randomUUID();
 const volume = new FakeVolume();
 
 let project: ProjectRow;
-const ON = { experimental: { goals: true, reminders: true, config_volume: true, path_access: true } };
-const OFF = { experimental: { goals: true, reminders: true, config_volume: true } };
+const ON = { experimental: { goals: true, reminders: true, volumes: true, config_volume: true, path_access: true } };
+const OFF = { experimental: { goals: true, reminders: true, volumes: true, config_volume: true } };
 const ana: GoalActor = { kind: 'user', userId: ANA, isAdmin: false };
 const asSession = (sessionId: string): GoalActor => ({ kind: 'session', sessionId, userId: ANA });
 const ctx = (actor: GoalActor, row: ProjectRow = project) => ({ project: row, actor });
@@ -120,6 +142,41 @@ async function chatGoal(actor: GoalActor = asSession(CHAT), row: ProjectRow = pr
   });
 }
 
+let driveId = '';
+/** Ana's own folder, `/Users/<handle>`. */
+let own = '';
+const tokens = new Map<string, string>();
+
+/** A live sandbox row for the session and a credential bound to it. */
+async function credential(sessionId: string): Promise<string> {
+  const known = tokens.get(sessionId);
+  if (known) return known;
+  await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: ACCOUNT, projectId: PROJECT, provider: 'platinum', externalId: `box-${sessionId.slice(0, 8)}`, status: 'active', config: {}, metadata: {} });
+  const { secretKey } = await createAccountToken({ accountId: ACCOUNT, userId: ANA, projectId: PROJECT, sessionId, name: `scope-${sessionId.slice(0, 8)}` });
+  tokens.set(sessionId, secretKey);
+  return secretKey;
+}
+
+/** A write of `path` through the session's credential: its status. */
+async function write(sessionId: string, path: string): Promise<number> {
+  const res = await app.request(`/v1/drives/${driveId}/files/content?path=${encodeURIComponent(path)}`, { method: 'PUT', body: 'synthetic', headers: { Authorization: `Bearer ${await credential(sessionId)}` } });
+  return res.status;
+}
+
+/** A read of `path` through the session's credential: its status. */
+async function read(sessionId: string, path: string): Promise<number> {
+  const res = await app.request(`/v1/drives/${driveId}/files/content?path=${encodeURIComponent(path)}`, { headers: { Authorization: `Bearer ${await credential(sessionId)}` } });
+  return res.status;
+}
+
+/** The folders of Ana's drive the session's box mounts. */
+async function mounted(sessionId: string): Promise<string[]> {
+  const plan = await planSessionDrives({ accountId: ACCOUNT, projectId: PROJECT, sessionId, bootingUserId: ANA, agentName: 'kortix' });
+  return plan.mounts.map((m) => m.path);
+}
+
+const inGoal = (goal: { slug: string }) => ({ ...NARROWED, goal_folder: `Goals/${goal.slug}` });
+
 async function reconcileAll() {
   let cursor: string | null = null;
   do {
@@ -136,7 +193,11 @@ beforeAll(async () => {
     .insert(projects)
     .values({ projectId: PROJECT, accountId: ACCOUNT, name: 'scope-creators', repoUrl: 'https://example.test/scope.git', metadata: ON })
     .returning();
-  await ensureProjectDrive(ACCOUNT, PROJECT);
+  clearAuthorizeCaches();
+  const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+  driveId = drive.driveId;
+  await openVolumeFor(drive);
+  own = await ensurePersonalFolder(drive, ANA);
   // The live session create stays; the prompt and the abort are recorded nowhere.
   setGoalEffectsForTests({ queuePrompt: async () => true, abortTurn: async () => {} });
   await writeAgentFileDefault(PROJECT, ANA, 'kortix', ['b.md']);
@@ -155,6 +216,7 @@ beforeAll(async () => {
 afterAll(async () => {
   setVolumeOpsForTests(null);
   setGoalEffectsForTests(null);
+  await db.execute(sql`delete from kortix.account_tokens where account_id = ${ACCOUNT}`);
   await db.delete(projects).where(eq(projects.projectId, PROJECT));
   await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT));
   await db.execute(sql`DELETE FROM auth.users WHERE id = ${ANA}::uuid`);
@@ -169,7 +231,7 @@ describe('(a) a goal a narrowed chat starts', () => {
   test("its owner session sees at most the chat's files, not the person's saved default, and is no child of the chat", async () => {
     const goal = await chatGoal();
     const owner = createdFor(goal.ownerSessionId);
-    expect(owner.metadata.file_scope).toEqual(NARROWED);
+    expect(owner.metadata.file_scope).toEqual(inGoal(goal));
     expect(owner.callerSessionId).toBeNull();
     expect(owner.body.file_scope).toBeUndefined();
   });
@@ -185,7 +247,7 @@ describe('(a) a goal a narrowed chat starts', () => {
     });
     const verifying = await goals.requestVerification(ctx(owner), goal.goalId, { revision: reported.revision });
     const verifier = createdFor(verifying.verifierSessionId);
-    expect(verifier.metadata.file_scope).toEqual(NARROWED);
+    expect(verifier.metadata.file_scope).toEqual(inGoal(goal));
     expect(verifier.callerSessionId).toBeNull();
   });
 
@@ -195,7 +257,7 @@ describe('(a) a goal a narrowed chat starts', () => {
     const active = await goals.activateGoal(ctx(owner), goal.goalId, { revision: goal.revision, reason: 'criteria are checkable' });
     const handed = await goals.handoverGoal(ctx(owner), goal.goalId, { revision: active.revision, note: 'Synthetic handover note.' });
     const successor = createdFor(handed.ownerSessionId);
-    expect(successor.metadata.file_scope).toEqual(NARROWED);
+    expect(successor.metadata.file_scope).toEqual(inGoal(goal));
     expect(successor.callerSessionId).toBe(goal.ownerSessionId);
   });
 
@@ -207,12 +269,12 @@ describe('(a) a goal a narrowed chat starts', () => {
     await db.update(projectGoals).set({ createdAt: new Date(Date.now() - 60_000) }).where(eq(projectGoals.goalId, goal.goalId));
     await reconcileAll();
     expect((await getGoal(PROJECT, goal.goalId))!.blockedReason).toBeNull();
-    expect(createdFor(goal.ownerSessionId).metadata.file_scope).toEqual(NARROWED);
+    expect(createdFor(goal.ownerSessionId).metadata.file_scope).toEqual(inGoal(goal));
   });
 
   test('a goal the person makes, with no chat, gets her saved default for the agent', async () => {
     const goal = await chatGoal(ana);
-    expect(createdFor(goal.ownerSessionId).metadata.file_scope).toEqual(DEFAULT);
+    expect(createdFor(goal.ownerSessionId).metadata.file_scope).toEqual({ ...DEFAULT, goal_folder: `Goals/${goal.slug}` });
   });
 });
 
@@ -281,6 +343,66 @@ describe('a creator that names the calling session without making a child (chat 
   test('a calling session that no longer exists leaves only the memory folder', async () => {
     const result = await asked(crypto.randomUUID());
     expect(createdFor(result.sessionId).metadata.file_scope).toEqual({ paths: [], from: 'parent' });
+  });
+});
+
+describe("(d) a goal's own folder", () => {
+  test('the owner session reads and writes the goal folder and mounts it; c.md, the folder beside it and another goal stay 404', async () => {
+    const goal = await chatGoal();
+    const owner = goal.ownerSessionId!;
+    expect(await write(owner, `${goal.folder}/notes.md`)).toBe(200);
+    expect(await read(owner, `${goal.folder}/GOAL.md`)).toBe(200);
+    expect(await write(owner, `${own}/a.md`)).toBe(200);
+    expect(await write(owner, `${own}/c.md`)).toBe(404);
+    expect(await write(owner, `${own}/Goals/another-goal/notes.md`)).toBe(404);
+    expect(await mounted(owner)).toContain(goal.folder);
+  });
+
+  test('the verifier the owner asks for reads and writes the goal folder; c.md stays 404', async () => {
+    const goal = await chatGoal();
+    const owner = asSession(goal.ownerSessionId!);
+    const active = await goals.activateGoal(ctx(owner), goal.goalId, { revision: goal.revision, reason: 'criteria are checkable' });
+    volume.put(`${goal.folder}/evidence/report.md`, 'the report');
+    const reported = await goals.reportProgress(ctx(owner), goal.goalId, {
+      revision: active.revision,
+      criteria: [{ id: 'c1', reported_met: true, evidence: 'evidence/report.md' }],
+    });
+    const verifier = (await goals.requestVerification(ctx(owner), goal.goalId, { revision: reported.revision })).verifierSessionId!;
+    expect(await read(verifier, `${goal.folder}/evidence/report.md`)).toBe(200);
+    expect(await write(verifier, `${goal.folder}/evidence/check.md`)).toBe(200);
+    expect(await write(verifier, `${own}/c.md`)).toBe(404);
+  });
+
+  test('a session cut to the same chat that is no session of the goal never reaches the goal folder: the chat, its child, the owner’s child', async () => {
+    const goal = await chatGoal();
+    const child = (callerSessionId: string) =>
+      createSession({ source: 'ui', project, userId: ANA, requestingPrincipalType: 'human', body: { agent_name: 'kortix' }, inSession: true, callerSessionId });
+    const ofChat = (await child(CHAT)).sessionId!;
+    const ofOwner = (await child(goal.ownerSessionId!)).sessionId!;
+    expect(createdFor(ofChat).metadata.file_scope).toEqual(NARROWED);
+    expect(createdFor(ofOwner).metadata.file_scope).toEqual(NARROWED);
+    for (const session of [CHAT, ofChat, ofOwner]) {
+      expect(await write(session, `${goal.folder}/notes.md`)).toBe(404);
+      expect(await read(session, `${goal.folder}/GOAL.md`)).toBe(404);
+      expect(await write(session, `${own}/a.md`)).toBe(200);
+      expect(await mounted(session)).not.toContain(goal.folder);
+    }
+  });
+
+  test('a creator cannot hand a session a goal folder through its metadata', async () => {
+    const goal = await chatGoal();
+    const result = await createSession({
+      source: 'ui',
+      project,
+      userId: ANA,
+      requestingPrincipalType: 'human',
+      body: { agent_name: 'kortix' },
+      metadata: { file_scope: { paths: ['a.md'], from: 'session', goal_folder: `Goals/${goal.slug}` } },
+      inSession: true,
+      callerSessionId: CHAT,
+    });
+    expect(createdFor(result.sessionId).metadata.file_scope).toEqual(NARROWED);
+    expect(await write(result.sessionId!, `${goal.folder}/notes.md`)).toBe(404);
   });
 });
 

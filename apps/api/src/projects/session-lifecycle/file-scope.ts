@@ -12,7 +12,9 @@
  *   its parent (`callerSessionId`), or the session that asked for it without
  *   becoming its parent (`fileScopeFromSessionId`);
  * - else the create's `file_scope`, else the person's saved default for the
- *   agent, else the whole folder.
+ *   agent, else the whole folder;
+ * - a session of one goal also keeps that goal's folder
+ *   (`fileScopeGoalFolder`, drives/own-files.ts `withGoalFolder`).
  *
  * `path_access` off and no `file_scope` in the body: the command comes back
  * unchanged and nothing is read, so the create runs the SQL it ran before.
@@ -20,7 +22,7 @@
 
 import { FILE_SCOPE_MAX_PATHS, SessionCreateInputSchema } from '@kortix/api-contract';
 import { resolveSessionFileScope } from '../../drives/own-file-defaults';
-import { FILE_SCOPE_METADATA_KEY } from '../../drives/own-files';
+import { FILE_SCOPE_METADATA_KEY, goalScopeFolder } from '../../drives/own-files';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { normalizeString } from '../lib/serializers';
 import type { SessionCreateError } from '../lib/session-create';
@@ -48,11 +50,14 @@ export async function scopeCreateSessionCommand(
   if (!pathAccess) return { command: { ...command, body } };
   // Server-managed: whatever the creator put under the key gives way to the decision.
   const { [FILE_SCOPE_METADATA_KEY]: _given, ...metadata } = command.metadata ?? {};
+  // A session of one goal keeps that goal's folder beside its picks (`withGoalFolder`).
+  const goalFolder = resolved.scope ? goalScopeFolder(command.fileScopeGoalFolder) : null;
+  const scope = resolved.scope && goalFolder ? { ...resolved.scope, goal_folder: goalFolder } : resolved.scope;
   return {
     command: {
       ...command,
       body,
-      metadata: resolved.scope ? { ...metadata, [FILE_SCOPE_METADATA_KEY]: resolved.scope } : metadata,
+      metadata: scope ? { ...metadata, [FILE_SCOPE_METADATA_KEY]: scope } : metadata,
     },
   };
 }

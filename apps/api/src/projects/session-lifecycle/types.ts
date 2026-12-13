@@ -173,6 +173,13 @@ export interface CreateSessionCommand {
    * `callerSessionId`, which cuts the same way.
    */
   fileScopeFromSessionId?: string | null;
+  /**
+   * Set only by the goal service, for a session of one goal: that goal's own
+   * folder (`Goals/<slug>`), which the session keeps in reach whatever its
+   * file scope (drives/own-files.ts `withGoalFolder`, AD25 clarification).
+   * Never read from a request body.
+   */
+  fileScopeGoalFolder?: string | null;
   parentActor?: Actor;
   /**
    * The Bot whose chat this create makes (flag `kortix_bot`). Set only by

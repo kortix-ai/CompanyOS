@@ -39,7 +39,12 @@ export type FileScopeSource = 'session' | 'default' | 'parent';
 export interface StoredFileScope {
   paths: string[];
   from: FileScopeSource;
+  /** Only on a session of one goal: that goal's folder, `Goals/<slug>` (`withGoalFolder`). */
+  goal_folder?: string;
 }
+
+/** The folder of the person's own folder the goal service makes each goal's folder in (goals/service.ts). */
+export const GOALS_DIR_NAME = 'Goals';
 
 /**
  * The picks as stored: each path relative to the own folder, without a
@@ -115,6 +120,49 @@ export function withOwnMemory(paths: readonly string[]): string[] {
 }
 
 /**
+ * AD25 clarification (2026-12-13, goals): the goal's folder belongs to the goal
+ * the narrowed chat created, not to the person's other files. A session of one
+ * goal (its owner, its verifier, a successor or a new owner) always reaches
+ * that goal's own folder, `/Users/<name>/Goals/<slug>`, to read and write,
+ * whatever its file scope says, as it reaches Memory (`withOwnMemory`). No
+ * other session gets it: not the chat that started the goal, not a child of a
+ * goal session (a child is cut to its parent's picks only), not a session of
+ * another goal. This is the one place the rule lives: Files access and the
+ * mount plan read the scope through it.
+ *
+ * Only the server names the folder: the goal service, when it creates a
+ * session of that goal (`CreateSessionCommand.fileScopeGoalFolder`). The
+ * create stores it beside the picks (`StoredFileScope.goal_folder`, under the
+ * server-managed `file_scope` key); a creator's own `file_scope` metadata
+ * gives way to the decision (session-lifecycle/file-scope.ts).
+ *
+ * Returns `paths` with `goalFolder` added; a pick inside it is covered by it
+ * and dropped. `goalFolder` null (a session of no goal): `paths` unchanged.
+ */
+export function withGoalFolder(paths: readonly string[], goalFolder: string | null): string[] {
+  if (!goalFolder) return [...paths];
+  const kept = paths.filter((p) => !pathWithinFolder(`/${p}`, `/${goalFolder}`));
+  return [...kept, goalFolder].sort(byText);
+}
+
+/** A goal's own folder as a scope names it: exactly `Goals/<slug>`, normalized; null for any other value. */
+export function goalScopeFolder(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const one = normalizeFileScope([value]);
+  if (!('paths' in one) || one.paths.length !== 1) return null;
+  const path = one.paths[0]!;
+  const [dir, slug, ...rest] = path.split('/');
+  return dir === GOALS_DIR_NAME && slug && rest.length === 0 ? path : null;
+}
+
+/** The goal folder a session of that goal keeps (`withGoalFolder`), from its stored scope; null for every other session. */
+export function sessionGoalFolder(metadata: unknown): string | null {
+  const raw = (metadata as Record<string, unknown> | null | undefined)?.[FILE_SCOPE_METADATA_KEY];
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  return goalScopeFolder((raw as Record<string, unknown>).goal_folder);
+}
+
+/**
  * The grants with the person's own folder narrowed to `paths` (relative to
  * `own`), plus their memory folder (`withOwnMemory`): the grant Kortix made
  * for the person on their folder becomes one grant per picked path, at the
@@ -147,12 +195,14 @@ export interface OwnPicks {
 /**
  * Split `paths` by `kindOf` (each path relative to the own folder). A pick
  * inside a picked folder is covered by it and dropped: the folder's mount
- * shows it already. The memory folder (`withOwnMemory`) mounts even before
- * its first page: the mount makes it.
+ * shows it already. The memory folder (`withOwnMemory`) and the session's goal
+ * folder (`withGoalFolder`) mount even before their first file: the mount
+ * makes them.
  */
-export function splitOwnPicks(paths: readonly string[], kindOf: (rel: string) => 'file' | 'dir' | null): OwnPicks {
+export function splitOwnPicks(paths: readonly string[], kindOf: (rel: string) => 'file' | 'dir' | null, goalFolder: string | null = null): OwnPicks {
   const picks: OwnPicks = { folders: [], files: [], missing: [] };
-  const kinds = new Map(paths.map((p) => [p, kindOf(p) ?? (p === MEMORY_DIR_NAME ? 'dir' : null)] as const));
+  const made = (p: string) => p === MEMORY_DIR_NAME || (goalFolder !== null && p === goalFolder);
+  const kinds = new Map(paths.map((p) => [p, kindOf(p) ?? (made(p) ? 'dir' : null)] as const));
   const folders = paths.filter((p) => kinds.get(p) === 'dir');
   const covered = (p: string) => folders.some((f) => f !== p && pathWithinFolder(`/${p}`, `/${f}`));
   for (const p of paths) {

@@ -9,11 +9,14 @@ import {
   copyListed,
   copyShowsDir,
   fileScopeMetadata,
+  goalScopeFolder,
   narrowOwnFolderGrants,
   normalizeFileScope,
   recordedDriveCopies,
   sessionFileScope,
+  sessionGoalFolder,
   splitOwnPicks,
+  withGoalFolder,
   withOwnMemory,
   withinScope,
   type RecordedDriveCopies,
@@ -90,6 +93,42 @@ describe('the person’s memory folder stays in every scope (AD25 clarification)
 
   test('the memory folder mounts before its first page: a missing one is a folder, never a missing pick', () => {
     expect(splitOwnPicks(withOwnMemory(['a.md']), (p) => (p === 'a.md' ? 'file' : null))).toEqual({ folders: ['Memory'], files: ['a.md'], missing: [] });
+  });
+});
+
+describe("a goal's own folder stays in reach of that goal's sessions (AD25 clarification)", () => {
+  const access = (paths: string[], path: string) => folderAccess(path, narrowOwnFolderGrants(grants, OWN, 'ana', paths), subject);
+
+  test('a session of the goal reads and writes its goal folder; the files beside it and another goal stay out', () => {
+    for (const picks of [['a.md'], []]) {
+      const scope = withGoalFolder(picks, 'Goals/launch');
+      expect(access(scope, `${OWN}/Goals/launch/GOAL.md`)).toBe('manage');
+      expect(access(scope, `${OWN}/Goals/launch/evidence/report.md`)).toBe('manage');
+      expect(access(scope, `${OWN}/Goals/other/GOAL.md`)).toBe('none');
+      expect(access(scope, `${OWN}/Goals/launch-2/GOAL.md`)).toBe('none');
+      expect(access(scope, `${OWN}/b.md`)).toBe('none');
+    }
+  });
+
+  test('a session of no goal is unchanged; the rule adds the folder once and drops a pick inside it', () => {
+    expect(withGoalFolder(['a.md'], null)).toEqual(['a.md']);
+    expect(withGoalFolder(['a.md', 'Goals/launch/notes.md'], 'Goals/launch')).toEqual(['Goals/launch', 'a.md']);
+    expect(access(withGoalFolder(['a.md'], null), `${OWN}/Goals/launch/GOAL.md`)).toBe('none');
+  });
+
+  test('only exactly Goals/<slug> is a goal folder, as stored and as read back from the session', () => {
+    expect(goalScopeFolder('Goals/launch')).toBe('Goals/launch');
+    expect(goalScopeFolder('/Goals/launch/')).toBe('Goals/launch');
+    for (const bad of ['Goals', 'Goals/launch/evidence', 'notes', '../Goals/launch', 'Goals/../b.md', '', 7, null]) expect(goalScopeFolder(bad)).toBeNull();
+    expect(sessionGoalFolder({ file_scope: { paths: ['a.md'], from: 'parent', goal_folder: 'Goals/launch' } })).toBe('Goals/launch');
+    expect(sessionGoalFolder({ file_scope: { paths: ['a.md'], from: 'parent', goal_folder: 'notes' } })).toBeNull();
+    expect(sessionGoalFolder({ file_scope: fileScopeMetadata(['a.md'], 'session') })).toBeNull();
+    expect(sessionGoalFolder({})).toBeNull();
+  });
+
+  test('the goal folder mounts before its first file; a missing pick named like it in a session of no goal stays missing', () => {
+    expect(splitOwnPicks(withGoalFolder(['a.md'], 'Goals/launch'), (p) => (p === 'a.md' ? 'file' : null), 'Goals/launch')).toEqual({ folders: ['Goals/launch'], files: ['a.md'], missing: [] });
+    expect(splitOwnPicks(['Goals/launch'], () => null)).toEqual({ folders: [], files: [], missing: ['Goals/launch'] });
   });
 });
 

@@ -49,6 +49,8 @@ export interface GoalSessionInput {
    * (`CreateSessionCommand.fileScopeFromSessionId`).
    */
   fileScopeFromSessionId?: string | null;
+  /** The goal's own folder (`goalFileScopeFolder`): the session keeps it in reach whatever its file scope. */
+  goalFolder?: string | null;
 }
 
 export interface GoalEffects {
@@ -72,6 +74,7 @@ const liveEffects: GoalEffects = {
       inSession: false,
       callerSessionId: input.parentSessionId ?? null,
       fileScopeFromSessionId: input.fileScopeFromSessionId ?? null,
+      fileScopeGoalFolder: input.goalFolder ?? null,
       // No idempotency key: a stored failure would replay on every retry. The
       // fixed session id is the dedupe (setup skips a session that exists).
     });

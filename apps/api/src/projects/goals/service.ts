@@ -57,6 +57,7 @@ import {
   heartbeatSeconds,
   isGoalCreator,
   isGoalManager,
+  goalFileScopeFolder,
   isBoundGoal,
   isOpenState,
   sessionRoles,
@@ -330,6 +331,7 @@ export async function finishGoalSetup(project: ProjectRow, goal: GoalRow): Promi
           name: goal.title,
           metadata: ownerMetadata(goal, 'owner'),
           fileScopeFromSessionId: fileScopeSourceOf(goal),
+          goalFolder: goalFileScopeFolder(goal),
         });
         if ('error' in made) {
           logger.warn('[goals] owner session not created', { goal_id: goal.goalId, status: made.status, error: made.error });
@@ -569,6 +571,7 @@ export async function requestVerification(ctx: GoalContext, goalId: string, req:
       name: `Verify: ${goal.title}`,
       metadata: ownerMetadata(goal, 'verifier'),
       fileScopeFromSessionId: callingSession(ctx.actor),
+      goalFolder: goalFileScopeFolder(goal),
     });
     if ('error' in made) invalid(`The verifier session could not start: ${made.error}`);
   }
@@ -757,6 +760,7 @@ async function ensureOwnerSession(project: ProjectRow, goal: GoalRow, sessionId:
     metadata: ownerMetadata(goal, 'owner'),
     parentSessionId: parent,
     fileScopeFromSessionId: scopeFrom,
+    goalFolder: goalFileScopeFolder(goal),
   });
   if ('error' in made) invalid(`The new owner session could not start: ${made.error}`);
 }

@@ -1,0 +1,183 @@
+/**
+ * Which of a person's own files a session sees (Drive-style Access Plan A5.3,
+ * A5.5; decisions AD12, AD24, AD25). Maps to spec §10b (DRIVE-11). A split
+ * config is imported and `config_volume` is on. With `path_access` off a
+ * create's `file_scope` is refused (400 `file_scope_unavailable`) and the
+ * default routes answer 404. With it on, a plain member saves a file scope per
+ * agent (`PUT …/agents/:agent/file-scope`) and their own private session
+ * reaches exactly the files of their folder its scope names: a write to a
+ * picked file passes authorization, a third file of the same folder answers
+ * 404. An empty scope reaches none of the folder; no scope reaches the whole
+ * folder. The local profile has no drive storage: an authorized write answers
+ * 503 `drive_storage_unavailable`, a refused one answers its refusal before
+ * storage is touched. It also has no sandbox, so a create that passes the file
+ * scope check answers its model or sandbox refusal; the stored scope and the
+ * box's view are checked on a real sandbox. Every fixture is synthetic.
+ */
+import { randomUUID } from 'node:crypto';
+import { flow } from '../core/flow';
+import { waitForStatus } from '../core/poll';
+import type { FlowContext } from '../core/types';
+import { type AgentPrincipalsWorld, openWorld } from '../fixtures/agent-principals';
+import { asPlatformAdmin } from '../fixtures/enterprise-access';
+import { setFeatureAsOperator } from '../fixtures/feature-flags';
+import { lockProjectFirst } from '../fixtures/token-binding-lock';
+
+const IMPORT = '/v1/admin/api/projects/:id/config-volume/import';
+const FEATURES = '/v1/admin/api/projects/:id/features';
+const SESSIONS = '/v1/workspaces/:projectId/sessions';
+const FILE_SCOPE = '/v1/workspaces/:projectId/agents/:agentName/file-scope';
+const CONTENT = '/v1/drives/:driveId/files/content';
+const AGENT = 'worker';
+
+/** A split config: the root imports `agents/`; the agent `worker` in its own file. */
+const SPLIT: Record<string, string> = {
+  'kortix.yaml': ['project:', '  name: example-org-own-files', `default_agent: ${AGENT}`, 'imports:', '  - agents/', ''].join('\n'),
+  [`agents/${AGENT}.yaml`]: ['agents:', `  ${AGENT}:`, '    description: The sessions agent.', '    tools: "*"', '    kortix_permissions: [project.read, project.file.read]', ''].join('\n'),
+};
+
+const check = (ok: boolean, what: string, got: unknown) => {
+  if (!ok) throw new Error(`${what}; got ${typeof got === 'string' ? got : JSON.stringify(got)}`);
+};
+
+/** The workspace with its config served from the config volume; `path_access` off. */
+async function ownFilesWorld(ctx: FlowContext) {
+  const { team, project, world } = await openWorld(ctx);
+  const member = await team.addMember('member');
+  await team.grantProjectRole(project.id, member.userId!, 'member');
+  await world.commitToMain(SPLIT, 'ke2e: a split config for own files');
+  (await asPlatformAdmin(ctx).post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has('$.status', 'imported');
+  await setFeatureAsOperator(ctx, project.id, 'config_volume', true);
+  await world.grantRun(AGENT, member);
+  // Each API process caches membership and IAM policies for up to 15 s.
+  await waitForStatus(() => ctx.client.as(member).get('/v1/drives', { query: { projectId: project.id } }), 200);
+  return { team, project, world, member };
+}
+
+/** A private session `userId` started, with a live sandbox row and a credential bound to it. */
+async function boundSession(ctx: FlowContext, world: AgentPrincipalsWorld, as: Parameters<FlowContext['client']['as']>[0], userId: string, metadata: Record<string, unknown>) {
+  const minted = (await ctx.client.as(as).post('/v1/accounts/tokens', { name: ctx.fixtures.name('own-files') })).status(201).json<{ token_id: string; secret_key: string }>();
+  world.tokens.push(minted.token_id);
+  const sessionId = randomUUID();
+  world.sessions.push(sessionId);
+  await world.db.query(
+    `INSERT INTO kortix.project_sessions (session_id, account_id, project_id, branch_name, agent_name, status, created_by, visibility, origin, metadata)
+     VALUES ($1, $2, $3, $1, $5, 'running', $4, 'private', 'user', $6::jsonb)`,
+    [sessionId, world.accountId, world.projectId, userId, AGENT, JSON.stringify(metadata)],
+  );
+  await world.db.query(
+    `INSERT INTO kortix.session_sandboxes (sandbox_id, session_id, account_id, project_id, status) VALUES ($1::uuid, $1, $2, $3, 'active')`,
+    [sessionId, world.accountId, world.projectId],
+  );
+  await world.db.query(lockProjectFirst('UPDATE kortix.account_tokens SET account_id = $2, project_id = $3, session_id = $4 WHERE token_id = $1'), [
+    minted.token_id,
+    world.accountId,
+    world.projectId,
+    sessionId,
+  ]);
+  return { client: ctx.client.withBearer(minted.secret_key, 'MEMBER_SESSION'), sessionId };
+}
+
+flow(
+  'DRIVE-11',
+  {
+    domain: 'drives',
+    requires: ['database', 'configVolume'],
+    timeoutMs: 300_000,
+    routes: [
+      `POST ${IMPORT}`,
+      `PUT ${FEATURES}`,
+      `GET ${FILE_SCOPE}`,
+      `PUT ${FILE_SCOPE}`,
+      `POST ${SESSIONS}`,
+      'GET /v1/drives',
+      `PUT ${CONTENT}`,
+      'POST /v1/accounts/tokens',
+    ],
+  },
+  async (ctx) => {
+    const { project, world, member } = await ownFilesWorld(ctx);
+    const params = { projectId: project.id };
+    const scopeParams = { projectId: project.id, agentName: AGENT };
+    const person = ctx.client.as(member);
+    try {
+      await ctx.step('path_access off: a create with file_scope → 400 file_scope_unavailable, and the default routes → 404', async () => {
+        (await person.post(SESSIONS, { agent_name: AGENT, file_scope: ['a.md'] }, { params })).status(400).body().has('$.code', 'file_scope_unavailable');
+        (await person.get(FILE_SCOPE, { params: scopeParams })).status(404);
+        (await person.put(FILE_SCOPE, { file_scope: ['a.md'] }, { params: scopeParams })).status(404);
+      });
+
+      await ctx.step('the operator turns path_access on → 200', async () => {
+        (await asPlatformAdmin(ctx).put(FEATURES, { feature: 'path_access', enabled: true }, { params: { id: project.id } })).status(200).body().has('$.enabled', true);
+      });
+
+      await ctx.step("the member saves a file scope for the agent → 200, normalized; it reads back; OWNER's own default for the agent stays unset", async () => {
+        (await person.get(FILE_SCOPE, { params: scopeParams })).status(200).body().has('$.agent_name', AGENT).has('$.file_scope', null).has('$.updated_at', null);
+        const saved = (await person.put(FILE_SCOPE, { file_scope: ['notes/', '/plan.md', 'notes'] }, { params: scopeParams })).status(200);
+        saved.body().has('$.file_scope', ['notes', 'plan.md']);
+        check(typeof saved.json<{ updated_at: unknown }>().updated_at === 'string', 'updated_at is set', saved.text());
+        (await person.get(FILE_SCOPE, { params: scopeParams })).status(200).body().has('$.file_scope', ['notes', 'plan.md']);
+        (await ctx.client.as(ctx.P.OWNER).get(FILE_SCOPE, { params: scopeParams })).status(200).body().has('$.file_scope', null);
+      });
+
+      await ctx.step('a path outside the folder → 400 invalid_file_scope; an empty list saves none of the files; null removes the default', async () => {
+        (await person.put(FILE_SCOPE, { file_scope: ['../other/secret.md'] }, { params: scopeParams })).status(400).body().has('$.code', 'invalid_file_scope');
+        (await person.put(FILE_SCOPE, { file_scope: [] }, { params: scopeParams })).status(200).body().has('$.file_scope', []);
+        (await person.put(FILE_SCOPE, { file_scope: null }, { params: scopeParams })).status(200).body().has('$.file_scope', null).has('$.updated_at', null);
+      });
+
+      await ctx.step('a create with a path outside the folder, or a file_scope that is not a list → 400 invalid_file_scope; a valid one passes the check', async () => {
+        (await person.post(SESSIONS, { agent_name: AGENT, file_scope: ['../other/secret.md'] }, { params })).status(400).body().has('$.code', 'invalid_file_scope');
+        (await person.post(SESSIONS, { agent_name: AGENT, file_scope: 'all' }, { params })).status(400);
+        const passed = await person.post(SESSIONS, { agent_name: AGENT, file_scope: ['a.md', 'b.md'] }, { params });
+        const code = passed.json<{ code?: string }>()?.code;
+        check(code !== 'invalid_file_scope' && code !== 'file_scope_unavailable', 'the file scope check passes', passed.text());
+        const created = passed.json<{ session_id?: string }>()?.session_id;
+        if (created) world.sessions.push(created);
+      });
+
+      let own = '';
+      let driveId = '';
+      await ctx.step("the member's session with file scope [a.md, b.md] keeps their folder → 200 with personalFolder", async () => {
+        const drive = (await person.get('/v1/drives', { query: { projectId: project.id } })).status(200).json<{ drives: Array<{ driveId: string; personalFolder: string | null }> }>().drives[0]!;
+        driveId = drive.driveId;
+        own = drive.personalFolder ?? '';
+        check(own.startsWith('/Users/'), 'the member has a personal folder', drive);
+        const picked = await boundSession(ctx, world, member, member.userId!, { file_scope: { paths: ['a.md', 'b.md'], from: 'session' } });
+        const seen = (await picked.client.get('/v1/drives', { query: { projectId: project.id } })).status(200).json<{ drives: Array<{ personalFolder: string | null }> }>().drives[0]!;
+        check(seen.personalFolder === own, 'the session names the same folder', seen);
+
+        const put = (client: typeof picked.client, path: string) =>
+          client.put(CONTENT, '# synthetic\n', { params: { driveId }, query: { path }, headers: { 'content-type': 'application/octet-stream' }, raw: true });
+        for (const file of ['a.md', 'b.md']) {
+          const r = await put(picked.client, `${own}/${file}`);
+          r.status([200, 503]);
+          if (r.statusCode === 503) r.body().has('$.code', 'drive_storage_unavailable');
+        }
+        (await put(picked.client, `${own}/c.md`)).status(404);
+        (await picked.client.get(CONTENT, { params: { driveId }, query: { path: `${own}/c.md` } })).status(404);
+      });
+
+      await ctx.step('an empty file scope reaches none of the folder (404); no file scope reaches the whole folder', async () => {
+        const none = await boundSession(ctx, world, member, member.userId!, { file_scope: { paths: [], from: 'session' } });
+        const put = (client: typeof none.client, path: string) =>
+          client.put(CONTENT, '# synthetic\n', { params: { driveId }, query: { path }, headers: { 'content-type': 'application/octet-stream' }, raw: true });
+        (await put(none.client, `${own}/a.md`)).status(404);
+        const whole = await boundSession(ctx, world, member, member.userId!, {});
+        const r = await put(whole.client, `${own}/c.md`);
+        r.status([200, 503]);
+        if (r.statusCode === 503) r.body().has('$.code', 'drive_storage_unavailable');
+      });
+
+      await ctx.step('a session-bound credential cannot read or save a default → 403', async () => {
+        const session = await boundSession(ctx, world, member, member.userId!, {});
+        (await session.client.get(FILE_SCOPE, { params: scopeParams })).status(403);
+        (await session.client.put(FILE_SCOPE, { file_scope: ['a.md'] }, { params: scopeParams })).status(403);
+      });
+    } finally {
+      await setFeatureAsOperator(ctx, project.id, 'path_access', null).catch(() => undefined);
+      await world.close();
+    }
+  },
+);
+

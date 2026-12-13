@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2083,
-  "aliases": 832,
+  "count": 2087,
+  "aliases": 834,
   "routes": [
     {
       "method": "GET",
@@ -2627,6 +2627,16 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/agents/:agentName/feedback",
       "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/feedback"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/agents/:agentName/file-scope",
+      "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/file-scope"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/agents/:agentName/file-scope",
+      "aliasOf": "/v1/workspaces/:workspaceId/agents/:agentName/file-scope"
     },
     {
       "method": "PUT",
@@ -6198,6 +6208,14 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/agents/:agentName/feedback"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/agents/:agentName/file-scope"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/agents/:agentName/file-scope"
     },
     {
       "method": "PUT",

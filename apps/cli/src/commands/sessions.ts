@@ -157,6 +157,13 @@ Subcommands:
                                       characters, at most 20).
                                     --meta <key>=<value>     free-form
                                       metadata (repeatable; string values).
+                                    --files <path>[,<path>]  only these
+                                      paths of your own Files folder reach
+                                      the session (a folder mounts, a file
+                                      arrives as a copy; saves go back to
+                                      Files). Needs Drive-style access.
+                                    --no-files               none of your
+                                      own files reach the session.
   chat [<session-id>]               Talk to a session's agent (REPL, or
                                     one-shot with --prompt). --new starts one.
                                     --queue stores the prompt in the session's
@@ -535,8 +542,19 @@ export type SessionOverrides = {
   metadata?: Record<string, string>;
   /** The space (session group id) the new session is filed in. */
   space?: string;
+  /**
+   * Which of your own Files folder the session sees (`file_scope`): paths of
+   * your folder from `--files a.md,notes/`, or `[]` with `--no-files`.
+   */
+  fileScope?: string[];
 };
 
+
+/** The paths of the person's own folder the session sees (metadata `file_scope`), or null: the whole folder. */
+function sessionFileScopeOf(session: ProjectSession): string[] | null {
+  const scope = (session.metadata as Record<string, unknown> | null | undefined)?.file_scope as { paths?: unknown } | undefined;
+  return Array.isArray(scope?.paths) ? scope.paths.filter((p): p is string => typeof p === 'string') : null;
+}
 
 /** Parse (and consume) the `sessions new` override flags from argv. Repeatable
  *  flags take `key=value` pairs: --connector gmail=<connection-id>, --context k=v. */
@@ -583,6 +601,13 @@ export function parseSessionOverrides(argv: string[]): SessionOverrides {
     const [key, value] = parseMetaPair(pair);
     (out.metadata ??= {})[key] = value;
   }
+  const filesFlags = takeFlagValues(argv, ['--files']);
+  const noFiles = takeFlagBool(argv, ['--no-files']);
+  if (filesFlags.length && noFiles) throw new Error('pass either --files <paths> or --no-files, not both');
+  const files = filesFlags.flatMap((value) => value.split(',')).map((path) => path.trim()).filter(Boolean);
+  if (filesFlags.length && !files.length) throw new Error('--files expects comma-separated paths in your folder, e.g. --files plan.md,notes/');
+  if (files.length) out.fileScope = files;
+  else if (noFiles) out.fileScope = [];
   return out;
 }
 
@@ -746,6 +771,7 @@ async function sessionsNew(
   if (overrides.labels) body.labels = overrides.labels;
   if (overrides.space) body.group_id = overrides.space;
   if (overrides.metadata) body.metadata = overrides.metadata;
+  if (overrides.fileScope) body.file_scope = overrides.fileScope;
 
   const prepared = await prepareClientCreatedBranch(ctx, body);
   if (prepared === 'error') return 1;
@@ -878,6 +904,10 @@ async function sessionsNew(
   process.stdout.write(`  ${C.dim}session_id ${C.reset}${created.session_id}\n`);
   process.stdout.write(`  ${C.dim}status     ${C.reset}${created.status}\n`);
   process.stdout.write(`  ${C.dim}branch     ${C.reset}${created.branch_name}\n`);
+  const fileScope = sessionFileScopeOf(created);
+  if (fileScope) {
+    process.stdout.write(`  ${C.dim}your files ${C.reset}${fileScope.length ? fileScope.join(', ') : 'none'}\n`);
+  }
   if (created.sandbox_url) {
     process.stdout.write(`  ${C.dim}sandbox    ${C.reset}${created.sandbox_url}\n`);
   }

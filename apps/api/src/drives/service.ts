@@ -50,6 +50,7 @@ import {
   type PrivateChannelFolders,
   USERS_DIR,
   folderAccess,
+  folderAccessAtLeast,
   isAgentFolder,
   pathWithinFolder,
   personalFolderName,
@@ -77,6 +78,7 @@ import {
   sandboxMountLimit,
   sandboxMountPaths,
   sandboxVolumeMounts,
+  statVolumeFile,
   unmountGuestMountsExcept,
   unmountInGuest,
   writeVolumeFile,
@@ -85,6 +87,8 @@ import {
 import { DRIVE_GUEST_STALE_KEY, guestStaleMark } from './guest-stale';
 import { agentFolderGrantsFor, ensureAgentFolderMade, sessionAgentFolder } from './agent-folder';
 import { isDriveSyncBox } from './sync';
+import { fileScopeOfSession } from './own-file-defaults';
+import { DRIVE_COPIES_METADATA_KEY, type OwnPicks, type RecordedDriveCopies, narrowOwnFolderGrants, recordedDriveCopies, sessionFileScope, splitOwnPicks } from './own-files';
 import { type ReachScope, OUTSIDE_SENDER_SOURCES, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
 
 export { SESSION_REACH_LOCK } from './session-reach';
@@ -810,6 +814,11 @@ export async function driveSubjectFor(
   const personalFolder = await ensurePersonalFolder(drive, userId, grants);
   if (!grants.some((g) => g.path === personalFolder)) grants = await listFolderGrants(drive, people);
   if (bound) grants = grants.filter(grantReachesSessions);
+  // `path_access` on: the session sees only the files of its person's folder its file scope names (AD24, drives/own-files.ts).
+  if (bound && state.pathAccess) {
+    const picks = await fileScopeOfSession(bound);
+    if (picks) grants = narrowOwnFolderGrants(grants, personalFolder, userId, picks);
+  }
   const agentIds = await agentServiceAccountIds(drive.accountId, drive.projectId!, agents);
   // Membership is the key to a private channel's folder; its grant
   // (`syncPrivateChannelGrants`) only mirrors it. A grant whose channel the
@@ -1228,6 +1237,13 @@ export interface SessionDriveMounts {
   skipped: SkippedDrive[];
   /** The region of the drive's volume (null = home): a sandbox mounts it only there. */
   region: string | null;
+  /**
+   * The single files the session's person picked from their own folder
+   * (drives/own-files.ts): a Platinum box holds them as copies at
+   * `/drives/me/<path>`, and its daemon syncs them through the drive-sync
+   * routes. Absent: none.
+   */
+  copies?: RecordedDriveCopies;
 }
 
 /**
@@ -1412,6 +1428,47 @@ export interface SessionFolderPlan {
   /** The import made the project folder (drives/project-folder.ts): its structure is fixed, whatever the session mounts. */
   projectFolderMade: boolean;  /** `path_access` resolves on: a grant made in the project folder counts (A2.7). */
   pathAccess: boolean;
+  /**
+   * The single files the person picked from their own folder for this session
+   * (its file scope, drives/own-files.ts): they arrive in the box as copies,
+   * never as mounts. Absent: none.
+   */
+  copies?: Omit<RecordedDriveCopies, 'driveId' | 'mountPath'>;
+}
+
+/** How many picks of a file scope are looked up on the drive at once. */
+const OWN_PICK_STATS = 8;
+
+/**
+ * The person's picks split by what the drive holds at each (`splitOwnPicks`):
+ * folders mount, files arrive as copies, the rest is gone since the pick. A
+ * drive with no volume yet holds none of them. Fails closed: any storage
+ * failure but "not found" throws, so a pass never drops a mount on a blip.
+ */
+async function ownPicksOn(drive: DriveRow, own: string, paths: readonly string[]): Promise<OwnPicks> {
+  if (!paths.length) return { folders: [], files: [], missing: [] };
+  const kinds = await readDriveVolume(
+    drive,
+    async (volume) => {
+      const out = new Map<string, 'file' | 'dir' | null>();
+      for (let i = 0; i < paths.length; i += OWN_PICK_STATS) {
+        await Promise.all(
+          paths.slice(i, i + OWN_PICK_STATS).map(async (rel) => {
+            try {
+              const st = await statVolumeFile(volume, `${own}/${rel}`);
+              out.set(rel, st.type === 'dir' ? 'dir' : st.type === 'file' ? 'file' : null);
+            } catch (err) {
+              if (err instanceof DriveStorageError && err.status === 404) out.set(rel, null);
+              else throw err;
+            }
+          }),
+        );
+      }
+      return out;
+    },
+    () => new Map<string, 'file' | 'dir' | null>(),
+  );
+  return splitOwnPicks(paths, (rel) => kinds.get(rel) ?? null);
 }
 
 /**
@@ -1464,6 +1521,10 @@ export async function planSessionDrives(input: {
   // The project folder: by path, at the level the session's repository access gives it (drives/project-folder.ts).
   const projectLevel = session && projectFolderLive(state) ? await sessionProjectFolderLevel({ accountId, projectId, sessionId, session }) : null;
   const projectFolder = projectLevel ? { path: PROJECT_FOLDER_DIR, level: projectLevel, priority: PROJECT_FOLDER_MOUNT_PRIORITY } : null;
+  // `path_access` on: the person narrowed their own folder for this session (AD24, drives/own-files.ts).
+  const picked = own && state.pathAccess ? sessionFileScope(session!.metadata) : null;
+  const picks = picked && own ? await ownPicksOn(drive, own, picked) : null;
+  if (picks?.missing.length) logger.info(`[drives] session ${sessionId}: ${picks.missing.length} picked path(s) of its person's folder are gone; left out`);
   // A private channel's folder mounts only in that channel's threads (and
   // their subagents, which inherit the channel), never through a member's grant.
   // With `chat` on, a public channel's or a DM's folder mounts in its threads
@@ -1473,9 +1534,25 @@ export async function planSessionDrives(input: {
   // in its chat and the children it starts. Once the import made `/Project`,
   // no grant anyone made in it is a candidate: it mounts only as `projectFolder`.
   const { projectFolderMade, pathAccess } = state;
-  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder, botFolder, agentFolder });
+  const candidates = sessionMountCandidates(grants, {
+    agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder, botFolder, agentFolder,
+    ...(picks ? { ownPicks: picks.folders } : {}),
+  });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);
-  return { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade, pathAccess };
+  const copies = picks?.files.length && own ? ownFileCopies(grants, own, owner!, picks.files, !!channelFolder) : null;
+  return { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade, pathAccess, ...(copies ? { copies } : {}) };
+}
+
+/**
+ * The picked single files of the person's own folder, as the box holds them:
+ * at the level of the grant Kortix made for the person on their folder,
+ * read-only in a private channel's thread (like every folder but the
+ * channel's). None without that grant.
+ */
+function ownFileCopies(grants: readonly FolderGrant[], own: string, owner: string, files: string[], channelThread: boolean): SessionFolderPlan['copies'] | null {
+  const grant = grants.find((g) => g.path === own && g.principalType === 'user' && g.principalId === owner && g.source === 'system');
+  if (!grant) return null;
+  return { subdir: own, files, readOnly: channelThread || !folderAccessAtLeast(grant.level, 'write') };
 }
 
 const OPEN_TIMEOUT_MS = 8_000;
@@ -1518,8 +1595,9 @@ export async function sessionVolumeMounts(input: {
   if (skipped.length) {
     logger.warn(`[drives] session ${input.sessionId}: ${skipped.length} folder(s) past the ${slots} mount slots left out`);
   }
-  if (!plan.mounts.length) return skipped.length ? { volumes: {}, mounts: [], skipped, slots, region } : undefined;
-  const planned: SessionDriveMounts = { volumes: {}, mounts: plan.mounts.map((p) => toRecorded(plan.drive, p)), skipped, slots, region };
+  const copies = plan.copies ? { copies: { driveId: plan.drive.driveId, mountPath: DESKTOP_MOUNT_PATH, ...plan.copies } } : {};
+  if (!plan.mounts.length) return skipped.length || plan.copies ? { volumes: {}, mounts: [], skipped, slots, region, ...copies } : undefined;
+  const planned: SessionDriveMounts = { volumes: {}, mounts: plan.mounts.map((p) => toRecorded(plan.drive, p)), skipped, slots, region, ...copies };
   // A region move is copying the files: a box that mounted the old volume now
   // would write where nobody reads after the move. It boots without them.
   if (driveVolume(plan.drive).moving) {
@@ -3378,6 +3456,25 @@ export async function authorizedSyncMounts(row: {
   return out;
 }
 
+/**
+ * The picked single files the sync routes may honor for this box
+ * (drives/own-files.ts), checked live on every call: only while the session is
+ * still its person's own private session, the person is still in the account,
+ * `path_access` is still on, and the session's file scope still names the
+ * file. Null: none.
+ */
+export async function authorizedDriveCopies(row: { sessionId: string; accountId: string; projectId: string; metadata: unknown }): Promise<RecordedDriveCopies | null> {
+  const copies = recordedDriveCopies(row.metadata);
+  if (!copies) return null;
+  const session = await sessionFacts(row.sessionId);
+  if (!session || session.projectId !== row.projectId || !isPersonalSession(session, session.createdBy)) return null;
+  if (!(await inAccount(session.createdBy!, row.accountId)) || !(await projectDriveState(row.projectId)).pathAccess) return null;
+  const scope = sessionFileScope(session.metadata);
+  if (!scope) return null;
+  const files = copies.files.filter((f) => scope.some((p) => pathWithinFolder(`/${f}`, `/${p}`)));
+  return files.length ? { ...copies, files } : null;
+}
+
 /** A folder that reached the box through its session's person: their own folder, or a share with them. */
 function isPersonalMount(m: RecordedDriveMount): boolean {
   return m.role === 'me' || !!m.viaPerson;
@@ -3400,6 +3497,11 @@ function isPersonalMount(m: RecordedDriveMount): boolean {
 async function detachPersonalMounts(sessionId: string, sandboxId: string, box: LeasedBox): Promise<boolean> {
   const mounts = recordedDriveMounts(box.metadata);
   const personal = mounts.filter(isPersonalMount);
+  // The person's picked single files are copies in the box: Kortix cannot take them back out, so the share waits (drives/own-files.ts).
+  if (recordedDriveCopies(box.metadata)) {
+    logger.warn(`[drives] session ${sessionId} holds copies of files its person picked; they stay, and the session stays private`);
+    return false;
+  }
   if (personal.length === 0) return true;
   if (isDriveSyncBox(box)) {
     logger.warn(`[drives] session ${sessionId} syncs its person's folders into its box, which cannot confirm it dropped its copy; they stay`);
@@ -3537,7 +3639,7 @@ async function boxesKeepingPersonalFolders(scope: ReachScope): Promise<ReachBox[
       left join kortix.session_sandboxes b on b.session_id = s.session_id
      where s.session_id in (select session_id from reached)`)) as unknown as Array<SessionFacts & { sessionId: string; sandboxId: string | null; boxMetadata: unknown; passRunning: boolean }>;
   return rows
-    .filter((r) => r.sandboxId !== null && !isPersonalSession(r, r.createdBy) && (r.passRunning || recordedDriveMounts(r.boxMetadata).some(isPersonalMount)))
+    .filter((r) => r.sandboxId !== null && !isPersonalSession(r, r.createdBy) && (r.passRunning || recordedDriveMounts(r.boxMetadata).some(isPersonalMount) || !!recordedDriveCopies(r.boxMetadata)))
     .map((r) => ({ sandboxId: r.sandboxId!, sessionId: r.sessionId }));
 }
 

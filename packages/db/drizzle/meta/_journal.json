@@ -2220,6 +2220,13 @@
       "when": 1797027410758,
       "tag": "20261211221650_sandbox_provider_add_managed_pi",
       "breakpoints": true
+    },
+    {
+      "idx": 317,
+      "version": "7",
+      "when": 1797121868317,
+      "tag": "20261213003108_agent_file_defaults",
+      "breakpoints": true
     }
   ]
 }

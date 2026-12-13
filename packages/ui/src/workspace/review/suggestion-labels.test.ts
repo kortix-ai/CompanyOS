@@ -2,7 +2,7 @@ import type { ApiReviewItem } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import { PRIMARY_ACTION, SECONDARY_ACTION, isSuggestionItem, isSuggestionRef, mapApiReviewItem } from './map';
-import { suggestionNeeds } from './suggestion-facts';
+import { suggestionNeeds } from '../../files/project/components/suggestion-facts';
 
 // Drive-style Access Plan A6.3: a held config change (a suggestion, `held:…`)
 // is accepted or rejected in Review; a git change keeps Ship it / Ask for changes.

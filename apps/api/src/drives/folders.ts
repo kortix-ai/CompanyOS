@@ -249,8 +249,9 @@ export const PEOPLE_GRANTS_FROM = new Date('2026-11-03T00:00:00.000Z');
  * (`source: 'system'`: its person's own folder, a private channel's, a
  * Space's), never a share with its person (trap T8). A grant to an agent
  * always may. Every reader for a session asks it: the mount plan
- * (`sessionMountCandidates`) and a session-bound credential's subject
- * (`driveSubjectFor`).
+ * (`sessionMountCandidates`) and, for a session-bound credential's grants in
+ * Files and Artifacts, drives/caller-grants.ts `callerGrants`, the one helper
+ * (source guard: `__tests__/unit-caller-grants-guard.test.ts`).
  */
 export function grantReachesSessions(grant: Pick<FolderGrant, 'principalType' | 'source'>): boolean {
   return grant.principalType === 'agent' || grant.source === 'system';

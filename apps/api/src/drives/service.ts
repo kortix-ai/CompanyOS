@@ -44,7 +44,6 @@ import {
   type FolderSubject,
   type PlannedFolderMount,
   AGENT_MOUNT_PATH,
-  grantReachesSessions,
   MEMORY_DIR_NAME,
   PEOPLE_GRANTS_FROM,
   type PrivateChannelFolders,
@@ -87,8 +86,8 @@ import {
 import { DRIVE_GUEST_STALE_KEY, guestStaleMark } from './guest-stale';
 import { agentFolderGrantsFor, ensureAgentFolderMade, sessionAgentFolder } from './agent-folder';
 import { isDriveSyncBox } from './sync';
-import { fileScopeOfSession } from './own-file-defaults';
-import { DRIVE_COPIES_METADATA_KEY, type OwnPicks, type RecordedDriveCopies, narrowOwnFolderGrants, recordedDriveCopies, sessionFileScope, sessionGoalFolder, splitOwnPicks, withGoalFolder, withOwnMemory } from './own-files';
+import { callerGrants } from './caller-grants';
+import { DRIVE_COPIES_METADATA_KEY, type OwnPicks, type RecordedDriveCopies, recordedDriveCopies, sessionFileScope, sessionGoalFolder, splitOwnPicks, withGoalFolder, withOwnMemory } from './own-files';
 import { type ReachScope, OUTSIDE_SENDER_SOURCES, REACHED_BY_OTHERS, STARTER_DEPTH, STARTER_OF, markReachedSessions, reachScopeCte, sessionReachLockKey } from './session-reach';
 
 export { SESSION_REACH_LOCK } from './session-reach';
@@ -926,12 +925,8 @@ export async function driveSubjectFor(
   let grants = await listFolderGrants(drive, people);
   const personalFolder = await ensurePersonalFolder(drive, userId, grants);
   if (!grants.some((g) => g.path === personalFolder)) grants = await listFolderGrants(drive, people);
-  if (bound) grants = grants.filter(grantReachesSessions);
-  // `path_access` on: the session sees only the files of its person's folder its file scope names (AD24, drives/own-files.ts).
-  if (bound && state.pathAccess) {
-    const picks = await fileScopeOfSession(bound);
-    if (picks) grants = narrowOwnFolderGrants(grants, personalFolder, userId, picks);
-  }
+  // A session-bound credential: AD12, and with `path_access` on its file scope (AD24). One helper for every reader (drives/caller-grants.ts).
+  grants = (await callerGrants(grants, { userId, bound, pathAccess: state.pathAccess, personalFolder })).grants;
   const agentIds = await agentServiceAccountIds(drive.accountId, drive.projectId!, agents);
   // Membership is the key to a private channel's folder; its grant
   // (`syncPrivateChannelGrants`) only mirrors it. A grant whose channel the

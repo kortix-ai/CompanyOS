@@ -197,6 +197,17 @@ test('a refresh reloads the player only when the bytes changed', async () => {
   expect(blobReads).toEqual([]);
 });
 
+test('a refresh that finds the file gone ends the stream, as a Blob refetch surfaced it', async () => {
+  await mount(both());
+  expect(files?.blobUrl).toBe(STREAM);
+  videoGone = true;
+  await act(async () => { await queryClient.invalidateQueries({ queryKey: binaryBlobKeys.file(SERVER, VIDEO) }); });
+  await settle();
+  expect(inline).toMatchObject({ active: false, url: null });
+  expect(files?.onMediaError).toBeUndefined();
+  expect(blobReads).toEqual([VIDEO]);
+});
+
 test('a missing video falls back to the Blob read before any player request', async () => {
   videoGone = true;
   await mount(both());

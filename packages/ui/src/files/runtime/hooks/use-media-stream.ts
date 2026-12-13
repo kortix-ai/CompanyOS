@@ -1,6 +1,6 @@
 'use client';
 
-import { ensurePreviewSessionCookie, fileRawRevision, fileRawUrl, isSessionAttachmentRef } from '@kortix/sdk';
+import { ApiError, ensurePreviewSessionCookie, fileRawRevision, fileRawUrl, isSessionAttachmentRef } from '@kortix/sdk';
 import { binaryBlobKeys, useRuntimeStore } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
@@ -21,15 +21,17 @@ const COOKIE_REFRESH_MS = 5 * 60_000;
  * enters the URL. One query mints it for every player on the page and renews
  * it; the configured backend, not the runtime URL, decides where it may go.
  *
- * The address carries the file's revision (size and modification time). The
- * revision query sits under the file's Blob key, so every refresh of the file
- * (the viewer's and the card's Refresh, `file.edited`, a write) re-reads it, and
- * the player reloads only when the bytes changed, as a Blob read redraws.
+ * The address carries the file's revision (the daemon's metadata ETag: inode,
+ * size, modification time). The revision query sits under the file's Blob key,
+ * so every refresh of the file (the viewer's and the card's Refresh,
+ * `file.edited`, a write) re-reads it, and the player reloads only when that
+ * revision changed. A refresh that finds the file gone (404) ends the stream.
  *
  * Inactive, so the caller reads the Blob as before: for no file, a stored
  * `kortix-attachment://` copy, a drive file (the drive API serves it), no bound
- * computer, a revision read that failed (a missing file, a computer still
- * waking), and after the stream failed once (an API the cookie does not reach).
+ * computer, a first revision read that failed (a missing file, a computer
+ * still waking), a later one that found the file gone, and after the stream
+ * failed once (an API the cookie does not reach).
  * The Blob read owns the retry and error states of those.
  */
 export function useMediaStream(filePath: string | null): MediaStreamResult {
@@ -59,9 +61,10 @@ export function useMediaStream(filePath: string | null): MediaStreamResult {
     refetchOnWindowFocus: false,
     retry: false,
   });
-  // A refetch that fails keeps the playing stream: a gone file fails in the
-  // player itself, which falls back.
-  const active = wanted && !(revision.isError && revision.data === undefined);
+  // A refetch that fails transiently (a computer waking) keeps the playing
+  // stream; a 404 means the file is gone, so the Blob read shows that.
+  const gone = revision.error instanceof ApiError && revision.error.status === 404;
+  const active = wanted && !(revision.isError && (revision.data === undefined || gone));
   const onError = useCallback(() => setFailed(address), [address]);
   const url =
     active && cookie.isFetched && revision.data !== undefined

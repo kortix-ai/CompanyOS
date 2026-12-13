@@ -497,7 +497,16 @@ describe('daemon file write routes', () => {
     expect(head.headers.get('content-length')).toBe('6')
     expect(head.headers.get('accept-ranges')).toBe('bytes')
     expect(head.headers.get('content-range')).toBeNull()
-    expect(head.headers.get('last-modified')).toBe((await fs.stat(`${WORKSPACE}/range.mp4`)).mtime.toUTCString())
+    const stat = await fs.stat(`${WORKSPACE}/range.mp4`)
+    expect(head.headers.get('last-modified')).toBe(stat.mtime.toUTCString())
+    expect(head.headers.get('etag')).toBe(`W/"${stat.ino}-${stat.size}-${stat.mtimeMs}"`)
+    // A same-size replacement within the same second is a new revision.
+    await fs.writeFile(`${WORKSPACE}/range.next`, new Uint8Array([9, 9, 9, 9, 9, 9]))
+    await fs.rename(`${WORKSPACE}/range.next`, `${WORKSPACE}/range.mp4`)
+    const replaced = await fetch(url, { method: 'HEAD', headers: authHeaders() })
+    expect(replaced.headers.get('content-length')).toBe('6')
+    expect(replaced.headers.get('etag')).not.toBe(head.headers.get('etag'))
+    await fs.writeFile(`${WORKSPACE}/range.mp4`, new Uint8Array([0x00, 0x11, 0x22, 0x33, 0x44, 0x55]))
     expect((await head.arrayBuffer()).byteLength).toBe(0)
 
     const inverted = await fetch(url, { headers: authHeaders({ Range: 'bytes=3-1' }) })

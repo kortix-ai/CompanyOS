@@ -1003,14 +1003,18 @@ test('an abort during the base64 fallback of a daemon without /file/raw ends tha
   expect(contentSignal?.aborted).toBe(true);
 });
 
-test('fileRawRevision reads the size and modification time with HEAD /file/raw', async () => {
+test('fileRawRevision reads the daemon ETag with HEAD /file/raw, else size and modification time', async () => {
   globalThis.fetch = mock(async (input: unknown, init: RequestInit = {}) => {
     calls.push({ url: input instanceof Request ? input.url : String(input), method: (input instanceof Request ? input.method : init.method) ?? 'GET' });
-    if (String(input instanceof Request ? input.url : input).includes('gone')) return new Response(null, { status: 404 });
-    return new Response(null, { status: 200, headers: { 'content-length': '41814289', 'last-modified': 'Sun, 13 Dec 2026 03:17:00 GMT' } });
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes('gone')) return new Response(null, { status: 404 });
+    const headers: Record<string, string> = { 'content-length': '41814289', 'last-modified': 'Sun, 13 Dec 2026 03:17:00 GMT' };
+    if (!url.includes('legacy')) headers.etag = 'W/"1234-41814289-1797131820123.4567"';
+    return new Response(null, { status: 200, headers });
   }) as unknown as typeof fetch;
-  expect(await F.fileRawRevision('/workspace/clips/a.mp4')).toBe('41814289 Sun, 13 Dec 2026 03:17:00 GMT');
-  expect(last()).toMatchObject({ url: 'http://sbx.test/file/raw?path=clips%2Fa.mp4', method: 'HEAD' });
+  expect(await F.fileRawRevision('/workspace/clips/a.mp4')).toBe('W/"1234-41814289-1797131820123.4567"');
+  expect(await F.fileRawRevision('/workspace/clips/legacy.mp4')).toBe('41814289 Sun, 13 Dec 2026 03:17:00 GMT');
+  expect(calls.at(-2)).toMatchObject({ url: 'http://sbx.test/file/raw?path=clips%2Fa.mp4', method: 'HEAD' });
   await expect(F.fileRawRevision('/workspace/gone.mp4')).rejects.toMatchObject({ status: 404 });
 });
 

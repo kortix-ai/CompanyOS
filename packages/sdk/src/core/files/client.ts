@@ -198,14 +198,18 @@ export function fileRawUrl(filePath: string, baseUrl?: string): string {
 }
 
 /**
- * The revision of a file's raw bytes, its size and modification time, from
- * `HEAD /file/raw`. A streamed player reloads when it changes, as a Blob read
- * redraws only changed bytes. Throws an `ApiError` with the status (404: gone).
+ * The revision of a file, from `HEAD /file/raw`: the daemon's metadata `ETag`
+ * (inode, size, modification time), else size and `Last-Modified` from an older
+ * daemon. A streamed player reloads when it changes. Throws an `ApiError` with
+ * the status (404: the file is gone).
  */
 export async function fileRawRevision(filePath: string, baseUrl?: string, signal?: AbortSignal): Promise<string> {
   const response = await authenticatedFetch(fileRawUrl(filePath, baseUrl), { method: 'HEAD', signal });
   if (!response.ok) throw new ApiError(`File could not be read (${response.status})`, { status: response.status, response });
-  return `${response.headers.get('content-length') ?? ''} ${response.headers.get('last-modified') ?? ''}`;
+  return (
+    response.headers.get('etag') ??
+    `${response.headers.get('content-length') ?? ''} ${response.headers.get('last-modified') ?? ''}`
+  );
 }
 
 /** Raw byte read. Daemon `GET /file/raw`. Throws (so callers can fall back). */

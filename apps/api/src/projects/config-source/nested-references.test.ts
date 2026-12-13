@@ -5,7 +5,7 @@
  * every read. Every fixture is synthetic.
  */
 import { describe, expect, test } from 'bun:test';
-import { nestedContentDeclarations, nestedInputsTouched, type NestedFiles } from './nested-references';
+import { MAX_NESTED_MODULES, NestedCheckTooLargeError, nestedContentDeclarations, nestedInputsTouched, type NestedFiles } from './nested-references';
 
 /** A version that holds `tree`: reads answer its text (null when absent), listings its paths. */
 function version(tree: Record<string, string>): NestedFiles & { reads: string[] } {
@@ -85,6 +85,44 @@ describe('module imports of tools and pi packages', () => {
   test('an import cycle ends', async () => {
     const files = version({ 'tools/a.ts': "import './b';\n", 'tools/b.ts': "import './a';\nimport '../memory/z';\n" });
     expect(pairs(await nestedContentDeclarations({ tools: { a: 'tools/a.ts' } }, files))).toEqual(['tools.a.imports memory/z ../memory/z']);
+  });
+});
+
+/**
+ * A chain of `count` tool modules, `tools/m000.ts` → `tools/m001.ts` → …; the
+ * last imports `../memory/helper.ts`, workspace content.
+ */
+function chain(count: number): Record<string, string> {
+  const name = (i: number) => `m${String(i).padStart(3, '0')}`;
+  const tree: Record<string, string> = {};
+  for (let i = 0; i < count; i++) {
+    tree[`tools/${name(i)}.ts`] = i + 1 < count ? `import './${name(i + 1)}.ts';\n` : "import { helper } from '../memory/helper.ts';\nexport default helper;\n";
+  }
+  return tree;
+}
+
+describe('the module bound fails closed (A4.9 round 2)', () => {
+  test(`${MAX_NESTED_MODULES} modules: every one is checked, and the import of the last into content is found`, async () => {
+    const refs = await nestedContentDeclarations({ tools: { chain: 'tools/m000.ts' } }, version(chain(MAX_NESTED_MODULES)));
+    expect(pairs(refs)).toEqual(['tools.chain.imports memory/helper.ts ../memory/helper.ts']);
+  });
+
+  test(`${MAX_NESTED_MODULES + 1} modules: NestedCheckTooLargeError naming the bound and the first module not checked, with what was found before it`, async () => {
+    const files = version(chain(MAX_NESTED_MODULES + 1));
+    const error = await nestedContentDeclarations({ tools: { chain: 'tools/m000.ts' } }, files).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(error).toBeInstanceOf(NestedCheckTooLargeError);
+    const tooLarge = error as NestedCheckTooLargeError;
+    expect([tooLarge.bound, tooLarge.module, tooLarge.found]).toEqual([MAX_NESTED_MODULES, 'tools/m500.ts', []]);
+    expect(tooLarge.message).toContain('500');
+    expect(tooLarge.message).toContain('tools/m500.ts');
+  });
+
+  test('a module two tools share counts once: two roots over the same 500 modules are checked', async () => {
+    const refs = await nestedContentDeclarations({ tools: { a: 'tools/m000.ts', b: 'tools/m001.ts' } }, version(chain(MAX_NESTED_MODULES)));
+    expect(pairs(refs)).toEqual(['tools.a.imports memory/helper.ts ../memory/helper.ts', 'tools.b.imports memory/helper.ts ../memory/helper.ts']);
   });
 });
 

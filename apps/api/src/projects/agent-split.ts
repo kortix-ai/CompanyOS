@@ -43,7 +43,7 @@ import type { AccessRefusalReason } from './agent-split-access';
 import { agentFilesFolder } from './agent-files';
 import { configReaderAt, type ConfigRefReader } from './config-source';
 import { contentDeclarations } from './config-source/config-paths';
-import { nestedContentDeclarations, type NestedFiles } from './config-source/nested-references';
+import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, type NestedFiles } from './config-source/nested-references';
 import { isRepoFileNotFoundError } from './git/files';
 import { saveConfigChange, systemConfigWriter } from './lib/config-save';
 import { servedConfigVolumeHead } from './lib/config-volume-head';
@@ -210,7 +210,9 @@ export async function planAccessMoveDryRun(project: ProjectRow): Promise<AccessM
  * (`contentDeclarations`, commands included) and the files the manifest's
  * files name (`nestedContentDeclarations`). A head that declares none
  * switches. A manifest that does not read declares nothing here: the split
- * then refuses it with its own code.
+ * then refuses it with its own code. A head whose tools and pi packages need
+ * more modules followed than the nested check's bound throws 400
+ * `config_path_check_too_large` with `paths` (the first module not checked).
  */
 async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void> {
   let raw: Record<string, unknown> | null = null;
@@ -232,7 +234,18 @@ async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void>
   };
   const declared = [
     ...contentDeclarations(raw, manifest.imports?.files.map((f) => f.path) ?? [], manifest.legacy?.opencodeDir ?? null),
-    ...(await nestedContentDeclarations(raw, files)),
+    ...(await nestedContentDeclarations(raw, files).catch((err: unknown) => {
+      // A head whose modules the check cannot all follow fails closed (A4.9 round 2).
+      if (err instanceof NestedCheckTooLargeError) {
+        throw new AgentSplitRefusedError(
+          NESTED_CHECK_TOO_LARGE_CODE,
+          400,
+          `${err.message} Import fewer modules from the tools and extensions, then turn path_access on again. Nothing was saved.`,
+          { paths: [err.module] },
+        );
+      }
+      throw err;
+    })),
   ];
   if (!declared.length) return;
   const declarations = [...new Map(declared.map(({ key, path }) => [`${path}\u0000${key}`, { path, key }])).entries()]

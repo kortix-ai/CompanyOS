@@ -39,8 +39,33 @@ export interface NestedFiles {
 /** The sections a nested reference starts from: a change that touches none of them leaves every nested pair as it was. */
 export const NESTED_SECTIONS = ['tools', 'extensions', 'evals', 'connectors'] as const;
 
-/** The most modules one walk parses: past it, the walk stops following imports (a release builds from far fewer). */
+/**
+ * The most modules one walk parses (A4.9 round 2): a version whose tools and
+ * pi packages need more fails the check closed ({@link NestedCheckTooLargeError}),
+ * as a module past the bound could import workspace content.
+ */
 export const MAX_NESTED_MODULES = 500;
+
+/** The refusal code of a check that needs more than {@link MAX_NESTED_MODULES} modules. */
+export const NESTED_CHECK_TOO_LARGE_CODE = 'config_path_check_too_large';
+
+/**
+ * Thrown by {@link nestedContentDeclarations} when the version needs more
+ * than `bound` modules followed: `module` is the first one it did not check,
+ * `found` what the walk found before it (sorted, content only).
+ */
+export class NestedCheckTooLargeError extends Error {
+  constructor(
+    readonly bound: number,
+    readonly module: string,
+    readonly found: ConfigReference[],
+  ) {
+    super(
+      `The config check follows at most ${bound} modules of the tools and pi packages the config names, and this config needs more: ${module} is the first it did not check. A module past the bound could import workspace content, so the check fails closed.`,
+    );
+    this.name = 'NestedCheckTooLargeError';
+  }
+}
 
 /** The file suffixes Bun resolves an import with, in its order (config-releases/release-tree.ts `IMPORT_SUFFIXES`). */
 const IMPORT_SUFFIXES = ['', '.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json'];
@@ -54,11 +79,16 @@ const BOX_WORKSPACE = '/workspace/';
 /**
  * Every content path the files a merged manifest document (`raw`) names
  * point at, one file deeper ({@link NestedFiles} reads `files`). Sorted by
- * key, then path.
+ * key, then path. Throws {@link NestedCheckTooLargeError} when the modules
+ * to follow are more than {@link MAX_NESTED_MODULES}.
  */
 export async function nestedContentDeclarations(raw: Record<string, unknown>, files: NestedFiles): Promise<ConfigReference[]> {
-  const out = [...(await evalJobReferences(raw, files)), ...(await postmanSpecReferences(raw, files)), ...(await moduleImportReferences(raw, files))];
-  return out.filter(({ path, folder }) => namesContent(path, folder)).sort((a, b) => (a.key === b.key ? a.path.localeCompare(b.path) : a.key < b.key ? -1 : 1));
+  const modules = await moduleImportReferences(raw, files);
+  const found = [...(await evalJobReferences(raw, files)), ...(await postmanSpecReferences(raw, files)), ...modules.refs]
+    .filter(({ path, folder }) => namesContent(path, folder))
+    .sort((a, b) => (a.key === b.key ? a.path.localeCompare(b.path) : a.key < b.key ? -1 : 1));
+  if (modules.unchecked !== null) throw new NestedCheckTooLargeError(MAX_NESTED_MODULES, modules.unchecked, found);
+  return found;
 }
 
 /**
@@ -139,8 +169,13 @@ async function postmanSpecReferences(raw: Record<string, unknown>, files: Nested
   return out;
 }
 
-/** The imports of the modules each tool and each repository pi package of the manifest loads, followed through the version. */
-async function moduleImportReferences(raw: Record<string, unknown>, files: NestedFiles): Promise<ConfigReference[]> {
+/**
+ * The imports of the modules each tool and each repository pi package of the
+ * manifest loads, followed through the version. Each module is parsed once
+ * (a module two roots share counts once); `unchecked` names the first module
+ * past {@link MAX_NESTED_MODULES}, null when the walk followed every one.
+ */
+async function moduleImportReferences(raw: Record<string, unknown>, files: NestedFiles): Promise<{ refs: ConfigReference[]; unchecked: string | null }> {
   const out: ConfigReference[] = [];
   const roots: Array<{ key: string; modules: string[] }> = [];
   for (const ref of manifestReferences({ tools: raw.tools, extensions: raw.extensions })) {
@@ -155,18 +190,23 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
     if (!listing) listings.set(folder, (listing = files.list(folder, false).then((paths) => new Set(paths), () => new Set<string>())));
     return (await listing).has(path);
   };
-  let parsed = 0;
+  // Each module's import specifiers, null for a path the version does not hold.
+  const parsed = new Map<string, string[] | null>();
+  let count = 0;
   for (const { key, modules } of roots) {
     const seen = new Set<string>();
     const queue = [...modules];
-    while (queue.length > 0 && parsed < MAX_NESTED_MODULES) {
+    while (queue.length > 0) {
       const module = queue.shift()!;
       if (seen.has(module)) continue;
       seen.add(module);
-      const text = await files.read(module);
-      if (text === null) continue;
-      parsed++;
-      for (const specifier of importsOf(module, text)) {
+      if (!parsed.has(module)) {
+        const text = await files.read(module);
+        if (text !== null && count >= MAX_NESTED_MODULES) return { refs: out, unchecked: module };
+        if (text !== null) count++;
+        parsed.set(module, text === null ? null : importsOf(module, text));
+      }
+      for (const specifier of parsed.get(module) ?? []) {
         const relative = specifier.startsWith('./') || specifier.startsWith('../');
         if (!relative && !specifier.startsWith('/')) continue;
         const path = nestedPath(specifier, posix.dirname(module));
@@ -187,7 +227,7 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
       }
     }
   }
-  return out;
+  return { refs: out, unchecked: null };
 }
 
 // replica-local: one import scanner per loader; scanImports keeps no state between calls.

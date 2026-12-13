@@ -135,6 +135,8 @@ export const ConfigChangeIssueSchema = z.object({
  * refusal; the other fields carry its detail:
  * - 400 `config_path_invalid`, `config_path_not_found`, `config_change_empty`,
  *   `config_file_too_large`, `config_base_invalid`, `config_base_unknown`: `paths` or `base`;
+ *   `config_path_check_too_large`: `paths`, the first module of the tools and pi packages the
+ *   AD49 check did not follow (more than its bound of 500);
  *   `config_change_too_large`: over {@link CONFIG_CHANGE_MAX_PATHS}, {@link CONFIG_CHANGE_MAX_BYTES} or {@link CONFIG_CHANGE_MAX_MESSAGE_BYTES},
  *   or changes between two versions that fill more pages of Platinum's diff than one request reads;
  * - 403 a denial reason (`role`, `agent_scope_insufficient`, …) with `action`,

@@ -446,3 +446,53 @@ describe('the switch refuses only a real declaration of content, naming each pat
     expect([r.status, r.body.enabled, r.body.code ?? null]).toEqual([200, true, null]);
   });
 });
+
+/** A chain of `count` tool modules, `tools/m000.ts` → `tools/m001.ts` → …, the last importing nothing; the root names the first. */
+function moduleChain(root: string, count: number): Record<string, string> {
+  const name = (i: number) => `m${String(i).padStart(3, '0')}`;
+  const files: Record<string, string> = { 'kortix.yaml': section(root, 'tools', '  chain: tools/m000.ts\n') };
+  for (let i = 0; i < count; i++) files[`tools/${name(i)}.ts`] = i + 1 < count ? `import './${name(i + 1)}.ts';\n` : 'export default 1;\n';
+  return files;
+}
+const IMPORTS_CONTENT = "import { helper } from '../memory/helper.ts';\nexport default helper;\n";
+
+describe('the nested check fails closed past its module bound (A4.9 round 2)', () => {
+  /** A seeded workspace whose head holds a chain of `count` tool modules. */
+  async function withChain(count: number) {
+    const w = await workspaceAt('seeded', { ...CONFIG, ...CONTENT, ...NESTED_BASE });
+    const id = world.fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, moduleChain(fx.fileAtHead(w, 'kortix.yaml')!, count));
+    await db.update(configVolumes).set({ headVersionId: id }).where(eq(configVolumes.projectId, w.projectId));
+    return w;
+  }
+
+  test('500 modules: all are checked; the last one importing memory/ answers 400 config_path_invalid naming it', async () => {
+    const w = await withChain(500);
+    const head = fx.headOf(w);
+    const r = await changeOf(w, { 'tools/m499.ts': IMPORTS_CONTENT }, 'synthetic: the last module imports content');
+    expect([r.status, r.body.code, r.body.paths]).toEqual([400, 'config_path_invalid', ['memory/helper.ts']]);
+    expect(fx.headOf(w)).toBe(head);
+  });
+
+  test('501 modules: 400 config_path_check_too_large naming the bound and the first module not checked, nothing saved; a change that touches no module saves', async () => {
+    const w = await withChain(501);
+    const head = fx.headOf(w);
+    const r = await changeOf(w, { 'tools/m500.ts': IMPORTS_CONTENT }, 'synthetic: the 501st module imports content');
+    expect([r.status, r.body.code, r.body.paths]).toEqual([400, 'config_path_check_too_large', ['tools/m500.ts']]);
+    expect(String(r.body.error)).toContain('at most 500 modules');
+    expect(String(r.body.error)).toContain('tools/m500.ts');
+    expect(fx.headOf(w)).toBe(head);
+    const skill = await changeOf(w, { 'skills/triage/SKILL.md': skillMd('triage').replace('synthetic', 'edited') }, 'synthetic: edit the skill');
+    expect([skill.status, skill.body.status, skill.body.code ?? null]).toEqual([200, 'applied', null]);
+  });
+
+  test('the switch on a head with 501 modules: 400 config_path_check_too_large; the flag stays off', async () => {
+    const files = { ...CONFIG, ...CONTENT, ...NESTED_BASE, ...moduleChain(CONFIG['kortix.yaml']!, 501) };
+    const w = await fx.workspace('on', { main: files, volume: files });
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
+    const r = await world.operatorPut(w.projectId, 'path_access', true);
+    expect([r.status, r.body.code, r.body.paths]).toEqual([400, 'config_path_check_too_large', ['tools/m500.ts']]);
+    expect(String(r.body.error)).toContain('at most 500 modules');
+    const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId));
+    expect((row!.metadata as { experimental?: Record<string, unknown> }).experimental?.path_access ?? null).toBeNull();
+  });
+});

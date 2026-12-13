@@ -292,7 +292,7 @@ import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
 import { configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, promptFileAgents } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
-import { NESTED_SECTIONS, nestedContentDeclarations, nestedInputsTouched, type NestedFiles } from './nested-references';
+import { NESTED_CHECK_TOO_LARGE_CODE, NESTED_SECTIONS, NestedCheckTooLargeError, nestedContentDeclarations, nestedInputsTouched, type NestedFiles } from './nested-references';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
 import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
@@ -1257,7 +1257,14 @@ async function contentDeclarationRefusal(before: CompiledVersion, after: Compile
     const old = new Set(was.map(({ pair }) => pair));
     return is.flatMap(({ pair, path }) => (old.has(pair) ? [] : [path]));
   };
-  const content = [...added(had.content, now.content), ...(await newNestedDeclarations(rawBefore, rawAfter, planned, on))];
+  const nested = await newNestedDeclarations(rawBefore, rawAfter, planned, on);
+  // A check that could not follow every module fails closed (A4.9 round 2): the first module it skipped is named.
+  if (nested.unchecked) {
+    return refused(400, NESTED_CHECK_TOO_LARGE_CODE, `${nested.unchecked.message} Nothing was saved. Import fewer modules from the tools and extensions, then save again.`, {
+      paths: [nested.unchecked.module],
+    });
+  }
+  const content = [...added(had.content, now.content), ...nested.content];
   const misspelled = added(had.misspelled, now.misspelled);
   if (!content.length && !misspelled.length) return null;
   const why = [
@@ -1275,13 +1282,23 @@ async function contentDeclarationRefusal(before: CompiledVersion, after: Compile
  * The content paths of the nested declarations (`nestedContentDeclarations`)
  * the version after the change makes and the one before does not. Empty, and
  * nothing read, when the change writes no file the nested walk reads and
- * leaves the sections that name those files as they were.
+ * leaves the sections that name those files as they were. `unchecked`: the
+ * version after the change needs more modules followed than the walk's
+ * bound (`NestedCheckTooLargeError`), and the change is refused. The version
+ * before is compared by what the walk found up to the bound: a change that
+ * brings a version under the bound saves.
  */
-async function newNestedDeclarations(rawBefore: Record<string, unknown> | null, rawAfter: Record<string, unknown> | null, planned: PlannedChange, on: VersionView): Promise<string[]> {
-  if (!rawAfter || typeof rawAfter !== 'object') return [];
+async function newNestedDeclarations(
+  rawBefore: Record<string, unknown> | null,
+  rawAfter: Record<string, unknown> | null,
+  planned: PlannedChange,
+  on: VersionView,
+): Promise<{ content: string[]; unchecked: NestedCheckTooLargeError | null }> {
+  const none = { content: [], unchecked: null };
+  if (!rawAfter || typeof rawAfter !== 'object') return none;
   const sections = (raw: Record<string, unknown> | null) => JSON.stringify(NESTED_SECTIONS.map((key) => (raw && typeof raw === 'object' ? raw[key] : undefined) ?? null));
   const written = [...planned.files.map((f) => f.path), ...planned.removes];
-  if (sections(rawBefore) === sections(rawAfter) && !nestedInputsTouched(rawAfter, written) && !(rawBefore && nestedInputsTouched(rawBefore, written))) return [];
+  if (sections(rawBefore) === sections(rawAfter) && !nestedInputsTouched(rawAfter, written) && !(rawBefore && nestedInputsTouched(rawBefore, written))) return none;
   const filesOf = (reader: VersionReader): NestedFiles => ({
     read: async (path) => {
       try {
@@ -1292,11 +1309,20 @@ async function newNestedDeclarations(rawBefore: Record<string, unknown> | null, 
     },
     list: async (folder, recursive) => (await reader.list(folder, recursive)).map(([path]) => path),
   });
+  const walk = async (raw: Record<string, unknown>, files: NestedFiles) => {
+    try {
+      return { found: await nestedContentDeclarations(raw, files), unchecked: null };
+    } catch (err) {
+      if (err instanceof NestedCheckTooLargeError) return { found: err.found, unchecked: err };
+      throw err;
+    }
+  };
   // The version after the change through its own overlay: the reads stay out of the record the save stores.
+  const after = await walk(rawAfter, filesOf(overlay(on.reader, on.record, planned).reader));
+  if (after.unchecked) return { content: [], unchecked: after.unchecked };
   const pairOf = ({ key, value, path }: { key: string; value: string; path: string }) => `${key}\u0000${value}\u0000${path}`;
-  const had = new Set((rawBefore && typeof rawBefore === 'object' ? await nestedContentDeclarations(rawBefore, filesOf(on.reader)) : []).map(pairOf));
-  const now = await nestedContentDeclarations(rawAfter, filesOf(overlay(on.reader, on.record, planned).reader));
-  return now.filter((ref) => !had.has(pairOf(ref))).map(({ path }) => path);
+  const had = new Set((rawBefore && typeof rawBefore === 'object' ? (await walk(rawBefore, filesOf(on.reader))).found : []).map(pairOf));
+  return { content: after.found.filter((ref) => !had.has(pairOf(ref))).map(({ path }) => path), unchecked: null };
 }
 
 /**

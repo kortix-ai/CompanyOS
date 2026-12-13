@@ -575,7 +575,7 @@ adminApp.openapi(
     const { writeProjectFeatureFlag, FeatureFlagRequiresError } = await import('../feature-flags/write');
     let row: Awaited<ReturnType<typeof writeProjectFeatureFlag>>;
     try {
-      row = await writeProjectFeatureFlag(projectId, feature, enabled, { actorUserId: c.get('userId') ?? null });
+      row = await writeProjectFeatureFlag(projectId, feature, enabled, { actorUserId: c.get('userId') ?? null, operatorChecked: true });
     } catch (err) {
       // A flag that builds on another (`path_access` on `config_volume`) is refused while that one is off.
       if (err instanceof FeatureFlagRequiresError) {

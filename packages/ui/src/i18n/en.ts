@@ -9593,7 +9593,8 @@ const catalog = {
           "saved": "Saved",
           "saving": "Saving…",
           "unsaved": "Unsaved",
-          "error": "Not saved"
+          "error": "Not saved",
+          "theirs": "Kept the agent's change. Undo for yours"
         },
         "done": "Done",
         "loadFailed": "Could not open this board",

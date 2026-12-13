@@ -925,6 +925,9 @@ importers:
       canvaskit-wasm:
         specifier: ^0.42.0
         version: 0.42.0
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
       maplibre-gl:
         specifier: 6.12.0
         version: 6.12.0
@@ -949,6 +952,9 @@ importers:
       sharp:
         specifier: ^0.35.5
         version: 0.35.5(@types/node@20.19.43)
+      sql.js:
+        specifier: ^1.14.1
+        version: 1.14.2
       typescript:
         specifier: ~6.0.3
         version: 6.0.3
@@ -29038,7 +29044,6 @@ packages:
 
   /sql.js@1.14.2:
     resolution: {integrity: sha512-3ZGPovObMFrdw79zrUHbfdE/DLIsy8jdNdssmMSQuRAymedU6q84asPt0kgiqrdMYlPegDItiIMfmIXzZnYFcw==}
-    dev: false
 
   /stable-hash@0.0.5:
     resolution: {integrity: sha512-+L3ccpzibovGXFK+Ap/f8LOS0ahMrHTf3xu7mMLSpEGU0EO9ucaysSylKo9eRDFNhWve/y275iPmIZ4z39a9iA==}

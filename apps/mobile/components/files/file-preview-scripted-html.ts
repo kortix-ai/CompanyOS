@@ -39,9 +39,7 @@ interface Page {
 const XLSX_RENDER = `
 async function render(data) {
   const book = XLSX.read(data, { type: 'array' });
-  const view = el('div');
-  app.appendChild(tabs(book.SheetNames, (name) => {
-    view.replaceChildren();
+  app.appendChild(tabs(book.SheetNames, (name, view) => {
     const sheet = book.Sheets[name];
     const end = XLSX.utils.decode_range(sheet['!ref'] || 'A1').e;
     // From A1, so the row numbers and column letters are the sheet's own.
@@ -55,7 +53,6 @@ async function render(data) {
       view.appendChild(el('p', 'note', 'Showing ' + shown.length + ' of ' + rows.length + ' rows and ' + width + ' of ' + (end.c + 1) + ' columns. Download the file for the rest.'));
     }
   }));
-  app.appendChild(view);
 }`;
 
 const ZIP_RENDER = `
@@ -106,10 +103,8 @@ async function render(data) {
   const found = db.exec("SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' ORDER BY type, name");
   const names = found.length ? found[0].values.map((row) => row[0]) : [];
   if (names.length === 0) return app.appendChild(el('p', 'note', 'This database has no tables.'));
-  const view = el('div');
   const cell = (value) => value === null ? 'NULL' : value instanceof Uint8Array ? '<' + value.length + ' bytes>' : value;
-  app.appendChild(tabs(names, (name) => {
-    view.replaceChildren();
+  app.appendChild(tabs(names, (name, view) => {
     const table = '"' + String(name).replace(/"/g, '""') + '"';
     const total = db.exec('SELECT COUNT(*) FROM ' + table)[0].values[0][0];
     const page = db.exec('SELECT * FROM ' + table + ' LIMIT ${MAX_ROWS}')[0];
@@ -118,7 +113,6 @@ async function render(data) {
     view.appendChild(grid(page.columns, page.values.map((row) => row.map(cell))));
     if (total > page.values.length) view.appendChild(el('p', 'note', 'Showing the first ' + page.values.length + ' rows. Download the file for the rest.'));
   }));
-  app.appendChild(view);
 }`;
 
 /**
@@ -364,6 +358,7 @@ export function generateScriptedPreviewHtml(
     }
     #loading, #error { padding: 32px 20px; text-align: center; }
     #error { color: ${theme.destructive}; display: none; }
+    .failed { color: ${theme.destructive}; font-size: 13px; margin: 8px 0; }
     #app { padding: 12px; }
     .note { color: ${theme.mutedForeground}; font-size: 13px; margin: 8px 0; }
     .title { font-weight: 600; margin: 8px 0; word-break: break-all; }
@@ -421,22 +416,36 @@ export function generateScriptedPreviewHtml(
       wrap.appendChild(table);
       return wrap;
     }
-    /** One button per name; the first is selected. */
-    function tabs(names, select) {
+    /**
+     * One button per name above one panel; the first is selected.
+     * draw(name, panel) fills the empty panel. A sheet or table that fails
+     * to read shows its failure in the panel, and the other tabs still open.
+     */
+    function tabs(names, draw) {
+      const wrap = el('div');
       const bar = el('div', 'tabs');
+      const panel = el('div');
+      const select = (button, name) => {
+        buttons.forEach((b) => b.setAttribute('aria-selected', String(b === button)));
+        panel.replaceChildren();
+        try {
+          draw(name, panel);
+        } catch (err) {
+          console.error('tab render error:', err);
+          panel.replaceChildren(el('p', 'failed', 'Failed to open ' + name + ': ' + ((err && err.message) || err)));
+        }
+      };
       const buttons = names.map((name) => {
         const button = el('button', null, name);
         button.setAttribute('role', 'tab');
-        button.onclick = () => {
-          buttons.forEach((b) => b.setAttribute('aria-selected', String(b === button)));
-          select(name);
-        };
+        button.onclick = () => select(button, name);
         bar.appendChild(button);
         return button;
       });
-      // Now, so a sheet or table that fails to read fails the page.
-      if (buttons[0]) buttons[0].click();
-      return bar;
+      if (buttons[0]) select(buttons[0], names[0]);
+      wrap.appendChild(bar);
+      wrap.appendChild(panel);
+      return wrap;
     }
     function fail(message) {
       document.getElementById('loading').style.display = 'none';

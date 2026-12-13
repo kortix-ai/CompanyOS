@@ -10,7 +10,12 @@ import type { FileSource } from './file-source';
  * (`editWorkbook`, the artifact editors flag), never read-only, never a drive mount's file. The workbook
  * renderer is stubbed to see what it is handed; Save must write the grid's bytes, untouched, over the file.
  */
-type XlsxProps = { fileName: string; onSave?: (bytes: Uint8Array<ArrayBuffer>) => Promise<unknown> };
+type XlsxProps = {
+  fileName: string;
+  blob?: Blob | null;
+  onSave?: (bytes: Uint8Array<ArrayBuffer>) => Promise<unknown>;
+  onUnsavedChange?: (unsaved: boolean) => void;
+};
 const xlsx: XlsxProps[] = [];
 const csv: string[] = [];
 mock.module('../renderers/xlsx/xlsx-renderer', () => ({
@@ -133,5 +138,42 @@ describe('spreadsheet editing in the file viewer', () => {
     const opened = await open('/workspace/out/notes.csv', { editWorkbook: true });
     expect(opened.workbook).toBeUndefined();
     expect(opened.table).toBe(CSV);
+  });
+
+  test("an agent's write while the grid holds unsaved edits does not replace them; once saved, the newest bytes show", async () => {
+    const opened = new Blob([new Uint8Array([80, 75, 3, 4, 1])]);
+    const agents = new Blob([new Uint8Array([80, 75, 3, 4, 2])]);
+    // One result per version, stable across renders as a query result is; a workbook reads as binary.
+    const result = (content: string) => ({ data: { type: 'binary' as const, content }, isLoading: false, error: null, refetch: async () => undefined });
+    let file = { blob: opened, read: result('v1') };
+    const source: FileSource = {
+      id: 'workbook-agent-write',
+      useFileContent: () => file.read,
+      useBinaryBlob: () => ({ blobUrl: 'blob:x', blob: file.blob, isLoading: false, error: null }),
+      download: async () => undefined,
+      upload: async () => undefined,
+    };
+    xlsx.length = 0;
+    const tree = () => (
+      <FileSourceProvider value={source}>
+        <FileContentRenderer filePath="/workspace/out/budget.xlsx" showHeader={false} editWorkbook />
+      </FileSourceProvider>
+    );
+    let view: ReactTestRenderer | null = null;
+    await act(async () => {
+      view = create(tree());
+    });
+    for (let i = 0; i < 5 && xlsx.length === 0; i++) await act(async () => new Promise((r) => setTimeout(r, 10)));
+    const shown = () => xlsx.at(-1)?.blob;
+    expect(shown()).toBe(opened);
+
+    await act(async () => xlsx.at(-1)?.onUnsavedChange?.(true));
+    file = { blob: agents, read: result('v2') };
+    await act(async () => view?.update(tree()));
+    expect(shown()).toBe(opened);
+
+    await act(async () => xlsx.at(-1)?.onUnsavedChange?.(false));
+    expect(shown()).toBe(agents);
+    await act(async () => view?.unmount());
   });
 });

@@ -301,6 +301,13 @@ export function FileContentRenderer({
   // A drive mount's file (`/drives/…`) is the drive's, not the box's: an upload to the box never reaches it.
   const workbookEditable =
     editWorkbook && !readOnly && /\.xlsx$/i.test(filePath) && !sessionDriveMountPath(filePath);
+  // While the grid holds unsaved edits, a newer file (an agent's write) does not replace it: the grid keeps the
+  // bytes it opened, and Save writes the edits over the file. Once saved, the newest bytes show again.
+  const live = { blob: rawBlob, revision: contentRevision };
+  const [workbook, setWorkbook] = useState(live);
+  const holdWorkbook = workbookEditable && hasUnsavedChanges;
+  if (!holdWorkbook && (workbook.blob !== live.blob || workbook.revision !== live.revision)) setWorkbook(live);
+  const shownWorkbook = holdWorkbook ? workbook : live;
   const saveWorkbook = useCallback(
     async (bytes: Uint8Array<ArrayBuffer>) => {
       try {
@@ -505,11 +512,11 @@ export function FileContentRenderer({
           )}
 
           {/* XLSX / XLS preview */}
-          {isContentReady && fileCategory === 'xlsx' && rawBlob && (
+          {isContentReady && fileCategory === 'xlsx' && shownWorkbook.blob && (
             <Suspense fallback={<RendererFallback />}>
               <XlsxRenderer
-                key={`xlsx-${filePath}-${contentRevision}-${reloadKey}`}
-                blob={rawBlob}
+                key={`xlsx-${filePath}-${shownWorkbook.revision}-${reloadKey}`}
+                blob={shownWorkbook.blob}
                 fileName={fileName}
                 className="h-full"
                 showDownload={false}

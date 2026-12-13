@@ -15,8 +15,9 @@
  *
  * Differences from web (no in-app viewer for these on mobile):
  * - video → a poster (`Play` well · file name); tap opens it: a sandbox file in
- *   the file sheet, a URL in the browser. `expo-video` is not installed;
- * - audio → the web layout with an "Open" button in place of `<audio>`;
+ *   the file sheet, which plays it (`MediaPreview`), a URL in the browser;
+ * - audio → the web layout with an "Open" button in place of `<audio>`: the
+ *   file sheet plays it;
  * - PDF / DOCX / PPTX / XLSX / CSV file → web's `FileCard`; tap opens
  *   the file sheet. Inline CSV content prints as mono text;
  * - a generic sandbox file reads its text (`useSandboxFileContent`) and

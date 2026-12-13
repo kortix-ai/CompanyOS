@@ -282,12 +282,14 @@ export function appendFileMention(draft: string, label: string): string {
   return `${draft}${separator}@${label} `;
 }
 
-/** File types the preview sheet does not render: it fetches nothing and offers Download. */
+/**
+ * File types the preview sheet does not render: it fetches nothing and offers
+ * Download. Web also renders spreadsheets, decks, zip and SQLite; mobile has no
+ * renderer for them, so they get the card instead of their bytes as text.
+ */
 const NO_INLINE_PREVIEW_EXT = new Set([
   // documents, decks, sheets
-  'pdf',
   'doc',
-  'docx',
   'odt',
   'rtf',
   'ppt',
@@ -309,19 +311,20 @@ const NO_INLINE_PREVIEW_EXT = new Set([
   'pkg',
   'deb',
   'rpm',
-  // audio and video
-  ...MEDIA_EXT,
-  'm4v',
-  'ogv',
-  'aac',
-  'flac',
-  'opus',
+  // SQLite databases
+  'db',
+  'sqlite',
+  'sqlite3',
+  'db3',
+  'sdb',
+  's3db',
 ]);
 
 /**
  * Whether the preview sheet renders the file (text, code, markdown, a page,
- * CSV, JSON, an image). A PDF, an Office file, an archive or media is never
- * fetched there (Jay, 2026-09-22): the sheet shows its file card and Download.
+ * CSV, JSON, an image, a PDF, a DOCX, video, audio). Any other Office file,
+ * an archive or a database is never fetched there: the sheet shows its file
+ * card and Download.
  */
 export function previewsInline(name: string): boolean {
   return !NO_INLINE_PREVIEW_EXT.has(extensionOf(name));

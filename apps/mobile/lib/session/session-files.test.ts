@@ -248,8 +248,16 @@ describe('appendFileMention', () => {
 });
 
 describe('previewsInline', () => {
-  test('text, code, pages and images preview in the sheet', () => {
+  test('text, code, pages, images, PDF, DOCX and media preview in the sheet', () => {
     for (const name of [
+      'a.pdf',
+      'a.PDF',
+      'a.docx',
+      'a.mp4',
+      'a.mov',
+      'a.m4v',
+      'a.mp3',
+      'a.wav',
       'a.md',
       'a.html',
       'a.csv',
@@ -264,24 +272,19 @@ describe('previewsInline', () => {
     }
   });
 
-  test('documents, decks, sheets, archives and media do not: nothing is fetched for them', () => {
+  test('other documents, decks, sheets, archives and databases do not: nothing is fetched for them', () => {
     for (const name of [
-      'a.pdf',
-      'a.PDF',
+      'a.doc',
       'a.ppt',
       'a.pptx',
       'a.key',
-      'a.doc',
-      'a.docx',
       'a.xls',
       'a.xlsx',
       'a.zip',
       'a.tar',
       'a.gz',
-      'a.mp4',
-      'a.mov',
-      'a.mp3',
-      'a.wav',
+      'a.db',
+      'a.sqlite',
     ]) {
       expect(previewsInline(name)).toBe(false);
     }

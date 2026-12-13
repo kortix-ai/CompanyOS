@@ -7,7 +7,7 @@
  * for every file.
  */
 
-import type { FilePreviewType } from '@/lib/files/preview-type';
+import { type FilePreviewType, isMediaPreview } from '@/lib/files/preview-type';
 
 const KB = 1024;
 const MB = 1024 * KB;
@@ -20,6 +20,11 @@ export const TEXT_TRUNCATE_MAX_BYTES = 5 * MB;
 export const TEXT_TRUNCATE_DISPLAY_BYTES = 200 * KB;
 /** Binary files (image, PDF, DOCX, spreadsheet) at or below this size are previewed. */
 export const BINARY_PREVIEW_MAX_BYTES = 15 * MB;
+/**
+ * Video and audio at or below this size play in the sheet. They stream to a
+ * cache file and never enter JS, so the cap is the download, not memory.
+ */
+export const MEDIA_PREVIEW_MAX_BYTES = 200 * MB;
 /** JSON is parsed and pretty-printed only below this length. */
 export const JSON_PRETTY_PRINT_MAX_CHARS = 1 * MB;
 /** CSV preview renders at most this many columns. */
@@ -43,6 +48,7 @@ export function previewDecision({
 }): PreviewDecision {
   if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return 'preview';
 
+  if (isMediaPreview(previewType)) return size <= MEDIA_PREVIEW_MAX_BYTES ? 'preview' : 'too-large';
   if (BINARY_PREVIEW_TYPES.has(previewType)) {
     return size <= BINARY_PREVIEW_MAX_BYTES ? 'preview' : 'too-large';
   }

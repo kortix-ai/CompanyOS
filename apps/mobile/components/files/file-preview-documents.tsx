@@ -1,6 +1,7 @@
 /**
  * The blob renderers of the file preview: image, PDF (native on iOS, pdf.js on
- * Android) and DOCX (mammoth.js -> HTML). The shared WebView plumbing they all
+ * Android), DOCX (mammoth.js -> HTML), and video and audio (expo-video). The
+ * shared WebView plumbing they all
  * render through lives in `./file-preview-webview`; the text renderers and the
  * `FilePreview` dispatch in `./FilePreviewRenderers`.
  */
@@ -9,9 +10,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useColorScheme } from 'nativewind';
 import { View, Image, ScrollView, Platform, useWindowDimensions } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
+import { useVideoPlayer, VideoView, type VideoPlayerStatus } from 'expo-video';
 import { Icon } from '@/components/ui/icon';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
-import { WarningCircleIcon as AlertCircle } from '@/lib/icons';
+import { MusicNotesIcon, WarningCircleIcon as AlertCircle } from '@/lib/icons';
+import { Text } from '@/components/ui/text';
 import { THEME } from '@/lib/utils/theme';
 import { log } from '@/lib/logger';
 import type { SharedImageSource } from '@/lib/files/shared-image';
@@ -358,6 +361,71 @@ export function DocxPreview({ blobUrl, fileName }: { blobUrl?: string; fileName:
           setHasError(true);
         }}
       />
+    </View>
+  );
+}
+
+/**
+ * Video and audio: the native player (expo-video) on the cache file
+ * `useFilePreviewData` downloaded, with the platform's own controls — play,
+ * pause, seek, fullscreen. Web's `VideoRenderer` and `<audio controls>`. A
+ * format the device cannot decode makes the player report `error`: the preview
+ * says so, and the sheet's Download stays.
+ */
+export function MediaPreview({ uri, audio, fileName }: { uri: string; audio: boolean; fileName: string }) {
+  const bottomInset = React.useContext(FilePreviewBottomInsetContext);
+  const player = useVideoPlayer(uri);
+  const [status, setStatus] = useState<VideoPlayerStatus>(player.status);
+  // Width / height of the picture once the player knows it; 16:9 until then.
+  const [ratio, setRatio] = useState(16 / 9);
+  useEffect(() => {
+    setStatus(player.status);
+    const subscriptions = [
+      player.addListener('statusChange', (event) => setStatus(event.status)),
+      player.addListener('videoTrackChange', ({ videoTrack }) => {
+        if (videoTrack && videoTrack.size.width > 0 && videoTrack.size.height > 0) {
+          setRatio(videoTrack.size.width / videoTrack.size.height);
+        }
+      }),
+    ];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, [player]);
+
+  if (status === 'error') {
+    return (
+      <PreviewStatus
+        className="flex-1 items-center justify-center p-8"
+        icon={<Icon as={AlertCircle} size={48} className="text-destructive mb-4" />}
+        title={audio ? 'Failed to play audio' : 'Failed to play video'}
+        detail="Try downloading the file instead"
+      />
+    );
+  }
+
+  return (
+    <View className="flex-1 items-center justify-center gap-4 p-4" style={{ paddingBottom: 16 + bottomInset }}>
+      {audio ? (
+        <>
+          <Icon as={MusicNotesIcon} size={40} className="text-muted-foreground" />
+          <Text variant="muted" numberOfLines={2} className="text-center">
+            {fileName}
+          </Text>
+        </>
+      ) : null}
+      <View className="w-full" style={{ aspectRatio: ratio, maxHeight: '100%' }}>
+        <VideoView
+          player={player}
+          nativeControls
+          contentFit="contain"
+          accessibilityLabel={audio ? `Audio player: ${fileName}` : `Video player: ${fileName}`}
+          style={{ flex: 1 }}
+        />
+        {status === 'readyToPlay' ? null : (
+          <View className="absolute inset-0 items-center justify-center">
+            <KortixLoader size="small" />
+          </View>
+        )}
+      </View>
     </View>
   );
 }

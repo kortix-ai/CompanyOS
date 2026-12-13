@@ -2,8 +2,8 @@
  * File Preview Renderers — the text half: markdown, code, JSON, HTML, text,
  * CSV previews, the fallback screens, and the `FilePreview` dispatch that
  * picks the renderer. The WebView plumbing and the shared `PreviewStatus`
- * live in `./file-preview-webview`; the blob document renderers (image, PDF,
- * DOCX) in `./file-preview-documents`.
+ * live in `./file-preview-webview`; the blob renderers (image, PDF, DOCX,
+ * video, audio) in `./file-preview-documents`.
  */
 
 import React, { useMemo } from 'react';
@@ -21,15 +21,16 @@ import { MONO_FONT_FAMILY } from '@/lib/utils/mono-font';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { CSV_MAX_COLUMNS, JSON_PRETTY_PRINT_MAX_CHARS, TEXT_TRUNCATE_DISPLAY_BYTES, previewDecision, truncateForPreview } from '@/lib/files/preview-limits';
 import { generateHighlightedCodeHtml } from './file-preview-html';
-import { FilePreviewType, getLanguageFromFilename } from '@/lib/files/preview-type';
+import { FilePreviewType, getLanguageFromFilename, isMediaPreview } from '@/lib/files/preview-type';
 import type { SharedImageSource } from '@/lib/files/shared-image';
 import {
   constructHtmlPreviewUrl,
   FilePreviewBottomInsetContext,
+  PreviewStatus,
   PreviewWebView,
   usePreviewNavigationGuard,
 } from './file-preview-webview';
-import { ImagePreview, PdfPreview, DocxPreview } from './file-preview-documents';
+import { ImagePreview, PdfPreview, DocxPreview, MediaPreview } from './file-preview-documents';
 
 /**
  * Markdown Preview Component
@@ -480,6 +481,14 @@ export function FilePreview({
   // For DOCX, we need the blob URL
   if (previewType === FilePreviewType.DOCX) {
     return <DocxPreview blobUrl={blobUrl} fileName={fileName} />;
+  }
+
+  // Video and audio play from the cache file `useFilePreviewData` downloaded.
+  if (isMediaPreview(previewType)) {
+    if (!blobUrl) {
+      return <PreviewStatus className="flex-1 items-center justify-center p-8" title="Loading..." />;
+    }
+    return <MediaPreview uri={blobUrl} audio={previewType === FilePreviewType.AUDIO} fileName={fileName} />;
   }
 
   // For other types, we need text content

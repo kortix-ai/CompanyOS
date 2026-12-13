@@ -1,11 +1,21 @@
 import { describe, expect, test } from 'bun:test';
 
-import { FilePreviewType, previewFetchKind, previewReadsFromFile } from './preview-type';
+import { FilePreviewType, getFilePreviewType, previewFetchKind, previewReadsFromFile } from './preview-type';
 
 describe('previewReadsFromFile', () => {
   test('images read from a cache file on both platforms', () => {
     expect(previewReadsFromFile(FilePreviewType.IMAGE, 'ios')).toBe(true);
     expect(previewReadsFromFile(FilePreviewType.IMAGE, 'android')).toBe(true);
+  });
+
+  test('video and audio are their own types, and read from a cache file on both platforms', () => {
+    for (const name of ['a.mp4', 'a.MOV', 'a.webm', 'a.m4v', 'a.mkv']) expect(getFilePreviewType(name)).toBe(FilePreviewType.VIDEO);
+    for (const name of ['a.mp3', 'a.wav', 'a.m4a', 'a.ogg', 'a.flac']) expect(getFilePreviewType(name)).toBe(FilePreviewType.AUDIO);
+    for (const type of [FilePreviewType.VIDEO, FilePreviewType.AUDIO]) {
+      expect(previewFetchKind(type)).toBe('blob');
+      expect(previewReadsFromFile(type, 'ios')).toBe(true);
+      expect(previewReadsFromFile(type, 'android')).toBe(true);
+    }
   });
 
   test('a PDF reads from a file on iOS only (Android renders through pdf.js)', () => {

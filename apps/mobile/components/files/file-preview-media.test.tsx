@@ -1,0 +1,178 @@
+/**
+ * Video and audio in the file sheet (KRTX-5753): the sheet streams the file to
+ * a cache file and plays it in the native player (`expo-video`, drawn as a
+ * `video` host element by `lib/testing/expo-video-mock.ts`). A file the player
+ * cannot decode, a deleted file and an asleep sandbox each say so; none leaves
+ * a blank viewer or a loader that never ends. Native surfaces are host stand-ins.
+ */
+import { afterEach, beforeAll, expect, mock, test } from 'bun:test';
+import React from 'react';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import type { FakeVideoPlayer } from '@/lib/testing/expo-video-mock';
+
+type HostProps = React.PropsWithChildren<Record<string, unknown>>;
+const host = (name: string) => ({ children, ...props }: HostProps) => React.createElement(name, props, children);
+const none = () => null;
+const SANDBOX = 'https://sandbox.example/v1/p/synthetic/8000';
+
+mock.module('react-native', () => ({
+  Platform: { OS: 'ios' },
+  View: host('view'),
+  Image: host('image'),
+  ScrollView: host('scroll'),
+  Pressable: host('pressable'),
+  StyleSheet: { absoluteFill: {} },
+  useWindowDimensions: () => ({ width: 400, height: 800 }),
+}));
+mock.module('react-native-webview', () => ({ WebView: host('webview') }));
+mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'dark' }) }));
+mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+/** Every cache file the preview deleted. */
+const deleted: string[] = [];
+mock.module('expo-file-system/legacy', () => ({ deleteAsync: async (uri: string) => void deleted.push(uri) }));
+mock.module('@/components/markdown/mermaid/MermaidBlock', () => ({ MermaidBlock: none }));
+mock.module('@/components/ui/text', () => ({ Text: host('text') }));
+mock.module('@/components/ui/icon', () => ({ Icon: none }));
+mock.module('@/components/ui/button', () => ({ Button: host('button') }));
+mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('loader') }));
+mock.module('@/components/kortix/selectable-markdown', () => ({ SelectableMarkdownText: host('markdown') }));
+const THEME_COLORS = { background: 'bg', foreground: 'fg', card: 'card', border: 'border', destructive: 'red', muted: 'muted', mutedForeground: 'mfg' };
+mock.module('@/lib/utils/theme', () => ({
+  THEME: { light: THEME_COLORS, dark: THEME_COLORS },
+  withAlpha: (color: string) => color,
+  MOTION: { duration: { fast: 100, normal: 150, moderate: 200, slow: 300, slower: 500 }, easing: { default: [0.2, 0, 0, 1], in: [0.4, 0, 1, 1], out: [0, 0, 0.2, 1], inOut: [0.4, 0, 0.2, 1] } },
+}));
+mock.module('react-native-reanimated', () => ({
+  default: { View: host('animated') },
+  Easing: { bezier: (...curve: number[]) => curve, out: () => 0, cubic: 0 },
+  runOnJS: (fn: () => void) => fn,
+  useSharedValue: (value: unknown) => React.useRef({ value }).current,
+  useAnimatedStyle: () => ({}),
+  withTiming: (to: number, _config: unknown, done?: (finished: boolean) => void) => (done?.(true), to),
+  useReducedMotion: () => false,
+}));
+mock.module('@/lib/utils/mono-font', () => ({ MONO_FONT_FAMILY: 'mono' }));
+mock.module('@/lib/logger', () => ({ log: { error: none, warn: none } }));
+mock.module('@/lib/utils/open-link', () => ({ openLink: async () => {} }));
+mock.module('@/lib/utils/html-embed', () => ({ HTML_SANITIZER_SCRIPT: '', decidePreviewNavigation: () => 'allow', escapeForInlineScript: (s: string) => s }));
+mock.module('@/lib/icons', () =>
+  Object.fromEntries(
+    ['FileTextIcon', 'MusicNotesIcon', 'WarningCircleIcon', 'InfoIcon', 'DownloadSimpleIcon', 'PlusIcon', 'CaretRightIcon'].map((name) => [name, none]),
+  ),
+);
+/** Every file read the sheet started, by kind and path. */
+const reads: (string | undefined)[] = [];
+/** What the next cache download does: a status to fail with, or undefined to succeed. */
+let downloadFails: number | undefined;
+mock.module('@/lib/files/hooks', () => ({
+  useSandboxFileContent: (_url: string | undefined, path: string | undefined) => (reads.push(path && `text:${path}`), { data: undefined, isLoading: false, error: null, refetch: none }),
+  useSandboxFileBlob: (_url: string | undefined, path: string | undefined) => (reads.push(path && `blob:${path}`), { data: undefined, isLoading: !!path, error: null, refetch: none }),
+  blobToDataURL: async () => 'data:',
+  downloadSandboxFileToCache: async () => 'file:///cache/download',
+  downloadSandboxFileForPreview: async (_url: string, path: string) => {
+    reads.push(`file:${path}`);
+    // The real helper's error for a non-200 answer (`lib/files/hooks.ts`).
+    if (downloadFails) throw new Error(`Failed to download file: ${downloadFails}`);
+    return { uri: `file:///cache/preview-${path.split('/').pop()}`, size: 4096 };
+  },
+}));
+mock.module('@/components/kortix/pinned-bar', () => ({ PinnedBar: host('bar'), usePinnedBarInset: () => 56 }));
+mock.module('@/components/kortix/sheet', () => ({ CopyContentButton: none, KortixBottomSheetModal: host('sheet') }));
+mock.module('@/components/kortix/toast-provider', () => ({ useToast: () => ({ success: none, error: none }) }));
+mock.module('@/components/session/tool/shared/tool-icons', () => ({ showFileTypeIcon: () => none }));
+mock.module('@/lib/files/save-to-device', () => ({ saveFileToDevice: async () => ({ status: 'saved', folder: 'Downloads' }) }));
+mock.module('@/lib/haptics', () => ({ haptics: { tap: none, selection: none, success: none, warning: none } }));
+mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+
+let FilePreviewBody: typeof import('./FilePreviewSheet').FilePreviewBody;
+beforeAll(async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  ({ FilePreviewBody } = await import('./FilePreviewSheet'));
+});
+
+let tree: ReactTestRenderer | undefined;
+afterEach(async () => {
+  await act(async () => tree?.unmount());
+  tree = undefined;
+  reads.length = 0;
+  deleted.length = 0;
+  downloadFails = undefined;
+});
+
+async function open(path: string) {
+  const name = path.split('/').pop()!;
+  await act(async () => {
+    tree = create(<FilePreviewBody file={{ name, path }} sandboxUrl={SANDBOX} onCopyTextChange={none} onAdd={none} />);
+  });
+}
+const all = (type: string) => tree!.root.findAll((node) => node.type === type);
+const texts = () => all('text').map((node) => ([] as unknown[]).concat(node.props.children).join(''));
+const player = () => all('video')[0]?.props.player as FakeVideoPlayer | undefined;
+const button = (label: string): ReactTestInstance =>
+  tree!.root.find((node) => node.type === 'button' && node.findAll((child) => child.type === 'text' && child.props.children === label).length > 0);
+
+test('an MP4 streams to a cache file and plays in the native player, with no text or blob read', async () => {
+  await open('/workspace/out/demo.mp4');
+  expect(reads.filter(Boolean)).toEqual(['file:/workspace/out/demo.mp4']);
+  const videos = all('video');
+  expect(videos).toHaveLength(1);
+  expect(videos[0]!.props).toMatchObject({ nativeControls: true, contentFit: 'contain', accessibilityLabel: 'Video player: demo.mp4' });
+  expect(player()!.source).toBe('file:///cache/preview-demo.mp4');
+  // The player loads: a loader over the frame until it can play.
+  expect(all('loader')).toHaveLength(1);
+  await act(async () => player()!.emit('statusChange', { status: 'readyToPlay' }));
+  expect(all('loader')).toHaveLength(0);
+  // A portrait picture: the frame takes its ratio.
+  await act(async () => player()!.emit('videoTrackChange', { videoTrack: { size: { width: 720, height: 1280 } } }));
+  const frame = all('view').find((node) => node.findAll((child) => child.type === 'video').length > 0 && node.props.style?.aspectRatio);
+  expect(frame!.props.style.aspectRatio).toBe(720 / 1280);
+  // Download and Add to chat stay.
+  expect(button('Download').props.disabled).toBe(false);
+  expect(button('Add to chat').props.disabled).toBe(false);
+});
+
+test('closing deletes the cache file, and opening again plays again', async () => {
+  await open('/workspace/out/demo.mp4');
+  await act(async () => tree?.unmount());
+  tree = undefined;
+  expect(deleted).toEqual(['file:///cache/preview-demo.mp4']);
+  await open('/workspace/out/demo.mp4');
+  expect(reads.filter(Boolean)).toEqual(['file:/workspace/out/demo.mp4', 'file:/workspace/out/demo.mp4']);
+  expect(player()!.source).toBe('file:///cache/preview-demo.mp4');
+});
+
+test('audio plays in the same player, under its name', async () => {
+  await open('/workspace/out/voice.mp3');
+  expect(reads.filter(Boolean)).toEqual(['file:/workspace/out/voice.mp3']);
+  expect(all('video')[0]!.props.accessibilityLabel).toBe('Audio player: voice.mp3');
+  expect(texts()).toContain('voice.mp3');
+});
+
+test('a format the device cannot play says so, and Download stays usable', async () => {
+  await open('/workspace/out/clip.mkv');
+  await act(async () => player()!.emit('statusChange', { status: 'error' }));
+  expect(all('video')).toHaveLength(0);
+  expect(all('loader')).toHaveLength(0);
+  expect(texts()).toEqual(expect.arrayContaining(['Failed to play video', 'Try downloading the file instead']));
+  expect(button('Download').props.disabled).toBe(false);
+});
+
+test('a deleted video says it is gone, with no blob read and no endless loader', async () => {
+  downloadFails = 404;
+  await open('/workspace/out/gone.mp4');
+  expect(reads.filter(Boolean)).toEqual(['file:/workspace/out/gone.mp4']);
+  expect(all('video')).toHaveLength(0);
+  expect(all('loader')).toHaveLength(0);
+  expect(texts()).toContain('This file is no longer in the sandbox. It was moved or deleted.');
+});
+
+test('an asleep sandbox offers Try again, which downloads the video again', async () => {
+  downloadFails = 503;
+  await open('/workspace/out/demo.mp4');
+  expect(texts()).toContain('The sandbox did not answer. It may be asleep or starting up.');
+  expect(button('Download').props.disabled).toBe(false);
+  downloadFails = undefined;
+  await act(async () => (button('Try again').props.onPress as () => void)());
+  expect(reads.filter(Boolean)).toEqual(['file:/workspace/out/demo.mp4', 'file:/workspace/out/demo.mp4']);
+  expect(player()!.source).toBe('file:///cache/preview-demo.mp4');
+});

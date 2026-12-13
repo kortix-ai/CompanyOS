@@ -17,6 +17,8 @@ export enum FilePreviewType {
   XLSX = 'xlsx',
   DOCX = 'docx',
   HTML = 'html',
+  VIDEO = 'video',
+  AUDIO = 'audio',
   JSON = 'json',
   CODE = 'code',
   TEXT = 'text',
@@ -35,6 +37,10 @@ export function getFilePreviewType(filename: string): FilePreviewType {
   const xlsxExtensions = ['xlsx', 'xls'];
   const docxExtensions = ['docx'];
   const htmlExtensions = ['html', 'htm'];
+  // Web's lists (`getFileCategory`, packages/ui): a format the device cannot
+  // decode still reaches the player, which shows its own failure.
+  const videoExtensions = ['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v', 'ogv'];
+  const audioExtensions = ['mp3', 'wav', 'flac', 'aac', 'ogg', 'm4a', 'opus', 'wma'];
   const jsonExtensions = ['json', 'jsonc', 'json5'];
   const codeExtensions = [
     'js', 'jsx', 'ts', 'tsx', 'py', 'pyi', 'pyx', 'pyw',
@@ -68,6 +74,8 @@ export function getFilePreviewType(filename: string): FilePreviewType {
   if (xlsxExtensions.includes(ext)) return FilePreviewType.XLSX;
   if (docxExtensions.includes(ext)) return FilePreviewType.DOCX;
   if (htmlExtensions.includes(ext)) return FilePreviewType.HTML;
+  if (videoExtensions.includes(ext)) return FilePreviewType.VIDEO;
+  if (audioExtensions.includes(ext)) return FilePreviewType.AUDIO;
   if (jsonExtensions.includes(ext)) return FilePreviewType.JSON;
   if (codeExtensions.includes(ext)) return FilePreviewType.CODE;
   if (textExtensions.includes(ext)) return FilePreviewType.TEXT;
@@ -125,14 +133,16 @@ export function getLanguageFromFilename(filename: string): string {
 }
 /**
  * How a preview's content reaches the renderer: as text (the hook fetches and
- * the renderer truncates), as a base64 blob (image / PDF / DOCX), or not at
- * all — spreadsheets and unknown binaries download instead of loading.
+ * the renderer truncates), as a blob (image / PDF / DOCX / video / audio), or
+ * not at all — spreadsheets and unknown binaries download instead of loading.
  */
 export function previewFetchKind(previewType: FilePreviewType): 'text' | 'blob' | 'none' {
   switch (previewType) {
     case FilePreviewType.IMAGE:
     case FilePreviewType.PDF:
     case FilePreviewType.DOCX:
+    case FilePreviewType.VIDEO:
+    case FilePreviewType.AUDIO:
       return 'blob';
     case FilePreviewType.XLSX:
     case FilePreviewType.BINARY:
@@ -145,13 +155,23 @@ export function previewFetchKind(previewType: FilePreviewType): 'text' | 'blob' 
 /**
  * A blob preview that renders from a file on disk instead of a base64 data
  * URL: the bytes stream to the cache natively and never enter the JS heap.
- * An image draws from `file://` on both platforms, and a PDF on iOS (the
- * native WebView). Android's PDF (pdf.js) and DOCX (mammoth.js) on both
+ * An image and media draw from `file://` on both platforms, and a PDF on iOS
+ * (the native WebView). Android's PDF (pdf.js) and DOCX (mammoth.js) on both
  * platforms read the bytes inside a WebView HTML page, so they keep the data
  * URL.
  */
 export function previewReadsFromFile(previewType: FilePreviewType, os: string): boolean {
+  if (isMediaPreview(previewType)) return true;
   if (previewType === FilePreviewType.IMAGE) return true;
   if (previewType === FilePreviewType.PDF) return os === 'ios';
   return false;
+}
+
+/**
+ * Video and audio play only from the cache file (`previewReadsFromFile`): a
+ * failed download is the preview's error, never a fall back to a data URL,
+ * which would hold the whole recording in JS.
+ */
+export function isMediaPreview(previewType: FilePreviewType): boolean {
+  return previewType === FilePreviewType.VIDEO || previewType === FilePreviewType.AUDIO;
 }

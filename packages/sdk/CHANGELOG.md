@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (ask for access to one resource)
+- `requestAccess(workspaceId, { resourceType, resourceId, level?, reason? })`, `listGrantRequests`,
+  `decideGrantRequest` (`GrantRequest`, `GrantRequestDecision`, `GrantResourceType`, `GrantLevel`):
+  a person or an agent that lacks a resource asks for it; whoever could grant it decides, with their
+  own authority. `SessionAskKind` and `NeedsYouKind` gain `grant`; `SessionAsk.grant` carries the request.
+
 ### Added (an agent calling an App is its own principal)
 - `KortixMember.agent` (`KortixMemberAgent`: `serviceAccountId`, `name`, `sessionId`, `onBehalfOf`,
   `actsForPerson`): the agent behind a call, read from a sign-in token's `act` claim, the gate's

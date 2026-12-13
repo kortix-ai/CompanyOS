@@ -111,7 +111,7 @@ export function registerSessionAsksRoutes(): void {
         if (surfaceRow?.spaceId && hidden.has(surfaceRow.spaceId)) return false;
         // Only asks of a session the caller may open (lib/ask-visibility.ts) and may decide.
         // A connector approval takes the resolve route's rule on its own session, as Needs you does.
-        return askListable(ask, { openable, reviewVisible, mayDecide: (pair) => mayDecide(caller, sessions, pair) });
+        return askListable(ask, { openable, reviewVisible, mayDecide: (pair) => mayDecide(caller, sessions, pair), mayGrant: caller.isManager });
       });
       return c.json({
         // A title only of a session the caller may open: an approval listed through Review can show on one they may not.
@@ -207,8 +207,8 @@ export function registerSessionAsksRoutes(): void {
         if (askInHiddenSpace(sessions, ask, await hiddenSpaceIds(projectId, loaded.userId, callerKortixSessionId(c)))) {
           return c.json({ error: 'Not found' }, 404);
         }
-        if (!(await askSessionVisible(loaded, ask, visibilityCallerOf(c)))) return c.json(ASK_SESSION_NOT_VISIBLE, 403);
-        // Who may allow is who may grant: the granting route decides, run as this person (lib/grant-requests.ts).
+        // Who may allow is who may grant, whatever session asked: the granting
+        // route decides, run as this person (lib/grant-requests.ts).
         const deliver = decision === 'allow' || (await mayRunSessionAgent(c, loaded, projectId, row.sessionId));
         const answer = await decideGrantRequest({ row, decision, decidedBy: loaded.userId, credentialHeaders: credentialHeadersOf(c), deliver });
         return c.json(answer.body, answer.status as 200 | 403 | 404 | 409);

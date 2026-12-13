@@ -1918,6 +1918,8 @@ flow(
         if (!config.text().includes(slug)) throw new Error(`outreach config does not list ${slug}: ${config.text()}`);
       });
       await ctx.step("the agent's next session gets into the App: the token names the agent", async () => {
+        // The approval committed kortix.yaml itself: the fixture follows that head.
+        await world.adoptManifestHead();
         const next = await world.mintAgentSession({ agent: 'outreach', launcher: human });
         const minted = await next.client.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId } });
         minted.status(200);
@@ -1935,6 +1937,21 @@ flow(
         if (config.text().includes('project.secret.read')) throw new Error('a denied permission was granted');
         (await world.owner.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'allow' }, { params: { ...params, requestId: id } }))
           .status(409).body().has('$.code', 'ALREADY_DECIDED');
+      });
+      await ctx.step('real CLI with the agent\'s session token: `kortix access ask connector crm` exits 0; `kortix access asks --json` lists it; the owner denies it', async () => {
+        const sandbox = new CliSandbox('agp18');
+        try {
+          const asked = await sandbox.run(['access', 'ask', 'connector', 'crm', '--reason', 'sync leads', '--json'], { env: cliEnv(ctx, session, project.id) });
+          if (asked.exitCode !== 0) throw new Error(`kortix access ask: exit ${asked.exitCode}: ${asked.all.slice(0, 600)}`);
+          const request = JSON.parse(asked.stdout) as { request_id: string; resource_type: string; agent_name: string };
+          if (request.resource_type !== 'connector' || request.agent_name !== 'outreach') throw new Error(`asked ${asked.stdout}`);
+          const listed = await sandbox.run(['access', 'asks', '--json'], { env: cliEnv(ctx, session, project.id) });
+          if (listed.exitCode !== 0 || !listed.stdout.includes(request.request_id)) throw new Error(`kortix access asks: exit ${listed.exitCode}: ${listed.all.slice(0, 600)}`);
+          (await world.owner.post('/v1/workspaces/:projectId/grant-requests/:requestId/decide', { decision: 'deny' }, { params: { ...params, requestId: request.request_id } }))
+            .status(200);
+        } finally {
+          sandbox.dispose?.();
+        }
       });
       await ctx.step('a person cannot ask for a workspace permission: 400 (roles come from an admin)', async () => {
         (await ctx.client.as(human).post('/v1/workspaces/:projectId/grant-requests', { resource_type: 'permission', resource_id: 'project.secret.read' }, { params }))

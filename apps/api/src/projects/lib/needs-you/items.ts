@@ -63,8 +63,17 @@ export interface AskSessionPair {
  */
 export function askListable(
   row: AskSessionPair & { kind?: string },
-  ctx: { openable: ReadonlySet<string>; reviewVisible: ReadonlySet<string>; mayDecide: (pair: AskSessionPair) => boolean },
+  ctx: {
+    openable: ReadonlySet<string>;
+    reviewVisible: ReadonlySet<string>;
+    mayDecide: (pair: AskSessionPair) => boolean;
+    /** A workspace manager: may grant most resources, so sees every access request. */
+    mayGrant?: boolean;
+  },
 ): boolean {
+  // An access request shows no transcript: whoever may grant sees it, whatever
+  // session asked. The granting route decides the allow (lib/grant-requests.ts).
+  if (row.kind === 'grant' && ctx.mayGrant) return true;
   if (row.kind === 'approval') {
     if (!ctx.reviewVisible.has(row.session_id) && !ctx.openable.has(row.session_id)) return false;
     return ctx.mayDecide({ session_id: row.session_id, surface_session_id: row.session_id });

@@ -58,3 +58,21 @@ export function queryRetryDelay(failureCount: number, error: unknown, random: ()
   }
   return Math.min(1000 * 2 ** failureCount, 30_000);
 }
+
+/**
+ * A write the API held for a person (`ApiError` status 202, `path_access`
+ * on): the SDK throws it so no caller reads it as saved. It is an outcome,
+ * not a failure: never sent again (a second send joins the suggestion
+ * again), and no "could not perform action" toast.
+ */
+export function isHeldWrite(error: unknown): boolean {
+  return (error as { status?: unknown } | null)?.status === 202;
+}
+
+/** Mutations: a 4xx refusal or a held write is final; anything else is sent once more. */
+export function shouldRetryMutation(failureCount: number, error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (typeof status === 'number' && status >= 400 && status < 500) return false;
+  if (isHeldWrite(error)) return false;
+  return failureCount < 1;
+}

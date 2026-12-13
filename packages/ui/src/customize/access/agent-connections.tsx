@@ -62,6 +62,7 @@ import { agentBlockFile, isAgentOwnStoredSet } from '../connectors/tools/policy-
 import { declaredAccessRows, type DeclaredRules } from './declared-access';
 import { useConnectorLogos } from './use-connector-logos';
 import { useAgentConnections, useConnectorAgents, type ConnectionRow, type ConnectorAccount, type LevelPick } from './use-agent-connections';
+import { useAgentConnectorAccess } from './use-connector-access';
 
 type Preset = Exclude<AccessLevel, 'custom'> | 'base';
 
@@ -110,6 +111,10 @@ export function AgentConnections({
   const editable = canEdit ?? agentAccess.canEdit;
   const queryClient = useQueryClient();
   const data = useAgentConnections(projectId, agentName, onSaved);
+  // A7.7: a connector whose default account is another member's private one (`runs_as_hidden`, path_access on).
+  // The same cached read the rows come from; it names no account.
+  const cells = useAgentConnectorAccess(projectId, agentName).data?.connectors;
+  const hiddenDefaults = useMemo(() => (cells ?? []).filter((cell) => cell.runs_as_hidden === true), [cells]);
   const logoOf = useConnectorLogos(projectId);
   const [adding, setAdding] = useState(false);
   const [customizing, setCustomizing] = useState<Customizing | null>(null);
@@ -167,7 +172,18 @@ export function AgentConnections({
               onRemove={() => data.remove.mutateAsync(row).then(() => successToast(t('removed', { account: row.label })), fail)}
             />
           ))}
-          {data.given.every((row) => row.builtIn) ? (
+          {hiddenDefaults.map((cell) => (
+            <li key={`hidden-${cell.slug}`} className="flex items-center gap-3 px-4 py-3" data-testid={`runs-as-hidden-${cell.slug}`}>
+              <span className="shrink-0">
+                <ConnectorLogo source={logoOf(cell.slug)} size="md" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{cell.name}</span>
+                <span className="text-muted-foreground block truncate text-xs">{t('runsAsHidden')}</span>
+              </span>
+            </li>
+          ))}
+          {data.given.every((row) => row.builtIn) && hiddenDefaults.length === 0 ? (
             <li className="p-6">
               <EmptyState title={t('emptyTitle', { agent: agentLabel })} description={t('emptyDescription')} />
             </li>
@@ -739,7 +755,7 @@ export function ConnectorAgents({ projectId, slug, canEdit: canEditAccess }: { p
                   <span className="flex min-w-0 flex-1 items-center gap-1.5">
                     <span className="truncate text-sm font-medium">{account.label}</span>
                     {account.isDefault ? (
-                      <Badge variant="secondary" size="xs">
+                      <Badge variant="secondary">
                         {tI18nComplete.raw('text21b111cbfe6e')}
                       </Badge>
                     ) : null}

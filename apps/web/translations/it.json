@@ -25843,7 +25843,12 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "Il canale in cui lavora questo agente: un identificatore come engineering o sales. Vuoto: intero workspace.",
       "spacePlaceholder": "ad es. engineering",
-      "railAbilities": "Capacità"
+      "railAbilities": "Capacità",
+      "suggestChanges": "Suggerisci modifiche",
+      "suggestNote": "{changed}. Una persona con gestione su questo agente le accetta.",
+      "accessSuggestNote": "Le modifiche di accesso sono suggerimenti. Una persona con gestione su questo agente le accetta.",
+      "suggestionOpen": "Suggerimento #{number} aperto",
+      "readOnlyFileBody": "Puoi leggere il suo file, <code></code>. Una persona con scrittura su di esso può modificare l’agente."
     },
     "myKortix": {
       "allowed": "Consentito",
@@ -30539,6 +30544,7 @@
     "tryAgain": "Riprova",
     "heldTitle": "In attesa di una persona",
     "heldDescription": "Modifiche di un agente che una persona deve approvare.",
+    "suggestionsDescription": "Modifiche che aspettano che una persona le accetti.",
     "heldReview": "Rivedi",
     "heldAutomerge": "L’agente non può applicare da solo modifiche alla configurazione.",
     "historyTitle": "Tutte le versioni",
@@ -30575,7 +30581,22 @@
     "fileRestoredToast": "File ripristinato",
     "restoredToast": "Versione ripristinata",
     "revertFailed": "Impossibile annullare la versione",
-    "restoreFailed": "Impossibile ripristinare la versione"
+    "restoreFailed": "Impossibile ripristinare la versione",
+    "suggestionBy": "Suggerito da {author}",
+    "suggestionNeeds": "Per accettarlo serve {level} su {paths}",
+    "acceptSuggestion": "Accetta suggerimento",
+    "rejectSuggestion": "Rifiuta suggerimento",
+    "acceptedToast": "Suggerimento accettato",
+    "rejectedToast": "Suggerimento rifiutato",
+    "acceptFailed": "Impossibile accettare il suggerimento",
+    "rejectFailed": "Impossibile rifiutare il suggerimento",
+    "suggestionChanged": "Questo suggerimento è cambiato dopo che l’hai aperto. Non è stato accettato nulla. Rivedi la nuova versione qui sotto, poi accettala.",
+    "historyOf": "Cronologia di {path}",
+    "fileHistory": "Cronologia del file",
+    "showAllVersions": "Mostra tutte le versioni",
+    "historyErrorTitle": "Impossibile caricare la cronologia del file",
+    "historyEmptyTitle": "Nessuna versione di questo file",
+    "historyEmptyDescription": "Le versioni che modificano {path} compaiono qui."
   },
   "connectorEvents": {
     "intro": "Gli eventi che questo connettore emette. Un trigger può avviare un agente o un'app su ciascuno.",
@@ -30810,7 +30831,8 @@
     "accountNoAgents": "Nessun agente usa ancora questo account",
     "giveAgentNoneAccount": "Ogni agente usa già {account}.",
     "declaredTitle": "Impostato in {file}",
-    "declaredOwnRules": "{count, plural, one {Regole proprie · # regola} other {Regole proprie · # regole}}"
+    "declaredOwnRules": "{count, plural, one {Regole proprie · # regola} other {Regole proprie · # regole}}",
+    "runsAsHidden": "Funziona di default con l’account di un altro membro"
   },
   "agentChannels": {
     "title": "Canali",

@@ -13,6 +13,7 @@
 import {
   applyOps,
   arrowEnds,
+  BOARD_SANDBOX,
   CANVAS_CSS,
   contentBounds,
   inkSvg,
@@ -837,7 +838,7 @@ function BoardFrame({ src, title }: { src: string; title: string }) {
       src={src}
       title={title}
       loading="lazy"
-      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals"
+      sandbox={BOARD_SANDBOX}
     />
   );
 }

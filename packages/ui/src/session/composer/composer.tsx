@@ -63,7 +63,7 @@ import { NO_AGENT_ACCESS_HINT, NO_AGENT_ACCESS_LABEL } from './composer-agent-ac
 import { resolveProgramAgent } from './agent-selector';
 import { useComposerDropZone } from './composer-drop-zone';
 import type { DraftScope, StoredDraft, StoredUpload } from './draft/composer-draft';
-import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads } from './draft/draft-uploads';
+import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads, sentDraftUpload } from './draft/draft-uploads';
 import { useComposerDraft } from './draft/use-composer-draft';
 import { commandBlocker, sendBlocker, sendBlockerMessage } from './send-blockers';
 import {
@@ -2072,11 +2072,32 @@ function ComposerImpl(props: SessionChatInputProps) {
           attachedFilesRef.current.map((file) => (file.kind === 'remote' ? file.url : file.uploadId)),
         ]);
       const sentDraft = reset.clear ? null : draftSnapshot();
-      const heldUploads = reset.clear
-        ? []
-        : finishedDraftUploads(filesNow, promptAttachments.attachments).map(({ upload }) => upload);
-      if (heldUploads.length > 0) setSendingUploads((held) => [...held, ...heldUploads]);
+      // The kept draft's files stay saved until the host takes or refuses the send: a ready
+      // one now, one still uploading once it finishes.
+      const heldUploads: StoredUpload[] = [];
+      const hold = (uploads: StoredUpload[]) => {
+        heldUploads.push(...uploads);
+        setSendingUploads((held) => [...held, ...uploads]);
+      };
+      const sendSettled = new AbortController();
+      if (!reset.clear) {
+        const ready = finishedDraftUploads(filesNow, promptAttachments.attachments);
+        if (ready.length > 0) hold(ready.map(({ upload }) => upload));
+        for (const file of filesNow) {
+          const uploadId = attachedFileUploadId(file);
+          if (!uploadId || ready.some((entry) => entry.uploadId === uploadId)) continue;
+          promptAttachments.whenReady([uploadId], { signal: sendSettled.signal }).then(
+            ([part]) => {
+              const upload = sentDraftUpload(file, part);
+              if (upload && !sendSettled.signal.aborted) hold([upload]);
+            },
+            // A failed upload refuses the send; its draft returns with the tray.
+            () => {},
+          );
+        }
+      }
       const releaseHeldUploads = () => {
+        sendSettled.abort();
         if (heldUploads.length > 0)
           setSendingUploads((held) => held.filter((upload) => !heldUploads.includes(upload)));
       };

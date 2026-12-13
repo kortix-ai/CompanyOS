@@ -62,7 +62,7 @@ import { useModelConnectionGate } from '../models/use-model-connection-gate';
 import { NO_AGENT_ACCESS_HINT, NO_AGENT_ACCESS_LABEL } from './composer-agent-access';
 import { resolveProgramAgent } from './agent-selector';
 import { useComposerDropZone } from './composer-drop-zone';
-import type { DraftScope, StoredDraft } from './draft/composer-draft';
+import type { DraftScope, StoredDraft, StoredUpload } from './draft/composer-draft';
 import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads } from './draft/draft-uploads';
 import { useComposerDraft } from './draft/use-composer-draft';
 import { commandBlocker, sendBlocker, sendBlockerMessage } from './send-blockers';
@@ -840,7 +840,17 @@ function ComposerImpl(props: SessionChatInputProps) {
     () => finishedDraftUploads(attachedFiles, promptAttachmentItems),
     [attachedFiles, promptAttachmentItems],
   );
-  const draftUploads = useMemo(() => finishedUploads.map(({ upload }) => upload), [finishedUploads]);
+  /**
+   * Finished uploads a kept-on-screen send (`clearOnSend={false}`) holds until its host takes it.
+   * Submitting them hides them from the tray's list, but they are still the draft's: a reload
+   * while the host waits brings them back with the text.
+   */
+  const [sendingUploads, setSendingUploads] = useState<readonly StoredUpload[]>([]);
+  const draftUploads = useMemo(() => {
+    const listed = finishedUploads.map(({ upload }) => upload);
+    const ids = new Set(listed.map((upload) => upload.attachment_id));
+    return [...listed, ...sendingUploads.filter((upload) => !ids.has(upload.attachment_id))];
+  }, [finishedUploads, sendingUploads]);
   const finishedUploadsRef = useRef(finishedUploads);
   useEffect(() => {
     finishedUploadsRef.current = finishedUploads;
@@ -2062,6 +2072,14 @@ function ComposerImpl(props: SessionChatInputProps) {
           attachedFilesRef.current.map((file) => (file.kind === 'remote' ? file.url : file.uploadId)),
         ]);
       const sentDraft = reset.clear ? null : draftSnapshot();
+      const heldUploads = reset.clear
+        ? []
+        : finishedDraftUploads(filesNow, promptAttachments.attachments).map(({ upload }) => upload);
+      if (heldUploads.length > 0) setSendingUploads((held) => [...held, ...heldUploads]);
+      const releaseHeldUploads = () => {
+        if (heldUploads.length > 0)
+          setSendingUploads((held) => held.filter((upload) => !heldUploads.includes(upload)));
+      };
       // The host paints the message, then returns. A send with uploads returns
       // right after the paint (`deliverAfterPaint`), so the next Send never waits
       // behind them. The host releases the uploads after its POST; a send it keeps
@@ -2074,12 +2092,14 @@ function ComposerImpl(props: SessionChatInputProps) {
           onSend(trimmed, filesToSend, mentionsToSend, attachmentSubmission, placement),
         onSent: () => {
           if (sentDraft !== null && draftSnapshot() === sentDraft) clearSavedDraft();
+          releaseHeldUploads();
           for (const url of reset.urlsToRevoke) revokeUnsentPreview(url);
         },
         onFailed: () => {
           // The host refused the send before anything durable happened. Its uploads
           // are back in the tray, and the draft returns: a failed file shows its
           // Retry; a ready one sends again without re-upload.
+          releaseHeldUploads();
           sendRefused();
           const currentDoc = editorRef.current?.getDocument() ?? null;
           const currentIsEmpty = editorRef.current?.isEmpty() ?? true;

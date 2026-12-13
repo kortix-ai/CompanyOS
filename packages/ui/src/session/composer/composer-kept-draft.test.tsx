@@ -49,7 +49,8 @@ type DraftScope = import('./draft/composer-draft').DraftScope;
 type Editor = import('@tiptap/core').Editor;
 
 const VIEWER = 'synthetic-viewer';
-const SCOPE: DraftScope = { kind: 'project', projectId: 'synthetic-project' };
+const PROJECT = 'synthetic-project';
+const SCOPE: DraftScope = { kind: 'project', projectId: PROJECT };
 const DRAFT = 'Synthetic prompt: summarize the attached archive';
 const MODEL = { providerID: 'synthetic', modelID: 'synthetic-model' };
 const doc = (text: string) => ({
@@ -71,9 +72,19 @@ const editor = () => document.querySelector<HTMLElement>('[role="textbox"]');
 const tick = () => act(async () => await new Promise((resolve) => setTimeout(resolve, 10)));
 const stored = () => readDraft(SCOPE, VIEWER)?.doc ?? null;
 
-async function mount() {
+/** A finished upload's handle, as a draft keeps it. */
+const UPLOAD = {
+  attachment_id: 'synthetic-attachment',
+  filename: 'synthetic-notes.txt',
+  mime: 'text/plain',
+  size: 64,
+  expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  isImage: false,
+};
+
+async function mount(uploads: (typeof UPLOAD)[] = []) {
   // The draft a person typed earlier on this page, as the store keeps it.
-  writeDraft(SCOPE, { v: 1, u: VIEWER, doc: doc(DRAFT), files: [] });
+  writeDraft(SCOPE, { v: 1, u: VIEWER, doc: doc(DRAFT), files: [], uploads });
   const container = document.createElement('div');
   document.body.appendChild(container);
   const created = createRoot(container);
@@ -89,6 +100,7 @@ async function mount() {
                 onSend={onSend}
                 models={[]}
                 selectedModel={MODEL}
+                projectId={PROJECT}
                 draftScope={SCOPE}
                 clearOnSend={false}
               />
@@ -197,6 +209,29 @@ describe('a composer that keeps the sent text on screen', () => {
     });
     await tick();
     expect(readDraft(SCOPE, VIEWER)?.pastes?.map((tile) => tile.text)).toEqual([passage]);
+  });
+
+  test('keeps a finished file in the saved draft while its host waits, and drops it once the host takes the send', async () => {
+    await mount([UPLOAD]);
+    for (let i = 0; i < 30 && !host?.textContent?.includes(UPLOAD.filename); i++) await tick();
+    expect(host?.textContent).toContain(UPLOAD.filename);
+    await pressEnter();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    // The host is still waiting: a reload now restores the text AND the file.
+    await tick();
+    window.dispatchEvent(new window.Event('pagehide'));
+    expect(stored()).toEqual(doc(DRAFT));
+    expect(readDraft(SCOPE, VIEWER)?.uploads?.map((upload) => upload.attachment_id)).toEqual([
+      UPLOAD.attachment_id,
+    ]);
+
+    await act(async () => {
+      settle?.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await tick();
+    window.dispatchEvent(new window.Event('pagehide'));
+    expect(readDraft(SCOPE, VIEWER)).toBeNull();
   });
 
   test('clears the saved draft once the host takes the send', async () => {

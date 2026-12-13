@@ -735,12 +735,14 @@ export function withTasks(
     // Sessions the task started itself show on its step in progress, never as tasks of their own.
     const subagents = runs.filter((other) => other.parent_session_id === run.session_id && other.status === 'running').length;
     const task: ConversationItem = { kind: 'task', key: `task:${run.run_id}`, at: run.created_at, run, ...(report ? { report } : {}), ...(subagents ? { subagents } : {}) };
-    let at = before < 0 ? out.length : before;
+    const end = before < 0 ? out.length : before;
+    let at = end;
     // The chip stands above every line the Bot said after it started the task, as the turn ran:
     // its own outcome, and the chips and outcomes of the tasks that followed.
     for (let prev = out[at - 1]; prev && (prev.kind === 'bot' || prev.kind === 'task'); prev = out[at - 1]) {
       const time = Date.parse(prev.kind === 'task' ? prev.at : messageTime(prev.at));
-      if (!(time >= started - TASK_CLOCK_SLACK_MS)) break;
+      // The clock slack covers only the line right after the run: further up, a line must be later than the run.
+      if (!(time >= started - (at === end ? TASK_CLOCK_SLACK_MS : 0))) break;
       at -= 1;
     }
     out.splice(at, 0, task);

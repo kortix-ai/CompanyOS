@@ -577,7 +577,7 @@ export async function listActiveRemindersOfSessions(projectId: string, sessionId
   return db
     .select()
     .from(projectTriggerRuntime)
-    .where(and(eq(projectTriggerRuntime.projectId, projectId), inArray(projectTriggerRuntime.sessionId, [...new Set(sessionIds)]), isNull(projectTriggerRuntime.autoPausedAt), ...activeReminder))
+    .where(and(eq(projectTriggerRuntime.projectId, projectId), inArray(projectTriggerRuntime.sessionId, [...new Set(sessionIds)]), ...activeReminder))
     .orderBy(sql`${projectTriggerRuntime.nextFireAt} asc nulls last`, asc(projectTriggerRuntime.slug))
     .limit(REMINDER_MAX_ACTIVE_PER_PROJECT);
 }

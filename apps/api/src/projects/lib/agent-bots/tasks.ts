@@ -333,7 +333,8 @@ export async function listBotTasks(
   const reminderRows: BotTask[] = [];
   for (const [sessionId, chatId] of chatSessions) {
     if (!visibleChatSessions.has(sessionId)) continue;
-    for (const row of facts.reminders.get(sessionId) ?? []) reminderRows.push(serializeChatReminder(row, scope.slugOf.get(chatId) ?? ''));
+    // An auto-paused reminder does not fire: it is no row of the Scheduled list.
+    for (const row of facts.reminders.get(sessionId) ?? []) if (!row.autoPausedAt) reminderRows.push(serializeChatReminder(row, scope.slugOf.get(chatId) ?? ''));
   }
   const scheduled = [...openTasks.filter((task) => task.status === 'scheduled'), ...reminderRows].sort(
     (a, b) => (a.next_at ?? '￿').localeCompare(b.next_at ?? '￿') || a.task_id.localeCompare(b.task_id),

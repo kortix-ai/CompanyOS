@@ -292,7 +292,7 @@
   },
   "src/billing/services/webhooks.ts": {
     "no-console": {
-      "count": 24
+      "count": 22
     }
   },
   "src/billing/wallet/index.ts": {
@@ -1641,6 +1641,11 @@
   },
   "src/projects/lib/turn-start-convergence.ts": {
     "kortix-api/replica-local": {
+      "count": 1
+    }
+  },
+  "src/projects/lib/workspace-git-access.ts": {
+    "kortix-api/path-access-read-gate": {
       "count": 1
     }
   },

@@ -30,6 +30,7 @@ import { isKe2eRetryableError, transientRetryDelayMs } from '../core/client';
 import { lockProjectFirst } from '../fixtures/token-binding-lock';
 import { asPlatformAdmin } from '../fixtures/enterprise-access';
 import { setFeatureAsOperator } from '../fixtures/feature-flags';
+import { serveFixtureRepoLocally } from '../fixtures/local-git';
 
 /**
  * `fetch` for the idempotent reads and descriptor mints of this file. Bun
@@ -2795,6 +2796,7 @@ flow(
     const storedAccess = async (sessionId: string) =>
       (await fixture.db.query(`SELECT metadata->'repository_access' AS access FROM kortix.project_sessions WHERE session_id = $1`, [sessionId])).rows[0]?.access;
     const query = (d: Descriptor) => (d.archive?.url ?? '').replace(/^[^?]*/, '');
+    let gitServer: Awaited<ReturnType<typeof serveFixtureRepoLocally>> = null;
     try {
       await ctx.step('the config (alpha with skill research, beta with skill vault, AGENTS.md, prompts/private.md) is committed, imported into a config volume, and config_volume is on', async () => {
         await fixture.commit(VIEW_FILES, 'cfg-18: two agents and a private prompt file');
@@ -2836,7 +2838,7 @@ flow(
         if (views.alpha.config_tree_id === views.beta.config_tree_id) throw new Error('two views with different files share one tree');
       });
 
-      await ctx.step("the same session loses repository access: its agent does not read the whole config tree, so a clone would bypass its view (OQ3)", async () => {
+      await ctx.step('the same session loses repository access: in view mode no session gets the repository, whatever its view reads (M1)', async () => {
         const access = await storedAccess(alpha.sessionId);
         if (access !== false) throw new Error(`repository_access ${access}`);
       });
@@ -2889,7 +2891,26 @@ flow(
           throw new Error(`expected alpha's view release, got ${JSON.stringify({ release_id: d.release_id, files: paths(d) })}`);
         }
       });
+
+      await ctx.step("git is admin-only in view mode (M1): alpha's session token asking the Git proxy for the refs → 403, X-Kortix-Error-Code git_needs_manage, a body naming `kortix config pull`; the OWNER's PAT lists the base branch", async () => {
+        const remote = `${ctx.env.apiUrl.replace(/\/v1$/, '')}/v1/git/${fixture.projectId}.git`;
+        const refused = await fetchRetryingTransport(`${remote}/info/refs?service=git-upload-pack`, {
+          headers: { Authorization: `Bearer ${alpha.secret}` },
+          signal: AbortSignal.timeout(60_000),
+        });
+        const body = await refused.text();
+        if (refused.status !== 403 || refused.headers.get('x-kortix-error-code') !== 'git_needs_manage' || !body.includes('kortix config pull')) {
+          throw new Error(`session token: expected 403 git_needs_manage, got ${refused.status} ${refused.headers.get('x-kortix-error-code')} ${body}`);
+        }
+        // The local target's repository is a path: serve it over smart HTTP so the proxy can forward the owner's request.
+        gitServer = await serveFixtureRepoLocally(ctx, fixture.db, fixture.projectId, 'CFG-18');
+        const pat = await ctx.fixtures.pat({ name: ctx.fixtures.name('cfg18-git') });
+        const basic = Buffer.from(`ke2e:${pat}`).toString('base64');
+        const listed = (await run('git', ['-c', `http.extraHeader=Authorization: Basic ${basic}`, 'ls-remote', remote, `refs/heads/${fixture.repo.branch}`], '/')).toString();
+        if (!HEX40.test(listed.split(/\s+/)[0] ?? '')) throw new Error(`the owner's ls-remote listed no ${fixture.repo.branch}: ${listed}`);
+      });
     } finally {
+      gitServer?.close();
       // `config_volume` stays on: turning it off moves the config back to git (45 s on the local stack), and the run's teardown deletes the project.
       await setFeatureAsOperator(ctx, fixture.projectId, 'path_access', null).catch(() => undefined);
       await fixture.cleanup();

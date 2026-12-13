@@ -153,6 +153,13 @@ export async function splitAgentsForPathAccess(
 export function loadAgentSplit(): Promise<typeof import('./agent-split')> {
   return import('./agent-split');
 }
+// The race guard of the flag write: the access rows still hash to what the split moved (M5, A1.5).
+export async function refuseMovedAgentAccess(
+  ...args: Parameters<typeof import('./agent-split').refuseMovedAgentAccess>
+): ReturnType<typeof import('./agent-split').refuseMovedAgentAccess> {
+  const { refuseMovedAgentAccess: refuse } = await import('./agent-split');
+  return refuse(...args);
+}
 
 // Then each agent's live config rule becomes config grants (Drive-style Access Plan A2.3; consumed by
 // feature-flags/write.ts, whose refusal the two `features` routes answer with `agentSplitHttpAnswer`, and the operator script).
@@ -187,6 +194,7 @@ export type { ImessageBotGate, ImessagePromptInput, ImessagePromptResult } from 
 // Session helpers (consumed by channels and provisioning).
 export {
   buildSessionSandboxEnvVars,
+  sandboxCallbackUnreachableReason,
   createProjectSession,
   resolveSessionAgentName,
 } from './lib/sessions';
@@ -226,6 +234,8 @@ export {
   manifestReadRefusal,
   commitManifest,
 } from './lib/triggers';
+// The owner check of a private account in an agent's YAML (AD51; consumed by connectors/agent-access-yaml.ts).
+export { ungivablePrivateAccounts } from './config-source/account-owner';
 // A config volume version with no kortix.yaml (`loadManifestForEdit` throws it; readers of rules read it as no rule).
 export { ConfigVolumeNoManifestError } from './config-source/volume';
 export { synthesizeBlankManifest } from './manifest-io';
@@ -239,7 +249,17 @@ export { isSpawnAncestor, loadVisibleSession, loadVisibleSessionsForList, sessio
 // sessions at once (accounts/data-boundary-sessions.ts).
 export { authorizeProjectAccess, loadProjectRow } from './lib/project-access';
 // Sharing a config tree path from the Drive access routes (Drive-style Access Plan A2.5).
-export { configGrantById, configGranteeInWorkspace, configShareView, shareConfigPath, unshareConfigGrant } from './config-share';
+export {
+  configGeneralRowById,
+  configGrantById,
+  configGranteeInWorkspace,
+  configShareView,
+  generalRoleIdOf,
+  generalRowLabels,
+  setGeneralAccess,
+  shareConfigPath,
+  unshareConfigGrant,
+} from './config-share';
 export { resolveHandlerAgent } from './lib/handler-agent';
 export { callerHasManagerStanding } from './lib/session-visibility';
 export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';
@@ -251,6 +271,7 @@ export {
   agentSessionWorkspaceAllowsRepository,
   assertAgentSessionWorkspaceAllowsRepository,
   assertProjectCapability,
+  CONFIG_VOLUME_ROUTE,
   loadProjectForUser,
   projectCapabilityAllowed,
 } from './lib/access';

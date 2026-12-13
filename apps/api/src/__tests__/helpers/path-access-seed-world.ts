@@ -126,16 +126,35 @@ export function pathAccessSeedWorld(prefix: string) {
   /**
    * A workspace with `CONFIG` on git and on its volume, automerge on, and
    * `path_access`: off; on with no seed (the platform default turns it on
-   * without the switch, T12); or seeded by the operator's switch.
+   * without the switch, T12); seeded by the operator's switch, which also
+   * stores the general access (A2.12: a person's rule is their general
+   * access); or `seeded-live`: seeded before general access shipped (the
+   * marker without `general`: a person's rule is the live role rule).
    */
-  async function workspaceAt(state: 'off' | 'unseeded' | 'seeded', files: Record<string, string> = CONFIG): Promise<Workspace> {
+  async function workspaceAt(state: 'off' | 'unseeded' | 'seeded' | 'seeded-live', files: Record<string, string> = CONFIG): Promise<Workspace> {
     const w = await fx.workspace('on', { main: files, volume: files });
     await db
       .update(projects)
       .set({ metadata: { experimental: { config_volume: true, change_request_automerge: true, ...(state === 'unseeded' ? { path_access: true } : {}) } } })
       .where(eq(projects.projectId, w.projectId));
-    if (state === 'seeded') expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    if (state === 'seeded' || state === 'seeded-live') expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    if (state === 'seeded-live') await forgetGeneralAccess(w);
     return w;
+  }
+
+  /**
+   * Make `w` a workspace seeded before general access (A2.12): its general
+   * rows deleted, `general` dropped from the seed marker. The next switch or
+   * seed writes them again.
+   */
+  async function forgetGeneralAccess(w: Workspace): Promise<void> {
+    await db.execute(sql`
+      delete from kortix.role_assignments
+       where object_type = 'config' and scope_id::text = ${w.projectId} and principal_type in ('project', 'role')`);
+    await db
+      .update(projects)
+      .set({ metadata: sql`jsonb_set(${projects.metadata}, '{path_access_seed}', (${projects.metadata} -> 'path_access_seed') - 'general')` })
+      .where(eq(projects.projectId, w.projectId));
   }
 
   /** The project's metadata. */
@@ -144,17 +163,34 @@ export function pathAccessSeedWorld(prefix: string) {
     return (row?.metadata ?? {}) as Record<string, unknown>;
   }
 
-  /** Every config grant of `w`: the principal (an agent by name), the tree path, the level and the source, sorted. */
+  /** Every config grant of `w` (the general access rows aside: {@link generalRows}): the principal (an agent by name), the tree path, the level and the source, sorted. */
   async function configRows(w: Workspace): Promise<Array<{ who: string; path: string; level: string; source: string }>> {
     const rows = await db.execute<{ principal_type: string; principal_id: string; object_id: string; key: string; source: string; agent_name: string | null }>(sql`
       select ra.principal_type, ra.principal_id, ra.object_id, r.key, ra.source, sa.agent_name
         from kortix.role_assignments ra
         join kortix.roles r on r.role_id = ra.role_id
         left join kortix.service_accounts sa on ra.principal_type = 'service_account' and sa.service_account_id::text = ra.principal_id::text
-       where ra.object_type = 'config' and ra.scope_id::text = ${w.projectId}`);
+       where ra.object_type = 'config' and ra.scope_id::text = ${w.projectId} and ra.principal_type not in ('project', 'role')`);
     const level = (key: string) => key.replace('folder-', '').replace('reader', 'read').replace('writer', 'write').replace('manager', 'manage');
     return [...rows]
       .map((r) => ({ who: r.agent_name ? `agent:${r.agent_name}` : `${r.principal_type}:${r.principal_id}`, path: r.object_id, level: level(r.key), source: r.source }))
+      .sort((a, b) => `${a.who} ${a.path}`.localeCompare(`${b.who} ${b.path}`));
+  }
+
+  /**
+   * The stored general access rows of `w` (A2.12), sorted, as `who path level
+   * source`: `workspace`, or `role:<key>` (the role's key).
+   */
+  async function generalRows(w: Workspace): Promise<Array<{ who: string; path: string; level: string; source: string }>> {
+    const rows = await db.execute<{ principal_type: string; role_key: string | null; object_id: string; key: string; source: string }>(sql`
+      select ra.principal_type, audience.key as role_key, ra.object_id, r.key, ra.source
+        from kortix.role_assignments ra
+        join kortix.roles r on r.role_id = ra.role_id
+        left join kortix.roles audience on ra.principal_type = 'role' and audience.role_id = ra.principal_id
+       where ra.object_type = 'config' and ra.scope_id::text = ${w.projectId} and ra.principal_type in ('project', 'role')`);
+    const level = (key: string) => key.replace('folder-', '').replace('reader', 'read').replace('writer', 'write').replace('manager', 'manage');
+    return [...rows]
+      .map((r) => ({ who: r.principal_type === 'project' ? 'workspace' : `role:${r.role_key ?? 'deleted'}`, path: r.object_id, level: level(r.key), source: r.source }))
       .sort((a, b) => `${a.who} ${a.path}`.localeCompare(`${b.who} ${b.path}`));
   }
 
@@ -178,5 +214,5 @@ export function pathAccessSeedWorld(prefix: string) {
     return { agent, change, status: r.status, outcome: r.body.status ?? null, code: r.body.code ?? null, action: r.body.action ?? null, reason };
   }
 
-  return { fake, fx, setup, teardown, operatorPut, workspaceAt, metadataOf, configRows, rowsOf, send };
+  return { fake, fx, setup, teardown, operatorPut, workspaceAt, forgetGeneralAccess, metadataOf, configRows, generalRows, rowsOf, send };
 }

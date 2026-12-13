@@ -189,6 +189,8 @@ export interface GatewayDeps {
     action: string;
     args: Record<string, unknown>;
     account: { label: string | null; credential: string | null };
+    /** Set on the run of an approved held call: the App learns who approved it. */
+    approval?: { executionId: string; approvedBy: string | null } | null;
   }): Promise<ExecResult>;
   /**
    * Spec 2026-09-22 §2.5: the `X-Kortix-App-Authorization` value for a call
@@ -1768,6 +1770,7 @@ async function runConnectorAction(
         action: action.binding.action,
         args: executionArgs,
         account: { label: connector.connectionLabel ?? null, credential: executionSecret },
+        approval: input.heldApproval ?? null,
       }));
     } else if (connector.provider === 'composio') {
       result = await withDeadline(runComposioAction(deps, input, connector, action.binding, executionArgs, action.inputSchema, signal));

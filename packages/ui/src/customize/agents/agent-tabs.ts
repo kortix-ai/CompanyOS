@@ -157,6 +157,8 @@ export const YAML_KEY_ROW = {
   connectors: 'connectors',
   connectors_required: 'connectors',
   policy_sets: 'connectors',
+  // Not applied yet (AD42): the accounts an agent runs as, in YAML.
+  accounts: 'connectors',
   secrets: 'secrets',
   apps: 'apps',
   kortix_permissions: 'actions',
@@ -368,6 +370,7 @@ export const YAML_KEY_EDITOR_ROW = {
   connectors: 'connections',
   connectors_required: 'connections',
   policy_sets: 'connections',
+  accounts: 'connections',
   apps: 'apps',
   secrets: 'secrets',
   // Deprecated: which agents this one calls is a rule in its Rules row.

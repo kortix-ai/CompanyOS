@@ -1632,7 +1632,10 @@ const view = await getFolderAccess(driveId, "/Agents/writer.yaml");
 // view.grants: principalType "user" | "group" | "agent", principalId, label, level
 // grantId: what unshareFolder takes; null for a grant Kortix derives (your level on /Project
 // follows repository access): no stored row, nothing to unshare
-// view.generalAccess: the role rule of a config path ({ action, level, others: "read" }); undefined on a Files folder
+// view.general: a config path's stored general access, once the workspace has it (path_access on):
+//   principalType "workspace" (everyone in the workspace) or "role" (principalId: the role's id),
+//   level, path (the top folder it is set on), inherited, source "seed" | "manual", grantId
+// view.generalAccess: deprecated, derived from view.general (or the role rule before general access is stored)
 
 try {
   await shareFolder(driveId, { path: "/Agents/writer.yaml", principalType: "user", principalId: userId, level: "write" });
@@ -1642,6 +1645,10 @@ try {
     // a person or a team on any path while path_access is off
   }
 }
+
+// General access of a top folder: everyone in the workspace, or the holders of one role.
+await shareFolder(driveId, { path: "/Agents", principalType: "workspace", level: "read" });
+await shareFolder(driveId, { path: "/Skills", principalType: "role", principalId: "manager", level: "write" });
 
 try {
   await uploadDriveFile(driveId, "/Agents/writer.yaml", file);
@@ -1672,7 +1679,12 @@ try {
   - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
     the API now removes an agent's config grant, and the agent's running
     sessions take their narrower view;
-  - `config_tree_folder_needs_file`, `config_tree_block_upload` (400).
+  - `config_tree_folder_needs_file`, `config_tree_block_upload` (400);
+  - `general_access_not_stored` (409): a `workspace` or `role` share on a
+    workspace whose general access is not stored yet (it is stored when
+    `path_access` turns on);
+  - `general_role_top_folder_only` (400): a `role` row below a top folder.
+    A role's general access is set on `/Agents`, `/Skills` or `/Config`.
 
   `shareFolder` and `unshareFolder` raise no app-wide error. The caller
   shows the refusal.
@@ -1690,19 +1702,25 @@ try {
   Each is a change request, read with `heldConfigChangeOf(cr)`:
   - `from`: `person` or `session`;
   - `author`, `reason`, `detail`;
-  - `revision`: a person's suggestion only;
+  - `revision`: a person's suggestion, and a session's held change with
+    `path_access` on; accept at it with `diffWithRevision` (below);
   - `requires`: the level each changed path needs.
 
 ```ts
-import { configSuggestionRefusal } from "@kortix/sdk";
+import { configSuggestionRefusal, isSuggestionReviewStale } from "@kortix/sdk";
 
 const changeRequests = kortix.workspace(workspaceId).changeRequests;
 const { suggestions, next_cursor } = await changeRequests.suggestions(); // open ones; { status, from, path, limit, cursor }
-const { change_request, held } = suggestions[0];
-const files = await changeRequests.diff(change_request.cr_id); // its files and patch
+const { change_request } = suggestions[0];
+// The diff the person reviews, and the revision read before it (never newer than the diff).
+const { diff, revision } = await changeRequests.diffWithRevision(change_request.cr_id);
 try {
-  await changeRequests.merge(change_request.cr_id, { expected_revision: held.revision }); // accept
+  // Accept what the diff shows. No revision (a git change request): no key, body {}.
+  await changeRequests.merge(change_request.cr_id, revision === undefined ? undefined : { expected_revision: revision });
 } catch (err) {
+  if (isSuggestionReviewStale(err)) {
+    // 409 suggestion_changed / 400 expected_revision_required: nothing merged. Read it again; the person reviews it again.
+  }
   const refusal = configSuggestionRefusal(err);
   if (refusal?.code === "config_level_insufficient") {
     // accepting needs write (manage where its change needs manage) on every path it changes
@@ -2009,8 +2027,10 @@ reaches a used App's endpoint through `/_kortix/apps/<slug>` on the same origin.
 `readKortixMember` reads every shape Kortix vouches with (gate answer, signed
 header, sign-in token) into one `KortixMember`: `userId`, `email`, `name`,
 `picture`, `groups`, `groupIds`, `role`, `accountId`, `projectId`.
-`requireKortixMember` throws `KortixMemberError` (`unauthenticated` |
-`forbidden`). In React, read the member with a `members:me` query (`readKortixMember(await ctx.auth.getUserIdentity())` in `convex/members.ts`, then `useQuery(api.members.me)`: `undefined` loading, `null` signed out). Never call `useConvexAuth()`: it throws under a plain `ConvexProvider`. Kortix injects `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE` (the App's own id) and `KORTIX_AUTH_JWKS` into every server App, so do not set `KORTIX_AUTH_*` in its `env`. `verifyKortixToken` takes the key set inline or as an https URL
+An agent's call adds `agent` (`name`, `serviceAccountId`, `sessionId`,
+`onBehalfOf`, `actsForPerson`): the agent is its own principal (`userId` is its
+service account) and `onBehalfOf` records who asked. `requireKortixMember` throws `KortixMemberError` (`unauthenticated` |
+`forbidden`); `{ humanOnly: true }` refuses every agent call. In React, read the member with a `members:me` query (`readKortixMember(await ctx.auth.getUserIdentity())` in `convex/members.ts`, then `useQuery(api.members.me)`: `undefined` loading, `null` signed out). Never call `useConvexAuth()`: it throws under a plain `ConvexProvider`. Kortix injects `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE` (the App's own id) and `KORTIX_AUTH_JWKS` into every server App, so do not set `KORTIX_AUTH_*` in its `env`. `verifyKortixToken` takes the key set inline or as an https URL
 (`auth.jwks_uri`), and refuses every token when no audience is set (option or
 `KORTIX_AUTH_AUDIENCE`): one project key signs every App's tokens, so `aud` is
 the only thing that keeps another App's token out. `audience: false` opts out. WebCrypto only; no dependency. Guide: <https://kortix.com/docs/#build-on-apps-from-typescript>.

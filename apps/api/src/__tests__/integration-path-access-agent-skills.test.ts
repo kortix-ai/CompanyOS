@@ -68,6 +68,8 @@ const AUTOMERGE = 'project.config.automerge';
 const GIT_READ = ['project.read', 'project.gitops.read'];
 /** What every agent session reads with: the route asks `project.file.read`, the repository `project.gitops.read`. */
 const AGENT_READS = ['project.file.read', 'project.gitops.read'];
+/** A session's metadata in view mode (M1), as session create stores it in a seeded workspace: no repository, the view marker. */
+const VIEW_SESSION = { repository_access: false, repository_access_view: true };
 
 const ROOT = [
   'default_agent: worker',
@@ -250,7 +252,7 @@ describe('A7.5 (M4 + AD39): write changes an agent\'s skills list; adding a skil
     const worker = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
     await storeGrant(w, 'config', '/Agents/beta.yaml', { type: 'service_account', id: worker }, 'write');
     await storeGrant(w, 'config', '/Skills/triage', { type: 'service_account', id: worker }, 'read');
-    const session = async () => fx.agentSession(w, w.owner, [...AGENT_READS, AGENT, FILE, AUTOMERGE]);
+    const session = async () => fx.agentSession(w, w.owner, [...AGENT_READS, AGENT, FILE, AUTOMERGE], 'worker', VIEW_SESSION);
     const saved = await change(w, (await session()).bearer.token, { 'agents/beta.yaml': agentFile('beta', '[triage]') });
     expect([saved.status, saved.body.status]).toEqual([200, 'applied']);
     const s = await session();

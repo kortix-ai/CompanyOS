@@ -265,3 +265,48 @@ describe('automated turns', () => {
     expect(typeof (await clearedStampOf(sessionId))).toBe('string');
   });
 });
+
+describe("a governed agent's token: nobody asked → it names the agent itself, never a person", () => {
+  async function seedAgentToken(sessionId: string): Promise<{ tokenId: string; agentSa: string }> {
+    const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+    const agentSa = await ensureAgentServiceAccount({ accountId: ACCOUNT, projectId: PROJECT, agentName: 'outreach' });
+    const tokenId = crypto.randomUUID();
+    n += 1;
+    await db.insert(accountTokens).values({
+      tokenId,
+      accountId: ACCOUNT,
+      userId: LAUNCHER,
+      onBehalfOfUserId: LAUNCHER,
+      name: `turn-agent-${n}`,
+      publicKey: `pk_turn_agent_${n}_${tokenId.slice(0, 8)}`,
+      secretKeyHash: `hash_turn_agent_${n}_${tokenId.slice(0, 8)}`,
+      projectId: PROJECT,
+      sessionId,
+      serviceAccountId: agentSa,
+      agentGrant: { agent: 'outreach', permissions: ['project.read'], connectors: [] },
+    });
+    return { tokenId, agentSa };
+  }
+
+  test('a trigger fire: user_id becomes the agent, on_behalf_of is cleared', async () => {
+    const sessionId = await seedSession();
+    const { tokenId, agentSa } = await seedAgentToken(sessionId);
+    expect(await clearSessionOnBehalfOfForPrompt({ accountId: ACCOUNT, sessionId, prompterUserId: null })).toBe(true);
+    expect(await identityOf(tokenId)).toEqual({ userId: agentSa, onBehalfOf: null });
+  });
+
+  test('a prompter who is not a member: user_id becomes the agent, not the last member', async () => {
+    const sessionId = await seedSession();
+    const { tokenId, agentSa } = await seedAgentToken(sessionId);
+    expect(await bindSessionTurnIdentity({ accountId: ACCOUNT, sessionId, prompterUserId: SERVICE_ACCOUNT })).toBe(true);
+    expect(await identityOf(tokenId)).toEqual({ userId: agentSa, onBehalfOf: null });
+  });
+
+  test('a member prompts next: the token names that member again', async () => {
+    const sessionId = await seedSession();
+    const { tokenId } = await seedAgentToken(sessionId);
+    await clearSessionOnBehalfOfForPrompt({ accountId: ACCOUNT, sessionId, prompterUserId: null });
+    expect(await bindSessionTurnIdentity({ accountId: ACCOUNT, sessionId, prompterUserId: TAKER })).toBe(true);
+    expect(await identityOf(tokenId)).toEqual({ userId: TAKER, onBehalfOf: TAKER });
+  });
+});

@@ -84,12 +84,13 @@ import { ReviewBody } from '@/components/review/ReviewItemBody';
 import {
   reviewKindLabel,
   reviewVerdictLabel,
+  reviewVerdictError,
   reviewVerdictToast,
   verdictNeedsConfirm,
   verdictNeedsFeedback,
 } from '@/lib/review/review-meta';
-import { planReviewVerdict, reviewVerdictsFor } from '@/lib/review/review-verdict';
-import { useReviewVerdict } from '@/lib/review/use-review';
+import { planReviewVerdict, reviewVerdictsFor, type ReviewedAccept } from '@/lib/review/review-verdict';
+import { useReviewedAccept, useReviewVerdict } from '@/lib/review/use-review';
 import { openLink } from '@/lib/utils/open-link';
 import { useSessionPromptRequestStore } from '@/stores/session-prompt-request-store';
 import { approvalWaitingWhoKey, approvalWaitsOnOthers } from '@/lib/session/connector-handoff';
@@ -117,6 +118,8 @@ interface ReviewDetailSheetProps {
 interface PendingVerdict {
   item: ReviewItem;
   verdict: ReviewVerdict;
+  /** A change's accept: the revision of the diff on screen at the Merge tap (A6.9). */
+  reviewed?: ReviewedAccept;
 }
 
 /** `Button size="lg"` is 44pt. 12pt above the pinned verdict row. */
@@ -212,7 +215,8 @@ function ConfirmVerdictDialog({
   onOpenChange,
 }: {
   confirming: PendingVerdict | null;
-  onSend: (target: ReviewItem, verdict: ReviewVerdict) => void;
+  /** Sends the verdict as the tap queued it, with what that tap captured. */
+  onSend: (pending: PendingVerdict) => void;
   onOpenChange: (open: boolean) => void;
 }) {
   const native = usesNativeConfirm();
@@ -230,7 +234,7 @@ function ConfirmVerdictDialog({
       confirmLabel: label,
       destructive: confirming.verdict !== 'approve',
       onCancel: () => handlers.current.onOpenChange(false),
-      onConfirm: () => handlers.current.onSend(confirming.item, confirming.verdict),
+      onConfirm: () => handlers.current.onSend(confirming),
     });
   }, [native, confirming]);
 
@@ -252,7 +256,7 @@ function ConfirmVerdictDialog({
             variant={confirming?.verdict === 'approve' ? 'default' : 'destructive'}
             size="lg"
             className="rounded-full"
-            onPress={() => confirming && onSend(confirming.item, confirming.verdict)}>
+            onPress={() => confirming && onSend(confirming)}>
             <Text>{confirming ? reviewVerdictLabel(confirming.item.kind, confirming.verdict) : ''}</Text>
           </Button>
         </AlertDialogFooter>
@@ -338,6 +342,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
     // A typed "What should change?" note, per item, in memory: a swipe down
     // keeps it, and only a sent request clears it.
     const [drafts, setDrafts] = React.useState<Readonly<Record<string, string>>>({});
+    const capture = useReviewedAccept(projectId);
     const verdictMutation = useReviewVerdict(projectId, {
       onSuccess: (input) => {
         submitting.current = false;
@@ -351,7 +356,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
       onError: (error) => {
         submitting.current = false;
         haptics.warning();
-        toast.error((error as Error)?.message ?? 'The review action failed');
+        toast.error(reviewVerdictError(error));
       },
     });
 
@@ -405,10 +410,12 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
     // and the item moves to Done at once (`useReviewItems` reads the pending
     // verdict). A merge still takes seconds on the server; a failure puts the
     // item back and toasts the server's sentence.
+    // `reviewed`: what the Merge tap captured (`useReviewedAccept`). A read of
+    // the diff while the confirm is up does not change what the merge names.
     const send = React.useCallback(
-      (target: ReviewItem, verdict: ReviewVerdict, text?: string) => {
+      (target: ReviewItem, verdict: ReviewVerdict, text?: string, reviewed?: ReviewedAccept) => {
         if (submitting.current) return;
-        const plan = planReviewVerdict(target.id, verdict, text);
+        const plan = planReviewVerdict(target.id, verdict, text, reviewed);
         if (!plan) return;
         if (requireLiveApproval && plan.call === 'resolve_approval') {
           if (item?.id !== target.id || item.status !== 'needs_you' ||
@@ -443,14 +450,17 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
           setAskingFeedback(true);
           return;
         }
+        // The decision is this tap: a change's accept captures the revision of
+        // the diff on screen now, and the confirm sends that one.
+        const reviewed = capture(item.id, verdict);
         if (verdictNeedsConfirm(item.kind, verdict)) {
-          deferAfterClose({ item, verdict });
+          deferAfterClose({ item, verdict, reviewed });
           closeSheet();
           return;
         }
-        send(item, verdict);
+        send(item, verdict, undefined, reviewed);
       },
-      [item, send, closeSheet, deferAfterClose],
+      [item, send, closeSheet, deferAfterClose, capture],
     );
 
     const handleDismiss = React.useCallback(() => {
@@ -475,7 +485,12 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
     // A change's diff (its Files, +/− and each file's lines) and, while it is
     // open, its merge preview (conflicts) — both one request each, cached.
     const crId = item?.kind === 'change' ? (item.detail.crId ?? null) : null;
-    const diffQuery = useChangeRequestDiff(projectId, crId);
+    // The diff's read pairs the revision an accept names (A6.9).
+    const diffQuery = useChangeRequestDiff(
+      projectId,
+      crId,
+      item?.kind === 'change' ? item.detail.advanced?.headRef : undefined,
+    );
     const previewQuery = useChangeRequestMergePreview(projectId, crId, actionable);
     const detailRows = React.useMemo(
       () => (item ? reviewDetailRows(item, { diff: diffQuery.data, preview: previewQuery.data }) : []),
@@ -674,7 +689,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
 
         <ConfirmVerdictDialog
           confirming={confirming}
-          onSend={send}
+          onSend={(pending) => send(pending.item, pending.verdict, undefined, pending.reviewed)}
           onOpenChange={(open) => {
             if (open) return;
             // Cancel: the item is still undecided, so its sheet comes back.

@@ -68,10 +68,13 @@ export const sandboxStatusEnum = kortixSchema.enum('sandbox_status', [
 
 // `daytona` (removed 2026-12) and `e2b` (removed 2026-10) stay in the enum:
 // historical rows still carry them. New rows default to `platinum`.
+// `managed_pi`: a session whose runtime is a Platinum Managed PI session
+// (feature flag `managed_pi`), not a sandbox running kortixd.
 export const sandboxProviderEnum = kortixSchema.enum('sandbox_provider', [
   'daytona',
   'platinum',
   'e2b',
+  'managed_pi',
 ]);
 
 export const projectStatusEnum = kortixSchema.enum('project_status', ['active', 'archived']);
@@ -4648,6 +4651,13 @@ export interface AgentGrant {
    *  not define blocks that connector (`policy_set_missing`). Read through
    *  `agentPolicySet` (apps/api iam/agent-scope.ts). JSON only, no column. */
   policySets?: Record<string, string>;
+  /** Connector slug (canonical) → a digest of what the agent's block says of
+   *  its rules there beyond a set name: its own set written inline (the set
+   *  `@<agent>`) and its `accounts` list. ABSENT when the block has neither,
+   *  so every other grant is unchanged. Compared by the grant ceiling
+   *  (apps/api `changedPolicySet`): an edit of an inline rule or an account
+   *  is a rule-set change, as a set swap is. Never read at call time. */
+  policyDigests?: Record<string, string>;
   /**
    * The agent's access rows (`agent_connector_access`): per connector, the
    * accounts it may run as, each with its rule set. Joined onto the grant
@@ -6262,6 +6272,58 @@ export const sessionColleagueAccess = kortixSchema.table(
       columns: [table.sessionId],
       foreignColumns: [projectSessions.sessionId],
     }).onDelete('cascade'),
+  ],
+).enableRLS();
+
+/**
+ * Access a person or an agent asked for: one resource at one level
+ * (api projects/lib/grant-requests.ts). Anyone who could grant it directly
+ * decides it; an allow writes the standing grant with that person's own
+ * authority (an agent's YAML, a path grant, a resource grant). An agent's
+ * request shows as an ask (`grant:<id>`) in Review and on its session, and
+ * the decision reaches the agent as a message. Only the API writes this table.
+ */
+export const accessGrantRequests = kortixSchema.table(
+  'access_grant_requests',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    /** `agent` (a session or an agent key asked) or `user` (a person asked for themselves). */
+    requesterType: text('requester_type').notNull(),
+    /** The person who asked for themselves, or who prompted the agent (a record only). */
+    requesterUserId: uuid('requester_user_id'),
+    /** The agent that asked, by name, and its service account. */
+    agentName: text('agent_name'),
+    serviceAccountId: uuid('service_account_id'),
+    /** The session that asked, and the one a person opens for it. Null for a person's own request. */
+    sessionId: text('session_id'),
+    surfaceSessionId: text('surface_session_id'),
+    /** `app` | `connector` | `secret` | `permission` | `path` | `folder` | `agent`. */
+    resourceType: text('resource_type').notNull(),
+    /** The app slug, connector slug, secret name, workspace action, config path, Files path, or agent name. */
+    resourceId: text('resource_id').notNull(),
+    /** `use` | `read` | `write` | `manage`. */
+    level: text().notNull(),
+    reason: text(),
+    askedAt: timestamp('asked_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }).notNull(),
+    /** Null while open. */
+    decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'string' }),
+    /** allow | deny. */
+    decision: text(),
+    decidedBy: uuid('decided_by'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('access_grant_requests_open_uniq')
+      .on(table.projectId, table.requesterType, sql`coalesce(${table.agentName}, '')`, sql`coalesce(${table.requesterUserId}::text, '')`, table.resourceType, table.resourceId, table.level)
+      .where(sql`decided_at IS NULL`),
+    index('access_grant_requests_project_open_idx').on(table.projectId).where(sql`decided_at IS NULL`),
+    check('access_grant_requests_requester_check', sql`${table.requesterType} IN ('agent', 'user')`),
+    check('access_grant_requests_level_check', sql`${table.level} IN ('use', 'read', 'write', 'manage')`),
+    check('access_grant_requests_decision_check', sql`${table.decision} IS NULL OR ${table.decision} IN ('allow', 'deny')`),
   ],
 ).enableRLS();
 
@@ -8090,7 +8152,10 @@ export const roleAssignments = kortixSchema.table(
      *  'pending' (uuid5 of the lower-cased invitee email) |
      *  'project' (everyone with access to the project: `principal_id` =
      *  `scope_id`, object grants only — see
-     *  `role_assignments_project_principal_shape_check`). */
+     *  `role_assignments_project_principal_shape_check`) |
+     *  'role' (whoever holds the role `principal_id` names: a config grant
+     *  on a project, Drive-style general access — see
+     *  `role_assignments_role_principal_shape_check`). */
     principalType: varchar('principal_type', { length: 16 }).notNull(),
     /** Untyped uuid — polymorphic across the four principal kinds, same choice
      *  the legacy iam_policies.principal_id made. */

@@ -123,6 +123,10 @@ export function createCorsMiddleware(options: CorsMiddlewareOptions) {
       // read could not be split from outside precisely because nothing exposed
       // this. See middleware/upstream-timing.ts.
       'Server-Timing',
+      // A streamed file preview reloads when the daemon's metadata ETag for
+      // the file changes (KRTX-5752). It is not CORS-safelisted, so the
+      // cross-origin HEAD that reads it would see null without this.
+      'ETag',
     ],
     credentials: true,
     maxAge: 600,

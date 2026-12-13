@@ -172,6 +172,27 @@ describe('createCorsMiddleware', () => {
     expect(response.headers.get('X-Kortix-Boot-Phase')).toBe('installing-deps');
   });
 
+  // A streamed file preview reloads when the daemon's `ETag` for the file
+  // changes (KRTX-5752). `ETag` is not a CORS-safelisted response header, so
+  // the cross-origin HEAD that reads it would see null without this.
+  test('the ETag of a proxied file is exposed to a cross-origin caller', async () => {
+    const app = new Hono();
+    app.use('*', createCorsMiddleware({ internalEnvironment: 'dev', extraOrigins: [] }));
+    app.on(['GET', 'HEAD'], '/v1/p/box/8000/file/raw', (context) => {
+      context.header('ETag', 'W/"7-42-1797131820123.45"');
+      return context.body(null, 200);
+    });
+
+    const response = await app.request('/v1/p/box/8000/file/raw', {
+      method: 'HEAD',
+      headers: { Origin: 'https://dev.kortix.com' },
+    });
+
+    const exposed = response.headers.get('access-control-expose-headers')?.toLowerCase() ?? '';
+    expect(exposed.split(',').map((name) => name.trim())).toContain('etag');
+    expect(response.headers.get('ETag')).toBe('W/"7-42-1797131820123.45"');
+  });
+
   test('an unknown production origin receives no CORS authorization', async () => {
     const app = new Hono();
     app.use(

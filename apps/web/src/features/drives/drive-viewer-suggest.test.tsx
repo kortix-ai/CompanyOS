@@ -37,7 +37,7 @@ const HELD = {
   status: 'held',
   held: true,
   change_request: { cr_id: 'cr-1', number: 7, url: 'http://127.0.0.1:3000/workspaces/proj-1/review?id=cr%3Acr-1' },
-  reason: { code: 'config_level_insufficient', text: 'Saving this change needs write on /Agents/foo.yaml; the writer has read there.' },
+  reason: { code: 'config_level_insufficient', text: 'Saving this change needs write on /Agents/foo.yaml. Its author has read there.' },
   message: 'Nothing was saved yet: a person must merge change request #7 to apply this change.',
 };
 const heldError = () => new ApiError(HELD.message, { status: 202, code: 'drive_write_held', details: HELD, data: HELD });

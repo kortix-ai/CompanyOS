@@ -6275,6 +6275,58 @@ export const sessionColleagueAccess = kortixSchema.table(
   ],
 ).enableRLS();
 
+/**
+ * Access a person or an agent asked for: one resource at one level
+ * (api projects/lib/grant-requests.ts). Anyone who could grant it directly
+ * decides it; an allow writes the standing grant with that person's own
+ * authority (an agent's YAML, a path grant, a resource grant). An agent's
+ * request shows as an ask (`grant:<id>`) in Review and on its session, and
+ * the decision reaches the agent as a message. Only the API writes this table.
+ */
+export const accessGrantRequests = kortixSchema.table(
+  'access_grant_requests',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    accountId: uuid('account_id').notNull(),
+    projectId: uuid('project_id').notNull(),
+    /** `agent` (a session or an agent key asked) or `user` (a person asked for themselves). */
+    requesterType: text('requester_type').notNull(),
+    /** The person who asked for themselves, or who prompted the agent (a record only). */
+    requesterUserId: uuid('requester_user_id'),
+    /** The agent that asked, by name, and its service account. */
+    agentName: text('agent_name'),
+    serviceAccountId: uuid('service_account_id'),
+    /** The session that asked, and the one a person opens for it. Null for a person's own request. */
+    sessionId: text('session_id'),
+    surfaceSessionId: text('surface_session_id'),
+    /** `app` | `connector` | `secret` | `permission` | `path` | `folder` | `agent`. */
+    resourceType: text('resource_type').notNull(),
+    /** The app slug, connector slug, secret name, workspace action, config path, Files path, or agent name. */
+    resourceId: text('resource_id').notNull(),
+    /** `use` | `read` | `write` | `manage`. */
+    level: text().notNull(),
+    reason: text(),
+    askedAt: timestamp('asked_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'string' }).notNull(),
+    /** Null while open. */
+    decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'string' }),
+    /** allow | deny. */
+    decision: text(),
+    decidedBy: uuid('decided_by'),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('access_grant_requests_open_uniq')
+      .on(table.projectId, table.requesterType, sql`coalesce(${table.agentName}, '')`, sql`coalesce(${table.requesterUserId}::text, '')`, table.resourceType, table.resourceId, table.level)
+      .where(sql`decided_at IS NULL`),
+    index('access_grant_requests_project_open_idx').on(table.projectId).where(sql`decided_at IS NULL`),
+    check('access_grant_requests_requester_check', sql`${table.requesterType} IN ('agent', 'user')`),
+    check('access_grant_requests_level_check', sql`${table.level} IN ('use', 'read', 'write', 'manage')`),
+    check('access_grant_requests_decision_check', sql`${table.decision} IS NULL OR ${table.decision} IN ('allow', 'deny')`),
+  ],
+).enableRLS();
+
 export const sandboxComputeSessions = kortixSchema.table(
   'sandbox_compute_sessions',
   {

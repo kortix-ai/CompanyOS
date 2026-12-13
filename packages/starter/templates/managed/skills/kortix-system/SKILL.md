@@ -30,6 +30,14 @@ A flag-gated skill exists only while its flag is on.
   repository onto your session branch. Send it with `kortix cr`; config: `<config>`.
 - Only your session branch accepts your push. The push needs
   `workspace.gitops.read` in your agent's `kortix_permissions`.
+- You hold your own access, like a person: Apps, connectors, secrets,
+  workspace permissions, folders. When Kortix refuses you one (`403` with
+  `request_access` in the body, `agent_app_not_granted`,
+  `agent_scope_insufficient`), ask for it once:
+  `kortix access ask <app|connector|secret|permission|folder> <id> --reason "<why>"`
+  (a folder is `<drive id>:<path>` with `--level read|write|manage`). A person
+  who may grant it decides; the decision reaches you as a message. Tell the
+  user what waits, then go on with other work or end the turn.
 - Asked what Kortix can do: answer as `references/capabilities.md` says.
 </overview>
 <machine>

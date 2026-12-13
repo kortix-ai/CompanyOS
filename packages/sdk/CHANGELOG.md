@@ -5,6 +5,24 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (ask for access to one resource)
+- `requestAccess(workspaceId, { resourceType, resourceId, level?, reason? })`, `listGrantRequests`,
+  `decideGrantRequest` (`GrantRequest`, `GrantRequestDecision`, `GrantResourceType`, `GrantLevel`):
+  a person or an agent that lacks a resource asks for it; whoever could grant it decides, with their
+  own authority. `SessionAskKind` and `NeedsYouKind` gain `grant`; `SessionAsk.grant` carries the request.
+
+### Added (an agent calling an App is its own principal)
+- `KortixMember.agent` (`KortixMemberAgent`: `serviceAccountId`, `name`, `sessionId`, `onBehalfOf`,
+  `actsForPerson`): the agent behind a call, read from a sign-in token's `act` claim, the gate's
+  `/_kortix/viewer` answer or the signed viewer header. Absent on a person's own call. An agent's
+  `userId` is its service account; `onBehalfOf` records who asked. `actsForPerson` is true only for
+  My Kortix, a person's own assistant. A token from an older Kortix (`kind: "agent"`, no `act`)
+  reads as the agent.
+- `requireKortixMember(claims, { humanOnly: true })` refuses every agent call as `forbidden`.
+- `KortixAppViewer.agent` and `KortixGuardedViewer.agent` carry the same agent from the gate.
+- `KortixAppViewer.approval` and `KortixGuardedViewer.approval` (`KortixAppApproval`: `executionId`,
+  `approvedBy`): set on the run of an App connector action a person approved first.
+
 ### Added (an agent's rules live in its file; flag `path_access`)
 - `connectorRulesHeld(error)`: the suggestion a connector rule change became (`ConfigChangeHeld`), or
   `null`. With the config volume on, the API holds a rule change that needs a level the writer lacks

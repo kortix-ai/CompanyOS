@@ -203,9 +203,16 @@ export async function clearSessionOnBehalfOfForPrompt(input: {
   sessionId: string;
   prompterUserId: string | null;
 }): Promise<boolean> {
+  // Nobody asked: a governed agent's token names the agent itself from now
+  // on, never the person who prompted before (platform/services/session-sandbox.ts
+  // sessionTokenUserId). My Kortix (no service account) keeps its user.
   const cleared = await db
     .update(accountTokens)
-    .set({ onBehalfOfUserId: null })
+    .set({
+      onBehalfOfUserId: null,
+      userId: sql`case when ${accountTokens.serviceAccountId} is not null and ${accountTokens.agentGrant} is not null
+        then ${accountTokens.serviceAccountId} else ${accountTokens.userId} end`,
+    })
     .where(
       and(
         eq(accountTokens.sessionId, input.sessionId),
@@ -301,7 +308,11 @@ export async function bindSessionTurnIdentity(input: {
     ),
     changed as (
       update kortix.account_tokens t
-         set user_id = case when ${member} then ${prompter} else t.user_id end,
+         set user_id = case
+               when ${member} then ${prompter}
+               -- Not a person: a governed agent's token names the agent itself.
+               when t.service_account_id is not null and t.agent_grant is not null then t.service_account_id
+               else t.user_id end,
              on_behalf_of_user_id = (select on_behalf_of from target)
         from locked l
        where t.token_id = l.token_id

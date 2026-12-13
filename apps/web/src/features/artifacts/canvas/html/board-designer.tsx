@@ -115,6 +115,7 @@ export function BoardDesigner({
   host,
   fileUrl,
   writeFiles,
+  readFile,
   onExit,
   camera,
   finishRef,
@@ -126,6 +127,8 @@ export function BoardDesigner({
   host: HTMLElement | null;
   fileUrl: (file: string) => string;
   writeFiles: (files: Record<string, string>) => Promise<void>;
+  /** The file's text as saved (never through the frame URL, whose HTML the edge may add to). */
+  readFile: (file: string) => Promise<string>;
   onExit: () => void;
   /** The canvas camera: the toolbar follows the selection when it moves. */
   camera: { x: number; y: number; z: number };
@@ -177,8 +180,7 @@ export function BoardDesigner({
   // ── Load the file ───────────────────────────────────────────────────────
   useEffect(() => {
     let live = true;
-    void fetch(fileUrl(file), { cache: 'no-store' })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+    void readFile(file)
       .then((html) => {
         if (!live) return;
         src.current = parseSource(html);
@@ -202,8 +204,6 @@ export function BoardDesigner({
   // words or tag, theirs stays and this editor's version is one undo away.
   // Nothing is redrawn while words are being typed: that waits for the commit.
   const url = fileUrl(file);
-  const urlNow = useRef(url);
-  urlNow.current = url;
   const typing = !!(info && info.tid === selected && info.editing);
   const typingNow = useRef(typing);
   typingNow.current = typing;
@@ -240,8 +240,7 @@ export function BoardDesigner({
     const run = (async () => {
       let theirs: string | null = null;
       try {
-        const r = await fetch(urlNow.current, { cache: 'no-store' });
-        if (r.ok) theirs = await r.text();
+        theirs = await readFile(file);
       } catch {
         // Offline: the write below reports it.
       }
@@ -282,7 +281,7 @@ export function BoardDesigner({
     });
     saving.current = run;
     return run;
-  }, [file, writeFiles, adopt]);
+  }, [file, writeFiles, readFile, adopt]);
   useEffect(() => {
     saveLater.current = () => void saveNow();
   }, [saveNow]);

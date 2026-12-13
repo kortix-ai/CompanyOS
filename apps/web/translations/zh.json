@@ -25904,7 +25904,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "此智能体工作的频道：使用 engineering 或 sales 等标识符。留空表示整个工作区。",
       "spacePlaceholder": "例如 engineering",
-      "railAbilities": "能力"
+      "railAbilities": "能力",
+      "suggestChanges": "建议更改",
+      "suggestNote": "{changed}。拥有此代理管理权限的人会接受它们。",
+      "accessSuggestNote": "访问权限的更改是建议。拥有此代理管理权限的人会接受它们。",
+      "suggestionOpen": "建议 #{number} 待处理"
     },
     "myKortix": {
       "allowed": "已允许",
@@ -30601,6 +30605,7 @@
     "tryAgain": "重试",
     "heldTitle": "等待人工处理",
     "heldDescription": "需要人工批准的智能体更改。",
+    "suggestionsDescription": "等待有人接受的更改。",
     "heldReview": "审核",
     "heldAutomerge": "该智能体不能自行应用配置更改。",
     "historyTitle": "所有版本",
@@ -30637,7 +30642,22 @@
     "fileRestoredToast": "文件已恢复",
     "restoredToast": "版本已恢复",
     "revertFailed": "无法撤销版本",
-    "restoreFailed": "无法恢复版本"
+    "restoreFailed": "无法恢复版本",
+    "suggestionBy": "由 {author} 建议",
+    "suggestionNeeds": "接受它需要 {paths} 的 {level} 权限",
+    "acceptSuggestion": "接受建议",
+    "rejectSuggestion": "拒绝建议",
+    "acceptedToast": "已接受建议",
+    "rejectedToast": "已拒绝建议",
+    "acceptFailed": "无法接受建议",
+    "rejectFailed": "无法拒绝建议",
+    "suggestionChanged": "此建议在你打开后已更改。没有接受任何内容。请查看下方的新版本，然后再接受。",
+    "historyOf": "{path} 的历史",
+    "fileHistory": "文件历史",
+    "showAllVersions": "显示所有版本",
+    "historyErrorTitle": "无法加载文件历史",
+    "historyEmptyTitle": "此文件没有版本",
+    "historyEmptyDescription": "更改 {path} 的版本会显示在这里。"
   },
   "connectorEvents": {
     "intro": "此连接器发出的事件。触发器可以在其中任何一个事件上运行智能体或应用。",
@@ -30667,7 +30687,6 @@
     "unsaved": "未保存",
     "changedCount": "{count, plural, other {已更改 # 个工具}}",
     "saved": "{count, plural, other {已保存 # 条规则。}}",
-    "suggested": "已作为建议发送",
     "switchTitle": "{count, plural, other {放弃 # 项未保存的更改？}}",
     "switchBody": "将打开另一个规则集。要保留此处的更改，请先保存。",
     "discardAndSwitch": "放弃并切换",
@@ -30842,7 +30861,6 @@
     "saveFailed": "无法保存访问权限",
     "given": "{agent} 现在可以使用 {account}",
     "levelSaved": "已保存对 {account} 的访问权限",
-    "suggested": "已作为建议发送",
     "removed": "已移除对 {account} 的访问权限",
     "customizeTitle": "{agent} 可在 {account}（{connector}）上运行的工具",
     "customizeDescription": "按工具允许、询问或阻止。标为默认的工具遵循连接器的默认规则。工作区规则始终优先。",
@@ -30872,7 +30890,8 @@
     "accountNoAgents": "还没有智能体使用此账户",
     "giveAgentNoneAccount": "每个智能体都已在使用 {account}。",
     "declaredTitle": "在 {file} 中设置",
-    "declaredOwnRules": "{count, plural, other {自有规则 · # 条规则}}"
+    "declaredOwnRules": "{count, plural, other {自有规则 · # 条规则}}",
+    "runsAsHidden": "默认以另一位成员的账号运行"
   },
   "agentChannels": {
     "title": "渠道",

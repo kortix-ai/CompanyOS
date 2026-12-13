@@ -25904,7 +25904,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "このエージェントが作業するチャンネル。engineeringやsalesなどの識別子を指定します。空欄の場合はワークスペース全体です。",
       "spacePlaceholder": "例: engineering",
-      "railAbilities": "機能"
+      "railAbilities": "機能",
+      "suggestChanges": "変更を提案",
+      "suggestNote": "{changed}。このエージェントの管理権限を持つ人が承認します。",
+      "accessSuggestNote": "アクセスの変更は提案になります。このエージェントの管理権限を持つ人が承認します。",
+      "suggestionOpen": "提案 #{number} が未処理"
     },
     "myKortix": {
       "allowed": "許可",
@@ -30601,6 +30605,7 @@
     "tryAgain": "再試行",
     "heldTitle": "人の承認待ち",
     "heldDescription": "人が承認する必要があるエージェントの変更です。",
+    "suggestionsDescription": "人による承認を待っている変更です。",
     "heldReview": "確認",
     "heldAutomerge": "このエージェントは設定の変更を自分で適用できません。",
     "historyTitle": "すべてのバージョン",
@@ -30637,7 +30642,22 @@
     "fileRestoredToast": "ファイルを復元しました",
     "restoredToast": "バージョンを復元しました",
     "revertFailed": "バージョンを取り消せませんでした",
-    "restoreFailed": "バージョンを復元できませんでした"
+    "restoreFailed": "バージョンを復元できませんでした",
+    "suggestionBy": "{author} による提案",
+    "suggestionNeeds": "承認には {paths} の {level} が必要です",
+    "acceptSuggestion": "提案を承認",
+    "rejectSuggestion": "提案を却下",
+    "acceptedToast": "提案を承認しました",
+    "rejectedToast": "提案を却下しました",
+    "acceptFailed": "提案を承認できませんでした",
+    "rejectFailed": "提案を却下できませんでした",
+    "suggestionChanged": "この提案は開いた後に変更されました。何も承認されていません。下の新しいバージョンを確認してから承認してください。",
+    "historyOf": "{path} の履歴",
+    "fileHistory": "ファイル履歴",
+    "showAllVersions": "すべてのバージョンを表示",
+    "historyErrorTitle": "ファイル履歴を読み込めませんでした",
+    "historyEmptyTitle": "このファイルのバージョンはありません",
+    "historyEmptyDescription": "{path} を変更したバージョンがここに表示されます。"
   },
   "connectorEvents": {
     "intro": "このコネクタが発行するイベントです。トリガーはそのどれでもエージェントやアプリを実行できます。",
@@ -30667,7 +30687,6 @@
     "unsaved": "未保存",
     "changedCount": "{count, plural, other {# 件のツールを変更}}",
     "saved": "{count, plural, other {# 件のルールを保存しました。}}",
-    "suggested": "提案として送信しました",
     "switchTitle": "{count, plural, other {未保存の変更 # 件を破棄しますか？}}",
     "switchBody": "別のルールセットを開きます。ここでの変更を残すには先に保存してください。",
     "discardAndSwitch": "破棄して切り替え",
@@ -30842,7 +30861,6 @@
     "saveFailed": "アクセスを保存できませんでした",
     "given": "{agent} が {account} を使えるようになりました",
     "levelSaved": "{account} へのアクセスを保存しました",
-    "suggested": "提案として送信しました",
     "removed": "{account} へのアクセスを削除しました",
     "customizeTitle": "{agent} が {account}（{connector}）で実行できるツール",
     "customizeDescription": "ツールごとに許可・確認・ブロック。既定と表示されたツールはコネクタの既定ルールに従います。ワークスペースのルールが常に優先されます。",
@@ -30872,7 +30890,8 @@
     "accountNoAgents": "このアカウントを使うエージェントはまだいません",
     "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。",
     "declaredTitle": "{file} で設定",
-    "declaredOwnRules": "{count, plural, other {独自ルール · # 件}}"
+    "declaredOwnRules": "{count, plural, other {独自ルール · # 件}}",
+    "runsAsHidden": "既定では別のメンバーのアカウントで実行されます"
   },
   "agentChannels": {
     "title": "チャネル",

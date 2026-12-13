@@ -25904,7 +25904,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "El canal donde trabaja este agente: un identificador como engineering o sales. Vacío: todo el espacio de trabajo.",
       "spacePlaceholder": "p. ej., engineering",
-      "railAbilities": "Capacidades"
+      "railAbilities": "Capacidades",
+      "suggestChanges": "Sugerir cambios",
+      "suggestNote": "{changed}. Una persona con gestión sobre este agente los acepta.",
+      "accessSuggestNote": "Los cambios de acceso son sugerencias. Una persona con gestión sobre este agente los acepta.",
+      "suggestionOpen": "Sugerencia #{number} abierta"
     },
     "myKortix": {
       "allowed": "Permitido",
@@ -30601,6 +30605,7 @@
     "tryAgain": "Reintentar",
     "heldTitle": "Esperando a una persona",
     "heldDescription": "Cambios de un agente que una persona debe aprobar.",
+    "suggestionsDescription": "Cambios que esperan a que una persona los acepte.",
     "heldReview": "Revisar",
     "heldAutomerge": "El agente no puede aplicar cambios de configuración por sí solo.",
     "historyTitle": "Todas las versiones",
@@ -30637,7 +30642,22 @@
     "fileRestoredToast": "Archivo restaurado",
     "restoredToast": "Versión restaurada",
     "revertFailed": "No se pudo revertir la versión",
-    "restoreFailed": "No se pudo restaurar la versión"
+    "restoreFailed": "No se pudo restaurar la versión",
+    "suggestionBy": "Sugerido por {author}",
+    "suggestionNeeds": "Aceptarlo requiere {level} en {paths}",
+    "acceptSuggestion": "Aceptar sugerencia",
+    "rejectSuggestion": "Rechazar sugerencia",
+    "acceptedToast": "Sugerencia aceptada",
+    "rejectedToast": "Sugerencia rechazada",
+    "acceptFailed": "No se pudo aceptar la sugerencia",
+    "rejectFailed": "No se pudo rechazar la sugerencia",
+    "suggestionChanged": "Esta sugerencia cambió después de abrirla. No se aceptó nada. Revisa la nueva versión abajo y luego acéptala.",
+    "historyOf": "Historial de {path}",
+    "fileHistory": "Historial del archivo",
+    "showAllVersions": "Mostrar todas las versiones",
+    "historyErrorTitle": "No se pudo cargar el historial del archivo",
+    "historyEmptyTitle": "No hay versiones de este archivo",
+    "historyEmptyDescription": "Las versiones que cambian {path} aparecen aquí."
   },
   "connectorEvents": {
     "intro": "Los eventos que emite este conector. Un trigger puede ejecutar un agente o una app con cualquiera de ellos.",
@@ -30667,7 +30687,6 @@
     "unsaved": "Sin guardar",
     "changedCount": "{count, plural, one {# herramienta cambiada} other {# herramientas cambiadas}}",
     "saved": "{count, plural, one {Regla guardada.} other {# reglas guardadas.}}",
-    "suggested": "Enviado como sugerencia",
     "switchTitle": "{count, plural, one {¿Descartar # cambio sin guardar?} other {¿Descartar # cambios sin guardar?}}",
     "switchBody": "Se abre otro conjunto de reglas. Guarda antes para conservar lo que cambiaste aquí.",
     "discardAndSwitch": "Descartar y cambiar",
@@ -30842,7 +30861,6 @@
     "saveFailed": "No se pudo guardar el acceso",
     "given": "{agent} ya puede usar {account}",
     "levelSaved": "Acceso a {account} guardado",
-    "suggested": "Enviado como sugerencia",
     "removed": "Acceso a {account} quitado",
     "customizeTitle": "Herramientas que {agent} puede ejecutar en {account} ({connector})",
     "customizeDescription": "Permitir, Preguntar o Bloquear por herramienta. Una herramienta marcada como Predeterminado sigue las reglas predeterminadas del conector. Una regla del workspace siempre gana.",
@@ -30872,7 +30890,8 @@
     "accountNoAgents": "Ningún agente usa esta cuenta todavía",
     "giveAgentNoneAccount": "Todos los agentes ya usan {account}.",
     "declaredTitle": "Definido en {file}",
-    "declaredOwnRules": "{count, plural, one {Reglas propias · # regla} other {Reglas propias · # reglas}}"
+    "declaredOwnRules": "{count, plural, one {Reglas propias · # regla} other {Reglas propias · # reglas}}",
+    "runsAsHidden": "Se ejecuta por defecto con la cuenta de otro miembro"
   },
   "agentChannels": {
     "title": "Canales",

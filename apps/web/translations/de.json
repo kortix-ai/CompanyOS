@@ -25904,7 +25904,11 @@
       "summaryExcept": "{all} except {list}",
       "spaceHelp": "Der Kanal dieses Agenten: ein Bezeichner wie engineering oder sales. Leer: workspaceweit.",
       "spacePlaceholder": "z. B. engineering",
-      "railAbilities": "Fähigkeiten"
+      "railAbilities": "Fähigkeiten",
+      "suggestChanges": "Änderungen vorschlagen",
+      "suggestNote": "{changed}. Eine Person mit Verwalten-Recht für diesen Agenten nimmt sie an.",
+      "accessSuggestNote": "Zugriffsänderungen sind Vorschläge. Eine Person mit Verwalten-Recht für diesen Agenten nimmt sie an.",
+      "suggestionOpen": "Vorschlag #{number} offen"
     },
     "myKortix": {
       "allowed": "Erlaubt",
@@ -30601,6 +30605,7 @@
     "tryAgain": "Erneut versuchen",
     "heldTitle": "Wartet auf eine Person",
     "heldDescription": "Änderungen eines Agents, die eine Person freigeben muss.",
+    "suggestionsDescription": "Änderungen, die darauf warten, dass eine Person sie annimmt.",
     "heldReview": "Prüfen",
     "heldAutomerge": "Der Agent darf Konfigurationsänderungen nicht selbst übernehmen.",
     "historyTitle": "Alle Versionen",
@@ -30637,7 +30642,22 @@
     "fileRestoredToast": "Datei wiederhergestellt",
     "restoredToast": "Version wiederhergestellt",
     "revertFailed": "Version konnte nicht rückgängig gemacht werden",
-    "restoreFailed": "Version konnte nicht wiederhergestellt werden"
+    "restoreFailed": "Version konnte nicht wiederhergestellt werden",
+    "suggestionBy": "Vorgeschlagen von {author}",
+    "suggestionNeeds": "Zum Annehmen ist {level} auf {paths} nötig",
+    "acceptSuggestion": "Vorschlag annehmen",
+    "rejectSuggestion": "Vorschlag ablehnen",
+    "acceptedToast": "Vorschlag angenommen",
+    "rejectedToast": "Vorschlag abgelehnt",
+    "acceptFailed": "Der Vorschlag konnte nicht angenommen werden",
+    "rejectFailed": "Der Vorschlag konnte nicht abgelehnt werden",
+    "suggestionChanged": "Dieser Vorschlag hat sich geändert, nachdem du ihn geöffnet hast. Nichts wurde angenommen. Prüfe unten die neue Version und nimm sie dann an.",
+    "historyOf": "Verlauf von {path}",
+    "fileHistory": "Dateiverlauf",
+    "showAllVersions": "Alle Versionen zeigen",
+    "historyErrorTitle": "Der Dateiverlauf konnte nicht geladen werden",
+    "historyEmptyTitle": "Keine Versionen dieser Datei",
+    "historyEmptyDescription": "Versionen, die {path} ändern, erscheinen hier."
   },
   "connectorEvents": {
     "intro": "Die Ereignisse, die dieser Connector auslöst. Ein Trigger kann bei jedem davon einen Agenten oder eine App starten.",
@@ -30667,7 +30687,6 @@
     "unsaved": "Nicht gespeichert",
     "changedCount": "{count, plural, one {# Tool geändert} other {# Tools geändert}}",
     "saved": "{count, plural, one {Regel gespeichert.} other {# Regeln gespeichert.}}",
-    "suggested": "Als Vorschlag gesendet",
     "switchTitle": "{count, plural, one {# nicht gespeicherte Änderung verwerfen?} other {# nicht gespeicherte Änderungen verwerfen?}}",
     "switchBody": "Ein anderer Regelsatz wird geöffnet. Speichere zuerst, um deine Änderungen hier zu behalten.",
     "discardAndSwitch": "Verwerfen und wechseln",
@@ -30842,7 +30861,6 @@
     "saveFailed": "Der Zugriff konnte nicht gespeichert werden",
     "given": "{agent} kann jetzt {account} nutzen",
     "levelSaved": "Zugriff auf {account} gespeichert",
-    "suggested": "Als Vorschlag gesendet",
     "removed": "Zugriff auf {account} entfernt",
     "customizeTitle": "Tools, die {agent} auf {account} ({connector}) ausführen darf",
     "customizeDescription": "Erlauben, Fragen oder Blockieren pro Tool. Ein Tool mit Standard folgt den Standardregeln des Connectors. Eine Workspace-Regel gewinnt immer.",
@@ -30872,7 +30890,8 @@
     "accountNoAgents": "Noch kein Agent nutzt dieses Konto",
     "giveAgentNoneAccount": "Jeder Agent nutzt {account} bereits.",
     "declaredTitle": "Festgelegt in {file}",
-    "declaredOwnRules": "{count, plural, one {Eigene Regeln · # Regel} other {Eigene Regeln · # Regeln}}"
+    "declaredOwnRules": "{count, plural, one {Eigene Regeln · # Regel} other {Eigene Regeln · # Regeln}}",
+    "runsAsHidden": "Läuft standardmäßig als Konto eines anderen Mitglieds"
   },
   "agentChannels": {
     "title": "Kanäle",

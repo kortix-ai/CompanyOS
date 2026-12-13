@@ -14,8 +14,7 @@ import type { FileNode } from '@kortix/ui/internal/files/types';
 import { FILE_SAVE_SUGGESTED, type FileContentResult, type FileSource } from '@kortix/ui/file-viewer';
 import type { ExplorerQueryResult, FileExplorerSource } from '@kortix/ui/files';
 import { saveDriveFile, useDriveLimitMessage, useFolderAccess } from '@kortix/ui/files';
-import { successToast } from '@kortix/ui/toast';
-import { useRouter } from 'next/navigation';
+import { useHeldWriteToast } from '@kortix/ui/internal/lib/held-write-toast';
 import { blobToFileContent, typedDriveBlob } from '@kortix/ui/internal/files/session-drive-files';
 import {
   type ConfigChangeHeld,
@@ -346,32 +345,21 @@ function useDriveUpload(driveId: string) {
   };
 }
 
-/** The page a change request's `url` names, as an in-app path: the API's address may be another origin for the same app. Only the path is read, so any base resolves a relative `url`. */
-function appPathOf(url: string): string {
-  const u = new URL(url, 'http://localhost');
-  return `${u.pathname}${u.search}${u.hash}`;
-}
-
 /**
  * With the config tree in Files, a save the API holds (202 `drive_write_held`)
- * is a suggestion, never a failure: "Sent as a suggestion", the change
- * request it became, and a link to it.
+ * is a suggestion, never a failure: the held toast every surface shows
+ * ("Sent as a suggestion", the change request it became, and a link to it).
  */
 function useAnnounceSuggestion(projectId: string | undefined): (held: ConfigChangeHeld) => void {
-  const t = useTranslations('drives');
-  const router = useRouter();
+  const heldToast = useHeldWriteToast();
   const queryClient = useQueryClient();
   return useCallback(
     (held: ConfigChangeHeld) => {
-      const { number, url } = held.change_request;
-      successToast(t('suggestion.sent'), {
-        description: t('suggestion.request', { number }),
-        actions: url ? [{ label: t('suggestion.open'), onClick: () => router.push(appPathOf(url)) }] : undefined,
-      });
+      heldToast.announce(held);
       // The suggestion is a new change request (`useConfigSuggestions`).
       if (projectId) void queryClient.invalidateQueries({ queryKey: changeRequestsKey(projectId) });
     },
-    [t, router, queryClient, projectId],
+    [heldToast, queryClient, projectId],
   );
 }
 

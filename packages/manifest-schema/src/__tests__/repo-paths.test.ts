@@ -50,19 +50,19 @@ const KEYS: Array<[key: string, issuePath: string]> = [
   ['sandbox.templates.older.dockerfile', 'sandbox.templates[0].dockerfile'],
 ];
 
-/** Spellings of `docs/notes.md` no reader opens as written, each with the spelling to write instead (null: none). */
+/** Spellings of `notes/notes.md` no reader opens as written, each with the spelling to write instead (null: none). */
 const SPELLINGS: Array<[name: string, value: string, write: string | null]> = [
-  ['an empty segment', 'docs//notes.md', 'docs/notes.md'],
-  ['a leading ./', './docs/notes.md', 'docs/notes.md'],
-  ['a . segment', 'docs/./notes.md', 'docs/notes.md'],
-  ['a trailing /', 'docs/notes.md/', 'docs/notes.md'],
-  ['space around it', ' docs/notes.md ', 'docs/notes.md'],
-  ['a leading /', '/docs/notes.md', null],
-  ['a .. segment', 'x/../docs/notes.md', null],
+  ['an empty segment', 'notes//notes.md', 'notes/notes.md'],
+  ['a leading ./', './notes/notes.md', 'notes/notes.md'],
+  ['a . segment', 'notes/./notes.md', 'notes/notes.md'],
+  ['a trailing /', 'notes/notes.md/', 'notes/notes.md'],
+  ['space around it', ' notes/notes.md ', 'notes/notes.md'],
+  ['a leading /', '/notes/notes.md', null],
+  ['a .. segment', 'x/../notes/notes.md', null],
   ['a backslash', 'docs\\notes.md', null],
   ['a percent-encoded byte', 'docs%2Fnotes.md', null],
-  ['a ? suffix', 'docs/notes.md?raw=1', null],
-  ['a # suffix', 'docs/notes.md#top', null],
+  ['a ? suffix', 'notes/notes.md?raw=1', null],
+  ['a # suffix', 'notes/notes.md#top', null],
 ];
 
 /**
@@ -78,7 +78,7 @@ const message = (write: string | null) =>
 describe('walkRepositoryPaths', () => {
   test('visits every key that names a repository file or folder, keyed by the name of its entry, with the path an issue names', () => {
     const seen: string[] = [];
-    walkRepositoryPaths(everyKeyAt('docs/notes.md'), (key, value, folder, issuePath) => {
+    walkRepositoryPaths(everyKeyAt('notes/notes.md'), (key, value, folder, issuePath) => {
       if (value !== undefined) seen.push(`${key} ${issuePath} ${folder} ${String(value)}`);
     });
     expect(seen.map((line) => line.split(' ').slice(0, 2))).toEqual(KEYS);
@@ -102,9 +102,9 @@ describe('walkRepositoryPaths', () => {
 
 describe('isCanonicalRepoPath', () => {
   test('canonical: written from the root, no empty, . or .. segment, no \\, %XX, ? or #, no control character, no space around it', () => {
-    for (const ok of ['docs/notes.md', 'a', '.kortix/tools/x.ts', 'with space/inside.md', 'v1.2/notes..md']) expect([ok, isCanonicalRepoPath(ok)]).toEqual([ok, true]);
+    for (const ok of ['notes/notes.md', 'a', '.kortix/tools/x.ts', 'with space/inside.md', 'v1.2/notes..md']) expect([ok, isCanonicalRepoPath(ok)]).toEqual([ok, true]);
     for (const [, bad] of SPELLINGS) expect([bad, isCanonicalRepoPath(bad)]).toEqual([bad, false]);
-    for (const bad of ['', '.', '..', 'docs/\u0000x', 'docs/\u007fx']) expect([bad, isCanonicalRepoPath(bad)]).toEqual([bad, false]);
+    for (const bad of ['', '.', '..', 'notes/\u0000x', 'notes/\u007fx']) expect([bad, isCanonicalRepoPath(bad)]).toEqual([bad, false]);
   });
 
   test('an import (folderSlash) may end in one /', () => {
@@ -137,21 +137,21 @@ describe('a non-canonical repository path', () => {
   test('an import: the same rule, one trailing / allowed (a folder import)', () => {
     const findings = (v: string) => at(validateManifest({ imports: [v] }).issues, 'imports[0]').map((i) => [i.severity, i.newOnly ?? false]);
     expect(findings('agents/')).toEqual([]);
-    expect(findings('docs/notes.yaml#top')).toEqual([[NON_CANONICAL_PATH_SEVERITY, true]]);
+    expect(findings('notes/notes.yaml#top')).toEqual([[NON_CANONICAL_PATH_SEVERITY, true]]);
     expect(findings('docs%2Fnotes.yaml')).toEqual([[NON_CANONICAL_PATH_SEVERITY, true]]);
     // The import pattern refuses `..` itself: one error, no second finding.
     expect(findings('x/../notes.yaml')).toEqual([['error', false]]);
   });
 
   test('the keys the schema checked loosely before (Dockerfiles, a connector spec, eval paths) now say so too', () => {
-    const { issues } = validateManifest(everyKeyAt('docs//job.yaml'));
+    const { issues } = validateManifest(everyKeyAt('notes//job.yaml'));
     for (const path of ['environments.base.dockerfile', 'connectors[0].spec', 'evals.nightly.config', 'evals.inline.tasks[0]', 'evals.inline.datasets[0].path', 'sandboxes[0].dockerfile', 'sandbox.templates[0].dockerfile']) {
       expect([path, at(issues, path).map((i) => i.newOnly)]).toEqual([path, [true]]);
     }
   });
 
   test('a canonical value, a URL, an npm: pin and a blank value: no finding', () => {
-    for (const v of ['docs/notes.md', 'https://example.test/spec.json', 'npm:synthetic-ext@1.0.0']) {
+    for (const v of ['notes/notes.md', 'https://example.test/spec.json', 'npm:synthetic-ext@1.0.0']) {
       expect([v, validateManifest(everyKeyAt(v)).issues.filter((i) => i.newOnly)]).toEqual([v, []]);
     }
   });

@@ -944,6 +944,7 @@
     "KortixGrantor",
     "KortixMasterProject",
     "KortixMember",
+    "KortixMemberAgent",
     "KortixMemberError",
     "KortixMemberKeySet",
     "KortixMemberRequirement",

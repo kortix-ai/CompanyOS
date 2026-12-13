@@ -28,6 +28,7 @@
 import { b64url, fromB64url } from './b64url';
 import { createScopedKortix } from './scoped-client';
 import type { Kortix } from '../core/client/kortix';
+import { agentActsForPerson, type KortixMemberAgent } from '../core/auth/kortix-member';
 
 export const APP_VIEWER_HEADER = 'x-kortix-app-viewer';
 export const APP_VIEWER_TOKEN_HEADER = 'x-kortix-app-viewer-token';
@@ -55,6 +56,12 @@ export interface KortixAppViewer {
   token: string | null;
   /** When the signed identity expires (the gate re-signs on every request). */
   expiresAt: Date;
+  /**
+   * The agent making the request. Absent on a person's own request. With
+   * `actsForPerson`, the other fields name the person the agent acts for;
+   * without it, `userId` is the agent's service account.
+   */
+  agent?: KortixMemberAgent;
 }
 
 export interface ReadAppViewerOptions {
@@ -88,6 +95,7 @@ interface SignedPayload {
   projectId?: string | null;
   accountId: string;
   accessMode: string;
+  agent?: { serviceAccountId?: unknown; name?: unknown; sessionId?: unknown } | null;
   iat: number;
   exp: number;
 }
@@ -151,6 +159,21 @@ export async function readAppViewer(
   for (const field of [payload.name, payload.picture, payload.role, payload.projectId]) {
     if (field !== undefined && field !== null && typeof field !== 'string') return null;
   }
+  let agent: KortixMemberAgent | null = null;
+  if (payload.agent !== undefined && payload.agent !== null) {
+    if (typeof payload.agent !== 'object' || Array.isArray(payload.agent)) return null;
+    const { serviceAccountId, name, sessionId } = payload.agent;
+    for (const field of [serviceAccountId, name, sessionId]) {
+      if (field !== undefined && field !== null && typeof field !== 'string') return null;
+    }
+    const serviceAccount = (serviceAccountId as string | null | undefined) ?? null;
+    agent = {
+      serviceAccountId: serviceAccount,
+      name: (name as string | null | undefined) ?? null,
+      sessionId: (sessionId as string | null | undefined) ?? null,
+      actsForPerson: agentActsForPerson(payload.userId, serviceAccount),
+    };
+  }
 
   return {
     userId: payload.userId,
@@ -166,6 +189,7 @@ export async function readAppViewer(
     accessMode: payload.accessMode,
     token: request.headers.get(APP_VIEWER_TOKEN_HEADER),
     expiresAt: new Date(payload.exp * 1000),
+    ...(agent ? { agent } : {}),
   };
 }
 

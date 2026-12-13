@@ -5,6 +5,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (an agent calling an App acts as its person)
+- `KortixMember.agent` (`KortixMemberAgent`: `serviceAccountId`, `name`, `sessionId`, `actsForPerson`):
+  the agent behind a call, read from a sign-in token's `act` claim, the gate's `/_kortix/viewer`
+  answer or the signed viewer header. Absent on a person's own call. With `actsForPerson`, the
+  other fields name the person the agent acts for. A token from an older Kortix (`kind: "agent"`,
+  no `act`) reads as the agent alone.
+- `requireKortixMember(claims, { humanOnly: true })` refuses every agent call as `forbidden`.
+- `KortixAppViewer.agent` and `KortixGuardedViewer.agent` carry the same agent from the gate.
+
 ### Added (an agent's rules live in its file; flag `path_access`)
 - `connectorRulesHeld(error)`: the suggestion a connector rule change became (`ConfigChangeHeld`), or
   `null`. With the config volume on, the API holds a rule change that needs a level the writer lacks

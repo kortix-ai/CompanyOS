@@ -55,6 +55,26 @@ export interface KortixMember {
   role: string | null;
   accountId: string | null;
   projectId: string | null;
+  /**
+   * The agent making the call. Absent on a person's own call. With
+   * `actsForPerson`, every other field names the person the agent acts for:
+   * an App that applies its member rules treats the call as that person's.
+   * Without it, `userId` is the agent's service account, with no role and no
+   * groups. Refuse agents on a sensitive action with `humanOnly`.
+   */
+  agent?: KortixMemberAgent;
+}
+
+/** The agent behind a call (the token's `act` claim, the gate's `agent`). */
+export interface KortixMemberAgent {
+  /** The agent's service account. Null for a session agent that has none. */
+  serviceAccountId: string | null;
+  /** The agent's name in the workspace. Null when Kortix did not say. */
+  name: string | null;
+  /** The Kortix session the call came from. Null for an agent key. */
+  sessionId: string | null;
+  /** True when the agent acts for the person this member names. */
+  actsForPerson: boolean;
 }
 
 /** Who may proceed. Each list means "any one of these"; both lists must hold. */
@@ -63,6 +83,8 @@ export interface KortixMemberRequirement {
   groups?: string[];
   /** Account roles, e.g. `['owner', 'admin']`. */
   roles?: string[];
+  /** Refuse every agent call, also one an agent makes for a person. */
+  humanOnly?: boolean;
 }
 
 /**
@@ -96,6 +118,56 @@ function list(value: unknown): string[] {
   return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
 }
 
+/** An object claim. Some runtimes hand custom claims over as JSON text. */
+function record(value: unknown): Claims | null {
+  let parsed = value;
+  if (typeof value === 'string') {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Claims) : null;
+}
+
+/** Whether an agent's call names a person: `sub` is neither the agent nor its session. */
+export function agentActsForPerson(userId: string, serviceAccountId: string | null): boolean {
+  return userId !== serviceAccountId && !userId.startsWith('session:');
+}
+
+/**
+ * The agent in token claims (`act`, RFC 8693), in the gate's answer
+ * (`agent.service_account_id`) or in a server-side viewer
+ * (`agent.serviceAccountId`). A token from an older Kortix carries only
+ * `kind: "agent"`, with the service account as `sub`.
+ */
+function readAgent(c: Claims, userId: string): KortixMemberAgent | null {
+  const act = record(c.act);
+  if (act) {
+    const sub = text(act.sub);
+    const serviceAccountId = sub && !sub.startsWith('session:') ? sub : null;
+    return {
+      serviceAccountId,
+      name: text(act.agent),
+      sessionId: text(act.session_id),
+      actsForPerson: agentActsForPerson(userId, serviceAccountId),
+    };
+  }
+  const agent = record(c.agent);
+  if (agent) {
+    const serviceAccountId = text(agent.service_account_id) ?? text(agent.serviceAccountId);
+    return {
+      serviceAccountId,
+      name: text(agent.name),
+      sessionId: text(agent.session_id) ?? text(agent.sessionId),
+      actsForPerson: agentActsForPerson(userId, serviceAccountId),
+    };
+  }
+  if (c.kind === 'agent') return { serviceAccountId: userId, name: null, sessionId: null, actsForPerson: false };
+  return null;
+}
+
 /**
  * The member these claims name, or `null` for nobody. Accepts raw token claims
  * (`sub`, `picture`), an identity a runtime already verified (`subject`,
@@ -109,6 +181,7 @@ export function readKortixMember(claims: unknown): KortixMember | null {
   const c = claims as Claims;
   const userId = text(c.sub) ?? text(c.subject) ?? text(c.user_id) ?? text(c.userId);
   if (!userId) return null;
+  const agent = readAgent(c, userId);
   return {
     userId,
     email: text(c.email),
@@ -119,6 +192,7 @@ export function readKortixMember(claims: unknown): KortixMember | null {
     role: text(c.role),
     accountId: text(c.account_id) ?? text(c.accountId),
     projectId: text(c.project_id) ?? text(c.projectId),
+    ...(agent ? { agent } : {}),
   };
 }
 
@@ -129,7 +203,10 @@ export function readKortixMember(claims: unknown): KortixMember | null {
 export function requireKortixMember(claims: unknown, requirement: KortixMemberRequirement = {}): KortixMember {
   const member = readKortixMember(claims);
   if (!member) throw new KortixMemberError('unauthenticated', 'Sign in with Kortix to continue.');
-  const { groups, roles } = requirement;
+  const { groups, roles, humanOnly } = requirement;
+  if (humanOnly && member.agent) {
+    throw new KortixMemberError('forbidden', 'Only a person may do this, not an agent.');
+  }
   if (groups && !groups.some((group) => member.groups.includes(group) || member.groupIds.includes(group))) {
     throw new KortixMemberError('forbidden', `Only members of ${groups.join(' or ') || 'no group'} may do this.`);
   }

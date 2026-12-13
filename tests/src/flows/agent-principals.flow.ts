@@ -19,6 +19,7 @@
  *
  * Denials follow spec §4: `403 { code, action }`.
  */
+import { createPublicKey, verify } from 'node:crypto';
 import { flow } from '../core/flow';
 import { waitFor } from '../core/poll';
 import type { FlowContext, Principal, TeamFixture } from '../core/types';
@@ -1724,3 +1725,110 @@ flow(
     }
   },
 );
+
+// ── AGP-17 — an agent calling an App acts as its person; an unattended agent as itself ──
+flow(
+  'AGP-17',
+  {
+    domain: 'agent-principals',
+    requires: ['database'],
+    timeoutMs: 240_000,
+    routes: [
+      'POST /v1/workspaces/:projectId/apps',
+      'PATCH /v1/workspaces/:projectId/apps/:appId/access',
+      'POST /v1/workspaces/:projectId/apps/:appId/token',
+      'GET /v1/workspaces/:projectId/jwks.json',
+      'DELETE /v1/workspaces/:projectId/apps/:appId',
+      'GET /v1/accounts/:accountId/iam/agent-identities',
+    ],
+  },
+  async (ctx) => {
+    const { team, project, world } = await governedWorld(ctx);
+    const human = await projectMember(team, project.id);
+    const outsider = await projectMember(team, project.id);
+    const params = { projectId: project.id };
+    let appId = '';
+    let jwks: { keys: Array<Record<string, unknown>> } = { keys: [] };
+    const tokenAs = async (client: AgentSession['client']) => {
+      const minted = await client.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId } });
+      minted.status(200);
+      return verifiedAppClaims(minted.json<{ token: string }>().token, jwks);
+    };
+    try {
+      await world.fund();
+      await ctx.step('commit `outreach` [project.app.read], apps: all; the human and the outsider may run it', async () => {
+        await world.writeManifest(manifest({ outreach: { kortix_permissions: ['project.app.read'], apps: 'all' } }));
+        await world.grantRun('outreach', human);
+        await world.grantRun('outreach', outsider);
+      });
+      await ctx.step('the owner creates a Sales App restricted to the human; the project key set is published', async () => {
+        const slug = `agp-sales-${Date.now().toString(36)}`;
+        const created = await world.owner.post('/v1/workspaces/:projectId/apps', { slug, name: slug }, { params });
+        created.status(201);
+        appId = created.json<{ app_id: string }>().app_id;
+        (await world.owner.patch('/v1/workspaces/:projectId/apps/:appId/access', { mode: 'restricted', member_ids: [human.userId] },
+          { params: { ...params, appId } })).status(200);
+        (await world.owner.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId } })).status(200);
+        jwks = (await ctx.client.as(ctx.P.ANON).get('/v1/workspaces/:projectId/jwks.json', { params })).status(200).json();
+      });
+      const serviceAccountId = await world.serviceAccountId('outreach');
+
+      const attended = await world.mintAgentSession({ agent: 'outreach', launcher: human });
+      await ctx.step("the human's `outreach` session: sub = the human with their role, act = the agent and its session", async () => {
+        const claims = await tokenAs(attended.client);
+        if (claims.sub !== human.userId || claims.role !== 'member' || claims.kind !== 'agent') {
+          throw new Error(`attended claims ${JSON.stringify(claims)}`);
+        }
+        const act = claims.act;
+        if (!act || act.sub !== serviceAccountId || act.agent !== 'outreach' || act.session_id !== attended.sessionId) {
+          throw new Error(`act ${JSON.stringify(act)}, expected the outreach service account and session ${attended.sessionId}`);
+        }
+        if (claims.session_kind !== undefined) throw new Error('an agent token claims browser provenance');
+      });
+
+      const unattended = await world.mintAgentSession({ agent: 'outreach', launcher: null });
+      await ctx.step('a trigger run of `outreach`: sub = its service account, no role, no groups, act = the agent', async () => {
+        const claims = await tokenAs(unattended.client);
+        if (claims.sub !== serviceAccountId || claims.role !== undefined || (claims.groups ?? []).length !== 0) {
+          throw new Error(`unattended claims ${JSON.stringify(claims)}`);
+        }
+        if (claims.kind !== 'agent' || claims.act?.sub !== serviceAccountId || claims.act?.agent !== 'outreach') {
+          throw new Error(`unattended act ${JSON.stringify(claims)}`);
+        }
+      });
+
+      const outsiderRun = await world.mintAgentSession({ agent: 'outreach', launcher: outsider });
+      await ctx.step("the outsider's session: the restricted App is not theirs to see, so their agent gets no token naming them (404)", async () => {
+        const refused = await outsiderRun.client.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId } });
+        refused.status(404);
+      });
+
+      await ctx.step("the human's own sign-in: sub = the human, no kind, no act", async () => {
+        const claims = await tokenAs(ctx.client.as(human));
+        if (claims.sub !== human.userId || claims.kind !== undefined || claims.act !== undefined) {
+          throw new Error(`own claims ${JSON.stringify(claims)}`);
+        }
+      });
+    } finally {
+      if (appId) await world.owner.del('/v1/workspaces/:projectId/apps/:appId', { params: { ...params, appId } }).catch(() => {});
+      await world.close();
+    }
+  },
+);
+
+type AppClaims = {
+  sub: string; role?: string; email?: string; groups?: string[]; kind?: string; session_kind?: string;
+  act?: { sub: string; agent?: string; session_id?: string };
+};
+
+/** The claims of an App sign-in token, after checking its ES256 signature against the published key set. */
+function verifiedAppClaims(token: string, jwks: { keys: Array<Record<string, unknown>> }): AppClaims {
+  const [h, p, s] = token.split('.');
+  const header = JSON.parse(Buffer.from(h!, 'base64url').toString()) as { kid: string; alg: string };
+  const jwk = jwks.keys.find((key) => key.kid === header.kid);
+  if (header.alg !== 'ES256' || !jwk) throw new Error(`no key ${header.kid} in the published key set`);
+  const ok = verify('sha256', Buffer.from(`${h}.${p}`),
+    { key: createPublicKey({ key: jwk as never, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(s!, 'base64url'));
+  if (!ok) throw new Error('the token signature does not verify against the project key set');
+  return JSON.parse(Buffer.from(p!, 'base64url').toString()) as AppClaims;
+}

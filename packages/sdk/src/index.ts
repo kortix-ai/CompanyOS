@@ -613,6 +613,7 @@ export {
   verifyKortixToken,
   KortixMemberError,
   type KortixMember,
+  type KortixMemberAgent,
   type KortixMemberRequirement,
   type KortixMemberKeySet,
   type VerifyKortixTokenOptions,

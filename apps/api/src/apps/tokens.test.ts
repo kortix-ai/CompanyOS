@@ -90,6 +90,27 @@ describe('the token carries the whole member, and the SDK reads it', () => {
     expect(payload.role).toBeUndefined();
   });
 
+  test('an agent acting for a person: sub and profile name the person, `act` names the agent, and the SDK reads both', async () => {
+    const signer = generateSigner();
+    const { token } = signToken(signer, target(), {
+      userId: 'person-1', email: 'p@example.test', role: 'admin', groups: ['Sales'], kind: 'agent',
+      agent: { serviceAccountId: 'sa-1', name: 'outreach', sessionId: 's-1' },
+    });
+    expect(parts(token).payload).toMatchObject({
+      sub: 'person-1', role: 'admin', groups: ['Sales'], kind: 'agent', act: { sub: 'sa-1', agent: 'outreach', session_id: 's-1' },
+    });
+    const member = await verifyKortixToken(token, { jwks: signerJwks(signer), issuer: ISSUER, audience: APP });
+    expect(member.agent).toEqual({ serviceAccountId: 'sa-1', name: 'outreach', sessionId: 's-1', actsForPerson: true });
+    expect(() => requireKortixMember(member, { humanOnly: true })).toThrow();
+  });
+
+  test('a session agent with no service account: `act.sub` is session:<id>', () => {
+    const { payload } = parts(signToken(generateSigner(), target(), {
+      userId: 'session:s-9', email: null, kind: 'agent', agent: { serviceAccountId: null, name: null, sessionId: 's-9' },
+    }).token);
+    expect(payload.act).toEqual({ sub: 'session:s-9', session_id: 's-9' });
+  });
+
   test('a token for a used App names the App the viewer came through (via_app_id); a direct token does not', () => {
     const signer = generateSigner();
     const via = parts(signToken(signer, { ...target(), viaAppId: OTHER_APP }, { userId: 'u', email: null }).token).payload;

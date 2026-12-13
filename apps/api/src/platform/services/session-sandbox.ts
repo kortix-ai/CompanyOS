@@ -980,6 +980,11 @@ async function prepareAttemptVolumes(ctx: SessionProvisionContext, state: Sessio
     }
   }
   providerCreateInput.volumes = state.driveMounts?.volumes;
+  // The person's picked single files arrive as copies, which the box's daemon syncs (drives/own-files.ts).
+  if (state.driveMounts?.copies) {
+    const { DRIVE_COPIES_ENV, DRIVE_SYNC_ENV } = await import('../../drives/sync');
+    providerCreateInput.envVars = { ...(providerCreateInput.envVars ?? {}), [DRIVE_SYNC_ENV]: '1', [DRIVE_COPIES_ENV]: '1' };
+  }
   // The Files folders are optional: a box Platinum refuses one of them for
   // boots without it and attaches it later. /workspace stays required.
   const folders = Object.keys(state.driveMounts?.volumes ?? {});
@@ -1032,6 +1037,8 @@ async function recordAttemptBoot(
       : { driveMountsSkipped: providerName === 'platinum' ? unmounted : [] };
   // A synced box: its daemon copies the drives in and keeps them in sync.
   const driveSyncMeta = providerName !== 'platinum' && mountedDrives.length ? { driveSync: true } : {};
+  // A Platinum box holds the person's picked single files as copies (drives/own-files.ts). A synced box never does (`syncedBoxMayHold`).
+  const copies = providerName === 'platinum' && driveMounts?.copies ? { driveCopies: driveMounts.copies } : {};
   return {
     mountedDrives,
     droppedFolders: dropped.length,
@@ -1039,6 +1046,7 @@ async function recordAttemptBoot(
       driveMounts: mountedDrives,
       ...driveAdmission,
       ...driveSyncMeta,
+      ...copies,
     },
   };
 }

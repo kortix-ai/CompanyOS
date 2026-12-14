@@ -48,9 +48,10 @@ const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createServiceAccount, ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { loadProjectRow } = await import('../projects/surface');
 const { seedPathAccess } = await import('../projects/path-access-seed');
-const { eq } = await import('drizzle-orm');
-const { apps, changeRequests, iamPolicies, iamRoleActions, iamRoles, projectSessions } = await import('@kortix/db');
+const { eq, sql } = await import('drizzle-orm');
+const { apps, changeRequests, iamPolicies, iamRoleActions, iamRoles, projects, projectSessions } = await import('@kortix/db');
 const { ensureProjectDrive } = await import('../drives/service');
+const { sandboxMountLimit } = await import('../drives/volumes');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { db } = await import('../shared/db');
 
@@ -379,6 +380,28 @@ describe('a route that repeats a line of a config file', () => {
     clearAuthorizeCaches();
     expect(await listed(as)).toEqual(['reader']);
     expect((await share('reader'))[0]).toBe(200);
+  });
+
+  test("an agent's mount plan names no folder the person does not see, mounted or past the limit", async () => {
+    const w = await closedWorkspace();
+    await db
+      .update(projects)
+      .set({ metadata: sql`jsonb_set(${projects.metadata}, '{experimental}', coalesce(${projects.metadata} -> 'experimental', '{}'::jsonb) || '{"shared_drives": true}'::jsonb)` })
+      .where(eq(projects.projectId, w.projectId));
+    const reader = await personWithId(w, { actions: READS }, 'reader');
+    const { driveId } = await ensureProjectDrive(w.accountId, w.projectId);
+    const agent = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'reader' });
+    const limit = await sandboxMountLimit();
+    const folders = Array.from({ length: limit + 2 }, (_, i) => `/Folder ${String(i).padStart(2, '0')}`);
+    for (const folder of folders) await storeGrant(w, 'folder', folder, { type: 'service_account', id: agent }, 'read');
+    await storeGrant(w, 'folder', folders.at(-1)!, { type: 'user', id: reader.userId }, 'read');
+    const plan = async (as: Workspace) => {
+      const { status, body } = await call(as, 'GET', `/v1/drives/${driveId}/agents/reader/mounts`);
+      return [status, (body.mounts as Array<{ path: string }>).map(({ path }) => path), body.skipped];
+    };
+    const whole = await plan(w);
+    expect([whole[0], (whole[1] as string[]).length + (whole[2] as string[]).length, (whole[2] as string[]).includes(folders.at(-1)!)]).toEqual([200, folders.length, true]);
+    expect(await plan(fx.as(w, reader.bearer))).toEqual([200, [], [folders.at(-1)]]);
   });
 });
 

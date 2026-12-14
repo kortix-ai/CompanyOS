@@ -76,7 +76,9 @@ function ImportForm(props: {
       data-testid="import-drop"
     >
       <ImportView flow={flow} />
-      <ModalFooter className="pb-5" /* audit:allow the primitive footer has no bottom inset */>
+      <ModalFooter
+        className="flex-row gap-2 pb-5 sm:space-x-0" /* audit:allow one row at every width; the primitive stacks below sm and has no bottom inset */
+      >
         <Button
           type="button"
           variant="ghost"

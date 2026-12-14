@@ -12,7 +12,7 @@ import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import { cn } from '@kortix/ui/lib/utils';
 import Loading from '@kortix/ui/loading';
 import { ModalBody, ModalDescription, ModalHeader, ModalTitle } from '@kortix/ui/modal';
-import { ArrowRightIcon, FileIcon, LinkSimpleIcon, XIcon } from '@phosphor-icons/react';
+import { FileIcon, LinkSimpleIcon, XIcon } from '@phosphor-icons/react';
 import { AnimatePresence, motion, useReducedMotion, type Transition } from 'motion/react';
 
 import { GOOGLE_MARK } from './google-marks';
@@ -79,13 +79,11 @@ export function ImportView({ flow }: { flow: ImportFlow }) {
           </motion.div>
         </AnimatePresence>
 
-        <AnimatePresence mode="wait" initial={false}>
+        <AnimatePresence initial={false}>
           {pending ? (
             <motion.div key="steps" className="flex justify-center" exit={{ opacity: 0 }}>
               <Steps flow={flow} />
             </motion.div>
-          ) : flow.result ? (
-            <Becomes key="becomes" flow={flow} />
           ) : null}
         </AnimatePresence>
 
@@ -195,42 +193,6 @@ function FileRow({ flow }: { flow: ImportFlow }) {
         </InputGroupButton>
       </InputGroupAddon>
     </InputGroup>
-  );
-}
-
-/**
- * "Google Sheets → Opens as an editable sheet", or "PPTX → Opens as an editable deck": where the
- * import comes from and what it opens as. A link and a file read the same way.
- */
-function Becomes({ flow }: { flow: ImportFlow }) {
-  const { result, linkKind, file, fileKind, t } = flow;
-  if (!result) return null;
-  const Mark = !file && linkKind ? GOOGLE_MARK[linkKind] : null;
-  const glyphKind = result === 'file' ? fileKind : result;
-  const Glyph = glyphKind ? KIND_GLYPH[glyphKind] : null;
-  const source = file ? (extOf(file) ?? '').toUpperCase() : t(`apps.${linkKind}`);
-  return (
-    <motion.div
-      className="text-muted-foreground flex items-center justify-center gap-2 text-xs"
-      initial={{ opacity: 0, y: 4 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0 }}
-      transition={FADE}
-    >
-      <span className="text-foreground flex items-center gap-1.5">
-        {Mark ? (
-          <Mark width={10} height={13} />
-        ) : (
-          <FileIcon className="text-muted-foreground size-3.5" aria-hidden />
-        )}
-        {source}
-      </span>
-      <ArrowRightIcon className="size-3 shrink-0" aria-hidden />
-      <span className="flex items-center gap-1.5">
-        {Glyph ? <Glyph className="size-3.5" /> : null}
-        {t(`becomes.${result}`)}
-      </span>
-    </motion.div>
   );
 }
 

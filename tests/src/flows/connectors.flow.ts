@@ -4143,9 +4143,9 @@ flow(
         const ownerRow = (await listed(ctx.P.OWNER)).find((c) => c.connection_id === connectionId);
         assert({
           kind: 'body',
-          description: 'the owner, outside the group, lists it only to manage it',
-          pass: ownerRow?.usable === false,
-          expected: { usable: false },
+          description: 'the owner, outside the group, may use it: an owner or admin reaches every shared account',
+          pass: ownerRow?.usable === true,
+          expected: { usable: true },
           actual: ownerRow,
         });
       },
@@ -4595,9 +4595,9 @@ flow(
         });
       });
 
-      await ctx.step('`connections ls` shows who can use it: Sales, and not the owner', async () => {
+      await ctx.step('`connections ls` shows who can use it: Sales; the owner, an admin, is not marked "(not you)"', async () => {
         const line = await whoCanUse();
-        if (!line.includes(`${groupName} (not you)`)) throw new Error(`WHO CAN USE after the group grant: ${line}`);
+        if (!line.includes(groupName) || line.includes('(not you)')) throw new Error(`WHO CAN USE after the group grant: ${line}`);
       });
 
       await ctx.step('`connectors accounts --json` lists it for the Sales member and omits it for the outsider', async () => {
@@ -4684,8 +4684,8 @@ flow(
         if (!r.stdout.includes(`Shared ${OWN}`)) throw new Error(`share output: ${r.all.slice(0, 600)}`);
         const ls = await kortix(owner, ['connectors', 'connections', 'ls']);
         const line = ls.stdout.split('\n').find((l) => l.includes(` ${OWN} `)) ?? '';
-        // A shared account now, narrowed to Sales, which the owner is not in.
-        if (!line.includes('project') || !line.includes(`${groupName} (not you)`)) {
+        // A shared account now, narrowed to Sales; the owner is not in it but, as an owner, still reaches it.
+        if (!line.includes('project') || !line.includes(groupName) || line.includes('(not you)')) {
           throw new Error(`connections ls row: ${line || ls.stdout.slice(0, 600)}`);
         }
         if (!(await accountLabels(sales)).includes(OWN)) throw new Error('the Sales member does not list it');

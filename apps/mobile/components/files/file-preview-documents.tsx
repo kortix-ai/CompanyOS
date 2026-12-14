@@ -9,7 +9,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useColorScheme } from 'nativewind';
-import { View, Image, ScrollView, Platform, useWindowDimensions } from 'react-native';
+import { View, ScrollView, Platform, useWindowDimensions } from 'react-native';
+import { Image } from 'expo-image';
 import * as FileSystem from 'expo-file-system/legacy';
 import { useVideoPlayer, VideoView, type VideoPlayerStatus } from 'expo-video';
 import { Icon } from '@/components/ui/icon';
@@ -87,10 +88,12 @@ export function ImagePreview({
               width: maxWidth,
               height: aspectRatio ? maxWidth / aspectRatio : 300,
             }}
-            resizeMode="contain"
+            contentFit="contain"
+            cachePolicy="memory"
+            allowDownscaling
             onLoad={(event) => {
-              const { width, height } = event.nativeEvent.source;
-              setAspectRatio(width / height);
+              const { width, height } = event.source;
+              if (width > 0 && height > 0) setAspectRatio(width / height);
               setIsLoading(false);
             }}
             onError={() => {

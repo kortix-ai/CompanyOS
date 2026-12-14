@@ -61,7 +61,7 @@ import {
   type EvalTrialRow,
 } from './store';
 import { loadTask, loadTaskFolder, projectAt, treeFor, type EvalTaskRef } from './task-source';
-import { readManifestEvals } from './config';
+import { readManifestEvals, sandboxAgents } from './config';
 import { readSessionLogPage } from '../session-log-read';
 import { FEATURE_FLAGS_ENV_NAME, featureFlagsEnvValue } from '../lib/feature-flag-env';
 
@@ -312,10 +312,12 @@ const modelId = (ref: string | null): string | null => (ref ? ref.replace(/^kort
  */
 async function sandboxAgentFor(ctx: TrialContext, trial: EvalTrialRow): Promise<string> {
   const project = await sessionProject(ctx, trial);
+  const approved = startedByOf(ctx.job)?.sandbox_agent;
+  if (approved && project.projectId === ctx.project.projectId) return approved;
   // A fresh workspace is read at its own head: the job's commit is another repository's.
   const ref = project.projectId === ctx.project.projectId ? jobRef(ctx) : project.defaultBranch;
   const { declared } = await readManifestEvals(await projectAt(project, ref), ref).catch(() => ({ declared: [] as string[] }));
-  return declared.find((name) => name !== 'mykortix' && name !== 'my_kortix') ?? 'default';
+  return sandboxAgents(declared)[0]!;
 }
 
 /**

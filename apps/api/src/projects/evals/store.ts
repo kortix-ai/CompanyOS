@@ -110,6 +110,12 @@ export interface StartedBy {
    * templates the project already has.
    */
   may_create_templates?: boolean;
+  /**
+   * The agent whose sandbox runs `oracle`, `nop` and a separate verifier: one
+   * the starter may run. Absent on a job made before it was stored: the first
+   * agent kortix.yaml declares.
+   */
+  sandbox_agent?: string;
 }
 
 export const startedByOf = (job: EvalJobRow): StartedBy | null => (job.startedBy as unknown as StartedBy | null) ?? null;

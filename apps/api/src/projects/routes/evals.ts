@@ -56,7 +56,9 @@ import { countJobs, getJob, listJobs, listTrials, type EvalJobFilters } from '..
 import { listEvalDatasets } from '../evals/task-source';
 import { assertProjectCapability, loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { projectsApp } from '../lib/app';
+import { assertMayRunAgent } from '../lib/agent-access';
 import { projectReadView } from '../lib/project-read-view';
+import { hiddenResourcesForRequest, resourceDenierAtRef } from '../lib/project-resources';
 
 type EvalContextC = Context<AppEnv>;
 const projectParams = z.object({ workspaceId: z.string() });
@@ -92,6 +94,28 @@ async function scopeOf(c: EvalContextC, need: 'read' | 'repo' | 'run' | 'admin' 
 
 /** May the caller open `ref` (`refsVisible`)? A branch of a session they may not open reads as a missing ref. */
 const refVisibleTo = (c: EvalContextC, loaded: Loaded) => async (ref: string) => (await projectReadView(c, loaded)).refsVisible(ref);
+
+/**
+ * What the caller may run and read. `mayRun`: the session create's own gate,
+ * asked for each agent a job runs. `hides`: the scope of the repository file
+ * routes, as a caller who reads files by role meets it; for one who does not,
+ * what a workspace that started closed hides (`ReadScope.entry`).
+ */
+function callerScope(c: EvalContextC, loaded: Loaded): evals.CallerScope {
+  const { projectId, accountId } = loaded.row;
+  const ctx = { actor: loaded.actor, projectId, row: loaded.row };
+  return {
+    mayRun: (name) => assertMayRunAgent(c, accountId, projectId, name, PROJECT_ACTIONS.PROJECT_SESSION_START),
+    hides: async (commit) => {
+      if (await canReadRepo(c, loaded)) {
+        const denier = await resourceDenierAtRef(ctx, commit);
+        return (path) => denier?.containsDenied(path) ?? false;
+      }
+      const hidden = await hiddenResourcesForRequest(ctx);
+      return (path) => hidden?.entry(path) ?? false;
+    },
+  };
+}
 
 const canReadRepo = (c: EvalContextC, loaded: Loaded) =>
   projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
@@ -177,7 +201,7 @@ export function registerEvalRoutes(): void {
       if (loaded instanceof Response) return loaded;
       try {
         await evals.refuseHiddenRef(loaded.row, c.req.query('ref'), refVisibleTo(c, loaded));
-        return c.json({ suites: await evals.listSuites(loaded.row, c.req.query('ref')) }, 200);
+        return c.json({ suites: await evals.listSuites(loaded.row, callerScope(c, loaded), c.req.query('ref')) }, 200);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -207,7 +231,7 @@ export function registerEvalRoutes(): void {
       if (!suite && !path && !dataset) return c.json({ error: 'eval_invalid' as const, message: 'Pass `suite`, `path` or `dataset`.' }, 422);
       try {
         await evals.refuseHiddenRef(loaded.row, c.req.query('ref'), refVisibleTo(c, loaded));
-        return c.json(await evals.listTasks(loaded.row, { suite, path, dataset, version: c.req.query('version'), ref: c.req.query('ref') }), 200);
+        return c.json(await evals.listTasks(loaded.row, callerScope(c, loaded), { suite, path, dataset, version: c.req.query('version'), ref: c.req.query('ref') }), 200);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -256,7 +280,7 @@ export function registerEvalRoutes(): void {
       const loaded = await scopeOf(c, 'repo');
       if (loaded instanceof Response) return loaded;
       try {
-        return c.json(await evals.taskDetail(loaded.row, c.req.param('taskId') ?? ''), 200);
+        return c.json(await evals.taskDetail(loaded.row, callerScope(c, loaded), c.req.param('taskId') ?? ''), 200);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -281,7 +305,7 @@ export function registerEvalRoutes(): void {
       const loaded = await scopeOf(c, 'repo');
       if (loaded instanceof Response) return loaded;
       try {
-        return textFile(await evals.taskFile(loaded.row, c.req.param('taskId') ?? '', c.req.query('path') ?? ''), 300);
+        return textFile(await evals.taskFile(loaded.row, callerScope(c, loaded), c.req.param('taskId') ?? '', c.req.query('path') ?? ''), 300);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -308,7 +332,7 @@ export function registerEvalRoutes(): void {
       const loaded = await scopeOf(c, 'repo');
       if (loaded instanceof Response) return loaded;
       try {
-        return c.json(await evals.taskResults(loaded.row, c.req.param('taskId') ?? ''), 200);
+        return c.json(await evals.taskResults(loaded.row, callerScope(c, loaded), c.req.param('taskId') ?? ''), 200);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -434,11 +458,11 @@ export function registerEvalRoutes(): void {
       if (!body.suite && !body.config) return invalid(c, 'Pass `suite`, `config`, or both.');
       try {
         await evals.refuseHiddenRef(loaded.row, body.ref, refVisibleTo(c, loaded));
-        if (body.dry_run) return c.json(await evals.planJob(loaded.row, body), 200);
+        if (body.dry_run) return c.json(await evals.planJob(loaded.row, callerScope(c, loaded), body), 200);
         if (!driveStorageAvailable()) return c.json({ error: 'eval_unavailable' as const, message: 'Evals keep their results in Files, and this deployment has no Files storage.' }, 503);
         const key = idempotencyKeyOf(c);
         if (key instanceof Response) return key;
-        const created = await evals.createJob(loaded.row, await requesterOf(c, loaded, key), body);
+        const created = await evals.createJob(loaded.row, callerScope(c, loaded), await requesterOf(c, loaded, key), body);
         return c.json({ job: serializeJob(created.job), warnings: created.warnings }, created.replayed ? 200 : 201);
       } catch (error) {
         return errorResponse(c, error);
@@ -509,7 +533,7 @@ export function registerEvalRoutes(): void {
       const loaded = await scopeOf(c);
       if (loaded instanceof Response) return loaded;
       try {
-        return c.json(await evals.trialDetail(loaded.row, c.req.param('jobId') ?? '', c.req.param('trialId') ?? '', await canReadRepo(c, loaded)), 200);
+        return c.json(await evals.trialDetail(loaded.row, callerScope(c, loaded), c.req.param('jobId') ?? '', c.req.param('trialId') ?? '', await canReadRepo(c, loaded)), 200);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -593,7 +617,7 @@ export function registerEvalRoutes(): void {
       const key = idempotencyKeyOf(c);
       if (key instanceof Response) return key;
       try {
-        const rerun = await evals.rerunJob(loaded.row, await requesterOf(c, loaded, key), c.req.param('jobId') ?? '', body);
+        const rerun = await evals.rerunJob(loaded.row, callerScope(c, loaded), await requesterOf(c, loaded, key), c.req.param('jobId') ?? '', body);
         return c.json({ job: serializeJob(rerun.job) }, rerun.replayed ? 200 : 201);
       } catch (error) {
         return errorResponse(c, error);
@@ -624,7 +648,7 @@ export function registerEvalRoutes(): void {
       if (key instanceof Response) return key;
       try {
         const jobId = c.req.param('jobId') ?? '';
-        const retried = await evals.retryTrial(loaded.row, jobId, c.req.param('trialId') ?? '', key);
+        const retried = await evals.retryTrial(loaded.row, callerScope(c, loaded), jobId, c.req.param('trialId') ?? '', key);
         const job = await getJob(loaded.row.projectId, jobId);
         return c.json({ trial: serializeTrial(job!, retried.trial) }, retried.replayed ? 200 : 201);
       } catch (error) {

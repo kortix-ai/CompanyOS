@@ -2056,6 +2056,7 @@ flow(
       'GET /v1/workspaces/:projectId/needs-you',
       'GET /v1/workspaces/:projectId/access',
       'GET /v1/workspaces/:projectId/agents/:agentName/config',
+      'POST /v1/workspaces/:projectId/apps/:appId/token',
       'DELETE /v1/workspaces/:projectId/apps/:appId',
     ],
   },
@@ -2132,6 +2133,23 @@ flow(
         decided.status(200).body().has('$.outcome', 'granted');
         const config = await world.owner.get('/v1/workspaces/:projectId/agents/:agentName/config', { params: { ...params, agentName: 'outreach' } });
         if (!config.text().includes('agp20-skill')) throw new Error(`outreach config does not list the skill: ${config.text()}`);
+      });
+      await ctx.step('the agent builds an App while the member drives it: the agent made it, the member is on its list, and the agent opens it', async () => {
+        await world.writeManifest(manifest({ outreach: { kortix_permissions: ['project.app.read', 'project.app.write'], skills: [] } }, 'skills:\n  agp20-skill: skills/agp20-skill\n'));
+        const builder = await world.mintAgentSession({ agent: 'outreach', launcher: asker });
+        const built = `${slug}-own`;
+        const created = await builder.client.post('/v1/workspaces/:projectId/apps', { slug: built, name: built }, { params });
+        created.status(201);
+        const ownId = created.json<{ app_id: string }>().app_id;
+        try {
+          const access = await world.owner.get('/v1/workspaces/:projectId/apps/:appId/access', { params: { ...params, appId: ownId } });
+          access.status(200).body().has('$.mode', 'restricted');
+          if (JSON.stringify(access.json<{ member_ids: string[] }>().member_ids) !== JSON.stringify([asker.userId])) throw new Error(`access ${access.text()}`);
+          const minted = await builder.client.post('/v1/workspaces/:projectId/apps/:appId/token', {}, { params: { ...params, appId: ownId } });
+          minted.status(200);
+        } finally {
+          await world.owner.del('/v1/workspaces/:projectId/apps/:appId', { params: { ...params, appId: ownId } }).catch(() => {});
+        }
       });
       await ctx.step('an agent asking for a role or to call another agent → 400 grant_request_unsupported', async () => {
         for (const resource_type of ['role', 'agent']) {

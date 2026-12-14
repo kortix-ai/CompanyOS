@@ -1,6 +1,7 @@
 import { revokeAppViewerTokens } from './viewer';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { actingWriterId } from '../iam/acting-writer';
+import { getRequestOnBehalfOf } from '../middleware/on-behalf-of';
 import { accessSessionSubject } from './access-session-subject';
 import { BINDING_AGENT_RE, SPACE_SLUG_RE } from '@kortix/shared/app-config';
 import { createRoute, z } from '@hono/zod-openapi';
@@ -607,6 +608,11 @@ export function registerAppsRoutes(): void {
           // An external App exists to be shown: it is on the Apps page from the start.
           ...(externalUrl ? { display: { listed: true } } : {}),
         }).returning()) as [typeof apps.$inferSelect];
+        // An agent builds an App for the person driving it: that person opens it from the start.
+        const person = getRequestOnBehalfOf(c) ?? loaded.userId;
+        if (row.createdBy !== person) {
+          row = await persistAppAccessPolicy(row, { mode: 'restricted', memberIds: [person], groupIds: [] });
+        }
       } catch (error) {
         // Drizzle wraps the postgres.js error, so the SQLSTATE lives on
         // error.cause.code, NOT error.code — reading error.code left this branch

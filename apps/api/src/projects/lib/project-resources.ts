@@ -206,7 +206,7 @@ export function projectHasResource(
  * `opens`: with `access.fileRead: false`, the rules of `levelOpensPath` when
  * the caller loaded them itself (the Files tree): the scope reads no other.
  */
-interface ResourceAccessContext {
+export interface ResourceAccessContext {
   actor: Actor;
   projectId: string;
   row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string };
@@ -992,7 +992,7 @@ export async function hiddenResourcesForWrite(
 }
 
 /** The agents and skills the manifest a write applies to declares, or null when it cannot decide the scope (`scopeDeclarations` throws). */
-function writtenScope(raw: Record<string, unknown>): DeclaredResources | null {
+export function writtenScope(raw: Record<string, unknown>): DeclaredResources | null {
   try {
     return scopeDeclarations(raw);
   } catch {

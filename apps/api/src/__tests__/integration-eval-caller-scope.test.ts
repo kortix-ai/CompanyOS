@@ -9,7 +9,8 @@
  *   rerun and a retry that name `drafter` answer 403 `agent_not_accessible`
  *   and queue nothing. `oracle` and `nop` run a task's own script in an
  *   agent's sandbox, so the job stores one RUNNER may run, and is refused
- *   where there is none.
+ *   where there is none. The job stores the agent `default` stands for too:
+ *   the one that was asked about is the one that runs.
  * - A workspace that started closed (`path_access`): the suites, a task, its
  *   files and its results stay hidden until the task's folder is shared, and
  *   no job runs it. A suite whose manifest or file is hidden is not found by
@@ -33,6 +34,7 @@ const { seedPathAccess } = await import('../projects/path-access-seed');
 const { eq, sql } = await import('drizzle-orm');
 const { evalJobs, evalTrials, projects } = await import('@kortix/db');
 const { EvalJobConfigSchema } = await import('@kortix/api-contract');
+const { bootedAgent } = await import('../projects/evals/config');
 const { config } = await import('../config');
 const { db } = await import('../shared/db');
 
@@ -165,6 +167,45 @@ describe('a job runs only agents its caller may run', () => {
     expect((await post(as, retry(open))).status).toBe(201);
     expect((await post(w, `/jobs/${closed.job}/rerun`)).status).toBe(201);
     expect((await post(w, retry(before))).status).toBe(201);
+  });
+
+  test('`default` is the agent a session runs today, never the one an older version names; the job keeps it, and a retry asks about it', async () => {
+    const { w, as } = await withRunner(await workspaceAt('off', FILES));
+    const startedBy = async (id: unknown) => (await db.select({ startedBy: evalJobs.startedBy }).from(evalJobs).where(eq(evalJobs.jobId, String(id))))[0]!.startedBy as { default_agent?: string; sandbox_agent?: string };
+    const jobOf = (r: { body: Record<string, unknown> }) => (r.body.job as { job_id: string }).job_id;
+    const manifest = (agent: string) => FILES['kortix.yaml']!.replace('default_agent: drafter', `default_agent: ${agent}`);
+    const publish = async (agent: string) => {
+      const saved = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message: 'synthetic: the default agent', files: [{ path: 'kortix.yaml', content: manifest(agent) }], removes: [] });
+      expect(saved.status).toBe(200);
+      return fx.headOf(w);
+    };
+    const older = await publish('reader');
+    const allowed = await post(as, '/jobs', jobWith('default'));
+    expect(allowed.status).toBe(201);
+    expect(await startedBy(jobOf(allowed))).toMatchObject({ default_agent: 'reader', sandbox_agent: 'reader' });
+
+    await publish('drafter');
+    const refused = await post(as, '/jobs', { ...jobWith('default'), ref: older });
+    expect([refused.status, refused.body.code]).toEqual([403, 'agent_not_accessible']);
+
+    // A retry boots the agent the job keeps, whatever the default is by then.
+    const retry = async (started: Record<string, unknown>, agent: string) => {
+      const of = await endedJob(w, agent, { principal_type: 'human', ...started });
+      return (await post(as, `/jobs/${of.job}/trials/${of.trial}/retry`)).status;
+    };
+    expect(await retry({ default_agent: 'reader', sandbox_agent: 'reader' }, 'default')).toBe(201);
+    expect(await retry({ default_agent: 'drafter', sandbox_agent: 'reader' }, 'default')).toBe(403);
+    expect(await retry({ sandbox_agent: 'reader' }, 'default')).toBe(403);
+    // My Kortix as the stored sandbox agent, which every member may run: asked about as itself, never as the default.
+    expect(await retry({ sandbox_agent: 'mykortix' }, 'oracle')).toBe(201);
+    expect(await retry({ sandbox_agent: 'default' }, 'oracle')).toBe(403);
+  });
+
+  test('the runner boots the agent the job keeps for `default`, in the job\'s own workspace only', () => {
+    expect(bootedAgent('default', { default_agent: 'reader' }, true)).toBe('reader');
+    expect(bootedAgent('default', { default_agent: 'reader' }, false)).toBe('default');
+    expect(bootedAgent('default', null, true)).toBe('default');
+    expect(bootedAgent('drafter', { default_agent: 'reader' }, true)).toBe('drafter');
   });
 });
 

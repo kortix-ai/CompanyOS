@@ -24,8 +24,9 @@ import { resolveCommitSha, type GitBackedProject } from '../git';
 import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import { ConfigVersionInvalidError, configReaderAt } from '../config-source';
 import { withProjectGitAuth } from '../lib/git';
+import { resolveHandlerAgent } from '../lib/handler-agent';
 import type { ProjectRow } from '../lib/serializers';
-import { EvalConfigError, planTasks, planTrials, readManifestEvals, resolveSuite, sandboxAgents, unknownAgents, type PlannedTrial, type ResolvedSuite } from './config';
+import { EvalConfigError, bootedAgent, planTasks, planTrials, readManifestEvals, resolveSuite, sandboxAgents, unknownAgents, type PlannedTrial, type ResolvedSuite } from './config';
 import { stopTrialSandbox } from './runner';
 import { templateNeedsFor } from './template-plan';
 import { listTemplatesForProject } from '../../snapshots/templates';
@@ -82,22 +83,33 @@ export interface CallerScope {
 /** Whether a task's folder is hidden: only one in this workspace's config can be. */
 const taskHidden = (hidden: (path: string) => boolean, ref: EvalTaskRef): boolean => ref.kind === 'repo' && hidden(ref.path);
 
+/** The agents a job's trials boot that its trials do not name, as the job row keeps them ({@link StartedBy}). */
+type JobAgents = Pick<StartedBy, 'sandbox_agent' | 'default_agent'>;
+
 /**
  * The caller may run every agent of `names`: a trial starts a session with
- * that agent's connectors and secrets. Answers the agent whose sandbox runs
- * the scripts of `oracle`, `nop` and a separate verifier, as its session
- * holds an agent's secrets too: the first one the caller may run, of the
- * agents the manifest declares, then of `names`. Throws the 403 otherwise.
+ * that agent's connectors and secrets. `default` is the workspace's default
+ * agent now, as a session resolves it, whatever the version of the job names.
+ * Answers it, and the agent whose sandbox runs the scripts of `oracle`, `nop`
+ * and a separate verifier, as its session holds an agent's secrets too: the
+ * first one the caller may run, of the agents `declared` by the manifest, then
+ * of `names`. The job keeps both, so the agent asked about is the agent that
+ * runs. Throws the 403 otherwise.
  */
-async function authorizeAgents(scope: CallerScope, names: readonly string[], manifest: { declared: string[]; defaultAgent: string | null }): Promise<string> {
-  const mayRun = (name: string) => scope.mayRun(name === 'default' ? (manifest.defaultAgent ?? name) : name);
+async function authorizeAgents(project: ProjectRow, scope: CallerScope, names: readonly string[], declared: readonly string[]): Promise<JobAgents> {
+  let byDefault: Promise<string> | undefined;
+  const mayRun = async (name: string): Promise<string> => {
+    const agent = name === 'default' ? await (byDefault ??= resolveHandlerAgent(project, name, { fresh: true })) : name;
+    await scope.mayRun(agent);
+    return agent;
+  };
   const named = [...new Set(names)].filter((name) => !isEvalBuiltinAgent(name));
   for (const name of named) await mayRun(name);
+  const kept = named.includes('default') ? { default_agent: await byDefault! } : {};
   let refusal: unknown;
-  for (const name of [...sandboxAgents(manifest.declared), ...named]) {
+  for (const name of [...sandboxAgents(declared), ...named]) {
     try {
-      await mayRun(name);
-      return name;
+      return { ...kept, sandbox_agent: await mayRun(name) };
     } catch (error) {
       if (!(error instanceof HTTPException)) throw error;
       refusal ??= error;
@@ -418,8 +430,8 @@ export interface JobRequester {
   idempotencyKey: string | null;
 }
 
-/** `requester` with the sandbox agent {@link authorizeAgents} chose, as the job row keeps it. */
-const withSandboxAgent = (requester: JobRequester, sandboxAgent: string): JobRequester => ({ ...requester, startedBy: { ...requester.startedBy, sandbox_agent: sandboxAgent } });
+/** `requester` with the agents {@link authorizeAgents} answered, as the job row keeps them. */
+const withAgents = (requester: JobRequester, agents: JobAgents): JobRequester => ({ ...requester, startedBy: { ...requester.startedBy, ...agents } });
 
 /** A key replayed with another body is a conflict; with the same body it returns the first job. */
 async function replayOf(project: ProjectRow, requester: JobRequester, requestHash: string): Promise<EvalJobRow | null> {
@@ -485,8 +497,8 @@ async function planRequest(project: ProjectRow, scope: CallerScope, request: Cre
   const { gitProject, commit, hidden, config, manifest, warnings } = await resolveConfig(project, scope, { suite: request.suite, config: request.config as Record<string, unknown> | undefined, ref: request.ref });
   const tasks: PlannedTask[] = await planTasks(gitProject, commit, config);
   refuseHiddenTasks(hidden, tasks);
-  const sandboxAgent = await authorizeAgents(scope, config.agents.map((agent) => agent.name), manifest);
-  return { commit, config, tasks, trials: planTrials(config, tasks), sandboxAgent, warnings };
+  const agents = await authorizeAgents(project, scope, config.agents.map((agent) => agent.name), manifest.declared);
+  return { commit, config, tasks, trials: planTrials(config, tasks), agents, warnings };
 }
 
 /** `dry_run`: the plan of a job, as the API answers it. */
@@ -507,7 +519,7 @@ export async function createJob(project: ProjectRow, scope: CallerScope, request
   const plan = await planRequest(project, scope, request);
   await assertTemplatesAllowed(project, requester, plan.config, plan.tasks, plan.commit);
   const baseName = safeName(plan.config.job_name ?? `${request.suite ?? 'eval'}-${stamp(now)}`);
-  const inserted = await insertNamedJob(project, withSandboxAgent(requester, plan.sandboxAgent), { suite: request.suite ?? null, baseName, commit: plan.commit, ref: request.ref ?? null, config: plan.config, trials: plan.trials, rerunOf: null, requestHash: hash });
+  const inserted = await insertNamedJob(project, withAgents(requester, plan.agents), { suite: request.suite ?? null, baseName, commit: plan.commit, ref: request.ref ?? null, config: plan.config, trials: plan.trials, rerunOf: null, requestHash: hash });
   return { ...inserted, warnings: inserted.replayed ? [] : plan.warnings };
 }
 
@@ -586,8 +598,8 @@ export async function rerunJob(project: ProjectRow, scope: CallerScope, requeste
     attempt: trial.attempt,
   }));
   if (!job.commitSha) throw new EvalConfigError(['This job records no commit, so it cannot run again.']);
-  const sandboxAgent = await authorizeTrials(project, scope, job.commitSha, trials);
-  return insertNamedJob(project, withSandboxAgent(requester, sandboxAgent), {
+  const agents = await authorizeTrials(project, scope, job.commitSha, trials);
+  return insertNamedJob(project, withAgents(requester, agents), {
     suite: job.suite,
     baseName: safeName(`${job.jobName.replace(/-rerun-\d{8}-\d{6}(-\d+)?$/, '')}-rerun-${stamp(now)}`),
     commit: job.commitSha,
@@ -599,15 +611,15 @@ export async function rerunJob(project: ProjectRow, scope: CallerScope, requeste
   });
 }
 
-/** The check of {@link planRequest} for trials a job already planned at `commit`: their tasks are open to the caller, and so are their agents. Answers the sandbox agent. */
-async function authorizeTrials(project: ProjectRow, scope: CallerScope, commit: string, trials: ReadonlyArray<{ taskName: string; taskRef: unknown; agent: string }>): Promise<string> {
+/** The check of {@link planRequest} for trials a job already planned at `commit`: their tasks are open to the caller, and so are their agents. Answers the agents the job keeps. */
+async function authorizeTrials(project: ProjectRow, scope: CallerScope, commit: string, trials: ReadonlyArray<{ taskName: string; taskRef: unknown; agent: string }>): Promise<JobAgents> {
   refuseHiddenTasks(await scope.hides(commit), trials.map((trial) => ({ name: trial.taskName, ref: trial.taskRef as EvalTaskRef })));
-  return authorizeAgents(scope, trials.map((trial) => trial.agent), await agentsAt(project, commit));
+  return authorizeAgents(project, scope, trials.map((trial) => trial.agent), await declaredAt(project, commit));
 }
 
 /** The agents the manifest declares at `commit`; none when it cannot be read. */
-const agentsAt = async (project: ProjectRow, commit: string): Promise<{ declared: string[]; defaultAgent: string | null }> =>
-  readManifestEvals(await projectAt(project, commit), commit).catch(() => ({ declared: [], defaultAgent: null }));
+const declaredAt = async (project: ProjectRow, commit: string): Promise<string[]> =>
+  readManifestEvals(await projectAt(project, commit), commit).then((manifest) => manifest.declared, () => []);
 
 /**
  * A retry runs inside its job, so `oracle`, `nop` and a separate verifier boot
@@ -618,10 +630,9 @@ const agentsAt = async (project: ProjectRow, commit: string): Promise<{ declared
  * have a separate verifier.
  */
 async function authorizeRetrySandbox(project: ProjectRow, scope: CallerScope, job: EvalJobRow, trial: EvalTrialRow, commit: string): Promise<void> {
-  const manifest = await agentsAt(project, commit);
-  const runs = startedByOf(job)?.sandbox_agent ?? sandboxAgents(manifest.declared)[0]!;
+  const runs = startedByOf(job)?.sandbox_agent ?? sandboxAgents(await declaredAt(project, commit))[0]!;
   try {
-    await authorizeAgents(scope, [], { ...manifest, declared: [runs] });
+    await scope.mayRun(await resolveHandlerAgent(project, runs, { fresh: true }));
   } catch (refusal) {
     const ref = trial.taskRef as unknown as EvalTaskRef;
     const shared =
@@ -654,7 +665,8 @@ export async function retryTrial(project: ProjectRow, scope: CallerScope, jobId:
   );
   if (later) throw new EvalConflictError('A later run of this attempt exists. Retry that run instead.', job.jobId);
   const at = job.commitSha ?? project.defaultBranch;
-  await authorizeTrials(project, scope, at, [trial]);
+  // The agent the retry boots: for `default`, the one its job keeps.
+  await authorizeTrials(project, scope, at, [{ ...trial, agent: bootedAgent(trial.agent, startedByOf(job), true) }]);
   await authorizeRetrySandbox(project, scope, job, trial, at);
   const run = await insertRetry(trial, idempotencyKey ? { idempotency_key: idempotencyKey } : {});
   if (!run) throw new EvalConflictError('A later run of this attempt exists. Retry that run instead.', job.jobId);

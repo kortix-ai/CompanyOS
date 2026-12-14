@@ -1120,7 +1120,16 @@ describe('PR4c (A7.5, M4 + AD39): write may change an agent\'s skills list; addi
       'alpha:pdf:/Config/vendor/pdf',
       'alpha:deploy:/Skills/team/deploy',
       'alpha:triage:/Skills/triage',
+      'alpha:triage:/Config/config/skills/triage',
     ]);
+    // Beside a root in a folder, both skills folders take the level of /Skills: one path.
+    const beside = 'skills:\n  triage: config/skills/triage\n  deploy: skills/deploy\n';
+    expect(readsAdded(merged('none', beside), merged('[triage, deploy]', beside), 'config/kortix.yaml').map((a) => a.tree)).toEqual(['/Skills/triage', '/Skills/deploy']);
+  });
+
+  test('a skill in a `skills` folder of another folder asks that folder too: /Skills alone does not open it', () => {
+    const registry = 'skills:\n  triage: support/skills/triage\n';
+    expect(added(merged('none', registry), merged('[triage]', registry))).toEqual(['alpha:triage:/Skills/triage', 'alpha:triage:/Config/support/skills/triage']);
   });
 
   test('an added agent adds every skill of its list; a skill registered for an agent of every skill is added to it; a side that does not parse fails closed', () => {

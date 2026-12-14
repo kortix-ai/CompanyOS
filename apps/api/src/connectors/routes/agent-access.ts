@@ -7,11 +7,10 @@
 import { type OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
-import { actorOf } from '../../iam/actor';
 import { actsAsFullIdentity } from '../../iam/person-credential';
 import { requestConfigWriter } from '../../middleware/config-writer';
 import { auth, errors, json } from '../../openapi';
-import { HELD_CHANGE_RESPONSE, heldBodyOf, unreadAgentConfigs } from '../../projects/surface';
+import { HELD_CHANGE_RESPONSE, heldBodyOf } from '../../projects/surface';
 import { workspaceIdParam } from '../../shared/route-params';
 import { setAgentConnectorAccess } from '../agent-access';
 import { setAgentConnectorAccessInYaml } from '../agent-access-yaml';
@@ -20,6 +19,7 @@ import { assertAgentFileManager } from '../http-principal';
 import { manifestAgentGrantsOf } from '../manifest-policies';
 import { isRequestAgentName } from '../request-names';
 import type { ConnectorRouterDeps } from '../router';
+import { readableRows, unreadAgentRefusal, unreadAgentsOf } from '../unread-agents';
 import { OpaqueSchema, ProjectParam, ProjectSlugParam } from './shared';
 
 const AgentParam = z.object({ workspaceId: z.string(), agentName: z.string() });
@@ -51,9 +51,9 @@ const AccessInputSchema = z
 async function readableAccessView(c: Context, projectId: string, admin: { accountId: string; userId: string }) {
   const [view, unread] = await Promise.all([
     agentAccessView(projectId, admin.accountId, admin.userId),
-    unreadAgentConfigs(await actorOf(c, admin.accountId), projectId),
+    unreadAgentsOf(c, projectId, admin),
   ]);
-  return view && unread ? { ...view, agents: view.agents.filter((row) => !unread(row.agent)) } : view;
+  return view && readableRows(view, unread);
 }
 
 export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {
@@ -166,6 +166,9 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'invalid body', code: 'invalid_body' }, 400);
       const read = await manifestAgentGrantsOf(projectId);
       if (!read?.grants?.has(agentName)) return c.json({ error: `No agent "${agentName}" in kortix.yaml.`, code: 'agent_not_found' }, 404);
+      // Its file is not shared with the caller: an equal save would answer with the accounts the file names.
+      const unread = await unreadAgentRefusal(c, projectId, admin, agentName);
+      if (unread) return c.json(unread.body, unread.status);
       // With path_access on, the agent's file holds its access (A1.5): the write is a change of it (A7.4).
       if (resolveFeatureFlag(read.metadata, 'path_access')) {
         // The YAML path writes `agents[agentName]`: a key of Object.prototype (`constructor`, `prototype`) is no agent

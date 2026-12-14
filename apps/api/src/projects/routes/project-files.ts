@@ -67,6 +67,7 @@ import { configFolderOf } from '../../shared/config-folders';
 import type { ProjectRow } from '../lib/serializers';
 import { revisionConflictMessage, saveConfigChange } from '../lib/config-save';
 import { configReaderAt } from '../config-source';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { requestConfigWriter } from '../../middleware/config-writer';
 import {
   VersionWalkTooDeepError,
@@ -510,7 +511,10 @@ export function registerProjectFilesRoutes(): void {
       // The paths are the head's and those of the branch written: a prompt file moved there is denied too.
       // A write: a config grant opens a path the scope hides only at write or above.
       const denier = await resourceDenierAtRef({ ...denierContext(loaded, projectId), need: 'write' }, body.ref);
-      if (denier?.isDenied(path)) return c.json({ error: 'File not found' }, 404);
+      // With `path_access` on, a file the caller may not read answers as its read does, before the revision is compared:
+      // the answer never tells whether the text they sent is the text of the file.
+      const unread = resolveFeatureFlag(loaded.row.metadata, 'path_access') ? await resourceDenierAtRef(denierContext(loaded, projectId), body.ref) : null;
+      if (denier?.isDenied(path) || unread?.isDenied(path)) return c.json({ error: 'File not found' }, 404);
       // The push gate's rule for an edit made here: the default branch never
       // gets a kortix.yaml that is not YAML (the git proxy checks pushes).
       const syntaxError = body.ref === loaded.row.defaultBranch ? manifestSyntaxErrorOf(path, body.content, loaded.row.manifestPath) : null;

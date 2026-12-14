@@ -62,6 +62,7 @@ import {
 } from '../lib/agent-config-v2';
 import { projectsApp } from '../lib/app';
 import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from '../lib/held-change-response';
+import { actsAsPerson } from '../held-changes';
 import { hiddenResourcesForRequest, hiddenResourcesForWrite, resourceDenierAtRef, type ResourceDenier } from '../lib/project-resources';
 import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
@@ -73,7 +74,7 @@ import { workspaceIdParam } from '../../shared/route-params';
 import { metadataMerge, projectsView, updateProjectRows } from '../../workspaces/rows';
 import { agentTreePath } from '../../iam/path-access';
 import { assertConfigWriteGate } from '../lib/config-write-gate';
-import { agentConfigAccessFor, agentConfigNotShared, agentPageReadsLevel, agentSuggestionOf, agentWriteSuggestsAtRead, personHeldReader } from '../lib/agent-config-access';
+import { agentConfigAccessFor, agentConfigNotShared, agentConfigUnread, agentPageReadsLevel, agentSeenBy, agentSuggestionOf, agentWriteSuggestsAtRead, personHeldReader } from '../lib/agent-config-access';
 
 // A grant set on the wire: an allowlist, or the "all"/"none" sentinels. The
 // deep per-entry validation (grantable kortix_permissions actions, etc.) happens in
@@ -640,7 +641,10 @@ export function registerAgentConfigRoutes(): void {
       const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest, {
         suggestsAtRead: await agentWriteSuggestsAtRead(loaded.actor, loaded.row),
       });
-      if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
+      // A person gets that answer for a free name too, when they see nothing at its path: it does not tell that an agent has the name.
+      const closedToPerson = actsAsPerson(loaded.actor) && (await agentSeenBy({ actor: loaded.actor, projectId, row: loaded.row }, agentName)) === 'hidden';
+      if (hidden?.agent(agentName) || closedToPerson) return c.json(agentNotDeclaredError(manifest, agentName, hidden?.agent ?? (() => false)), 404);
+      if (await agentConfigUnread({ actor: loaded.actor, projectId, row: loaded.row }, agentName, manifest)) return c.json(agentConfigNotShared(agentName), 403);
 
       if (typeof governanceBlock.environment === 'string') {
         const declared = manifest.raw.environments as Record<string, unknown> | undefined;

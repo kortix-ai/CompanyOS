@@ -1772,14 +1772,16 @@ function manifestDocOf(text: string | null): Record<string, unknown> | null {
  * The tree paths whose read opens skill `name` registered at repository
  * folder `folder`: `/Skills/<slug>`, the slug the read scope and IAM's skill
  * rule key it by (`skillId`, projects/lib/project-resources.ts: the path
- * below a `skills/` folder, else the name), and for a folder outside the
- * skills folders also the path that gives its files their level.
+ * below a `skills/` folder, else the name), and the path that gives its files
+ * their level where that is another one: a folder outside the skills folders,
+ * and one in a `skills` folder of another folder (`support/skills/<s>`).
  */
 function skillTreesOf(name: string, folder: unknown, root: string): string[] {
   const path = typeof folder === 'string' ? folder.trim().replace(/\/+$/, '') : '';
   const slug = /(?:^|\/)skills\/(.+)$/.exec(path)?.[1];
   const tree = `${CONFIG_TREE.skills}/${slug ?? name}`;
-  return path && slug === undefined ? [tree, levelTreePath(path, root)] : [tree];
+  const own = path ? levelTreePath(path, root) : tree;
+  return own === tree ? [tree] : [tree, own];
 }
 
 /** Whether a skills list selects every skill, those registered later too: `"*"`, `all`, a list that holds `"*"`, `{ exclude: [...] }`. */

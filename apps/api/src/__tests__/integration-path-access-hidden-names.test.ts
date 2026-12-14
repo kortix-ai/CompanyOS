@@ -18,18 +18,27 @@
  *   of the very bytes of a file it may not read is held, as any other write.
  * - A file name that spells the end of the sentence that names it hides no
  *   second file from the check.
+ * - `kortix.yaml` at level none, for a person who holds a section of it: the
+ *   text they send is refused, equal or not; a form that edits the section
+ *   works as before.
+ * - The forms that edit an agent or a skill answer a person its file is not
+ *   shared with the same refusal, also for an edit that changes nothing.
+ * - The connector views that name agents, and the refusal of a policy set's
+ *   delete, leave out an agent whose file is not shared with the reader.
  * - A service account with `project.gitops.merge` does not merge an agent's
  *   held change: 403 `CR_HELD_NEEDS_PERSON`. Flag off: it merges, as before.
  *
  * Every fixture is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import type { Workspace } from './helpers/config-volume-write-refusal';
 
 const { LISTS, agentFile, pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
 const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
+const { upsertResourceGrant } = await import('../iam');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createServiceAccount, ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { loadProjectRow } = await import('../projects/surface');
@@ -175,6 +184,166 @@ describe("a person's change of a config file nobody shared with them", () => {
     // A file they write: a missing one is named, an existing one is removed.
     const own = await save(as, {}, ['skills/triage/other.md']);
     expect([own.status, own.body.code]).toEqual([400, 'config_path_not_found']);
+  });
+});
+
+describe('kortix.yaml at level none, for a person who holds a section of it', () => {
+  test('its text sent by them: 403, equal or not, and a section edit too; a form edits the section, as before', async () => {
+    const w = await closedWorkspace();
+    const root = FILES['kortix.yaml']!;
+    const edited = root.replace('default_agent: reader\n', 'default_agent: reader\nproject:\n  name: Renamed\n');
+    const actions = [...READS, 'project.file.write', 'project.settings.write', 'project.connector.write'];
+    const person = await personWithId(w, { actions }, 'sections');
+    const as = fx.as(w, person.bearer);
+    const head = fx.headOf(w);
+    const answers = [await save(as, { 'kortix.yaml': root }), await save(as, { 'kortix.yaml': edited }), await save(as, { 'kortix.yaml': `# a guess\n${root}` })];
+    expect(answers.map((r) => [r.status, r.body.code])).toEqual(Array(3).fill([403, 'config_level_insufficient']));
+    expect(new Set(answers.map((r) => JSON.stringify(r.body))).size).toBe(1);
+    expect(fx.headOf(w)).toBe(head);
+    // The server reads and edits the file itself here: the section right decides (AD29).
+    const form = await call(as, 'PUT', `/v1/connectors/projects/${w.projectId}/connectors/kortix/policy-sets/synthetic`, { description: 'Synthetic.' });
+    expect(form.status).toBe(200);
+    expect(fx.headOf(w)).not.toBe(head);
+    // With the file shared, their section edit saves.
+    const reader = await personWithId(w, { actions }, 'sectionreader');
+    await storeGrant(w, 'config', '/Config/kortix.yaml', { type: 'user', id: reader.userId }, 'read');
+    const own = await save(fx.as(w, reader.bearer), { 'kortix.yaml': fx.fileAtHead(w, 'kortix.yaml')!.replace('default_agent: reader\n', 'default_agent: reader\nproject:\n  name: Renamed\n') });
+    expect([own.status, own.body.status]).toEqual([200, 'applied']);
+  });
+
+  test('the file editor route: 404 as its read, whether the revision they name is the one the config holds or not', async () => {
+    const w = await closedWorkspace();
+    const actions = [...READS, 'project.file.write', 'project.gitops.push', 'project.settings.write', 'project.skill.write'];
+    const person = await personWithId(w, { actions }, 'editor');
+    const blob = (text: string) => createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0`).update(text).digest('hex');
+    const edit = async (as: Workspace, path: string, revision: string, content = FILES[path]!) => {
+      const r = await call(as, 'PUT', `/v1/projects/${w.projectId}/files/content`, { path, ref: 'main', content, expected_revision: revision, message: 'synthetic: an edit' });
+      return [r.status, r.body.error];
+    };
+    const as = fx.as(w, person.bearer);
+    const head = fx.headOf(w);
+    for (const path of ['kortix.yaml', 'skills/vault/SKILL.md']) {
+      expect(await edit(as, path, blob(FILES[path]!))).toEqual([404, 'File not found']);
+      expect(await edit(as, path, blob('a guess'))).toEqual([404, 'File not found']);
+    }
+    expect(fx.headOf(w)).toBe(head);
+    // A file they read: a wrong revision conflicts, and the edit is theirs to suggest.
+    await storeGrant(w, 'config', '/Skills/triage', { type: 'user', id: person.userId }, 'read');
+    const triage = 'skills/triage/SKILL.md';
+    expect((await edit(as, triage, blob('a guess')))[0]).toBe(409);
+    expect((await edit(as, triage, blob(FILES[triage]!), skillMd('triage', 'Edited.')))[0]).toBe(202);
+  });
+
+  test('an agent session that may save sections itself: held, equal or not', async () => {
+    const w = await closedWorkspace();
+    const root = FILES['kortix.yaml']!;
+    const statuses = [(await save(await session(w, {}), { 'kortix.yaml': root })).status, (await save(await session(w, {}), { 'kortix.yaml': `# a guess\n${root}` })).status];
+    expect(statuses).toEqual([202, 202]);
+  });
+});
+
+describe('the rule views of the connectors', () => {
+  test('leave out an agent whose file is not shared with the reader; the owner sees each', async () => {
+    const files = {
+      ...FILES,
+      'agents/drafter.yaml': agentFile('drafter', LISTS.drafter!, 'Drafts things.'),
+    };
+    const w = await workspaceAt('unseeded', files);
+    await seedPathAccess((await loadProjectRow(w.projectId))!, { general: 'none' });
+    clearAuthorizeCaches();
+    const person = await personWithId(w, { actions: [...READS, 'project.connector.read', 'project.connector.write'] }, 'connectors');
+    await storeGrant(w, 'config', '/Agents/reader.yaml', { type: 'user', id: person.userId }, 'read');
+    const views = async (as: Workspace) => {
+      const at = `/v1/connectors/projects/${w.projectId}`;
+      const matrix = await call(as, 'GET', `${at}/rules-matrix`);
+      const agents = await call(as, 'GET', `${at}/connectors/kortix/agents`);
+      expect([matrix.status, agents.status]).toEqual([200, 200]);
+      const names = (body: Record<string, unknown>) => (body.agents as Array<{ agent: string }>).map((row) => row.agent).filter((name) => name !== 'mykortix').sort();
+      return [names(matrix.body), names(agents.body), JSON.stringify([matrix.body, agents.body]).includes('drafter')];
+    };
+    expect(await views(w)).toEqual([['drafter', 'reader'], ['drafter', 'reader'], true]);
+    expect(await views(fx.as(w, person.bearer))).toEqual([['reader'], ['reader'], false]);
+  });
+
+  test("a policy set: its users are the reader's agents only, and a refused delete names no other", async () => {
+    const files = {
+      ...FILES,
+      'kortix.yaml': `${FILES['kortix.yaml']!}  - slug: synthetic-crm\n    provider: mcp\n    url: https://crm.example.test/mcp\n    policy_sets:\n      careful:\n        policies:\n          - { match: "*", action: require_approval }\n`,
+      'agents/reader.yaml': `${agentFile('reader', LISTS.reader!, 'Reads things.')}    policy_sets: { synthetic-crm: careful }\n`,
+      'agents/drafter.yaml': `${agentFile('drafter', LISTS.drafter!, 'Drafts things.')}    policy_sets: { synthetic-crm: careful }\n`,
+    };
+    const w = await workspaceAt('unseeded', files);
+    await seedPathAccess((await loadProjectRow(w.projectId))!, { general: 'none' });
+    clearAuthorizeCaches();
+    const person = await personWithId(w, { actions: [...READS, 'project.connector.read', 'project.connector.write'] }, 'sets');
+    const sets = `/v1/connectors/projects/${w.projectId}/connectors/synthetic-crm/policy-sets`;
+    const usersOf = async (as: Workspace) => ((await call(as, 'GET', sets)).body.sets as Array<{ name: string; agents: string[] }>).find((set) => set.name === 'careful')!.agents;
+    const refusal = async (as: Workspace) => {
+      const r = await call(as, 'DELETE', `${sets}/careful`);
+      expect([r.status, r.body.code]).toEqual([409, 'policy_set_in_use']);
+      return [r.body.agents, String(r.body.error)];
+    };
+    const as = fx.as(w, person.bearer);
+    expect(await usersOf(w)).toEqual(['drafter', 'reader']);
+    expect(await usersOf(as)).toEqual([]);
+    expect(await refusal(as)).toEqual([[], 'policy set "careful" is used by 2 agents nobody shared with you. Give those agents another set first.']);
+    await storeGrant(w, 'config', '/Agents/reader.yaml', { type: 'user', id: person.userId }, 'read');
+    expect(await usersOf(as)).toEqual(['reader']);
+    expect(await refusal(as)).toEqual([['reader'], 'policy set "careful" is used by "reader" and 1 agent nobody shared with you. Give those agents another set first.']);
+    expect(await refusal(w)).toEqual([['drafter', 'reader'], 'policy set "careful" is used by "drafter", "reader". Give those agents another set first.']);
+  });
+});
+
+describe('the forms that edit an agent or a skill, for a person its file is not shared with', () => {
+  test('an edit that changes nothing is refused as any other: the answer holds no line of the file', async () => {
+    const w = await closedWorkspace();
+    const actions = [...READS, 'project.agent.write', 'project.connector.read', 'project.connector.write', 'project.secret.read'];
+    const person = await personWithId(w, { actions }, 'forms');
+    const as = fx.as(w, person.bearer);
+    const project = `/v1/projects/${w.projectId}`;
+    const connectors = `/v1/connectors/projects/${w.projectId}`;
+    const forms = async (agent: string) => {
+      const answers = [
+        await call(as, 'PUT', `${project}/agents/${agent}/scope`, { connectors: [] }),
+        await call(as, 'POST', `${project}/agents/${agent}/grants`, { kind: 'kortix_permissions', item: 'project.read' }),
+        await call(as, 'PUT', `${project}/agents/${agent}/config`, { behavior: { description: 'Reads things.' } }),
+        await call(as, 'PUT', `${connectors}/agents/${agent}/access/kortix`, { accounts: [] }),
+        await call(as, 'PUT', `${connectors}/connectors/kortix/policies?policy_set=@${agent}`, { policies: [] }),
+        await call(as, 'GET', `${connectors}/connectors/kortix/policies?policy_set=@${agent}`),
+      ];
+      return answers.map((r) => [r.status, r.body.code]);
+    };
+    const head = fx.headOf(w);
+    // An agent they may not run either: the answers of a name no agent has.
+    const none = await forms('nobody');
+    expect(none.map(([status]) => status)).toEqual([404, 404, 404, 404, 404, 404]);
+    expect((await forms('reader')).slice(0, 5)).toEqual(none.slice(0, 5));
+    // One they may run: its name is no secret, its file is.
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'reader', principalType: 'member', principalId: person.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    expect(await forms('reader')).toEqual(Array.from({ length: 6 }, () => [403, 'agent_config_not_shared']));
+    expect(fx.headOf(w)).toBe(head);
+    // Shared with them at read: the form takes the edit.
+    await storeGrant(w, 'config', '/Agents/reader.yaml', { type: 'user', id: person.userId }, 'read');
+    expect((await forms('reader'))[0]).toEqual([202, undefined]);
+  });
+
+  test('a new skill: the same refusal whether its name is taken or free', async () => {
+    const w = await closedWorkspace();
+    const person = await personWithId(w, { actions: [...READS, 'project.skill.write', 'project.settings.write'] }, 'skills');
+    const as = fx.as(w, person.bearer);
+    const create = async (name: string) => {
+      const r = await call(as, 'POST', `/v1/projects/${w.projectId}/skills`, { name, description: 'Synthetic.', body: 'Synthetic.' });
+      return [r.status, r.body.code, String(r.body.message).replace(name, '<name>')];
+    };
+    const taken = await create('vault');
+    expect(taken.slice(0, 2)).toEqual([403, 'config_level_insufficient']);
+    expect(await create('unknown')).toEqual(taken);
+    // With a level on the folder the name is taken as before: the create never writes over a skill.
+    for (const level of ['read', 'write'] as const) {
+      await storeGrant(w, 'config', '/Skills/vault', { type: 'user', id: person.userId }, level);
+      expect((await create('vault')).slice(0, 2)).toEqual([409, 'skill_exists']);
+    }
   });
 });
 

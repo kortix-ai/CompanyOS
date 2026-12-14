@@ -386,6 +386,14 @@ export type ApplyConfigChangeOptions = {
    */
   accept?: boolean;
   /**
+   * The caller sent the text of the files itself (`POST /config/changes`, a
+   * save in Files), `path_access` on: a file at level none for it takes its
+   * path level even where only sections change (AD29), so no answer tells
+   * that the config holds the text it sent. A form's save is none: the server
+   * reads and edits the file.
+   */
+  callerText?: boolean;
+  /**
    * A person's suggestion's merge (decision AD52, `path_access` on): its
    * author, when they wrote it with their full identity (the held record's
    * `author_full_identity`). Check 4 counts a private account of theirs as
@@ -665,7 +673,8 @@ async function checkAt(
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
   // `path_access` on: a person's path at level none, before any check that tells what the config holds there.
   const root = rootOf(before, compiled, manifestPath);
-  const closed = principal ? closedPathRefusal(ownPathsOf(planned, sectionOnlyFiles(before, compiled, root, planned, atBase)), { ...(await principal()), root }) : null;
+  const facts = principal ? { ...(await principal()), root } : null;
+  const closed = facts ? closedPathRefusal(ownPathsOf(planned, sectionOnlyFiles(before, compiled, root, planned, atBase, opts.callerText ? facts : null)), facts) : null;
   if (closed) return { denied: closed, needsPerson: null, accessOnly: false, record: after.record, before, compiled };
   // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only, and no key
   // names workspace content as config (AD49).
@@ -695,7 +704,7 @@ async function checkAt(
     }
   };
   const personRefusal = async (): Promise<PersonRefusal | null> => {
-    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains, ownerCaller(actor, opts), opts.suggestionAuthor ?? null);
+    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true, remains, ownerCaller(actor, opts), opts.suggestionAuthor ?? null, opts.callerText === true);
     if (access && !(personHold && access.holdable)) return access;
     return (await otherRefusal()) ?? access;
   };
@@ -1453,13 +1462,14 @@ async function checkChange(
   remains: (folder: string) => Promise<boolean>,
   owner: OwnerCaller,
   suggestionAuthor: { userId: string } | null,
+  callerText: boolean,
 ): Promise<PersonRefusal | null> {
   const projectId = project.projectId;
   const grantsBefore = grantsOf(before);
   const grantsAfter = grantsOf(after);
   const ask = (action: string) => authorize(actor, action, { type: 'project', id: projectId });
   const access = principal
-    ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains }, grantsBefore, grantsAfter)
+    ? await accessRefusal({ actor, project, before, after, planned, manifestPath, atBase, accept, ask, principal: await principal(), remains, callerText }, grantsBefore, grantsAfter)
     : await todaysAccessRefusal(before, after, planned, ask, grantsBefore, grantsAfter, manifestPath);
   if (access) return access;
   // Check 4, `path_access` on: a private account an agent's `accounts` gains needs its owner (account-owner.ts).
@@ -1592,6 +1602,8 @@ interface AccessInput {
   principal: Omit<ConfigAccessFacts, 'root'>;
   /** Whether the version the change makes still holds a file under a folder (AD37, {@link sharedRemovals}). */
   remains: (folder: string) => Promise<boolean>;
+  /** {@link ApplyConfigChangeOptions.callerText}. */
+  callerText: boolean;
 }
 
 /**
@@ -1600,7 +1612,8 @@ interface AccessInput {
  * (`writeLevel`, iam/path-access.ts), agent files included (T4); the root
  * manifest and an imported non-agent file take section rights
  * (`sectionFileLevel`, AD29), and their path level too when the change
- * edits bytes outside the sections it changes ({@link sectionOnlyFiles}). A
+ * edits bytes outside the sections it changes, or the caller sent the text
+ * of a file it may not read ({@link sectionOnlyFiles}). A
  * token's own scope refusal of a path's action is 403, never a suggestion. A path needs write, an agent file whose
  * permission lines change manage (AD13); a merge needs at least
  * `SUGGESTION_ACCEPT_LEVEL` (AD17). The first path below its need refuses
@@ -1616,7 +1629,7 @@ interface AccessInput {
 async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof grantsOf>, grantsAfter: ReturnType<typeof grantsOf>): Promise<PersonRefusal | null> {
   const { actor, before, after, planned, principal } = input;
   const root = rootOf(before, after, input.manifestPath);
-  const sections = sectionOnlyFiles(before, after, root, planned, input.atBase);
+  const sections = sectionOnlyFiles(before, after, root, planned, input.atBase, input.callerText ? { ...principal, root } : null);
   const tree = (path: string) => treePath(path, root);
   const needs = await sharedRemovalNeeds(input, writeNeeds(planned, sections, root, input.atBase), root);
   // IAM: each write action the paths' rules ask, once, where each path takes its level (`writeLevel`: `levelTreePath`).
@@ -1739,10 +1752,20 @@ function ownFileOf(before: CompiledVersion, after: CompiledVersion, root: string
  * the sections it changes (`bytesOutsideSectionsChanged`: a comment, a quote
  * or the formatting of an unchanged section), or whose text at the base was
  * never read (over the size bound): those also take their path level, write
- * on `/Config` (`project.file.write`, or a config grant).
+ * on `/Config` (`project.file.write`, or a config grant). So does each one at
+ * level none for `sender`, the principal that sent the text itself
+ * ({@link ApplyConfigChangeOptions.callerText}).
  */
-function sectionOnlyFiles(before: CompiledVersion, after: CompiledVersion, root: string, planned: PlannedChange, atBase: Map<string, FileState | null>): Set<string> {
+function sectionOnlyFiles(
+  before: CompiledVersion,
+  after: CompiledVersion,
+  root: string,
+  planned: PlannedChange,
+  atBase: Map<string, FileState | null>,
+  sender: Parameters<typeof opensNothing>[1] | null = null,
+): Set<string> {
   const sections = sectionFiles(before, after, root);
+  if (sender) for (const path of sections) if (opensNothing(path, sender)) sections.delete(path);
   const outside = (path: string, next: string | null) => {
     const state = atBase.get(path) ?? null;
     return (state !== null && state[0] === null) || bytesOutsideSectionsChanged(state?.[0] ?? null, next);

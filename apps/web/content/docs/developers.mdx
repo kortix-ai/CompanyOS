@@ -847,9 +847,9 @@ Access to a folder covers everything inside it. The highest level that reaches a
 - **General access** is what everyone in the workspace gets on a path, or what a role gets on a top folder. A person with manage changes it. A workspace created with Drive-style access on starts with none.
 - **A new agent** reads its own file. Share more with it, for example `/Skills` at read.
 - **A session** works with its agent's access, not with the access of the person who started it. Its computer holds only the files its agent may read. A private session also opens the **My files** folder of its person. My Kortix acts as its person, and reads config at most.
-- **You may run an agent whose file nobody shared with you.** You see its name and description. Its configuration answers `403 agent_config_not_shared`.
+- **You may run an agent whose file nobody shared with you.** You see its name and description. Its configuration answers `403 agent_config_not_shared`, also to a form that edits it.
 - **You give an agent only what you can read.** A change that gives an agent a skill, a prompt file, a tool, an extension or a command you cannot read becomes a suggestion (`skill_not_readable`).
-- **An eval job** runs only agents you may run, on task folders shared with you. A suite whose file or whose `kortix.yaml` is not shared with you answers `404`.
+- **An eval job** runs only agents you may run, on task folders shared with you. `default` is the workspace's default agent when the job starts. A suite whose file or whose `kortix.yaml` is not shared with you answers `404`.
 - **Only a person** shares a path or accepts a suggestion. A session never does.
 - **An agent that saves config** needs write on the path and, on the Kortix connector, the rule **Configure other agents**. Without that rule the save answers `403 agent_boundary`.
 - **A revert** undoes a whole version. When the version also changed a file you may not read, it answers `403 config_level_insufficient` and names no file.

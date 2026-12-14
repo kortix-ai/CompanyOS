@@ -116,6 +116,12 @@ export interface StartedBy {
    * agent kortix.yaml declares.
    */
   sandbox_agent?: string;
+  /**
+   * The agent a trial of `default` runs: the workspace's default when the job
+   * started, one the starter may run. Set only for a job that names `default`;
+   * absent on one made before it was stored: the default when the trial starts.
+   */
+  default_agent?: string;
 }
 
 export const startedByOf = (job: EvalJobRow): StartedBy | null => (job.startedBy as unknown as StartedBy | null) ?? null;

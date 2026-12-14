@@ -420,14 +420,22 @@ function heldAnswer(stored: ConfigSaveHeld | ConfigSaveFailure): ConfigWriteAnsw
  * it, even when the agent may save it. `guard` is a restore's scope, for a
  * save; a held change is merged later on its own paths (see the header).
  * Nothing is saved once `deadline` aborted, and a hold commits only while the
- * request may still answer it (`writer.claimAnswer`).
+ * request may still answer it (`writer.claimAnswer`). `callerText`: the caller
+ * sent the files' text itself (a restore and a revert read it from a version).
  */
-async function writeChange(writer: ConfigWriter, project: ProjectRow, change: ConfigChange, guard: ConfigChangeGuard | undefined, deadline: AbortSignal | undefined): Promise<ConfigWriteAnswer> {
+async function writeChange(
+  writer: ConfigWriter,
+  project: ProjectRow,
+  change: ConfigChange,
+  guard: ConfigChangeGuard | undefined,
+  deadline: AbortSignal | undefined,
+  callerText = false,
+): Promise<ConfigWriteAnswer> {
   // The agent and pinned-session checks of the triggers the change adds or changes, asked of the writer itself
   // (config-trigger-check.ts): a person's refused write answers 403; an agent's is held for a person, even when it
   // may automerge. A restore and a revert write through here too, so a trigger they bring back is asked as well.
   const check = triggerSaveCheck(writer.actor, { binding: writer.sessionId, onBehalfOfUserId: writer.onBehalfOfUserId }, async () => project, new Set(change.files.map((f) => f.path)));
-  const options: ApplyConfigChangeOptions = { ...writeOptions(writer, guard, deadline), check };
+  const options: ApplyConfigChangeOptions = { ...writeOptions(writer, guard, deadline), check, ...(callerText ? { callerText } : {}) };
   if (!writer.hold) return answerOutcome(await applyConfigChange(writer.actor, project, change, options));
   const joins = await heldChangeHolds(project.projectId, writerHeldKey(writer, personSuggests(project)) ?? writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
   const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? joiningHold(writer.hold) : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
@@ -942,7 +950,7 @@ export async function submitConfigChange(writer: ConfigWriter, project: ProjectR
   // A person's path at level none is the write path's (apply-change.ts `closedPathRefusal`): 403, held or not.
   const unreadable = change.removes.length && writer.sessionPrincipal && writer.readHiddenAt ? await writer.readHiddenAt([]) : null;
   if (unreadable && change.removes.some(unreadable)) return hiddenWriteRefusal(writer, unreadable);
-  return writeChange(writer, project, change, undefined, deadline);
+  return writeChange(writer, project, change, undefined, deadline, true);
 }
 
 /** UTF-8 text of `bytes`, or null when they are not valid UTF-8. A leading byte order mark stays. */

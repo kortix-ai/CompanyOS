@@ -42,14 +42,21 @@ interface ManifestEvals {
   agents: string[] | null;
   /** The names under `agents:`, in file order. */
   declared: string[];
-  /** `default_agent`: the agent a suite's `default` runs. */
-  defaultAgent: string | null;
 }
 
 /** The agents whose sandbox can run a task's scripts (`oracle`, `nop`, a separate verifier), in file order: `default` when the manifest declares none. */
 export function sandboxAgents(declared: readonly string[]): string[] {
   const names = declared.filter((name) => name !== 'mykortix' && name !== 'my_kortix');
   return names.length ? names : ['default'];
+}
+
+/**
+ * The agent a trial's session is created with: `default` is the agent the job
+ * keeps for it (`started_by.default_agent`), the one its starter was asked
+ * about. A fresh workspace (`ownWorkspace` false) runs its own default.
+ */
+export function bootedAgent(name: string, startedBy: { default_agent?: string } | null, ownWorkspace: boolean): string {
+  return (name === 'default' && ownWorkspace && startedBy?.default_agent) || name;
 }
 
 /** The files `readManifestEvals` reads the `evals` section from, in order: the first that exists wins. */
@@ -71,10 +78,9 @@ export async function readManifestEvals(project: GitBackedProject, commit: strin
     const manifest = (typeof parsed === 'object' && parsed !== null ? parsed : {}) as Record<string, unknown>;
     const declared = typeof manifest.agents === 'object' && manifest.agents !== null ? Object.keys(manifest.agents) : [];
     const builtins = typeof manifest.builtin_agents === 'object' && manifest.builtin_agents !== null && Object.values(manifest.builtin_agents).some(Boolean);
-    const defaultAgent = typeof manifest.default_agent === 'string' && manifest.default_agent.trim() ? manifest.default_agent.trim() : null;
-    return { suites: readEvalSuites(manifest.evals), agents: builtins || declared.length === 0 ? null : declared, declared, defaultAgent };
+    return { suites: readEvalSuites(manifest.evals), agents: builtins || declared.length === 0 ? null : declared, declared };
   }
-  return { suites: [], agents: null, declared: [], defaultAgent: null };
+  return { suites: [], agents: null, declared: [] };
 }
 
 export interface ResolvedSuite {

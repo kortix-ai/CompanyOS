@@ -8,6 +8,7 @@
  * the agent config answer is today's.
  */
 
+import { isMyKortixAgentName } from '@kortix/shared';
 import { authorize } from '../../iam';
 import type { Actor } from '../../iam/actor';
 import { AGENT_CONTENT_KEYS, AGENT_FILE_MANAGE_ACTION, AGENT_WRITE_KEYS, generalAccessOn, personAgentFileLevel } from '../../iam/path-access';
@@ -15,6 +16,7 @@ import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { actsAsPerson } from '../held-changes';
 import type { ConfigWriterRef } from './config-save';
 import { suggestsByLevel } from './config-write-gate';
+import { hiddenResourcesForRequest, writtenScope, type ResourceAccessContext } from './project-resources';
 import type { HeldRead } from '../trigger-types';
 
 /**
@@ -64,6 +66,34 @@ export async function agentConfigAccessFor(
   const level = byRole ? 'manage' : await personAgentFileLevel(actor, project.projectId, agentName, { general });
   if (level === 'none') return null;
   return { level, saves: level === 'read' ? [] : [...AGENT_SAVES_AT_WRITE] };
+}
+
+/**
+ * What the caller sees of the declared agent `agentName`, for a form that
+ * edits it: `hidden` (the form answers as for an agent that does not exist),
+ * `not_shared` (they may run it, and its configuration is closed to them), or
+ * `read`. A person with a level on its file reads it here even when IAM closes
+ * the agent to them: the save decides. Flag off: `read`, with no query.
+ */
+export async function agentSeenBy(ctx: ResourceAccessContext, agentName: string): Promise<'hidden' | 'not_shared' | 'read'> {
+  if (isMyKortixAgentName(agentName) || !resolveFeatureFlag(ctx.row.metadata, 'path_access')) return 'read';
+  const scope = await hiddenResourcesForRequest(ctx);
+  if (!scope?.agentConfig(agentName)) return 'read';
+  if (actsAsPerson(ctx.actor) && (await agentConfigAccessFor(ctx.actor, ctx.row, agentName))) return 'read';
+  return scope.agent(agentName) ? 'hidden' : 'not_shared';
+}
+
+/**
+ * Whether agent `agentName`, which `manifest` declares, is one whose
+ * configuration the caller may not read ({@link agentSeenBy}). A form that
+ * edits an agent asks this before it compares the edit with the file: an edit
+ * that changes nothing answers with the agent's own lines. A name `manifest`
+ * does not declare is a new agent, and the save decides.
+ */
+export async function agentConfigUnread(ctx: ResourceAccessContext, agentName: string, manifest: { raw: Record<string, unknown> }): Promise<boolean> {
+  const declared = writtenScope(manifest.raw)?.agents;
+  if (declared && !declared.some((agent) => agent.name === agentName)) return false;
+  return (await agentSeenBy(ctx, agentName)) !== 'read';
 }
 
 /**

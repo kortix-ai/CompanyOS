@@ -40,7 +40,7 @@ import { agentFilePath } from '../agent-files';
 import { levelReadRules, servedConfigVolumeHead } from './config-volume-head';
 import { loadProjectConfig } from '../git';
 import { kortixSkillsBesides } from '../git/config';
-import { manifestHealthWithout } from './manifest-health';
+import { type ManifestHealth, manifestHealthOf, manifestHealthWithout } from './manifest-health';
 import { configReaderAt } from '../config-source';
 import { isContentPath, levelOpensPath, type ConfigPathRules } from '../config-source/config-paths';
 import type { ProjectFileEntry } from '../git/types';
@@ -53,7 +53,7 @@ import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
 import { logger } from '../../lib/logger';
 import { isMyKortixAgentName } from '@kortix/shared';
-import { AGENT_FILES_DIR, legacyAgentPromptFiles, MANIFEST_FILENAME, manifestCandidatePaths } from '@kortix/manifest-schema';
+import { AGENT_FILES_DIR, legacyAgentPromptFiles, MANIFEST_FILENAME, MANIFEST_IMPORTS_KEY, manifestCandidatePaths, validateManifest } from '@kortix/manifest-schema';
 
 /**
  * Load a project's config WITH its repo file list: a registered skill's
@@ -235,6 +235,7 @@ export async function filterConfigResourcesForUser(
   if (resolveFeatureFlag(ctx.row.metadata, 'path_access')) {
     const hidden = await hiddenResourcesForRequest(ctx);
     if (!hidden) return config;
+    const root = ctx.row.manifestPath ?? MANIFEST_FILENAME;
     // A Kortix skill the workspace does not register is no file of it: no level hides it.
     const registered = Object.keys((config.manifest?.skills as Record<string, unknown> | undefined) ?? {});
     const kortix = kortixSkillsBesides(registered.map((name) => ({ name }))).map((s) => s.name);
@@ -244,10 +245,13 @@ export async function filterConfigResourcesForUser(
       agents: (config.agents ?? []).filter((a) => !hidden.agent(a.name)).map((a) => (hidden.agentConfig(a.name) ? runnableOnly(a) : a)),
       skills: (config.skills ?? []).filter((s) => usableKortix.has(s.name) || !hidden.skill(skillId(s))),
       commands: (config.commands ?? []).filter((command) => !hidden.entry(entryFile(command.path))),
+      default_agent: defaultAgentSeen(config.default_agent, hidden),
+      // The merged document holds every imported file's text: none of it goes to a caller some file is closed to.
+      manifest: {},
       // The root manifest is a config file like any other.
-      ...(hidden.file(ctx.row.manifestPath ?? MANIFEST_FILENAME)
-        ? { manifest_raw: null, manifest: {}, env: { required: [], optional: [] }, manifest_health: manifestHealthWithout('restricted') }
-        : {}),
+      ...(hidden.file(root)
+        ? { manifest_raw: null, env: { required: [], optional: [] }, manifest_health: manifestHealthWithout('restricted') }
+        : { manifest_health: healthSeen(config, root, hidden) }),
     };
   }
   const [agents, skills] = await Promise.all([
@@ -271,6 +275,37 @@ export async function filterConfigResourcesForUser(
 function runnableOnly(agent: ProjectConfigSummary['agents'][number]): ProjectConfigSummary['agents'][number] {
   const { scope: _scope, run: _run, ...rest } = agent;
   return { ...rest, path: '' };
+}
+
+/** The workspace's default agent, or null when its name is hidden from the caller (`ReadScope.agent`). */
+export function defaultAgentSeen(name: string | null, hidden: Pick<HiddenResources, 'agent'> | null): string | null {
+  return name && hidden?.agent(name) ? null : name;
+}
+
+/** What is left of an import error for a caller some file is closed to: its text names files and quotes them. */
+const IMPORT_ERROR_WITHHELD = 'An import of the manifest does not resolve. A workspace admin sees which file and why.';
+
+/**
+ * The manifest's health as far as the caller reads its files. The validator
+ * reads the merged document, so an issue can quote any imported file. Kept: an
+ * issue of a file they read, of an agent whose configuration they read, and
+ * one that the root manifest's own text gives (they read the root). The counts
+ * are those of the kept issues.
+ */
+function healthSeen(config: ProjectConfigSummary, root: string, hidden: ReadScope): ManifestHealth {
+  const health = config.manifest_health;
+  if (!health.path || health.issues.length === 0) return health;
+  const closedFile = closedAgentFile(root, hidden.agentConfig);
+  const own = validateManifest(config.manifest_raw ?? '').issues;
+  const kept = health.issues.flatMap((issue) => {
+    if (issue.file) return closedFile(issue.file) || hidden.file(issue.file) ? [] : [issue];
+    const [section, name] = issue.path.split('.');
+    if (section === 'agents' && name && !hidden.agentConfig(name)) return [issue];
+    // A syntax error's message ends with what the workspace runs until it is fixed.
+    if (own.some(({ path, message }) => path === issue.path && issue.message.startsWith(message.trimEnd()))) return [issue];
+    return issue.path === MANIFEST_IMPORTS_KEY ? [{ ...issue, message: IMPORT_ERROR_WITHHELD }] : [];
+  });
+  return manifestHealthOf(health.path, kept);
 }
 
 /** The file of a command: its prompt file, or the manifest that holds it (`<manifest>#commands.<name>`, git/config.ts). */

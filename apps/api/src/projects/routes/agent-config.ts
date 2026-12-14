@@ -63,7 +63,8 @@ import {
 import { projectsApp } from '../lib/app';
 import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from '../lib/held-change-response';
 import { actsAsPerson } from '../held-changes';
-import { hiddenResourcesForRequest, hiddenResourcesForWrite, resourceDenierAtRef, type ResourceDenier } from '../lib/project-resources';
+import { defaultAgentSeen, hiddenResourcesForRequest, hiddenResourcesForWrite, resourceDenierAtRef, type ResourceDenier } from '../lib/project-resources';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
 import { loadManifestForEdit, manifestReadRefusal } from '../lib/triggers';
@@ -356,7 +357,9 @@ export function registerAgentConfigRoutes(): void {
 
       const read = readAgentBlockV2(manifest, agentName);
       if (!read.ok) return c.json({ error: read.error, code: 'manifest_malformed' }, 400);
-      if (builtinKey) return c.json(builtinAgentConfigView(builtinKey, read.defaultAgent));
+      // `path_access` on: the name of a default agent hidden from them is not told here either.
+      const defaultAgent = resolveFeatureFlag(loaded.row.metadata, 'path_access') ? defaultAgentSeen(read.defaultAgent, hidden) : read.defaultAgent;
+      if (builtinKey) return c.json(builtinAgentConfigView(builtinKey, defaultAgent));
 
       // A name the manifest does not declare is a 404, not an empty success:
       // the dashboard's editor contract says a missing agent answers 404 (its
@@ -392,7 +395,7 @@ export function registerAgentConfigRoutes(): void {
         // Wire constant: clients released before the one manifest format read it.
         schema_version: 3,
         editable: true,
-        default_agent: read.defaultAgent,
+        default_agent: defaultAgent,
         block,
         // Every new session runs pi. The editor marks the agent settings pi
         // ignores instead of letting them look applied.

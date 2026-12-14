@@ -14,6 +14,8 @@
  *   agent they may not run answers 404, as before. A share of the agent's
  *   file opens that agent, a share of `/Skills/<name>` that skill, a share
  *   of `/Config` the manifest, the commands and the tools.
+ *   What the server derives from the merged manifest follows the same levels
+ *   (AD66): its issues, a broken import's text and the default agent's name.
  * - A workspace switched on later keeps what its roles read: the same person
  *   reads the manifest, the skills and the agent's configuration.
  * - An agent's session reads what its own agent can do and, without the edit
@@ -37,7 +39,7 @@ const { ensureAgentServiceAccount } = await import('../repositories/service-acco
 const { loadProjectRow } = await import('../projects/surface');
 const { seedPathAccess } = await import('../projects/path-access-seed');
 const { eq, sql } = await import('drizzle-orm');
-const { projects } = await import('@kortix/db');
+const { configVolumes, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 
 const world = pathAccessSeedWorld('kortix-name-reads-');
@@ -92,8 +94,8 @@ async function withRunner(w: Workspace) {
 }
 
 /** A workspace created with `path_access` on: seeded with no general access (AD55), as `startPathAccess` seeds it. */
-async function closedWorkspace() {
-  const w = await workspaceAt('unseeded', FILES);
+async function closedWorkspace(files = FILES) {
+  const w = await workspaceAt('unseeded', files);
   await seedPathAccess((await loadProjectRow(w.projectId))!, { general: 'none' });
   clearAuthorizeCaches();
   return withRunner(w);
@@ -112,7 +114,8 @@ async function detail(as: Workspace) {
     skills: Array<{ name: string }>;
     commands: Array<{ name: string }>;
     manifest_raw: string | null;
-    manifest_health: { state: string };
+    manifest_health: { state: string; errors: number; warnings: number; issues: Array<{ path: string; message: string }> };
+    default_agent: string | null;
   };
   return {
     config,
@@ -139,6 +142,8 @@ describe('a workspace that started closed (AD55)', () => {
     expect(Object.keys(seen.agent('reader')!)).not.toEqual(expect.arrayContaining(['scope']));
     expect(seen.agent('reader')).not.toHaveProperty('run');
     expect(seen.config.manifest_health.state).toBe('restricted');
+    // The default agent is one they may run: the composer starts it.
+    expect(seen.config.default_agent).toBe('reader');
     // Kortix's own skills are no file of the workspace.
     expect(seen.config.skills.length).toBeGreaterThan(0);
 
@@ -194,6 +199,67 @@ describe('a workspace that started closed (AD55)', () => {
     await storeGrant(w, 'config', '/Config', me, 'read');
     expect((await detail(as)).own).toMatchObject({ skills: ['triage'], commands: ['report'], manifest: true });
     expect(catalogOf(await get(as, '/capabilities'))).toEqual({ skills: ['triage'], tools: ['ledger'] });
+  });
+
+  test("what the merged manifest says of a closed agent's file stays closed: its issues and their count, and the default agent's name; a share of the file opens them", async () => {
+    const extra = (name: string, more = '') => FILES[`agents/${name}.yaml`]!.replace('tools: "*"', `tools: "*"\n    synthetic_${name}_key: 1`) + more;
+    const { w, runner, as } = await closedWorkspace({
+      ...FILES,
+      'kortix.yaml': `${FILES['kortix.yaml']!.replace('default_agent: reader', 'default_agent: drafter')}synthetic_root_key: 1\n`,
+      'agents/reader.yaml': extra('reader'),
+      // A section of another kind in an agent's file is merged too: its issue names no file.
+      'agents/drafter.yaml': extra('drafter', 'connectors:\n  - slug: synthetic-hidden\n    provider: synthetic-nonsense\n'),
+    });
+    const me = { type: 'user' as const, id: runner.userId };
+    const seen = async (who: Workspace) => {
+      const { config } = await detail(who);
+      const { errors, warnings, issues } = config.manifest_health;
+      return { text: JSON.stringify({ ...config, manifest_raw: null }), counted: errors + warnings === issues.length, defaultAgent: config.default_agent, keys: issues.map((issue) => issue.path.split('.').pop()).filter((key) => key!.startsWith('synthetic_')).sort() };
+    };
+    // No share: RUNNER may run `reader`, and does not learn which agent is the default.
+    expect(await seen(as)).toMatchObject({ defaultAgent: null, keys: [] });
+    const closed = /drafter|synthetic-hidden|synthetic-nonsense/;
+    expect((await seen(as)).text).not.toMatch(closed);
+
+    await storeGrant(w, 'config', '/Config', me, 'read');
+    const reader = await seen(as);
+    expect(reader).toMatchObject({ counted: true, defaultAgent: null, keys: ['synthetic_root_key'] });
+    expect(reader.text).not.toMatch(closed);
+    expect(reader.text).not.toContain('synthetic_reader_key');
+
+    await storeGrant(w, 'config', '/Agents/reader.yaml', me, 'read');
+    const shared = await seen(as);
+    expect(shared).toMatchObject({ counted: true, defaultAgent: null, keys: ['synthetic_reader_key', 'synthetic_root_key'] });
+    expect(shared.text).not.toMatch(closed);
+    expect((await get(as, '/agents/reader/config')).body).toMatchObject({ agent: 'reader', default_agent: null });
+
+    await storeGrant(w, 'config', '/Agents/drafter.yaml', me, 'read');
+    expect(await seen(as)).toMatchObject({ defaultAgent: 'drafter', keys: ['synthetic_drafter_key', 'synthetic_reader_key', 'synthetic_root_key'] });
+    // The owner reads every issue, the misplaced section's too.
+    const owner = await seen(w);
+    expect(owner).toMatchObject({ defaultAgent: 'drafter', keys: ['synthetic_drafter_key', 'synthetic_reader_key', 'synthetic_root_key'] });
+    expect(owner.text).toContain('synthetic-nonsense');
+    expect((await get(w, '/agents/reader/config')).body.default_agent).toBe('drafter');
+  });
+
+  test('a closed agent file that breaks the import: the reader of /Config learns that an import is broken, not which file or its text', async () => {
+    const w = await workspaceAt('unseeded', FILES);
+    await seedPathAccess((await loadProjectRow(w.projectId))!, { general: 'none' });
+    const { runner, as } = await withRunner(w);
+    await storeGrant(w, 'config', '/Config', { type: 'user', id: runner.userId }, 'read');
+    const broken = 'vc_00000000000000000000000002';
+    fx.volumeOf(w).set(broken, new Map([...fx.volumeOf(w).get(fx.headOf(w))!, ['agents/drafter.yaml', 'agents: {drafter: [synthetic-secret-line\n']]));
+    await db.update(configVolumes).set({ headVersionId: broken }).where(eq(configVolumes.projectId, w.projectId));
+    const health = async (who: Workspace) => (await detail(who)).config.manifest_health;
+    // The root's own text alone names an agent no file declares now: whoever reads the root sees that one.
+    const imports = async (who: Workspace) => {
+      const { state, errors, issues } = await health(who);
+      expect({ state, errors, paths: issues.map((issue) => issue.path) }).toEqual({ state: 'issues', errors: 2, paths: ['imports', 'default_agent'] });
+      return issues[0]!.message;
+    };
+    expect(await imports(w)).toContain('agents/drafter.yaml');
+    expect(await imports(as)).toBe('An import of the manifest does not resolve. A workspace admin sees which file and why.');
+    expect(JSON.stringify(await detail(as))).not.toMatch(/drafter|synthetic-secret-line/);
   });
 
   test('a later seed keeps the workspace closed', async () => {

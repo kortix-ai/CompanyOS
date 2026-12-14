@@ -226,7 +226,7 @@ test('forwardKortixRequest owns wrapper authentication, body buffering, and resp
 
 test('range forwarding preserves an identity byte count and cancellation without buffering', async () => {
   const abort = new AbortController();
-  const bytes = new ReadableStream<Uint8Array>();
+  const bytes = new ReadableStream<Uint8Array<ArrayBuffer>>();
   let forwarded: RequestInit | undefined;
   const response = await forwardKortixRequest({
     request: new Request('https://wrapper.local/media', { headers: { range: 'bytes=2-5' }, signal: abort.signal }),

@@ -125,6 +125,16 @@ describe('sessionLogRowsFor: merged with the v1 store rows', () => {
     expect(merged.slice(0, -2)).toEqual(sessionLogRowsFor({ kses_1: state }, ROOT, NONE));
   });
 
+  test('local rows can arrive and leave between cached reads of the same log', () => {
+    const logs = { kses_1: stateOf(v1Golden) };
+    const initial = sessionLogRowsFor(logs, ROOT, NONE);
+    const stub = row('msg_pending', 4102444800000, 'pending');
+    expect(sessionLogRowsFor(logs, ROOT, [stub])).toEqual([...initial, stub]);
+    const cleared = sessionLogRowsFor(logs, ROOT, NONE);
+    expect(cleared).toEqual(initial);
+    expect(sessionLogRowsFor(logs, ROOT, NONE)).toBe(cleared);
+  });
+
   test('rows keep their identity while their message is unchanged', () => {
     // The delta's target streams (kortixd puts a streaming record before the first delta).
     const streamed = structuredClone(v1Golden);

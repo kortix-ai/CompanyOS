@@ -1449,8 +1449,8 @@
           "description": "Agenti dobijaju telefonske brojeve na Telnyx-u: šalju SMS poruke, upućuju pozive i razgovaraju uživo, a ljudi do njih dolaze porukom ili pozivom. U izradi."
         },
         "kortix_bot": {
-          "name": "Агенти",
-          "description": "Страница Агенти испод Почетне на бочној траци. Свака особа приватно ћаска са агентом. Агент ради у позадини, пита када вам треба и доноси резултат."
+          "name": "Kortix Bot",
+          "description": "Страница Ботови испод Почетне на бочној траци. Свака особа приватно ћаска са ботом. Бот ради у позадини, пита када вам треба и доноси резултат."
         },
         "library": {
           "name": "Library",
@@ -1802,7 +1802,7 @@
       "loadError": "Ova lista nije mogla da se učita",
       "searchGoals": "Pretraži ciljeve",
       "noMatches": "Nema rezultata",
-      "bot": "Агенти"
+      "bot": "Ботови"
     },
     "customize": "Прилагоди",
     "sessions": "Сесије",
@@ -26022,7 +26022,8 @@
         "reach": "Домет",
         "work": "Рад",
         "boundary": "Границе",
-        "build": "Izgradnja"
+        "build": "Izgradnja",
+        "bot": "Bot"
       },
       "rows": {
         "general": "Опште",
@@ -26044,7 +26045,8 @@
         "commands": "Komande",
         "workspace": "Radni prostor",
         "advanced": "Напредно"
-      }
+      },
+      "botLabel": "Podešavanja bota"
     },
     "meta": {
       "default": "Подразумевано",
@@ -26081,7 +26083,10 @@
       "instructionsTitle": "Упутства",
       "noInstructions": "Још нема упутстава",
       "instructionsUnavailable": "Датотека са упутствима није могла да се прочита. Покушајте поново касније.",
-      "usesTitle": "Шта може да користи"
+      "usesTitle": "Шта може да користи",
+      "botPersonal": "Lični bot",
+      "botTeam": "Timski bot",
+      "botDefault": "Podrazumevani bot"
     },
     "people": {
       "manage": "Управљај приступом",
@@ -26098,7 +26103,11 @@
       "ownedHint": "Ви сте власник агента {name}. Сви којима је додељен могу да га користе, свако у свом ћаскању.",
       "grantsTitle": "Ко може да га користи",
       "grantsHint": "Особе којима је {name} додељен могу да га користе, свака у свом ћаскању.",
-      "grantsCount": "Додељено: {count, plural, =0 {још никоме} one {# особи или групи} few {# особе или групе} other {# особа или група}}. Свако добија своје ћаскање са {name}."
+      "grantsCount": "Додељено: {count, plural, =0 {још никоме} one {# особи или групи} few {# особе или групе} other {# особа или група}}. Свако добија своје ћаскање са {name}.",
+      "botTeamTitle": "Timski bot",
+      "botShareDescription": "Svi u radnom prostoru mogu da koriste {name}, svako u svom četu. Postaje timski bot.",
+      "botShared": "{name} je sada timski bot",
+      "botShareFailed": "Bot nije mogao da se podeli"
     },
     "identity": {
       "failed": "Није могуће променити подешавање",
@@ -29523,7 +29532,7 @@
       "members": "Članovi",
       "review": "Pregled",
       "setup": "Završi podešavanje",
-      "bots": "Агенти"
+      "bots": "Ботови"
     },
     "sections": {
       "agents": "Agenti",
@@ -30036,16 +30045,16 @@
     "trigger": "Окидач"
   },
   "botPage": {
-    "title": "Агенти",
-    "description": "Агент ради у позадини и доноси вам резултат.",
-    "newBot": "Нови агент",
+    "title": "Ботови",
+    "description": "Бот ради у позадини и доноси вам резултат.",
+    "newBot": "Нови бот",
     "pickDescription": "Ваш приватни чет са њим отвара се овде.",
-    "loadFailed": "Није могуће учитати агенте",
-    "botLoadFailed": "Није могуће учитати овог агента",
-    "botLoadFailedDescription": "Агент наставља да ради у позадини.",
-    "notFoundTitle": "Овај агент више не постоји",
+    "loadFailed": "Није могуће учитати ботове",
+    "botLoadFailed": "Није могуће учитати овог бота",
+    "botLoadFailedDescription": "Бот наставља да ради у позадини.",
+    "notFoundTitle": "Овај бот више не постоји",
     "notFoundDescription": "Уклоњен је, или не можете да га користите.",
-    "backToBots": "Назад на агенте",
+    "backToBots": "Назад на ботове",
     "tryAgain": "Покушајте поново",
     "archivedGroup": "Архивирани",
     "status": {
@@ -30054,30 +30063,30 @@
       "archived": "Архивиран"
     },
     "create": {
-      "title": "Нови агент",
-      "description": "Агент ради у позадини и доноси вам резултат.",
+      "title": "Нови бот",
+      "description": "Бот ради у позадини и доноси вам резултат.",
       "nameLabel": "Назив",
       "namePlaceholder": "Белешке о издању",
       "nameRequired": "Назив је обавезан",
       "instructionsLabel": "Упутства",
-      "instructionsPlaceholder": "Оставите празно и агент ће из имена закључити свој посао",
+      "instructionsPlaceholder": "Оставите празно и бот ће из имена закључити свој посао",
       "visibilityLabel": "Ко може да га користи",
       "visibilityPrivate": "Само ја",
       "visibilityWorkspace": "Сви у радном простору",
-      "submit": "Направи агента",
+      "submit": "Направи бота",
       "cancel": "Откажи",
-      "created": "Агент је направљен",
-      "failed": "Није могуће направити агента. Покушајте поново.",
+      "created": "Бот је направљен",
+      "failed": "Није могуће направити бота. Покушајте поново.",
       "descriptionLabel": "Опис",
       "descriptionPlaceholder": "Један ред о томе шта ради",
-      "pickTitle": "Шта ваш агент треба да ради?",
+      "pickTitle": "Шта ваш бот треба да ради?",
       "pickDescription": "Почните од шаблона или од нуле. Све можете да измените у следећем кораку.",
       "searchPlaceholder": "Претражи шаблоне",
       "clearSearch": "Обриши претрагу",
       "templatesLabel": "Шаблони",
       "scratchName": "Почни од нуле",
       "scratchTagline": "Име је довољно за почетак",
-      "scratchDescription": "Празан агент. Дајте му име и додајте упутства сада или касније.",
+      "scratchDescription": "Празан бот. Дајте му име и додајте упутства сада или касније.",
       "previewInstructions": "Упутства",
       "noMatch": "Ниједан шаблон не одговара претрази",
       "continue": "Настави",
@@ -30089,14 +30098,14 @@
         "operations": "Операције"
       },
       "showAll": "Прикажи све шаблоне",
-      "customTitle": "Ваш сопствени агент"
+      "customTitle": "Твој сопствени бот"
     },
     "chat": {
       "privateHint": "Приватни чет. Само га ви видите.",
       "placeholder": "Порука за {name}",
       "openFailed": "Није могуће отворити чет",
-      "openFailedDescription": "Агент задржава свој рад и меморију.",
-      "startFailed": "Није могуће покренути агента",
+      "openFailedDescription": "Бот задржава свој рад и меморију.",
+      "startFailed": "Bot nije mogao da se pokrene",
       "newMessages": "Nove poruke",
       "earlier": "Prikaži ranije poruke",
       "today": "Danas {time}",
@@ -30125,7 +30134,7 @@
       "notSent": "Nije poslato",
       "retry": "Pokušaj ponovo",
       "reattachToRetry": "Ponovo priloži fajl da pokušaš ponovo",
-      "noAccessLine": "Више не можете да ћаскате са овим агентом.",
+      "noAccessLine": "Više ne možeš da ćaskaš sa ovim botom.",
       "sendFailed": "Poruka nije poslata",
       "reply": "Одговори",
       "replyingTo": "Одговор за {name}",
@@ -30273,27 +30282,27 @@
     },
     "startFromTemplate": "Или почните од шаблона",
     "sidebar": {
-      "search": "Претражи агенте",
-      "noMatch": "Ниједан агент се не поклапа",
-      "empty": "Још нема агената",
-      "loadFailed": "Није могуће учитати агенте",
+      "search": "Pretraži botove",
+      "noMatch": "Nijedan bot se ne poklapa",
+      "empty": "Još nema botova",
+      "loadFailed": "Није могуће учитати ботове",
       "archived": "Arhivirani",
-      "allBots": "Сви агенти",
-      "showBots": "Прикажи агенте",
-      "hideBots": "Сакриј агенте",
+      "allBots": "Svi botovi",
+      "showBots": "Prikaži botove",
+      "hideBots": "Sakrij botove",
       "showArchived": "Prikaži arhivirane"
     },
     "home": {
       "templates": "Počni od šablona",
-      "loadFailed": "Није могуће учитати агенте",
-      "loadFailedDescription": "Агенти настављају да раде у позадини.",
+      "loadFailed": "Није могуће учитати ботове",
+      "loadFailedDescription": "Botovi nastavljaju da rade u pozadini.",
       "groups": {
         "needsYou": "Čeka te",
         "working": "Radi",
         "idle": "Neaktivan",
         "archived": "Arhivirani"
       },
-      "search": "Претражи агенте"
+      "search": "Pretraži botove"
     },
     "header": {
       "settings": "Podešavanja",
@@ -30307,8 +30316,8 @@
       "empty": "Nema povezanih aplikacija u ovom radnom prostoru",
       "connect": "Poveži aplikacije",
       "loadFailed": "Aplikacije nisu učitane",
-      "lockedNote": "Aplikacije koje agent {agent} ne sme da koristi ostaju isključene.",
-      "editAgent": "Uredi agenta"
+      "lockedNote": "Aplikacije koje bot {agent} ne sme da koristi ostaju isključene.",
+      "editAgent": "Uredi bota"
     },
     "details": {
       "nameLabel": "Ime",
@@ -30326,7 +30335,7 @@
       "navPeople": "Ljudi",
       "navChannels": "Kanali",
       "groupBehavior": "Ponašanje",
-      "navAgent": "Agent",
+      "navAgent": "Bot",
       "navApps": "Aplikacije",
       "navMemory": "Memorija",
       "instructions": "Uputstva",
@@ -30365,14 +30374,14 @@
     },
     "viewTemplates": "Погледај шаблоне",
     "templates": {
-      "title": "Шаблони агената",
-      "fact": "{count, plural, one {# шаблон} few {# шаблона} other {# шаблона}}. Сваки попуњава име, опис и упутства новог агента.",
+      "title": "Шаблони ботова",
+      "fact": "{count, plural, one {# шаблон} few {# шаблона} other {# шаблона}}. Сваки попуњава име, опис и упутства новог бота.",
       "categories": "Категорије",
       "all": "Сви",
       "featured": "Издвојено",
       "allTemplates": "Сви шаблони",
       "create": "Користи шаблон",
-      "createFrom": "Направи агента од шаблона {name}"
+      "createFrom": "Направи бот од шаблона {name}"
     },
     "tasks": {
       "app": "Aplikacija uživo",
@@ -30405,6 +30414,7 @@
       "ready": "Спремно за преглед",
       "working": "У раду",
       "scheduled": "Заказани",
+      "suggested": "Predloženo",
       "done": "Урађени"
     },
     "status": {
@@ -30433,14 +30443,14 @@
     "add": {
       "label": "Додај задатак",
       "placeholder": "Додајте задатак и {bot} почиње одмах",
-      "yourBot": "ваш агент",
-      "botPicker": "Изабери агента",
-      "botPicked": "Агент: {bot}. Изабери другог",
-      "botSearch": "Претражи агенте"
+      "yourBot": "ваш бот",
+      "botPicker": "Изабери бота",
+      "botPicked": "Бот: {bot}. Изабери другог",
+      "botSearch": "Претражи ботове"
     },
     "filter": {
-      "label": "Прикажи задатке једног агента",
-      "all": "Сви агенти"
+      "label": "Прикажи задатке једног бота",
+      "all": "Сви ботови"
     },
     "empty": {
       "title": "Још нема задатака",
@@ -30498,7 +30508,8 @@
       "select": "Изаберите задатак да видите његов рад.",
       "notFound": "Овог задатка нема овде",
       "notFoundDescription": "Архивиран је или припада неком другом.",
-      "loadFailed": "Овај задатак се није учитао"
+      "loadFailed": "Овај задатак се није учитао",
+      "startTask": "Pokreni zadatak"
     },
     "toast": {
       "done": "Означено као урађено",
@@ -30942,17 +30953,17 @@
       "untitledTask": "Задатак без наслова"
     },
     "home": {
-      "title": "Сви агенти",
-      "tabs": "Групе агената",
+      "title": "Сви ботови",
+      "tabs": "Групе ботова",
       "personal": "Лични",
       "team": "Тим",
-      "createBot": "Нови агент",
+      "createBot": "Нови бот",
       "needsYou": "Чека те",
       "sessions": "Задаци",
-      "emptyPersonalTitle": "Још нема личних агената",
-      "emptyPersonalDescription": "Направите агента ког само ви можете да користите.",
-      "emptyTeamTitle": "Још нема тимских агената",
-      "emptyTeamDescription": "Агенти подељени са радним простором појављују се овде.",
+      "emptyPersonalTitle": "Још нема личних ботова",
+      "emptyPersonalDescription": "Направи бот који само ти можеш да користиш.",
+      "emptyTeamTitle": "Још нема тимских ботова",
+      "emptyTeamDescription": "Ботови подељени са радним простором појављују се овде.",
       "activityLoadFailed": "Активност агената није учитана",
       "tasksNeedYou": "{count, plural, one {# задатак те чека} few {# задатка те чекају} other {# задатака те чека}}",
       "openTasks": "Отвори задатке"
@@ -30965,7 +30976,7 @@
     "page": {
       "files": {
         "tab": "Фасцикла",
-        "label": "Датотеке агента",
+        "label": "Fajlovi bota",
         "off": "Фасцикла бота {name} је искључена. Укључи је у његовим подешавањима.",
         "loadFailed": "Fajlovi nisu učitani",
         "empty": "{name} još nije sačuvao nijedan fajl.",

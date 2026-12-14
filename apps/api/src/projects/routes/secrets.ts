@@ -65,6 +65,7 @@ import {
 import { SECRET_DELIVERY_NEEDS_PERSON, resolveSecretWriteInput } from '../lib/secret-write-input';
 import { secretIsEnvDelivered, secretValueWriteRefusalFor } from '../lib/secret-env-budget';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import { unreadAgentConfigs } from '../lib/project-resources';
 import { loadConnectionSharing } from '../lib/connection-sharing';
 import {
   clearSecretAudience,
@@ -280,9 +281,18 @@ export function registerSecretsRoutes(): void {
         ? delivery.reason
         : null;
     };
+    // Which agents hold a secret is a line of each agent's file: one the caller may not read is left out.
+    // Nobody left to name: null, not "no agent".
+    const unread = await unreadAgentConfigs(loaded.actor, projectId, loaded.row);
+    const holdersSeen = (agents: (typeof viewItems)[number]['agents']) => {
+      if (!unread || !Array.isArray(agents) || agents.length === 0) return agents;
+      const seen = agents.filter((name) => !unread(name));
+      return seen.length > 0 ? seen : null;
+    };
     const items = viewItems
       .map((item) => ({
         ...item,
+        agents: holdersSeen(item.agents),
         shared_with: item.secret_id ? (sharing.get(item.secret_id) ?? []) : [],
         usable: !item.secret_id || reachOf(item.secret_id) !== 'out',
         withheld_reason: withheldReason(item.identifier, item.strategy),

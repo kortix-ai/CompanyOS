@@ -14,6 +14,7 @@ import {
   projectHasResource,
   projectResourcesFromConfig,
   loadConfigWithFiles,
+  unreadAgentConfigs,
 } from '../lib/project-resources';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { accountMemberRow } from '../../iam/membership-read';
@@ -110,7 +111,9 @@ export function registerResourceGrantsRoutes(): void {
         const config = await loadConfigWithFiles(loaded.row);
         const fromConfig = projectResourcesFromConfig(config);
         const scopeByAgent = new Map(config.agents.map((a) => [a.name, a.scope]));
-        resources.agents = fromConfig.agents.map((a) => ({
+        // What an agent declares is its file's text: left out for an agent whose file the caller may not read.
+        const unread = await unreadAgentConfigs(loaded.actor, projectId, loaded.row);
+        resources.agents = fromConfig.agents.map((a) => (unread?.(a.id) ? a : {
           ...a,
           declares: {
             secrets: scopeByAgent.get(a.id)?.env ?? 'all',

@@ -984,11 +984,12 @@ export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Pro
 /**
  * The agents whose configuration `actor` may not read in `projectId`, for a
  * view that shows what agents are given without reading a file (the connector
- * access views). Null: nothing is hidden, with no query while `path_access`
- * is off.
+ * access views, the grant picker, the secrets list). `loaded`: the project row
+ * the request holds. Null: nothing is hidden, with no query past the row while
+ * `path_access` is off.
  */
-export async function unreadAgentConfigs(actor: Actor, projectId: string): Promise<((name: string) => boolean) | null> {
-  const row = await loadProjectRow(projectId);
+export async function unreadAgentConfigs(actor: Actor, projectId: string, loaded?: ResourceAccessContext['row']): Promise<((name: string) => boolean) | null> {
+  const row = loaded ?? (await loadProjectRow(projectId));
   if (!row || !resolveFeatureFlag(row.metadata, 'path_access')) return null;
   const scope = await hiddenResourcesForRequest({ actor, projectId, row });
   return scope && ((name) => !isMyKortixAgentName(name) && scope.agentConfig(name));

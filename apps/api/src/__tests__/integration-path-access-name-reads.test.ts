@@ -16,6 +16,8 @@
  *   of `/Config` the manifest, the commands and the tools.
  *   What the server derives from the merged manifest follows the same levels
  *   (AD66): its issues, a broken import's text and the default agent's name.
+ *   The grant picker and the secrets list say nothing of what such an agent
+ *   is given (AD64).
  * - A workspace switched on later keeps what its roles read: the same person
  *   reads the manifest, the skills and the agent's configuration.
  * - An agent's session reads what its own agent can do and, without the edit
@@ -240,6 +242,27 @@ describe('a workspace that started closed (AD55)', () => {
     expect(owner).toMatchObject({ defaultAgent: 'drafter', keys: ['synthetic_drafter_key', 'synthetic_reader_key', 'synthetic_root_key'] });
     expect(owner.text).toContain('synthetic-nonsense');
     expect((await get(w, '/agents/reader/config')).body.default_agent).toBe('drafter');
+  });
+
+  test("the grant picker and the secrets list give no line of an agent's file to a manager nobody shared it with; a share opens that agent's", async () => {
+    const granted = (name: string) => FILES[`agents/${name}.yaml`]!.replace('secrets: []', 'secrets: [SYNTHETIC_TOKEN]');
+    const { w } = await closedWorkspace({ ...FILES, 'agents/reader.yaml': granted('reader'), 'agents/drafter.yaml': granted('drafter') });
+    expect((await call(w, 'POST', `${base(w)}/secrets`, { name: 'SYNTHETIC_TOKEN', value: 'synthetic-value' })).status).toBeLessThan(300);
+    const person = await personWithId(w, { projectRole: 'manager' }, 'grants-manager');
+    const manager = fx.as(w, person.bearer);
+    const seen = async (who: Workspace) => {
+      const [picker, secrets] = [await get(who, '/resource-grants'), await get(who, '/secrets')];
+      expect([picker.status, secrets.status]).toEqual([200, 200]);
+      const agents = (picker.body.resources as { agents: Array<{ id: string; declares?: unknown }> }).agents;
+      const item = (secrets.body.items as Array<{ identifier: string; agents: string[] | null; delivery_blocked_reason: unknown }>).find((row) => row.identifier === 'SYNTHETIC_TOKEN')!;
+      return { agents: agents.map((a) => a.id).sort(), declares: Object.fromEntries(agents.filter((a) => a.declares).map((a) => [a.id, a.declares])), holders: item.agents, blocked: item.delivery_blocked_reason };
+    };
+    const reader = { secrets: ['SYNTHETIC_TOKEN'], connectors: [CRM] };
+    // The names stay: a manager gives people access to an agent by its name. Unknown holders are null, never "none".
+    expect(await seen(manager)).toEqual({ agents: ['drafter', 'reader'], declares: {}, holders: null, blocked: null });
+    await storeGrant(w, 'config', '/Agents/reader.yaml', { type: 'user', id: person.userId }, 'read');
+    expect(await seen(manager)).toEqual({ agents: ['drafter', 'reader'], declares: { reader }, holders: ['reader'], blocked: null });
+    expect(await seen(w)).toEqual({ agents: ['drafter', 'reader'], declares: { reader, drafter: { secrets: ['SYNTHETIC_TOKEN'], connectors: [] } }, holders: ['drafter', 'reader'], blocked: null });
   });
 
   test('a closed agent file that breaks the import: the reader of /Config learns that an import is broken, not which file or its text', async () => {

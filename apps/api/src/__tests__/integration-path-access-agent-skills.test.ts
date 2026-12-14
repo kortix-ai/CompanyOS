@@ -102,8 +102,8 @@ const CONFIG: Record<string, string> = {
 };
 
 /** A workspace with `CONFIG` on git and on its volume, automerge on; `path_access` on unless `off`; `seeded`: the seed marker (A2.3, grants only). */
-async function workspace(state: 'on' | 'off' | 'seeded' = 'on'): Promise<Workspace> {
-  const w = await fx.workspace('on', { main: CONFIG, volume: CONFIG });
+async function workspace(state: 'on' | 'off' | 'seeded' = 'on', files: Record<string, string> = CONFIG): Promise<Workspace> {
+  const w = await fx.workspace('on', { main: files, volume: files });
   const experimental = { config_volume: true, change_request_automerge: true, ...(state === 'off' ? {} : { path_access: true }) };
   const seed = state === 'seeded' ? { path_access_seed: { version: 'synthetic', at: new Date().toISOString() } } : {};
   await db.update(projects).set({ metadata: { experimental, ...seed } }).where(eq(projects.projectId, w.projectId));
@@ -291,6 +291,62 @@ describe('A7.5 (M4 + AD39): write changes an agent\'s skills list; adding a skil
     const merged = await merge(accepter.bearer);
     expect(merged.status).toBe(200);
     expect(fx.fileAtHead(w, 'agents/alpha.yaml')).toContain('skills: [triage, vault]');
+  });
+});
+
+describe('A8.3 (security review 4 and 6): the same read for every file a change gives an agent', () => {
+  const PRIVATE: Record<string, string> = {
+    'private/plan.md': 'A synthetic plan.\n',
+    'private/triage/SKILL.md': skillMd('triage'),
+    'tools/ledger.ts': 'export default {};\n',
+    'commands/report.md': 'A synthetic report.\n',
+    'kortix.yaml': ROOT.replace('connectors:', 'tools:\n  ledger: tools/ledger.ts\ncommands:\n  report:\n    prompt_file: commands/report.md\nconnectors:'),
+    'agents/alpha.yaml': agentFile('alpha', '[triage]').replace('tools: "*"', 'tools: [bash]'),
+  };
+  /** The workspace with the files above: `/Config` is read by no one below. */
+  const withPrivate = () => workspace('on', { ...CONFIG, ...PRIVATE });
+  const alpha = (extra: string, tools = '[bash]') => agentFile('alpha', '[triage]', extra).replace('tools: "*"', `tools: ${tools}`);
+
+  test('a manager of the agent who does not read the file: 202 for a prompt file, a tool and a command, read stored for the accepter; with read on it, or their own new file: 200', async () => {
+    const w = await withPrivate();
+    const aManager = () => personWithId(w, { actions: [...GIT_READ, AGENT] }, 'filemanager');
+    const cases: Array<[string, string, string]> = [
+      [alpha('    prompt_file: private/plan.md\n'), '/Config/private/plan.md', 'The change makes it the prompt of agent "alpha".'],
+      [alpha('', '[bash, ledger]'), '/Config/tools/ledger.ts', 'The change gives it to agent "alpha" as tool "ledger".'],
+      [alpha('    commands: [report]\n'), '/Config/commands/report.md', 'The change gives it to agent "alpha" as command "report".'],
+    ];
+    const head = fx.headOf(w);
+    for (const [file, tree, why] of cases) {
+      // A person's next save joins their open suggestion: each case has its own person.
+      const held = await change(w, (await aManager()).bearer, { 'agents/alpha.yaml': file });
+      expect([tree, held.status, reasonOf(held.body)?.code]).toEqual([tree, 202, 'skill_not_readable']);
+      expect(reasonOf(held.body).text).toBe(`Saving this change needs read on ${tree}. Its author has no access there. ${why}`);
+      expect((await heldRecord(w, held.body)).record.requires?.reads).toContain(tree);
+    }
+    expect(fx.headOf(w)).toBe(head);
+
+    const manager = await aManager();
+    const own = await change(w, manager.bearer, { 'agents/alpha.yaml': alpha('    prompt_file: agents/alpha.md\n'), 'agents/alpha.md': 'Synthetic.\n' });
+    expect([own.status, own.body.status]).toEqual([200, 'applied']);
+    await storeGrant(w, 'config', '/Config/private', { type: 'user', id: manager.userId }, 'read');
+    const saved = await change(w, manager.bearer, { 'agents/alpha.yaml': alpha('    prompt_file: private/plan.md\n') });
+    expect([saved.status, saved.body.status]).toEqual([200, 'applied']);
+  });
+
+  test('a person who may register skills points a listed one at a folder they do not read: 202; with read on it: 200', async () => {
+    const w = await withPrivate();
+    /** A person who may register skills, and reads `trees` of the config. */
+    const aRegistrar = async (...trees: string[]) => {
+      const person = await personWithId(w, { actions: [...GIT_READ, 'project.skill.write'] }, 'registrar');
+      for (const tree of trees) await storeGrant(w, 'config', tree, { type: 'user', id: person.userId }, 'read');
+      return person.bearer;
+    };
+    const pointed = { 'kortix.yaml': PRIVATE['kortix.yaml']!.replace('triage: skills/triage', 'triage: private/triage') };
+    const held = await change(w, await aRegistrar('/Config/kortix.yaml'), pointed);
+    expect([held.status, reasonOf(held.body)?.code]).toEqual([202, 'skill_not_readable']);
+    expect(reasonOf(held.body).text).toBe('Saving this change needs read on /Config/private/triage. Its author has no access there. The change adds skill "triage" to agent "alpha".');
+    const saved = await change(w, await aRegistrar('/Config/kortix.yaml', '/Config/private/triage'), pointed);
+    expect([saved.status, saved.body.status]).toEqual([200, 'applied']);
   });
 });
 

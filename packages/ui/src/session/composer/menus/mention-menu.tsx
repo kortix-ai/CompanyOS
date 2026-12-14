@@ -37,6 +37,7 @@ import type { DriveFileHit, MentionSection, MenuRow, PersonSource, SkillSource }
 import { buildMentionSections } from './menu-items';
 import { MenuCard, MenuRow as MenuRowButton, MenuSectionHeading, MenuTipFrame } from './menu-shell';
 import { AgentMark } from '../../../internal/components/agent-mark';
+import { KIND_GLYPH } from '../../../primitives/kind-glyphs';
 import { UserAvatar } from '../../../primitives/user-avatar';
 import { buildSpaceMentionSections, type SpaceMentionSource } from './space-mentions';
 import { availableMentionCategories, type MentionCategoryId, parseMentionQuery } from './mention-categories';
@@ -224,7 +225,11 @@ export function MentionCategoryIcon({ id, className = ICON }: { id: MentionCateg
 function RowIcon({ row }: { row: MenuRow }) {
   if (row.kind === 'category') return <MentionCategoryIcon id={row.value as MentionCategoryId} />;
   if (row.kind === 'skill') return <LightningIcon className={ICON} />;
-  if (row.kind === 'artifact') return <CardsThreeIcon className={ICON} />;
+  if (row.kind === 'artifact') {
+    // The kind's own glyph (the doc, sheet or slides mark the library shows), else the generic artifact mark.
+    const Glyph = row.artifactKind ? KIND_GLYPH[row.artifactKind] : null;
+    return Glyph ? <Glyph className="size-4 shrink-0" /> : <CardsThreeIcon className={ICON} />;
+  }
   if (row.kind === 'app') return <GlobeSimpleIcon className={ICON} />;
   // The agent's pixel mark, the face it has in the agent picker and everywhere else.
   if (row.kind === 'agent') return <AgentMark slug={row.value} size={14} />;

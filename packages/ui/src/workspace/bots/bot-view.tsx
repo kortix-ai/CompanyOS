@@ -2,7 +2,7 @@
 
 import { ApiError, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
 import { qk, useBot, useBotChat, useBotRuns, useSession } from '@kortix/sdk/react';
-import { CaretLeftIcon, GearSixIcon, ListChecksIcon } from '@phosphor-icons/react';
+import { CaretLeftIcon, CaretRightIcon, GearSixIcon, ListChecksIcon } from '@phosphor-icons/react';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
@@ -587,15 +587,27 @@ function BotHeader({
             </Link>
           </Button>
         ) : null}
-        {/* The sidebar row's mark, one step up: 21px on its 28px tile. */}
-        <BotMarkTile bot={bot} size={21} />
-        <h1 className="text-foreground min-w-0 truncate text-sm font-medium">{bot.name}</h1>
+        {/* What it works on now, at the bar's leading edge: the centre holds who it is. */}
         {liveStatus ? (
-          <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
+          <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 truncate text-xs tabular-nums">
             <BotStatusDot status={bot.status} className="flex items-center" />
             {liveStatus}
           </span>
         ) : null}
+      </div>
+      {/* Who the chat is with, centred and hanging below the bar: the mark, then its name in a pill that opens
+          the details. The messages dissolve under both (the conversation's top fade). */}
+      <div className="pointer-events-none absolute top-2 left-1/2 z-20 flex max-w-[50%] -translate-x-1/2 flex-col items-center gap-1">
+        <BotMarkTile bot={bot} size={21} tile={40} />
+        <button
+          type="button"
+          onClick={onToggleDetails}
+          aria-label={t('chatHeader.details')}
+          className="bg-background text-foreground hover:bg-hover focus-visible:ring-ring pointer-events-auto flex h-7 max-w-full min-w-0 items-center gap-0.5 rounded-full border pr-2 pl-3 text-sm font-medium outline-none transition-colors duration-(--duration-fast) select-none focus-visible:ring-2"
+        >
+          <h1 className="min-w-0 truncate">{bot.name}</h1>
+          <CaretRightIcon aria-hidden className="text-muted-foreground size-3 shrink-0" />
+        </button>
       </div>
       <div className="flex shrink-0 items-center gap-px">
         <Hint side="bottom" label={t('tabs.work')}>

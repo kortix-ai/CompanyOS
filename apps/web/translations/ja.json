@@ -1449,8 +1449,8 @@
           "description": "エージェントが Telnyx の電話番号を持ち、SMS の送信、通話、ライブでの会話ができます。人は SMS または電話でエージェントに連絡できます。開発中です。"
         },
         "kortix_bot": {
-          "name": "エージェント",
-          "description": "サイドバーのレールでホームの下にあるエージェントのページ。各自がエージェントとプライベートにチャットします。エージェントはバックグラウンドで動き、必要なときに質問し、結果を届けます。"
+          "name": "Kortix Bot",
+          "description": "サイドバーのレールでホームの下にあるボットのページ。各自がボットとプライベートにチャットします。ボットはバックグラウンドで動き、必要なときに質問し、結果を届けます。"
         },
         "library": {
           "name": "Library",
@@ -1802,7 +1802,7 @@
       "loadError": "このリストを読み込めませんでした",
       "searchGoals": "目標を検索",
       "noMatches": "一致するものはありません",
-      "bot": "エージェント"
+      "bot": "ボット"
     },
     "customize": "カスタマイズ",
     "sessions": "セッション",
@@ -26022,7 +26022,8 @@
         "reach": "利用範囲",
         "work": "作業",
         "boundary": "境界",
-        "build": "構成"
+        "build": "構成",
+        "bot": "ボット"
       },
       "rows": {
         "general": "一般",
@@ -26044,7 +26045,8 @@
         "commands": "コマンド",
         "workspace": "ワークスペース",
         "advanced": "詳細設定"
-      }
+      },
+      "botLabel": "ボットの設定"
     },
     "meta": {
       "default": "デフォルト",
@@ -26081,7 +26083,10 @@
       "instructionsTitle": "指示",
       "noInstructions": "指示はまだありません",
       "instructionsUnavailable": "指示ファイルを読み込めませんでした。しばらくしてからもう一度お試しください。",
-      "usesTitle": "使えるもの"
+      "usesTitle": "使えるもの",
+      "botPersonal": "個人のボット",
+      "botTeam": "チームのボット",
+      "botDefault": "デフォルトのボット"
     },
     "people": {
       "manage": "アクセスを管理",
@@ -26098,7 +26103,11 @@
       "ownedHint": "{name} の所有者はあなたです。{name} へのアクセス権がある人は、それぞれのチャットで使えます。",
       "grantsTitle": "使える人",
       "grantsHint": "{name} へのアクセス権がある人は、それぞれ自分のチャットで使えます。",
-      "grantsCount": "許可先: {count, plural, =0 {まだいません} other {# 人またはグループ}}。それぞれが {name} との自分のチャットを持ちます。"
+      "grantsCount": "許可先: {count, plural, =0 {まだいません} other {# 人またはグループ}}。それぞれが {name} との自分のチャットを持ちます。",
+      "botTeamTitle": "チームのボット",
+      "botShareDescription": "ワークスペースの全員が、それぞれのチャットで {name} を使えます。チームのボットになります。",
+      "botShared": "{name} はチームのボットになりました",
+      "botShareFailed": "ボットを共有できませんでした"
     },
     "identity": {
       "failed": "設定を変更できませんでした",
@@ -29523,7 +29532,7 @@
       "members": "メンバー",
       "review": "レビュー",
       "setup": "セットアップを完了する",
-      "bots": "エージェント"
+      "bots": "ボット"
     },
     "sections": {
       "agents": "エージェント",
@@ -30036,16 +30045,16 @@
     "trigger": "トリガー"
   },
   "botPage": {
-    "title": "エージェント",
-    "description": "エージェントはバックグラウンドで動き、結果を届けます。",
-    "newBot": "新しいエージェント",
+    "title": "ボット",
+    "description": "ボットはバックグラウンドで動き、結果を届けます。",
+    "newBot": "新しいボット",
     "pickDescription": "ボットとのプライベートチャットがここに開きます。",
-    "loadFailed": "エージェントを読み込めませんでした",
-    "botLoadFailed": "このエージェントを読み込めませんでした",
-    "botLoadFailedDescription": "エージェントはバックグラウンドで動き続けます。",
-    "notFoundTitle": "このエージェントはありません",
+    "loadFailed": "ボットを読み込めませんでした",
+    "botLoadFailed": "このボットを読み込めませんでした",
+    "botLoadFailedDescription": "ボットはバックグラウンドで動き続けます。",
+    "notFoundTitle": "このボットはありません",
     "notFoundDescription": "削除されたか、使用する権限がありません。",
-    "backToBots": "エージェント一覧に戻る",
+    "backToBots": "ボット一覧に戻る",
     "tryAgain": "再試行",
     "archivedGroup": "アーカイブ済み",
     "status": {
@@ -30054,30 +30063,30 @@
       "archived": "アーカイブ済み"
     },
     "create": {
-      "title": "新しいエージェント",
-      "description": "エージェントはバックグラウンドで動き、結果を届けます。",
+      "title": "新しいボット",
+      "description": "ボットはバックグラウンドで動き、結果を届けます。",
       "nameLabel": "名前",
       "namePlaceholder": "リリースノート",
       "nameRequired": "名前は必須です",
       "instructionsLabel": "指示",
-      "instructionsPlaceholder": "空欄にすると、エージェントは名前から自分の仕事を判断します",
+      "instructionsPlaceholder": "空欄にすると、ボットは名前から自分の仕事を判断します",
       "visibilityLabel": "使用できる人",
       "visibilityPrivate": "自分のみ",
       "visibilityWorkspace": "ワークスペースの全員",
-      "submit": "エージェントを作成",
+      "submit": "ボットを作成",
       "cancel": "キャンセル",
-      "created": "エージェントを作成しました",
-      "failed": "エージェントを作成できませんでした。再試行してください。",
+      "created": "ボットを作成しました",
+      "failed": "ボットを作成できませんでした。再試行してください。",
       "descriptionLabel": "説明",
       "descriptionPlaceholder": "何をするかを 1 行で",
-      "pickTitle": "エージェントに何をさせますか？",
+      "pickTitle": "ボットに何をさせますか？",
       "pickDescription": "テンプレートから始めるか、ゼロから始めます。次のステップですべて編集できます。",
       "searchPlaceholder": "テンプレートを検索",
       "clearSearch": "検索をクリア",
       "templatesLabel": "テンプレート",
       "scratchName": "ゼロから始める",
       "scratchTagline": "名前だけで始められます",
-      "scratchDescription": "空のエージェントです。名前を付け、指示は今でも後でも追加できます。",
+      "scratchDescription": "空のボットです。名前を付け、指示は今でも後でも追加できます。",
       "previewInstructions": "指示",
       "noMatch": "検索に一致するテンプレートはありません",
       "continue": "続行",
@@ -30089,14 +30098,14 @@
         "operations": "オペレーション"
       },
       "showAll": "すべてのテンプレートを表示",
-      "customTitle": "自分だけのエージェント"
+      "customTitle": "自分だけのボット"
     },
     "chat": {
       "privateHint": "プライベートチャット。あなただけが見られます。",
       "placeholder": "{name} にメッセージ",
       "openFailed": "チャットを開けませんでした",
-      "openFailedDescription": "エージェントの作業とメモリは保持されます。",
-      "startFailed": "エージェントを起動できませんでした",
+      "openFailedDescription": "ボットの作業とメモリは保持されます。",
+      "startFailed": "ボットを起動できませんでした",
       "newMessages": "新しいメッセージ",
       "earlier": "以前のメッセージを表示",
       "today": "今日 {time}",
@@ -30125,7 +30134,7 @@
       "notSent": "未送信",
       "retry": "再送信",
       "reattachToRetry": "再送信するにはファイルをもう一度添付してください",
-      "noAccessLine": "このエージェントとはもうチャットできません。",
+      "noAccessLine": "このボットとはもうチャットできません。",
       "sendFailed": "メッセージを送信できませんでした",
       "reply": "返信",
       "replyingTo": "{name} に返信",
@@ -30273,27 +30282,27 @@
     },
     "startFromTemplate": "またはテンプレートから始める",
     "sidebar": {
-      "search": "エージェントを検索",
-      "noMatch": "一致するエージェントはありません",
-      "empty": "エージェントはまだありません",
-      "loadFailed": "エージェントを読み込めませんでした",
+      "search": "ボットを検索",
+      "noMatch": "一致するボットはありません",
+      "empty": "ボットはまだありません",
+      "loadFailed": "ボットを読み込めませんでした",
       "archived": "アーカイブ済み",
-      "allBots": "すべてのエージェント",
-      "showBots": "エージェントを表示",
-      "hideBots": "エージェントを非表示",
+      "allBots": "すべてのボット",
+      "showBots": "ボットを表示",
+      "hideBots": "ボットを非表示",
       "showArchived": "アーカイブ済みを表示"
     },
     "home": {
       "templates": "テンプレートから始める",
-      "loadFailed": "エージェントを読み込めませんでした",
-      "loadFailedDescription": "エージェントはバックグラウンドで作業を続けます。",
+      "loadFailed": "ボットを読み込めませんでした",
+      "loadFailedDescription": "ボットはバックグラウンドで作業を続けます。",
       "groups": {
         "needsYou": "対応待ち",
         "working": "作業中",
         "idle": "待機中",
         "archived": "アーカイブ済み"
       },
-      "search": "エージェントを検索"
+      "search": "ボットを検索"
     },
     "header": {
       "settings": "設定",
@@ -30307,8 +30316,8 @@
       "empty": "このワークスペースに接続されたアプリはありません",
       "connect": "アプリを接続",
       "loadFailed": "アプリを読み込めませんでした",
-      "lockedNote": "エージェント {agent} が使えないアプリはオフのままです。",
-      "editAgent": "エージェントを編集"
+      "lockedNote": "ボット {agent} が使えないアプリはオフのままです。",
+      "editAgent": "ボットを編集"
     },
     "details": {
       "nameLabel": "名前",
@@ -30326,7 +30335,7 @@
       "navPeople": "メンバー",
       "navChannels": "チャンネル",
       "groupBehavior": "動作",
-      "navAgent": "エージェント",
+      "navAgent": "ボット",
       "navApps": "アプリ",
       "navMemory": "メモリ",
       "instructions": "指示",
@@ -30365,14 +30374,14 @@
     },
     "viewTemplates": "テンプレートを見る",
     "templates": {
-      "title": "エージェントのテンプレート",
-      "fact": "{count, plural, other {# 件のテンプレート}}。新しいエージェントの名前、説明、指示を入力します。",
+      "title": "ボットのテンプレート",
+      "fact": "{count, plural, other {# 件のテンプレート}}。新しいボットの名前、説明、指示を入力します。",
       "categories": "カテゴリ",
       "all": "すべて",
       "featured": "おすすめ",
       "allTemplates": "すべてのテンプレート",
       "create": "テンプレートを使う",
-      "createFrom": "{name} からエージェントを作成"
+      "createFrom": "{name} からボットを作成"
     },
     "tasks": {
       "app": "ライブアプリ",
@@ -30405,6 +30414,7 @@
       "ready": "レビュー待ち",
       "working": "作業中",
       "scheduled": "予定",
+      "suggested": "提案",
       "done": "完了"
     },
     "status": {
@@ -30433,14 +30443,14 @@
     "add": {
       "label": "タスクを追加",
       "placeholder": "タスクを追加すると{bot}がすぐに始めます",
-      "yourBot": "あなたのエージェント",
-      "botPicker": "エージェントを選ぶ",
-      "botPicked": "エージェント: {bot}。別のエージェントを選ぶ",
-      "botSearch": "エージェントを検索"
+      "yourBot": "あなたのボット",
+      "botPicker": "ボットを選ぶ",
+      "botPicked": "ボット: {bot}。別のボットを選ぶ",
+      "botSearch": "ボットを検索"
     },
     "filter": {
-      "label": "1つのエージェントのタスクを表示",
-      "all": "すべてのエージェント"
+      "label": "1つのボットのタスクを表示",
+      "all": "すべてのボット"
     },
     "empty": {
       "title": "タスクはまだありません",
@@ -30498,7 +30508,8 @@
       "select": "タスクを選ぶと作業内容が表示されます。",
       "notFound": "このタスクはありません",
       "notFoundDescription": "アーカイブされたか、別の人のタスクです。",
-      "loadFailed": "このタスクを読み込めませんでした"
+      "loadFailed": "このタスクを読み込めませんでした",
+      "startTask": "タスクを開始"
     },
     "toast": {
       "done": "完了にしました",
@@ -30942,17 +30953,17 @@
       "untitledTask": "無題のタスク"
     },
     "home": {
-      "title": "すべてのエージェント",
-      "tabs": "エージェントのグループ",
+      "title": "すべてのボット",
+      "tabs": "ボットのグループ",
       "personal": "個人",
       "team": "チーム",
-      "createBot": "新しいエージェント",
+      "createBot": "新しいボット",
       "needsYou": "対応待ち",
       "sessions": "タスク",
-      "emptyPersonalTitle": "個人用エージェントはまだありません",
-      "emptyPersonalDescription": "自分だけが使えるエージェントを作成します。",
-      "emptyTeamTitle": "チームのエージェントはまだありません",
-      "emptyTeamDescription": "ワークスペースで共有されたエージェントがここに表示されます。",
+      "emptyPersonalTitle": "個人用ボットはまだありません",
+      "emptyPersonalDescription": "自分だけが使えるボットを作成します。",
+      "emptyTeamTitle": "チームのボットはまだありません",
+      "emptyTeamDescription": "ワークスペースで共有されたボットがここに表示されます。",
       "activityLoadFailed": "エージェントのアクティビティを読み込めませんでした",
       "tasksNeedYou": "{count, plural, other {# 件のタスクが対応待ち}}",
       "openTasks": "タスクを開く"
@@ -30965,7 +30976,7 @@
     "page": {
       "files": {
         "tab": "フォルダー",
-        "label": "エージェントのファイル",
+        "label": "ボットのファイル",
         "off": "{name} のフォルダーはオフです。設定でオンにしてください。",
         "loadFailed": "ファイルを読み込めませんでした",
         "empty": "{name} はまだファイルを保存していません。",

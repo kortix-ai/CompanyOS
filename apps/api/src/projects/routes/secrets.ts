@@ -5,6 +5,7 @@
  * The create handler's validation ladder lives in
  * lib/secret-write-input.ts.
  */
+import { actingWriterId } from '../../iam/acting-writer';
 import { randomUUID } from 'node:crypto';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { PROJECT_ACTIONS } from '../../iam';
@@ -537,7 +538,7 @@ export function registerSecretsRoutes(): void {
                 ...(explicitConsumer !== undefined ? { consumer: explicitConsumer } : {}),
                 ...(explicitPolicy ? { egressPolicy: explicitPolicy } : {}),
                 ...(explicitHandlePrefix ? { handlePrefix: explicitHandlePrefix } : {}),
-                createdBy: loaded.userId,
+                createdBy: actingWriterId(loaded),
                 rotatedAt: now,
                 updatedAt: now,
               })

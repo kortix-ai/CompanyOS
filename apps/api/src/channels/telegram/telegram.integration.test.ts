@@ -429,13 +429,15 @@ describe('Telegram channel connector — migrated PostgreSQL', () => {
           threadId: '777',
           createClaim: { key: claimKey(777), token: expect.any(String) },
         },
+        // No person sent it: the session becomes the agent's, not the stand-in owner's.
+        { type: 'attribute_run_to_agent' },
         { type: 'deliver_prompt', source: 'telegram', userId: ACTOR },
       ],
     });
     expect(created[0]!.body).not.toHaveProperty('initial_prompt');
     // A chat message creates inline; only trigger fires queue on backpressure.
     expect(created[0]).not.toHaveProperty('queuePolicy');
-    expect(created[0]!.postCreate[1].text).toContain('kortix_telegram.send_message');
+    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text).toContain('kortix_telegram.send_message');
     expect((await threadRow(777))?.sessionId).toBe(createdSessions[0]);
     // The create bound the chat, so its claim is spent: the next session start never waits on it.
     expect(await claimRows(777)).toHaveLength(0);
@@ -489,7 +491,7 @@ describe('Telegram channel connector — migrated PostgreSQL', () => {
     await handleTelegramEvent(update('still there?', ALLOWED, 914));
     expect(delivered).toHaveLength(1);
     expect(created).toHaveLength(1);
-    expect(created[0]!.postCreate[1].text).toStartWith('[Telegram · ');
+    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text).toStartWith('[Telegram · ');
     const thread = await threadRow(914);
     expect(thread?.sessionId).toBe(createdSessions[0]);
     expect(thread?.sessionId).not.toBe(old);
@@ -713,6 +715,16 @@ describe('Telegram channel connector — migrated PostgreSQL', () => {
     await holdClaim(943);
     expect(await bindWith(943)).toEqual({ ok: true });
     expect(await claimRows(943)).toHaveLength(1);
+  });
+
+  test("a session no person sent becomes its agent's, not the owner stand-in's", async () => {
+    const sessionId = await newSession();
+    expect(await applyPostCreateActions({ projectId: PROJECT, sessionId, actions: [{ type: 'attribute_run_to_agent' }] })).toEqual({ ok: true });
+    const { ensureAgentServiceAccount } = await import('../../repositories/service-accounts');
+    const agent = await ensureAgentServiceAccount({ accountId: ACCOUNT, projectId: PROJECT, agentName: 'default' });
+    const [row] = await db.select({ createdBy: projectSessions.createdBy }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId));
+    expect(row?.createdBy).toBe(agent);
+    expect(row?.createdBy).not.toBe(ACTOR);
   });
 
   test('a chat create the lifecycle gives up frees the chat at once', async () => {
@@ -1954,13 +1966,13 @@ describe('Telegram files — migrated PostgreSQL', () => {
     stored.set('ph-new', { bytes: JPEG });
     await handleTelegramEvent(mediaUpdate(photo('ph-new'), { chat: 6002 }));
     expect(created).toHaveLength(1);
-    expect(created[0]!.postCreate[1]).toMatchObject({
+    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt')).toMatchObject({
       type: 'deliver_prompt',
       userId: ACTOR,
       parts: [{ type: 'text' }, { type: 'file', filename: 'photo.jpg' }],
       overrides: { model: { modelID: 'vision-x' } },
     });
-    expect(created[0]!.postCreate[1].text).toContain('(photo)');
+    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text).toContain('(photo)');
     expect(created[0]!.body.title_source).toBeNull();
     expect(imageTurns).toHaveLength(1);
     expect(imageTurns[0]).not.toHaveProperty('sessionId');
@@ -2122,8 +2134,8 @@ describe('Telegram files — migrated PostgreSQL', () => {
 
     await handleTelegramEvent(event, { finalAttempt: true });
     expect(created).toHaveLength(1);
-    expect(created[0]!.postCreate[1].text).toContain('Kortix could not download it');
-    expect(created[0]!.postCreate[1]).not.toHaveProperty('parts');
+    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text).toContain('Kortix could not download it');
+    expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt')).not.toHaveProperty('parts');
 
     failing = null;
     stored.set('too-big', { bytes: JPEG, refuse: 'Bad Request: file is too big' });
@@ -2155,7 +2167,7 @@ describe('Telegram files — migrated PostgreSQL', () => {
     expect(Object.keys(delivered[0]!).sort()).toEqual(['idempotencyKey', 'projectId', 'senderTrust', 'sessionId', 'source', 'text']);
     expect(delivered[0]!.senderTrust).toBe('untrusted');
     await handleTelegramEvent(update('a new chat', ALLOWED, 6010));
-    expect(Object.keys(created[0]!.postCreate[1]).sort()).toEqual(['source', 'text', 'type', 'userId']);
+    expect(Object.keys(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt')).sort()).toEqual(['source', 'text', 'type', 'userId']);
     expect(imageTurns).toEqual([]);
     expect(getFiles()).toEqual([]);
   });
@@ -2171,7 +2183,7 @@ describe('Telegram files — migrated PostgreSQL', () => {
     for (let i = 0; i < 3; i++) await runJobBatch(2);
     expect(created).toHaveLength(1);
     expect(delivered).toHaveLength(2);
-    const prompts = [created[0]!.postCreate[1], ...delivered];
+    const prompts = [created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt'), ...delivered];
     expect(prompts.map((p) => p.parts.filter((part: { type: string }) => part.type === 'file').length)).toEqual([1, 1, 1]);
     expect(prompts.every((p) => p.text.includes('This message is one item of an album.'))).toBe(true);
     expect(prompts[0]!.text).toContain('three views');
@@ -2234,7 +2246,7 @@ describe("a Telegram chat's model goes with every message — migrated PostgreSQ
       await handleTelegramEvent(update('first task', ALLOWED, 7012));
       expect(created).toHaveLength(1);
       expect(created[0]!.body).toMatchObject({ agent_name: 'default', model: 'cmd-c1' });
-      expect(created[0]!.postCreate[1]).not.toHaveProperty('overrides');
+      expect(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt')).not.toHaveProperty('overrides');
     } finally {
       for (const spy of spies) spy.mockRestore();
     }

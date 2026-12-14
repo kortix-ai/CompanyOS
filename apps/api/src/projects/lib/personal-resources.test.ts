@@ -1,10 +1,10 @@
 /**
- * A personal resource is reachable by an agent session only when owner == on_behalf_of AND the
- * session is private. Flag OFF keeps each caller's legacy user.
+ * A personal resource is reachable only by the person's own assistant (My Kortix, an unnamed agent)
+ * when owner == on_behalf_of AND the session is private. An agent acting as itself reaches none.
  */
 import { describe, expect, test } from 'bun:test';
 import type { Actor } from '../../iam/actor';
-import { actorPersonalScope, personalResourceOwner } from './personal-resources';
+import { actorPersonalScope, assistantPersonalOwner, personalResourceOwner } from './personal-resources';
 
 const HUMAN = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const LAUNCHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -15,10 +15,16 @@ describe('personalResourceOwner', () => {
     expect(personalResourceOwner({ agentPrincipal: false, legacyUserId: null })).toBeNull();
   });
 
-  test("agent principal, private session: the on-behalf-of human, never the launcher", () => {
+  test('agent principal, private session: none, never the person it acts for nor the launcher', () => {
     expect(
       personalResourceOwner({ agentPrincipal: true, onBehalfOfUserId: HUMAN, visibility: 'private' }),
-    ).toBe(HUMAN);
+    ).toBeNull();
+  });
+
+  test("the person's own assistant, private session: the on-behalf-of human; shared or unattended: none", () => {
+    expect(assistantPersonalOwner({ onBehalfOfUserId: HUMAN, visibility: 'private' })).toBe(HUMAN);
+    expect(assistantPersonalOwner({ onBehalfOfUserId: HUMAN, visibility: 'project' })).toBeNull();
+    expect(assistantPersonalOwner({ onBehalfOfUserId: null, visibility: 'private' })).toBeNull();
   });
 
   test('agent principal, shared session: none', () => {

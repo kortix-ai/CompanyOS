@@ -235,6 +235,7 @@ export async function resolveTokenPrincipal(
       tokenId: result.tokenId ?? null,
       agentGrant,
       onBehalfOfUserId: result.onBehalfOfUserId ?? null,
+      userId: result.userId,
     }),
   };
 }
@@ -317,6 +318,7 @@ export async function rebuildHeldCallPrincipal(held: HeldCallInput): Promise<Hel
     tokenId: token.tokenId,
     agentGrant,
     onBehalfOfUserId: token.onBehalfOfUserId ?? null,
+    userId: token.userId,
   });
   if (!sameAgentPrincipal(held.agent_principal, agentPrincipal)) {
     return { ok: false, reason: 'principal_mode_changed' };

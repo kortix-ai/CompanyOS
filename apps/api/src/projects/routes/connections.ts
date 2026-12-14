@@ -1,4 +1,6 @@
 /** Connector connections: list, roster, and create (own and project-shared). */
+import { actingAgentOf } from '../../iam/acting-writer';
+import { requestAccessFields } from '../../iam/request-access';
 import { createRoute, z } from '@hono/zod-openapi';
 import { CONNECTOR_SLUG_RE, ConnectionMetadataSchema, ReconcileConnectionInputSchema } from '@kortix/api-contract';
 import { connectorConnections, connectors, projectSessionConnectorBindings } from '@kortix/db';
@@ -433,6 +435,18 @@ export function registerConnectionsRoutes(): void {
           : {};
       if (!connectorAlias || !label) {
         return c.json({ error: 'connector_alias and label are required' }, 400);
+      }
+      // An agent acting as itself has no personal account, and never makes one
+      // for the person it acts for: it asks for an account, and a person shares one.
+      if (actingAgentOf(loaded.actor)) {
+        return c.json(
+          {
+            error: `An agent has no personal account. Ask for one: POST /v1/workspaces/${projectId}/grant-requests.`,
+            code: 'agent_personal_connection',
+            ...requestAccessFields('connector', connectorAlias),
+          },
+          403,
+        );
       }
       const result = await connectorForCreate(projectId, loaded.row.accountId, connectorAlias);
       if ('error' in result) return c.json({ error: result.error }, result.status);

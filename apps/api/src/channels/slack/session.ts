@@ -275,9 +275,11 @@ async function launchSlackSession(
     },
     // Per-message key allows retry after a failed first start; claim serializes races.
     idempotencyKey: teamId && threadId && event.ts ? `slack:create:${teamId}:${threadId}:${event.ts}` : claimKey,
-    postCreate: teamId && threadId
-      ? [{ type: 'bind_chat_thread', platform: 'slack', workspaceId: teamId, threadId }]
-      : undefined,
+    postCreate: [
+      ...(teamId && threadId ? [{ type: 'bind_chat_thread' as const, platform: 'slack', workspaceId: teamId, threadId }] : []),
+      // No linked identity: the owner only stood in, and the session is the agent's.
+      ...(config.SLACK_REQUIRE_USER_IDENTITY ? [] : [{ type: 'attribute_run_to_agent' as const }]),
+    ],
     visibility: slackSessionIsPersonal(event) ? 'private' : conversationPolicy === 'project_open' ? 'project' : 'restricted',
     metadata: {
       source: 'slack',

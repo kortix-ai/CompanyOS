@@ -44,7 +44,7 @@ describe('a shared account narrowed to an audience', () => {
     ).toBe(false);
   });
 
-  test('narrowed: an agent principal reaches it only for a named human, in a private session', () => {
+  test('narrowed: an agent principal never reaches it through the person it acts for', () => {
     const agent = (visibility: 'private' | 'project', onBehalfOfUserId: string | null) => ({
       ownerType: 'project' as const,
       ownerId: null,
@@ -52,7 +52,7 @@ describe('a shared account narrowed to an audience', () => {
       actingPrincipalIsServiceAccount: true,
       agentPrincipal: { onBehalfOfUserId, visibility },
     });
-    expect(connectionIsReachable({ ...agent('private', 'user-1'), audience: 'in' })).toBe(true);
+    expect(connectionIsReachable({ ...agent('private', 'user-1'), audience: 'in' })).toBe(false);
     expect(connectionIsReachable({ ...agent('project', 'user-1'), audience: 'in' })).toBe(false);
     expect(connectionIsReachable({ ...agent('private', 'user-1'), audience: 'out' })).toBe(false);
     expect(connectionIsReachable({ ...agent('private', null), audience: 'in' })).toBe(false);
@@ -170,10 +170,10 @@ describe('connection reachability for an agent-principal session', () => {
     agentPrincipal: { onBehalfOfUserId, visibility },
   });
 
-  test("the on-behalf-of human's own account is reachable in a private session", () => {
+  test("the on-behalf-of human's own account is not the agent's, even in a private session", () => {
     expect(
       connectionIsReachable({ ownerType: 'member', ownerId: 'user-1', ...agentSession('user-1', 'private') }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   test("another member's account is never reachable", () => {
@@ -288,13 +288,13 @@ describe('connection row reachability', () => {
     ).toBe(false);
   });
 
-  test('an agent principal reaches only its on-behalf-of human in a private session', () => {
+  test("an agent principal reaches no member's private account, its on-behalf-of human's included", () => {
     const agent = (onBehalfOfUserId: string | null, visibility: 'private' | 'project') => ({
       userId: 'user-2',
       isServiceAccount: true,
       agentPrincipal: { onBehalfOfUserId, visibility },
     });
-    expect(connectionRowIsReachable(memberRow('user-1'), agent('user-1', 'private'), 'open')).toBe(true);
+    expect(connectionRowIsReachable(memberRow('user-1'), agent('user-1', 'private'), 'open')).toBe(false);
     expect(connectionRowIsReachable(memberRow('user-1'), agent('user-1', 'project'), 'open')).toBe(false);
     expect(connectionRowIsReachable(memberRow('user-1'), agent(null, 'private'), 'open')).toBe(false);
     expect(connectionRowIsReachable(memberRow('user-2'), agent('user-1', 'private'), 'open')).toBe(false);

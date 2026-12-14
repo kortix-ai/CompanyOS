@@ -316,11 +316,13 @@ async function authorizeDecision(actor: Actor, action: string, obj: EvalObj): Pr
   // never be able to lock an account out permanently.
   if (rec.isSuperAdmin) return allow('super_admin');
 
-  // 5a. AGENT PRINCIPAL (every governed grant). The
+  // 5a. AGENT PRINCIPAL (every governed grant, and every token that names its
+  // own agent: a run nobody drives). The
   // session IS the agent: grant ∩ ceiling − HUMAN_ONLY. The launcher's role and
   // super-admin bit never reach this point — the principal is the agent's
   // service account (actingPrincipal), so step 5 above cannot fire for it.
-  if (actor.credential.kind === 'agent_session' && actor.credential.agentPrincipal && binding?.agentGrant) {
+  if (actor.credential.kind === 'agent_session' && actor.credential.agentPrincipal && binding) {
+    // Null: an ungoverned agent no person drives. Its list allows all; its ceiling decides.
     const grant = binding.agentGrant;
     const target = obj.type === 'project' ? obj.id : null;
     // Bound roles are the ceiling as soon as ANY live role is bound (activated),

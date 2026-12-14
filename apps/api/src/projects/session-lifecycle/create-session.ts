@@ -18,7 +18,7 @@ import { sessionIsTombstoned } from '../lib/session-visibility';
 import { createProjectSession } from '../lib/sessions';
 import { applyTriggerSessionAccess } from '../trigger-session-access';
 import { repinSessionReminder } from '../lib/session-reminders';
-import { resolveProjectAutomationActor } from './actor';
+import { resolveAgentRunAttribution, resolveProjectAutomationActor } from './actor';
 import { sessionBackpressureState } from './backpressure';
 import {
   type SessionLifecycleCommandRow,
@@ -537,6 +537,8 @@ export async function applyPostCreateActions(input: {
           sessionId: input.sessionId,
           triggerSlug: action.triggerSlug,
         });
+      } else if (action.type === 'attribute_run_to_agent') {
+        await attributeRunToAgent(input.projectId, input.sessionId);
       } else if (action.type === 'repin_reminder') {
         await repinSessionReminder(input.projectId, action.reminderId, input.sessionId, new Date());
         // A goal heartbeat: the successor becomes the goal's owner (G03).
@@ -554,6 +556,24 @@ export async function applyPostCreateActions(input: {
     });
     return { ok: false, error };
   }
+}
+
+/**
+ * The session's `created_by` becomes its agent's service account, as a
+ * trigger run's does (`applyTriggerSessionAccess`). Throws when the service
+ * account is unavailable: the post-create step fails and is retried, and the
+ * owner stand-in never stays the session's author.
+ */
+async function attributeRunToAgent(projectId: string, sessionId: string): Promise<void> {
+  const [row] = await db
+    .select({ accountId: projectSessions.accountId, agentName: projectSessions.agentName })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.projectId, projectId), eq(projectSessions.sessionId, sessionId)))
+    .limit(1);
+  if (!row) throw new Error('Channel session has no row');
+  const serviceAccountId = await resolveAgentRunAttribution({ accountId: row.accountId, projectId, agentName: row.agentName });
+  if (!serviceAccountId) throw new Error('Channel agent service account is unavailable');
+  await db.update(projectSessions).set({ createdBy: serviceAccountId, updatedAt: new Date() }).where(eq(projectSessions.sessionId, sessionId));
 }
 
 export function isRetryableCreateError(status?: number): boolean {

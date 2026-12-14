@@ -45,7 +45,7 @@ export function registerAppCapabilityRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.valid('param');
       const loaded = await authorizedProject(c, projectId, 'read');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded.userId);
+      const app = await visibleApp(projectId, appId, loaded);
       if (!app) return c.json({ error: 'Not found' }, 404);
       const refusal = capabilityRefusal(c, 'member_tokens', null, app);
       if (refusal) return refusal;
@@ -93,7 +93,7 @@ export function registerAppCapabilityRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.valid('param');
       const loaded = await authorizedProject(c, projectId, 'admin');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded.userId);
+      const app = await visibleApp(projectId, appId, loaded);
       if (!app) return c.json({ error: 'Not found' }, 404);
       c.header('Cache-Control', 'no-store');
       return c.json({ url: appEventsUrl(app), token: appEventToken(app.appId) }, 200);

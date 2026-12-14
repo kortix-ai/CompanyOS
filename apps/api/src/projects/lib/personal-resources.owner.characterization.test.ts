@@ -85,9 +85,15 @@ beforeEach(() => {
 });
 
 describe('resolveSessionPersonalOwner — strict (secret audiences)', () => {
-  test('a governed token with on_behalf_of in a private session resolves that human', async () => {
+  test('a governed token resolves none, even with on_behalf_of in a private session: a named agent never borrows a person', async () => {
     seed({ projectSessions: [sessionRow()], accountTokens: [tokenRow()] });
-    expect(await resolveSessionPersonalOwner({ ...BASE, strict: true })).toBe(HUMAN);
+    expect(await resolveSessionPersonalOwner({ ...BASE, strict: true })).toBeNull();
+  });
+
+  test('a token that names its own agent (nobody drives the session) resolves none', async () => {
+    seed({ projectSessions: [sessionRow()], accountTokens: [tokenRow({ agentGrant: META_GRANT, userId: AGENT_SA, onBehalfOfUserId: null })] });
+    expect(await resolveSessionPersonalOwner({ ...BASE, strict: true })).toBeNull();
+    expect(await resolveSessionPersonalOwner(BASE)).toBeNull();
   });
 
   test('a shared session resolves none even under strict', async () => {
@@ -121,9 +127,9 @@ describe('resolveSessionPersonalOwner — strict (secret audiences)', () => {
 });
 
 describe('resolveSessionPersonalOwner — flag-gated (strict unset)', () => {
-  test('a governed token with on_behalf_of in a private session resolves that human', async () => {
+  test('a governed token resolves none, even with on_behalf_of in a private session', async () => {
     seed({ projectSessions: [sessionRow()], accountTokens: [tokenRow()] });
-    expect(await resolveSessionPersonalOwner(BASE)).toBe(HUMAN);
+    expect(await resolveSessionPersonalOwner(BASE)).toBeNull();
   });
 
   test('an ungoverned grant keeps the legacy user', async () => {
@@ -146,6 +152,21 @@ describe('resolveSessionPersonalOwner — flag-gated (strict unset)', () => {
     });
     expect(await resolveSessionPersonalOwner(BASE)).toBe(LAUNCHER);
     expect(await resolveSessionPersonalOwner({ ...BASE, strict: true })).toBe(LAUNCHER);
+  });
+
+  test("no token yet and a named agent's session: none, only My Kortix and an unnamed agent follow the mint rule", async () => {
+    seed({
+      projectSessions: [sessionRow({ agentName: 'support-agent' })],
+      accountTokens: [],
+      accountMemberships: [{ userId: LAUNCHER, accountId: ACCOUNT }],
+    });
+    expect(await resolveSessionPersonalOwner(BASE)).toBeNull();
+    seed({
+      projectSessions: [sessionRow({ agentName: 'mykortix' })],
+      accountTokens: [],
+      accountMemberships: [{ userId: LAUNCHER, accountId: ACCOUNT }],
+    });
+    expect(await resolveSessionPersonalOwner(BASE)).toBe(LAUNCHER);
   });
 
   test('no token and an unattended origin: none', async () => {

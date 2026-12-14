@@ -309,7 +309,7 @@ describe('a conversation', () => {
     expect(create!.source).toBe('discord');
     expect(create!.postCreate[0]).toMatchObject({ type: 'bind_chat_thread', platform: 'discord', workspaceId: GUILD, threadId: m.id });
     expect(create!.metadata.discord).toMatchObject({ guild_id: GUILD, channel_id: CHANNEL, thread_id: m.id, author_id: ALLOWED });
-    const prompt = String(create!.postCreate[1].text);
+    const prompt = String(create!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text);
     expect(prompt).toStartWith('[Discord · #launch · message from Sam (@synthetic_sam)]\nwhat changed in the release?');
     expect(prompt).toContain(`kortix connectors call kortix_discord.send_message '{"channel_id":"${m.id}","content":"<reply>"}'`);
     const [thread] = await db.select().from(chatThreads).where(and(eq(chatThreads.platform, 'discord'), eq(chatThreads.threadId, m.id)));
@@ -330,7 +330,7 @@ describe('a conversation', () => {
     });
     expect(await intakeMessage(m, BOT)).toBe('stored');
     await drain();
-    const prompt = created[0]!.postCreate[1];
+    const prompt = created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt');
     expect(prompt.parts.filter((p: { type: string }) => p.type === 'file')).toEqual([
       expect.objectContaining({ type: 'file', filename: 'document.txt', mime: 'text/plain' }),
     ]);
@@ -394,7 +394,7 @@ describe('a conversation', () => {
     await drain();
     expect(created).toHaveLength(1);
     expect(created[0]!.postCreate[0]).toMatchObject({ platform: 'discord', workspaceId: GUILD, threadId: DM });
-    expect(String(created[0]!.postCreate[1].text)).toStartWith('[Discord · direct message · message from Sam (@synthetic_sam)]');
+    expect(String(created[0]!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text)).toStartWith('[Discord · direct message · message from Sam (@synthetic_sam)]');
     expect(routes()).not.toContain(`POST /channels/${DM}/messages/${m.id}/threads`);
   });
 
@@ -510,7 +510,7 @@ describe('edge cases', () => {
     const viaRole = message({ channel_id: CHANNEL, content: `<@&${ROLE}> what is the status?`, mentions: [], mention_roles: [ROLE] });
     expect(await intakeMessage(viaRole, BOT)).toBe('stored');
     await drain();
-    expect(String(created.at(-1)!.postCreate[1].text)).toContain('\nwhat is the status?');
+    expect(String(created.at(-1)!.postCreate.find((a: { type: string }) => a.type === 'deliver_prompt').text)).toContain('\nwhat is the status?');
     // Without the Message Content intent Discord may send a role mention with no text: the hint says why.
     calls.length = 0;
     expect(await intakeMessage(message({ channel_id: CHANNEL, content: '', mentions: [], mention_roles: [ROLE] }), BOT)).toBe('stored');

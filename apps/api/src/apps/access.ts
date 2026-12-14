@@ -43,6 +43,9 @@ interface AppAccessTokenPayload {
   aal?: 'aal2';
   sessionKind?: 'browser' | 'access_link';
   authTime?: number;
+  /** An agent's link: the session token that asked for it. The gate judges
+   *  that token's agent on every request, never `userId` as a person. */
+  tid?: string;
   revision: number;
   exp: number;
 }
@@ -66,6 +69,7 @@ export function createAppAccessToken(input: {
   aal?: 'aal2';
   sessionKind?: 'browser' | 'access_link';
   authTime?: number;
+  actingTokenId?: string;
   revision?: number;
   expiresAt: Date;
 }, secret = appAccessSecret()): string {
@@ -77,6 +81,7 @@ export function createAppAccessToken(input: {
     ...(input.aal === 'aal2' ? { aal: 'aal2' as const } : {}),
     sessionKind: input.sessionKind,
     authTime: input.authTime,
+    ...(input.actingTokenId ? { tid: input.actingTokenId } : {}),
     revision: input.revision ?? 0,
     exp: Math.floor(input.expiresAt.getTime() / 1000),
   };
@@ -705,6 +710,8 @@ export function appAccessSessionUrl(
   now = new Date(),
   aal?: 'aal2',
   sessionKind: 'browser' | 'access_link' = 'access_link',
+  /** An agent's link: its session token, judged again at the gate. */
+  actingTokenId?: string,
 ): { url: string; expiresAt: Date } {
   const expiresAt = new Date(now.getTime() + 5 * 60_000);
   const token = createAppAccessToken({
@@ -713,6 +720,7 @@ export function appAccessSessionUrl(
     userId,
     aal,
     sessionKind,
+    actingTokenId,
     authTime: Math.floor(now.getTime() / 1000),
     revision: app.accessRevision,
     expiresAt,

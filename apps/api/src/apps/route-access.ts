@@ -7,8 +7,10 @@ import { requestAccessFields } from '../iam/request-access';
 import { apps } from '@kortix/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context } from 'hono';
-import { PROJECT_ACTIONS } from '../iam';
-import { agentMayUseEnv, getAgentGrant } from '../iam/agent-scope';
+import { PROJECT_ACTIONS, actorForUser, authorize } from '../iam';
+import { agentMayOpenApp, agentMayUseEnv, getAgentGrant } from '../iam/agent-scope';
+import { actingAgentOf } from '../iam/acting-writer';
+import type { Actor } from '../iam/actor';
 import { assertProjectCapability, loadProjectForUser } from '../projects/surface';
 import type { AppEnv } from '../types';
 import { db } from '../shared/db';
@@ -97,10 +99,36 @@ export async function scopedApp(projectId: string, appId: string) {
  * 404, never 403 — a member must not learn that a teammate's private App
  * exists from the status code.
  */
-export async function visibleApp(projectId: string, appId: string, userId: string) {
+export async function visibleApp(projectId: string, appId: string, viewer: string | AppViewer) {
   const row = await scopedApp(projectId, appId);
   if (!row) return null;
-  return (await appVisibleToUser(row, userId)) ? row : null;
+  return (await appVisibleToViewer(row, viewer)) ? row : null;
+}
+
+/** The caller of an App route: its user and the request's actor. */
+export type AppViewer = { userId: string; actor?: Actor | null };
+
+/**
+ * Does the caller see this App? A person: the App access policy for them. An
+ * agent acting as itself (iam/acting-writer.ts): the Apps its own `apps`
+ * grant names, the Apps the policy shows its service account (its own, the
+ * project's), and the Apps the person it acts for sees. Seeing is not
+ * opening: an App it sees only through that person refuses it with the
+ * request to make (`agent_app_not_granted`), never with a 404 that hides
+ * what it may ask for.
+ */
+export async function appVisibleToViewer(
+  row: Parameters<typeof appVisibleToUser>[0] & { slug?: string | null },
+  viewer: string | AppViewer,
+): Promise<boolean> {
+  if (typeof viewer === 'string') return appVisibleToUser(row, viewer);
+  const agent = actingAgentOf(viewer.actor);
+  if (!agent) return appVisibleToUser(row, viewer.userId);
+  if (agent.grant && agentMayOpenApp(agent.grant, row.slug)) return true;
+  if (await appVisibleToUser(row, agent.serviceAccountId)) return true;
+  if (viewer.userId === agent.serviceAccountId || !(await appVisibleToUser(row, viewer.userId))) return false;
+  // Only a person who still reads the project lends the App's existence.
+  return (await authorize(actorForUser(viewer.userId, row.accountId), PROJECT_ACTIONS.PROJECT_READ, { type: 'project', id: row.projectId })).allowed;
 }
 
 /** 409 `app_capability_unsupported` when the App lacks `capability`, else null. */

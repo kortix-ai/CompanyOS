@@ -3,6 +3,7 @@
  * the App's own visibility and the capability the route needs. Shared by
  * ./routes.ts and ./capability-routes.ts.
  */
+import { requestAccessFields } from '../iam/request-access';
 import { apps } from '@kortix/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context } from 'hono';
@@ -69,9 +70,13 @@ export async function secretMappingRefusal(
   const grant = getAgentGrant(c);
   const denied = identifiers.filter((identifier) => !agentMayUseEnv(grant, identifier));
   if (denied.length === 0) return null;
+  // One ask per request: the first denied secret, and every denied name listed.
+  const ask = requestAccessFields('secret', denied[0]!);
   return c.json({
-    error: `Agent "${grant!.agent}" is not granted the secret(s) ${denied.join(', ')}. Add them to its secrets in kortix.yaml.`,
-    code: 'agent_scope_insufficient',
+    error: `Agent "${grant!.agent}" is not granted the secret(s) ${denied.join(', ')}. Ask for each: ${denied.map((name) => requestAccessFields('secret', name).ask).join(' ; ')}`,
+    code: 'agent_secret_not_granted',
+    denied,
+    ...ask,
   }, 403);
 }
 

@@ -666,7 +666,8 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
             });
             const reachableIds = new Set(reachable.map((connection) => connection.connectionId));
             if (!signedIn.some((connection) => reachableIds.has(connection.connectionId))) {
-              return 'connector_not_shared';
+              // One account names the ask; several leave the caller to name one.
+              return signedIn.length === 1 ? { reason: 'connector_not_shared' as const, connectionId: signedIn[0]!.connectionId } : 'connector_not_shared';
             }
           }
         }

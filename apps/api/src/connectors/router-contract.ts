@@ -44,10 +44,10 @@ export interface ConnectorPrincipal {
    *  created. */
   channelConnectorSlugs?: string[];
   /** The stored agent grant of every ancestor on this session's spawn line,
-   *  nearest parent first (`sessionConnectorLineage`). A spawned session — a
-   *  subagent, a fork, a colleague — inherits what the line above it could
-   *  reach, so a delegate of a session that holds a connector can call it too
-   *  (KRTX-4643). An inherited call runs under the same policy set the
+   *  nearest parent first (`sessionConnectorLineage`). A built-in, fork or
+   *  inline child runs as its parent's agent and inherits the entries of that
+   *  agent; a child that runs as a different named agent uses only its own
+   *  grant (KRTX-4643). An inherited call runs under the same policy set the
    *  ancestor's own calls run under (`callPolicySetOf`). */
   inheritedGrants?: (AgentGrant | null)[];
   /** Bots v1: capabilities this session's agent is not given although their

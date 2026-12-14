@@ -36,6 +36,7 @@ import type { AgentGrant } from '@kortix/db';
 import { isHumanOnlyAction } from '@kortix/shared/workspace-actions';
 import { getAgentGrant } from './agent-scope';
 import { getRequestOnBehalfOf } from './on-behalf-of';
+import { requestAccessFields } from '../iam/request-access';
 
 /** What the agent tells the approver about a held call (the gateway's `approval_context`). */
 export const APPROVAL_CONTEXT_HEADER = 'x-kortix-approval-context';
@@ -189,10 +190,13 @@ function refusal(operation: Operation, decision: KortixRuleDecision, boundary?: 
             ? `This agent may not call that agent ("${operation.id}")${boundary.unattended ? ': it runs with no person behind it' : ''}. A person can allow it under "Call other agents" on the agent's Kortix page.`
             : `This agent may not configure that agent ("${operation.id}"). A person can allow it under "Configure other agents" on the agent's Kortix page.`
         : decision.source === 'agent_permissions'
-        ? `This agent may not run "${operation.id}" (action "${operation.action}"): its Kortix API access does not include it. A person turns it on, or adds the action to its kortix_permissions, on the agent's Kortix API page.`
+        ? `This agent may not run "${operation.id}" (action "${operation.action}"): its Kortix API access does not include it. Ask for it: ${requestAccessFields('permission', operation.action).ask}`
         : `A rule blocks "${operation.id}" for agents${decision.rule ? ` (match "${decision.rule.match}")` : ''}.`;
+  // A grant fixes only a missing permission. A call boundary is a rule a person
+  // changes under "Call other agents", not a grant, so it carries no ask.
+  const ask = decision.source === 'agent_permissions' ? requestAccessFields('permission', operation.action) : {};
   return json403(
-    { error: true, status: 403, code, operation: operation.id, action: operation.action, source: decision.source, message },
+    { error: true, status: 403, code, operation: operation.id, action: operation.action, source: decision.source, message, ...ask },
     message,
   );
 }

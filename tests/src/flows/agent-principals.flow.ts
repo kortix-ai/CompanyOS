@@ -1446,8 +1446,13 @@ flow(
         assertDenial(await ctx.client.as(human).get('/v1/workspaces/:projectId/files', { params: { projectId: project.id } }),
           'project_role_insufficient', 'project.file.read');
       });
-      await ctx.step('agent_scope_insufficient: `scoped` reading secrets → 403 {code, action: project.secret.read}', async () => {
-        assertDenial(await secretsOf(scoped, project.id), 'agent_scope_insufficient', 'project.secret.read');
+      await ctx.step('agent_scope_insufficient: `scoped` reading secrets → 403 {code, action: project.secret.read} with the ask for that permission', async () => {
+        const refused = await secretsOf(scoped, project.id);
+        assertDenial(refused, 'agent_scope_insufficient', 'project.secret.read');
+        refused.body()
+          .has('$.request_access.resource_type', 'permission')
+          .has('$.request_access.resource_id', 'project.secret.read')
+          .has('$.ask', 'kortix access ask permission project.secret.read --reason "<why>"');
       });
       await ctx.step('agent_ceiling_insufficient: `capped` reading files under a `member` ceiling → 403 {code, action}', async () => {
         await eventually('ceiling denial', async () => {
@@ -1463,10 +1468,10 @@ flow(
         if (typeof r.json<any>().action !== 'string' || !r.json<any>().action) throw new Error(`no action: ${r.text()}`);
       });
 
-      await ctx.step('real CLI, scope denial: `kortix secrets ls` fails and the hint names agents.scoped.kortix_permissions', async () => {
+      await ctx.step('real CLI, scope denial: `kortix secrets ls` fails and the fix line is the exact ask the server sent', async () => {
         const r = await sandbox.run(['secrets', 'ls'], { env: cliEnv(ctx, scoped, project.id) });
         if (r.exitCode === 0) throw new Error(`secrets ls succeeded: ${r.all.slice(0, 400)}`);
-        if (!r.stderr.includes('agents.scoped.kortix_permissions') || !r.all.includes('workspace.secret.read')) {
+        if (!r.stderr.includes('fix       ask for it: kortix access ask permission project.secret.read --reason "<why>"')) {
           throw new Error(`scope hint missing: ${r.all.slice(0, 800)}`);
         }
       });

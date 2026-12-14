@@ -24,6 +24,10 @@ export const REQUESTABLE_RESOURCE_TYPES = [
 ] as const;
 export type RequestableResourceType = (typeof REQUESTABLE_RESOURCE_TYPES)[number];
 
+export function isRequestableResourceType(value: string): value is RequestableResourceType {
+  return (REQUESTABLE_RESOURCE_TYPES as readonly string[]).includes(value);
+}
+
 export const REQUEST_LEVELS = ['use', 'read', 'write', 'manage'] as const;
 export type RequestLevel = (typeof REQUEST_LEVELS)[number];
 

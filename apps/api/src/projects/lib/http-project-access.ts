@@ -64,8 +64,10 @@ export async function assertProjectCapability(
   projectId: string,
   action: string,
   // Optional per-OBJECT narrowing: when supplied, the verdict is additionally
-  // intersected with the object grants for this specific agent/skill.
-  resource?: { type: 'agent' | 'skill' | 'trigger'; id: string },
+  // intersected with the object grants for this specific agent/skill. No
+  // trigger grant was ever writable (iam/resource-grants.ts), so a trigger is
+  // never narrowed: its agent's run grant decides.
+  resource?: { type: 'agent' | 'skill'; id: string },
   // The config paths the request reads or writes (`project.file.read` only): see {@link ConfigRequestPaths}.
   configPaths?: ConfigRequestPaths,
   // A repository action that reads only the config volume (a session's own held change, A4.6): see {@link ConfigVolumeRequest}.

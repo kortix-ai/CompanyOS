@@ -1,4 +1,5 @@
 import { revokeAppViewerTokens } from './viewer';
+import { requestAccessFields } from '../iam/request-access';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { BINDING_AGENT_RE, SPACE_SLUG_RE } from '@kortix/shared/app-config';
 import { createRoute, z } from '@hono/zod-openapi';
@@ -484,7 +485,7 @@ export function registerAppsRoutes(): void {
       const refusal = row.externalUrl ? null : capabilityRefusal(c, 'preview');
       if (refusal) return refusal;
       if (row.accessMode !== 'public' && row.accessMode !== 'password' && !(await appAccessibleToUser(row, loaded.userId))) {
-        return c.json({ error: 'App access denied' }, 403);
+        return c.json({ error: 'App access denied', code: 'app_access_denied', message: `You cannot open this App. A workspace admin or the App's managers can add you. Ask for it: ${requestAccessFields('app', row.slug).ask}`, ...requestAccessFields('app', row.slug) }, 403);
       }
       // Hosted elsewhere: its own site signs people in. Kortix only decides who sees it.
       if (row.externalUrl) {

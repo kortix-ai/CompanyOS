@@ -3082,7 +3082,7 @@ flow(
       );
 
       await ctx.step(
-        'narrowing the agent in kortix.yaml applies on the next call, and the denial names agent, grant and manifest',
+        'narrowing the agent in kortix.yaml applies on the next call, and the denial names agent, grant, manifest and the ask',
         async () => {
           const put = await ctx.client.as(ctx.P.OWNER).put(
             '/v1/projects/:projectId/agents/:agentName/config',
@@ -3106,8 +3106,13 @@ flow(
           if (!HEX40.test(body.manifest_revision)) {
             throw new Error(`denial did not name the manifest blob: ${r.text()}`);
           }
-          if (!body.hint.includes('agents.kortix.connectors')) {
-            throw new Error(`denial hint does not point at kortix.yaml: ${r.text()}`);
+          // A grant fixes it: the body carries the ask, and the hint names that exact line.
+          r.body()
+            .has('$.code', 'connector_not_assigned')
+            .has('$.request_access.resource_type', 'connector')
+            .has('$.request_access.resource_id', openapiSlug);
+          if (!body.hint.includes(`kortix access ask connector ${openapiSlug}`)) {
+            throw new Error(`denial hint does not name the ask: ${r.text()}`);
           }
         },
       );

@@ -474,7 +474,7 @@ export async function agentPrincipalMay(input: {
 /** `authorize`, but a denial throws the 403 the route layer surfaces. */
 export async function assertAuthorized(actor: Actor, action: string, obj: Obj = { type: 'account' }): Promise<void> {
   const verdict = await authorize(actor, action, obj);
-  if (!verdict.allowed) throw buildDenialError(action, verdict.reason);
+  if (!verdict.allowed) throw buildDenialError(action, verdict.reason, undefined, { resource: 'resource' in obj ? obj.resource : undefined });
 }
 
 /**

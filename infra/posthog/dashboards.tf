@@ -1608,7 +1608,7 @@ locals {
         {
           key         = "self_reported_source"
           name        = "How did you hear about Kortix?"
-          description = "New people's answer before the trial Checkout (web). `skipped`: they pressed Skip. Catches $direct visitors who saw a video or ad."
+          description = "New people's answer to the first question after sign-up (web). `skipped`: they pressed Skip. Catches $direct visitors who saw a video or ad."
           query = {
             kind = "InsightVizNode"
             source = {
@@ -1630,7 +1630,7 @@ locals {
         {
           key         = "signup_use_case"
           name        = "What will you use Kortix for?"
-          description = "New people's answer before the trial Checkout (web). `skipped`: they pressed Skip."
+          description = "New people's answer to the second question after sign-up (web). `skipped`: they pressed Skip."
           query = {
             kind = "InsightVizNode"
             source = {
@@ -1646,6 +1646,52 @@ locals {
               }]
               breakdownFilter = { breakdown = "answer", breakdown_type = "event" }
               trendsFilter    = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "setup_steps"
+          name        = "New people: where the setup loses them (30 days)"
+          description = "People who signed up, and how many of them reached each step of the setup, the trial Checkout and a started trial. Steps depend on the person (Slack or Teams only when /signup heard so, sign-in only with an app picked), so compare the counts, not each step with the one above it."
+          query = {
+            kind = "DataTableNode"
+            source = {
+              kind    = "HogQLQuery"
+              filters = { filterTestAccounts = true, dateRange = local.last_30d }
+              query   = <<-SQL
+                SELECT
+                  tupleElement(stage, 2) AS step,
+                  countIf(has(reached, tupleElement(stage, 1))) AS people,
+                  round(100 * people / count(), 1) AS pct_of_signups
+                FROM (
+                  SELECT
+                    person_id,
+                    groupUniqArray(multiIf(
+                      event = 'signup_question_answered', concat('q:', toString(properties.question)),
+                      event = 'onboarding_step_viewed', concat('s:', toString(properties.step)),
+                      event
+                    )) AS reached
+                  FROM events
+                  WHERE {filters}
+                    AND event IN ('user_signed_up', 'signup_question_answered', 'onboarding_step_viewed', 'checkout_started', 'subscription_activated')
+                  GROUP BY person_id
+                  HAVING has(reached, 'user_signed_up')
+                )
+                ARRAY JOIN [
+                  ('user_signed_up', '1. Signed up'),
+                  ('q:heard_from', '2. Answered: heard about Kortix'),
+                  ('q:use_case', '3. Answered: use case'),
+                  ('s:model', '4. Saw: connect a model'),
+                  ('s:chat', '5. Saw: Slack or Teams'),
+                  ('s:apps', '6. Saw: tools'),
+                  ('s:connect', '7. Saw: sign in to tools'),
+                  ('s:invite', '8. Saw: invite team'),
+                  ('checkout_started', '9. Opened the card page'),
+                  ('subscription_activated', '10. Started the trial')
+                ] AS stage
+                GROUP BY stage
+                ORDER BY toInt(splitByChar('.', step)[1])
+              SQL
             }
           }
         },

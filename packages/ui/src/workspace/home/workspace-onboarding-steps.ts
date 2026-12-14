@@ -5,11 +5,12 @@ import type {
 } from '@kortix/sdk';
 
 /**
- * Every step, in order. Four are conditional: `model` is left out once a
+ * Every step, in order. Three are conditional: `model` is left out once a
  * model can run, `chat` exists only when `/signup` was told the team works in
- * Slack or Teams, `connect` exists only once the person picked apps on
- * `apps`, and `invite` exists only for a person who may invite members and
- * did not tell `/signup` they work alone. The last step opens the workspace.
+ * Slack or Teams, and `invite` exists only for a person who may invite members
+ * and did not tell `/signup` they work alone. `connect` always counts, so the
+ * step bar holds still; with no app picked on `apps`, the way forward passes
+ * over it. The last step opens the workspace.
  */
 export const ONBOARDING_STEPS = ['profile', 'model', 'chat', 'apps', 'connect', 'invite'] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
@@ -71,8 +72,6 @@ export function visibleOnboardingSteps(input: {
   current: OnboardingStep;
   modelReady: boolean;
   chat: OnboardingChat | null;
-  /** The person picked at least one app to connect. */
-  connect: boolean;
   /** The person may invite members and did not say they work alone. */
   invite: boolean;
 }): OnboardingStep[] {
@@ -80,7 +79,6 @@ export function visibleOnboardingSteps(input: {
     if (name === input.current) return true;
     if (name === 'model') return !input.modelReady;
     if (name === 'chat') return input.chat !== null;
-    if (name === 'connect') return input.connect;
     if (name === 'invite') return input.invite;
     return true;
   });
@@ -142,6 +140,16 @@ export function hasSavedProfile(profile: OnboardingProfile): boolean {
  */
 export function firstOnboardingStep(profile: OnboardingProfile): OnboardingStep {
   return hasSavedProfile(profile) ? 'model' : 'profile';
+}
+
+/**
+ * The step a person comes back to: the one this browser last showed, else the
+ * first one unanswered. The apps picked are not kept, so `connect` resumes on
+ * the pick.
+ */
+export function resumedOnboardingStep(remembered: string | undefined, profile: OnboardingProfile): OnboardingStep {
+  const step = ONBOARDING_STEPS.find((name) => name === remembered);
+  return step === 'connect' ? 'apps' : (step ?? firstOnboardingStep(profile));
 }
 
 /** `https://www.Acme.com/about` → `acme.com`. Not a validator: the API keeps any non-empty text. */

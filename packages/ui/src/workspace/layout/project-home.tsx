@@ -42,7 +42,7 @@ import { AccessRequestsBell } from '../home/access-requests-bell';
 import { NoAgentHome, type NoAgentReason } from '../home/no-agent-home';
 import { composerSelectableAgents } from '../../session/composer/composer-agent-access';
 import { FirstChat } from '../home/first-chat';
-import { WorkspaceOnboardingWizard } from '../home/workspace-onboarding-wizard';
+import { WorkspaceOnboardingWizard, type OnboardingCheckout } from '../home/workspace-onboarding-wizard';
 import { readOnboardingProfile } from '../home/workspace-onboarding-steps';
 import { SandboxPicker } from '../home/sandbox-picker';
 import { ProjectHomeWallpaper, ProjectHomeWelcomeBody } from '../home/welcome-body';
@@ -117,6 +117,11 @@ export type ProjectHomeProps = {
    * first run. Kortix web turns it on.
    */
   onboarding?: boolean;
+  /**
+   * With `onboarding`: the setup ends on the host's checkout instead of opening
+   * the workspace (Kortix web's signup trial).
+   */
+  onboardingCheckout?: OnboardingCheckout;
 };
 
 /**
@@ -137,6 +142,7 @@ function ProjectHomeView({
   busy,
   beforeSend,
   onboarding: onboardingEnabled = false,
+  onboardingCheckout,
 }: ProjectHomeProps) {
   const searchParams = useUiSearchParams();
   // The space a new session is filed in (flag `session_groups`). A space's
@@ -535,6 +541,7 @@ function ProjectHomeView({
           projectId={projectId}
           project={projectRowQuery.data}
           onFinished={finishOnboarding}
+          checkout={onboardingCheckout}
         />
       ) : firstChat ? (
         <FirstChat

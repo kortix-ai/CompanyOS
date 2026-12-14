@@ -175,7 +175,17 @@ let renderedClient: QueryClient;
 // teardown removes `window`, and its notification then throws (CI, 2026-12-04).
 const clients: QueryClient[] = [];
 
-async function render(saved: OnboardingProfile = {}, projectId = PROJECT) {
+/** The host's checkout: what each `open` answers, or the error it throws. */
+let checkoutOpens: Array<boolean | Error> = [];
+const openCheckout = mock(async () => {
+  const outcome = checkoutOpens.shift() ?? true;
+  if (outcome instanceof Error) throw outcome;
+  return outcome;
+});
+const signOut = mock(() => {});
+const CHECKOUT = { open: openCheckout, signOut };
+
+async function render(saved: OnboardingProfile = {}, projectId = PROJECT, checkout?: typeof CHECKOUT) {
   renderedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.push(renderedClient);
   await act(async () =>
@@ -195,6 +205,7 @@ async function render(saved: OnboardingProfile = {}, projectId = PROJECT) {
               projectId={projectId}
               project={{ ...project({ onboarding: saved }), project_id: projectId }}
               onFinished={onFinished}
+              checkout={checkout}
             />
           </TestUiHost>
         </IntlTestProvider>
@@ -266,6 +277,9 @@ afterEach(async () => {
   connectApp.mockClear();
   connectMcpApp.mockClear();
   onFinished.mockClear();
+  openCheckout.mockClear();
+  signOut.mockClear();
+  checkoutOpens = [];
 });
 afterAll(async () => {
   await act(async () => root.unmount());
@@ -318,13 +332,13 @@ test("a new workspace starts on the profile; one pick saves it and moves on", as
   await render();
   expect(heading()).toBe("What will you use Kortix for?");
   expect(button("Skip for now")).toBeDefined();
-  expect(progress()).toBe("Step 1 of 3");
+  expect(progress()).toBe("Step 1 of 4");
 
   await click("Engineering");
 
   expect(saveProfile).toHaveBeenCalledWith(PROJECT, { use_case: "engineering" });
   expect(heading()).toBe("Connect a model");
-  expect(progress()).toBe("Step 2 of 3");
+  expect(progress()).toBe("Step 2 of 4");
 });
 
 test("a model read that lands while the profile saves still skips the model step", async () => {
@@ -354,7 +368,7 @@ test("switching workspace resets the step", async () => {
 
   await render({}, "synthetic-second-workspace");
   expect(heading()).toBe("What will you use Kortix for?");
-  expect(progress()).toBe("Step 1 of 3");
+  expect(progress()).toBe("Step 1 of 4");
   expect(firstStep()).toBeUndefined();
   expect(connectApp).not.toHaveBeenCalled();
 });
@@ -416,7 +430,7 @@ test("Slack picked on /signup adds one chat step with the one-click install; ski
   window.localStorage.setItem("kortix:signup-channel", "slack");
   await render({ use_case: "founder" });
   expect(heading()).toBe("Connect a model");
-  expect(progress()).toBe("Step 2 of 4");
+  expect(progress()).toBe("Step 2 of 5");
   await click("Skip for now");
 
   expect(heading()).toBe("Add Kortix to Slack");
@@ -458,7 +472,7 @@ test("Teams picked on /signup links to the Channels page until its install is li
 test("email or solo on /signup adds no chat step", async () => {
   window.localStorage.setItem("kortix:signup-channel", "email");
   await render({ use_case: "founder" });
-  expect(progress()).toBe("Step 2 of 3");
+  expect(progress()).toBe("Step 2 of 4");
   await click("Skip for now");
   expect(heading()).toBe("Which tools does your team use?");
 });
@@ -742,7 +756,7 @@ for (const match of ["same-name-other-app", "renamed-installed", "installed-need
 test("a person who may invite members gets an invite step last; each email is one invite, a refused one stays typed", async () => {
   canInvite = true;
   await render({ use_case: "founder" });
-  expect(progress()).toBe("Step 2 of 4");
+  expect(progress()).toBe("Step 2 of 5");
   await click("Skip for now");
   expect(heading()).toBe("Which tools does your team use?");
   // The apps step is no longer the last: its forward action moves on.
@@ -783,12 +797,12 @@ test("solo on /signup, or no right to invite, adds no invite step", async () => 
   canInvite = true;
   window.localStorage.setItem("kortix:signup-channel", "solo");
   await render({ use_case: "founder" });
-  expect(progress()).toBe("Step 2 of 3");
+  expect(progress()).toBe("Step 2 of 4");
   await act(async () => root.render(null));
   window.localStorage.clear();
   canInvite = false;
   await render({ use_case: "founder" });
-  expect(progress()).toBe("Step 2 of 3");
+  expect(progress()).toBe("Step 2 of 4");
 });
 
 test("while the invite permission is unanswered, Apps holds Continue instead of finishing", async () => {
@@ -797,4 +811,74 @@ test("while the invite permission is unanswered, Apps holds Continue instead of 
   await click("Skip for now");
   expect(button("Open workspace")).toBeUndefined();
   expect(button("Continue")?.disabled).toBe(true);
+});
+
+test("with a checkout, the last action goes there: nothing is stamped, and invites wait in this browser", async () => {
+  canInvite = true;
+  await render({ use_case: "sales" }, PROJECT, CHECKOUT);
+  // One question came before this screen: it counts, and nobody can go back to it.
+  const bar = () => document.querySelector("[data-testid=workspace-onboarding] nav")!;
+  expect(bar().getAttribute("aria-label")).toBe("Step 3 of 6");
+  expect(Array.from(bar().querySelectorAll("button")).map((b) => b.getAttribute("aria-label"))).toEqual(["Step 2 of 6"]);
+  // The model is optional, and the step says so.
+  expect(text()).toContain("Optional. Your free trial includes credits for Kortix models.");
+  await click("Skip for now");
+  await click("Continue");
+  expect(heading()).toBe("Invite your team");
+
+  const input = document.querySelector<HTMLInputElement>("[data-testid=workspace-onboarding] input")!;
+  await type(input, "ada@example.test");
+  await click("Invite");
+  expect(invite).not.toHaveBeenCalled();
+  expect(text()).toContain("Gets an email once your trial starts");
+
+  await click("Start free trial");
+  expect(openCheckout).toHaveBeenCalledTimes(1);
+  expect(stamp).not.toHaveBeenCalled();
+  expect(onFinished).not.toHaveBeenCalled();
+
+  // Back from the checkout without a card: the same step, the teammate still listed.
+  await act(async () => root.render(null));
+  await render({ use_case: "sales" }, PROJECT, CHECKOUT);
+  expect(heading()).toBe("Invite your team");
+  expect(text()).toContain("ada@example.test");
+  await click("Sign out");
+  expect(signOut).toHaveBeenCalledTimes(1);
+});
+
+test("no checkout for this workspace after all: the setup ends as usual and the waiting invites go out", async () => {
+  canInvite = true;
+  checkoutOpens = [new Error("Stripe unavailable"), false];
+  window.localStorage.setItem(
+    `kortix:onboarding-draft:${PROJECT}`,
+    JSON.stringify({ step: "invite", invites: ["ada@example.test"] }),
+  );
+  await render({ use_case: "sales" }, PROJECT, CHECKOUT);
+  await click("Start free trial");
+  expect(text()).toContain("Could not open the trial checkout. Try again.");
+  expect(stamp).not.toHaveBeenCalled();
+
+  await click("Start free trial");
+  expect(stamp).toHaveBeenCalledTimes(1);
+  expect(invite.mock.calls.map(([id, input]) => [id, input.email])).toEqual([[PROJECT, "ada@example.test"]]);
+  expect(onFinished).toHaveBeenCalledWith(true);
+  expect(window.localStorage.getItem(`kortix:onboarding-draft:${PROJECT}`)).toBeNull();
+});
+
+test("a use case skipped before the wizard is not asked again", async () => {
+  window.localStorage.setItem(`kortix:onboarding-draft:${PROJECT}`, JSON.stringify({ step: "model" }));
+  await render({}, PROJECT, CHECKOUT);
+  expect(heading()).toBe("Connect a model");
+});
+
+test("a reload comes back to the step it left; the apps picked are gone, so connecting resumes on the pick", async () => {
+  await render({ use_case: "sales" });
+  await click("Skip for now");
+  await act(async () => root.render(null));
+  await render({ use_case: "sales" });
+  expect(heading()).toBe("Which tools does your team use?");
+  window.localStorage.setItem(`kortix:onboarding-draft:${PROJECT}`, JSON.stringify({ step: "connect" }));
+  await act(async () => root.render(null));
+  await render({ use_case: "sales" });
+  expect(heading()).toBe("Which tools does your team use?");
 });

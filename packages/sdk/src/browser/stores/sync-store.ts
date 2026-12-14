@@ -19,6 +19,7 @@ import {
 import type { SessionLogPage } from "../../core/session-log/source";
 import {
 	EMPTY_SESSION_LOG_STATE,
+	applyLogDelta,
 	applySessionLogEvent,
 	applySessionLogPage,
 	type SessionLogEventInput,
@@ -29,7 +30,7 @@ import { ascendingId } from "./sync-store/ascending-id";
 import { Binary } from "./sync-store/binary";
 import { DELTA_EVENT_TAIL_LIMIT } from "./sync-store/delta-event-window";
 import { reconcileHydratedParts } from "./sync-store/reconcile-parts";
-import { keepUnchanged } from "./sync-store/keep-unchanged";
+import { keepUnchanged, sameValue } from "./sync-store/keep-unchanged";
 import type {
 	FileDiff,
 	MessageError,
@@ -1311,6 +1312,16 @@ function withoutLoggedSends(s: SyncState, log: SessionLogState): Pick<SyncState,
 	return { messages, parts };
 }
 
+function sameLogBlock(wire: SessionLogEventInput[]): wire is (SessionLogEventInput & { properties: { delta: string } })[] {
+	const first = wire[0]?.properties as Record<string, unknown> | null;
+	if (!first) return false;
+	return wire.every((frame) => {
+		const p = frame.properties as Record<string, unknown> | null;
+		return frame.type === "log.block.delta" && typeof p?.delta === "string" &&
+			p.thread_id === first.thread_id && p.message_id === first.message_id && p.block_id === first.block_id;
+	});
+}
+
 /**
  * One `log.*` frame into `sessionId`'s log. `log.block.delta` shares the v1
  * delta path's duplicate-delivery check (keyed by thread, the runtime session
@@ -1319,21 +1330,34 @@ function withoutLoggedSends(s: SyncState, log: SessionLogState): Pick<SyncState,
 function applySessionLogFrame(sessionId: string, event: SessionLogEventInput): void {
 	const state = useSyncStore.getState();
 	const current = state.sessionLogs[sessionId] ?? EMPTY_SESSION_LOG_STATE;
-	// A coalesced `log.block.delta` (`core/stream/event-attempt.ts`) lists the wire frames it
-	// replaced: each one is applied and deduped by its own id, as if it came alone, and the
-	// run lands in one store update.
-	const wire = event.type === "log.block.delta" ? ((event as { coalesced?: SessionLogEventInput[] }).coalesced ?? [event]) : [event];
-	let next = current;
+	// The stream combines consecutive deltas for one block. Deduplicate their
+	// wire ids in order, then copy the transcript only once for the whole run.
+	const wire = event.type === "log.block.delta" ? (event as { coalesced?: SessionLogEventInput[] }).coalesced : undefined;
 	let delta: { thread_id: string } | undefined;
-	for (const frame of wire) {
-		const applied = applySessionLogEvent(next, frame);
-		if (applied === next) continue;
-		if (frame.type === "log.block.delta") {
-			const p = frame.properties as { thread_id: string; message_id: string; block_id: string };
-			if (frame.id && !takeDeltaEventId(p.thread_id, `${p.message_id}:${p.block_id}:log`, frame.id)) continue;
-			delta = p;
+	let next = current;
+	if (wire && wire.length > 1 && sameLogBlock(wire)) {
+		next = applyLogDelta(current, wire[0]?.properties, (thread, message, block) => {
+			const key = `${message}:${block}:log`;
+			let text: string | undefined;
+			for (const frame of wire) {
+				if (frame.id && !takeDeltaEventId(thread, key, frame.id)) continue;
+				text = (text ?? "") + frame.properties.delta;
+			}
+			delta = { thread_id: thread };
+			return text;
+		});
+	} else {
+		// Single frames and any non-uniform input retain per-frame semantics.
+		for (const frame of wire ?? [event]) {
+			const applied = applySessionLogEvent(next, frame);
+			if (applied === next) continue;
+			if (frame.type === "log.block.delta") {
+				const p = frame.properties as { thread_id: string; message_id: string; block_id: string };
+				if (frame.id && !takeDeltaEventId(p.thread_id, `${p.message_id}:${p.block_id}:log`, frame.id)) continue;
+				delta = p;
+			}
+			next = applied;
 		}
-		next = applied;
 	}
 	if (next === current) return;
 	useSyncStore.setState((s) => {
@@ -1562,6 +1586,13 @@ export const useSyncStore = create<SyncState>()((set, get) => ({
 						next[result.index] = prev;
 						return { parts: { ...s.parts, [messageID]: next } };
 					}
+				}
+				if (!bridgeCleared && sameValue(prev, part)) {
+					if (partSessionID) sessionScratch.get(partSessionID)?.fragments.delete(part.id);
+					if (partSessionID && isTextLikePart(part)) {
+						setDeltaOffset(partSessionID, `${messageID}:${part.id}:text`, part.text.length);
+					}
+					return s;
 				}
 			}
 			// The stream's own frame: its next delta continues this text.
@@ -2438,9 +2469,25 @@ export const useSyncStore = create<SyncState>()((set, get) => ({
 			// A re-read of unchanged content keeps the store's objects, so the
 			// rows over them are reused and nothing redraws.
 			const kept = keepUnchanged(s.messages[sessionID], merged, s.parts, newParts);
+			const messagesChanged = kept !== s.messages[sessionID];
+			let partsChanged = false;
+			const prevPartKeys = Object.keys(s.parts);
+			const nextPartKeys = Object.keys(newParts);
+			if (prevPartKeys.length !== nextPartKeys.length) {
+				partsChanged = true;
+			} else {
+				for (let i = 0; i < nextPartKeys.length; i++) {
+					const k = nextPartKeys[i]!;
+					if (newParts[k] !== s.parts[k]) {
+						partsChanged = true;
+						break;
+					}
+				}
+			}
+			if (!messagesChanged && !partsChanged) return s;
 			return {
-				messages: kept === s.messages[sessionID] ? s.messages : { ...s.messages, [sessionID]: kept },
-				parts: newParts,
+				...(messagesChanged ? { messages: { ...s.messages, [sessionID]: kept } } : null),
+				...(partsChanged ? { parts: newParts } : null),
 			};
 		});
 		// Outside the updater: `noteSessionActivity` runs its own set(), and the

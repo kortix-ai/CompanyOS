@@ -8,7 +8,6 @@ import { cn } from '../../lib/utils';
 import { Bubble, BubbleContent } from '../../primitives/bubble';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { bubbleCorners } from './bot-conversation-items';
-import { BotMarkTile } from '../../internal/components/bot-mark';
 import { botTemplateOf } from './bot-templates';
 
 /** The screen fades in once, as one piece (no stagger); reduced motion shows it at once. */
@@ -17,9 +16,10 @@ const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration
 const ENTERED = new Set<string>();
 
 /**
- * The top of a Bot's chat, before and after the first message: its face and
- * name, then a short hello in the Bot's own bubbles (the same bubbles its
- * replies use). Nothing else: the person writes in the message box.
+ * The top of a Bot's chat, before and after the first message: a short hello
+ * in the Bot's own bubbles (the same bubbles its replies use). Its face and
+ * name sit centred under the header (`BotHeader`). Nothing else: the person
+ * writes in the message box.
  */
 export function BotConversationEmpty({ bot }: { bot: Bot }) {
   const t = useTranslations('botPage');
@@ -33,11 +33,6 @@ export function BotConversationEmpty({ bot }: { bot: Bot }) {
 
   return (
     <div className={cn('flex flex-col gap-8 pt-4 pb-6', enter && ENTER)}>
-      <div className="flex flex-col items-center gap-3">
-        <BotMarkTile bot={bot} size={21} tile={56} />
-        <span className="bg-background text-foreground rounded-full border px-3 py-1 text-sm font-medium">{bot.name}</span>
-      </div>
-
       {/* The Bot's hello: its reply bubbles, joined into one run. */}
       <div className="flex flex-col items-start gap-1">
         {hello.map((line, index) => (

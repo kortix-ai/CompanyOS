@@ -76,8 +76,6 @@ export type AppKeyAction =
   | { kind: 'toggle-terminal' }
   /** Alt+K: the session terminal on the person's own terminal, full screen. */
   | { kind: 'full-terminal' }
-  | { kind: 'toggle-sidebar' }
-  | { kind: 'toggle-info' }
   /** Alt+[ / Alt+]: the previous or next session tab. */
   | { kind: 'tab'; step: 1 | -1 }
   | { kind: 'overlay'; overlay: Exclude<Overlay, null> }
@@ -120,16 +118,16 @@ export function globalKeyBlocked(focus: Focus): boolean {
 }
 
 /**
- * True for the readline word motions a text input owns: `ESC b` and `ESC f`.
+ * True when the composer must get `key` as typing, not as an app chord.
  *
- * macOS terminals send Option+← and Option+→ as exactly these bytes
- * (Terminal.app, iTerm2's natural text editing, Ghostty's default keybinds),
- * so inside the composer Alt+B and Alt+F move by word, as in every shell.
- * The Option CHARACTER (`∫`, `ƒ`) a stock Mac types for Option+B / Option+F
- * is a different key and still toggles the sidebar and opens the files screen.
+ * In a text input Option does what macOS does natively. Option+← / Option+→
+ * arrive as `ESC b` / `ESC f` (Terminal.app, iTerm2's natural text editing,
+ * Ghostty's default keybinds) and move by word. Option+letter arrives as a
+ * character (`∫`, `π`, and `“` `@` `[` on other layouts) and is typed.
  */
-export function isTextWordMotion(key: KeyEvent): boolean {
-  if (key.ctrl || macOptionKey(key) !== null || !altPressed(key)) return false;
+export function isComposerText(key: KeyEvent): boolean {
+  if (macOptionKey(key) !== null) return true;
+  if (key.ctrl || !altPressed(key)) return false;
   return key.name === 'b' || key.name === 'f';
 }
 
@@ -146,6 +144,9 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
     if (!matchesBinding(key, 'quit')) return null;
     return key.name === 'q' || state.quitArmed ? { kind: 'quit' } : { kind: 'arm-quit' };
   }
+
+  // Option in the input is native editing and typing (`isComposerText`).
+  if (state.focus === 'composer' && isComposerText(key)) return null;
 
   const terminalFocused = state.focus === 'terminal';
   if (terminalFocused && !isReservedWhileTerminalFocused(key)) return null;
@@ -190,11 +191,7 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
   if (matchesBinding(key, 'links')) return { kind: 'overlay', overlay: 'links' };
   // Nothing below this line is reserved, so the terminal keeps the rest.
   if (terminalFocused) return null;
-  // Option+← / Option+→ in the composer move the cursor by word.
-  if (state.focus === 'composer' && isTextWordMotion(key)) return null;
 
-  if (matchesBinding(key, 'panel.sidebar')) return { kind: 'toggle-sidebar' };
-  if (matchesBinding(key, 'panel.info')) return { kind: 'toggle-info' };
   if (matchesBinding(key, 'tabs.prev')) return { kind: 'tab', step: -1 };
   if (matchesBinding(key, 'tabs.next')) return { kind: 'tab', step: 1 };
 

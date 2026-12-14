@@ -415,8 +415,11 @@ const isInternalPrompt = (m: SessionLogMessage) =>
  * terminal turn counts the automatic retries that led to it. `internal` is index-aligned with
  * the drafts (the same flags the turn fields read).
  */
+const hasError = (d: Draft) =>
+  (d.user.kind === 'compaction' && !!d.user.error) || d.assistant.some((x) => !!x.error);
+
 function autoRetryOf(list: readonly Draft[], internal: readonly boolean[]): ({ continued: boolean; retries: number } | undefined)[] {
-  const errored = list.map((d) => errorOf(d) !== null);
+  const errored = list.map(hasError);
   const continued = list.map((_, i) => errored[i] === true && internal[i + 1] === true);
   return list.map((_, i) => {
     // A continued turn yields its row: it is never a chain's end, so its retries stay 0.
@@ -428,7 +431,13 @@ function autoRetryOf(list: readonly Draft[], internal: readonly boolean[]): ({ c
   });
 }
 
-const cache = new WeakMap<SessionLogMessage, { assistant: SessionLogMessage[]; key: string; pricing: ModelPricingLookup | undefined; heads: unknown; turn: SessionLogTurn }>();
+const sameStrings = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+
+const cache = new WeakMap<
+  SessionLogMessage,
+  { assistant: SessionLogMessage[]; key: string; pricing: ModelPricingLookup | undefined; headsKey: string; turn: SessionLogTurn }
+>();
 const NONE: readonly string[] = [];
 
 /**
@@ -478,14 +487,29 @@ export function sessionLogTurns(source: SessionLogThread, options: SessionLogTur
   const exact = (m: SessionLogMessage) => v1Thread || m.producer.harness === V1_IMPORT;
   const heads = options.threads ?? [];
   const known = new Set(heads.map((h) => h.thread_id));
+  const headsKey = heads.length === 0 ? '' : heads.map((h) => `${h.thread_id}:${h.spawned_by?.message_id ?? ''}`).join('\0');
+  const pendingTurnIds = new Set(working.pendingTurnIds);
   return list.map((d, i) => {
     const live = options.busy === true && working.workingTurnId === d.user.message_id;
-    const queued = working.pendingTurnIds.includes(d.user.message_id);
+    const queued = pendingTurnIds.has(d.user.message_id);
     const retries = retrying && d.assistant.includes(lastReply!);
     const chain = autoRetry[i];
     const key = `${d.partial}|${live}|${queued}|${d === anchor}|${retries}|${chain ? (chain.continued ? 'c' : '') + chain.retries : '-'}`;
     const prev = cache.get(d.user);
-    if (prev && prev.key === key && prev.pricing === options.pricing && prev.heads === options.threads && prev.assistant.length === d.assistant.length && prev.assistant.every((m, i) => m === d.assistant[i])) return prev.turn;
+    if (
+      prev &&
+      prev.key === key &&
+      prev.pricing === options.pricing &&
+      prev.assistant.length === d.assistant.length &&
+      prev.assistant.every((m, idx) => m === d.assistant[idx])
+    ) {
+      if (prev.headsKey === headsKey) return prev.turn;
+      const nextThreads = threadsOf(d, prev.turn.blocks, heads, known);
+      if (sameStrings(nextThreads, prev.turn.threads)) {
+        prev.headsKey = headsKey;
+        return prev.turn;
+      }
+    }
     const blocks = d.assistant.flatMap((m) => m.blocks);
     for (const m of d.assistant) for (const b of m.blocks) messageOfBlock.set(b, m);
     const threads = threadsOf(d, blocks, heads, known);
@@ -514,7 +538,7 @@ export function sessionLogTurns(source: SessionLogThread, options: SessionLogTur
       queued,
       retrying: retries,
     };
-    cache.set(d.user, { assistant: d.assistant, key, pricing: options.pricing, heads: options.threads, turn });
+    cache.set(d.user, { assistant: d.assistant, key, pricing: options.pricing, headsKey, turn });
     return turn;
   });
 }

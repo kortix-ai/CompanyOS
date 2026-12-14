@@ -30,7 +30,7 @@ import { ascendingId } from "./sync-store/ascending-id";
 import { Binary } from "./sync-store/binary";
 import { DELTA_EVENT_TAIL_LIMIT } from "./sync-store/delta-event-window";
 import { reconcileHydratedParts } from "./sync-store/reconcile-parts";
-import { keepUnchanged } from "./sync-store/keep-unchanged";
+import { keepUnchanged, sameValue } from "./sync-store/keep-unchanged";
 import type {
 	FileDiff,
 	MessageError,
@@ -1587,6 +1587,13 @@ export const useSyncStore = create<SyncState>()((set, get) => ({
 						return { parts: { ...s.parts, [messageID]: next } };
 					}
 				}
+				if (!bridgeCleared && sameValue(prev, part)) {
+					if (partSessionID) sessionScratch.get(partSessionID)?.fragments.delete(part.id);
+					if (partSessionID && isTextLikePart(part)) {
+						setDeltaOffset(partSessionID, `${messageID}:${part.id}:text`, part.text.length);
+					}
+					return s;
+				}
 			}
 			// The stream's own frame: its next delta continues this text.
 			const followStream = () => {
@@ -2462,9 +2469,25 @@ export const useSyncStore = create<SyncState>()((set, get) => ({
 			// A re-read of unchanged content keeps the store's objects, so the
 			// rows over them are reused and nothing redraws.
 			const kept = keepUnchanged(s.messages[sessionID], merged, s.parts, newParts);
+			const messagesChanged = kept !== s.messages[sessionID];
+			let partsChanged = false;
+			const prevPartKeys = Object.keys(s.parts);
+			const nextPartKeys = Object.keys(newParts);
+			if (prevPartKeys.length !== nextPartKeys.length) {
+				partsChanged = true;
+			} else {
+				for (let i = 0; i < nextPartKeys.length; i++) {
+					const k = nextPartKeys[i]!;
+					if (newParts[k] !== s.parts[k]) {
+						partsChanged = true;
+						break;
+					}
+				}
+			}
+			if (!messagesChanged && !partsChanged) return s;
 			return {
-				messages: kept === s.messages[sessionID] ? s.messages : { ...s.messages, [sessionID]: kept },
-				parts: newParts,
+				...(messagesChanged ? { messages: { ...s.messages, [sessionID]: kept } } : null),
+				...(partsChanged ? { parts: newParts } : null),
 			};
 		});
 		// Outside the updater: `noteSessionActivity` runs its own set(), and the

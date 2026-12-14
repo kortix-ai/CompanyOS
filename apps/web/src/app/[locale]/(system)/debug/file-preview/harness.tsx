@@ -123,10 +123,18 @@ export function DebugFilePreviewHarness() {
 function WorkbookHarness() {
   const [blob, setBlob] = useState<Blob | null>(null);
   const [saves, setSaves] = useState(0);
-  const url = useMemo(() => (blob ? URL.createObjectURL(blob) : null), [blob]);
-  useEffect(() => () => {
-    if (url) URL.revokeObjectURL(url);
-  }, [url]);
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!blob) {
+      setUrl(null);
+      return;
+    }
+    const nextUrl = URL.createObjectURL(blob);
+    setUrl(nextUrl);
+    return () => {
+      URL.revokeObjectURL(nextUrl);
+    };
+  }, [blob]);
   const source = useMemo<FileSource>(
     () => ({
       id: 'debug-workbook',

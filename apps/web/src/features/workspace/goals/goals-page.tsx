@@ -39,7 +39,7 @@ import { MagnifyingGlassIcon, PlusIcon, TargetIcon } from '@phosphor-icons/react
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { GoalStarter } from './goal-starter';
 
 const NewGoalModal = dynamic(
@@ -115,6 +115,8 @@ export function GoalsPage({ projectId }: { projectId: string }) {
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }, [askedNew, pathname, router, searchParams]);
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
+  const now = useGoalClock();
   // Search folds into its icon, as on the Artifacts page; "/" opens it from anywhere on the page.
   const [searchOpen, setSearchOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -157,7 +159,7 @@ export function GoalsPage({ projectId }: { projectId: string }) {
     name: tSort('name'),
     created: tSort('created'),
   };
-  const query = search.trim().toLowerCase();
+  const query = deferredSearch.trim().toLowerCase();
   const { all, needsYou, attention, paused, working, closed } = useMemo(() => {
     const filtered = sortGoals(
       (goals.data ?? []).filter(
@@ -170,16 +172,29 @@ export function GoalsPage({ projectId }: { projectId: string }) {
       ),
       sort,
     );
+    const needsYouBucket: ProjectGoal[] = [];
+    const attentionBucket: ProjectGoal[] = [];
+    const pausedBucket: ProjectGoal[] = [];
+    const workingBucket: ProjectGoal[] = [];
+    const closedBucket: ProjectGoal[] = [];
+    for (const g of filtered) {
+      const isClosed = g.health.state === 'closed';
+      const isNeedsYou = goalNeedsYou(g);
+      const isAttention = goalNeedsAttention(g);
+      const isPaused = goalPaused(g);
+      if (isNeedsYou) needsYouBucket.push(g);
+      if (isAttention) attentionBucket.push(g);
+      if (isPaused) pausedBucket.push(g);
+      if (isClosed) closedBucket.push(g);
+      if (!isClosed && !isNeedsYou && !isAttention && !isPaused) workingBucket.push(g);
+    }
     return {
       all: filtered,
-      needsYou: filtered.filter(goalNeedsYou),
-      attention: filtered.filter(goalNeedsAttention),
-      paused: filtered.filter(goalPaused),
-      working: filtered.filter(
-        (g) =>
-          g.health.state !== 'closed' && !goalNeedsYou(g) && !goalNeedsAttention(g) && !goalPaused(g),
-      ),
-      closed: filtered.filter((g) => g.health.state === 'closed'),
+      needsYou: needsYouBucket,
+      attention: attentionBucket,
+      paused: pausedBucket,
+      working: workingBucket,
+      closed: closedBucket,
     };
   }, [goals.data, space, spaceOf, mine, viewerId, query, sort]);
   const spaceLabel = (goal: ProjectGoal) =>
@@ -371,6 +386,7 @@ export function GoalsPage({ projectId }: { projectId: string }) {
                 title={t('needsYou')}
                 goals={needsYou}
                 spaceLabel={spaceLabel}
+                now={now}
                 countTone="waiting"
               />
               <GoalGroup
@@ -378,24 +394,28 @@ export function GoalsPage({ projectId }: { projectId: string }) {
                 title={t('needsAttention')}
                 goals={attention}
                 spaceLabel={spaceLabel}
+                now={now}
               />
               <GoalGroup
                 projectId={projectId}
                 title={t('working')}
                 goals={working}
                 spaceLabel={spaceLabel}
+                now={now}
               />
               <GoalGroup
                 projectId={projectId}
                 title={t('pausedGroup')}
                 goals={paused}
                 spaceLabel={spaceLabel}
+                now={now}
               />
               <GoalGroup
                 projectId={projectId}
                 title={t('closed')}
                 goals={closed}
                 spaceLabel={spaceLabel}
+                now={now}
               />
             </>
           )}
@@ -410,11 +430,13 @@ function GoalGroup({
   title,
   goals,
   spaceLabel,
+  now,
   countTone = 'neutral',
 }: {
   projectId: string;
   title: string;
   goals: ProjectGoal[];
+  now: number;
   countTone?: 'waiting' | 'neutral';
   /** The space of a row: only while every space is shown. */
   spaceLabel: (goal: ProjectGoal) => string | undefined;
@@ -434,6 +456,7 @@ function GoalGroup({
             projectId={projectId}
             goal={goal}
             space={spaceLabel(goal)}
+            now={now}
           />
         ))}
       </ul>
@@ -446,18 +469,19 @@ function GoalGroup({
  * is for, and criteria met. No state chip: the group heading and the sentence
  * already say it.
  */
-function GoalRow({
+const GoalRow = memo(function GoalRow({
   projectId,
   goal,
   space,
+  now,
 }: {
   projectId: string;
   goal: ProjectGoal;
   space?: string;
+  now: number;
 }) {
   const t = useTranslations('goals');
   const locale = useLocale();
-  const now = useGoalClock();
   const stateText = useGoalStateText();
   const personOf = useGoalPerson(projectId);
   const viewerId = useUiViewerId();
@@ -478,7 +502,7 @@ function GoalRow({
   ].filter(Boolean);
 
   return (
-    <li>
+    <li className="[content-visibility:auto] [contain-intrinsic-size:auto_56px]">
       <Link
         href={goalHref(projectId, goal) ?? '#'}
         className="hover:bg-hover flex items-start gap-3 rounded-lg px-3 py-2.5"
@@ -506,4 +530,4 @@ function GoalRow({
       </Link>
     </li>
   );
-}
+});

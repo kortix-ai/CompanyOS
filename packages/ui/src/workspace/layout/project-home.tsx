@@ -5,7 +5,7 @@ import { hubTarget } from '../../internal/stores/account-panel-store';
 import { SplitNoticeBanner } from '../settings/split-notice-banner';
 import { SetupBanner } from '../setup/setup-banner';
 import { useTranslations } from '../../i18n';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 
 import {
   ComposerChatInput,
@@ -41,10 +41,17 @@ import { MY_KORTIX_SANDBOX_SLUG, isMyKortixAgentName } from '@kortix/shared';
 import { AccessRequestsBell } from '../home/access-requests-bell';
 import { NoAgentHome, type NoAgentReason } from '../home/no-agent-home';
 import { composerSelectableAgents } from '../../session/composer/composer-agent-access';
-import { FirstChat } from '../home/first-chat';
-import { WorkspaceOnboardingWizard, type OnboardingCheckout } from '../home/workspace-onboarding-wizard';
 import { readOnboardingProfile } from '../home/workspace-onboarding-steps';
 import { SandboxPicker } from '../home/sandbox-picker';
+
+const FirstChat = lazy(() => import('../home/first-chat').then((m) => ({ default: m.FirstChat })));
+import type { OnboardingCheckout } from '../home/workspace-onboarding-wizard';
+
+const WorkspaceOnboardingWizard = lazy(() =>
+  import('../home/workspace-onboarding-wizard').then((m) => ({
+    default: m.WorkspaceOnboardingWizard,
+  })),
+);
 import { ProjectHomeWallpaper, ProjectHomeWelcomeBody } from '../home/welcome-body';
 import { useProjectHomeCall } from './use-project-home-call';
 import { useProjectHomeSend } from './use-project-home-send';
@@ -65,6 +72,7 @@ const ONBOARDING_ACTIONS = [
 
 /** How often a home with no runnable agent re-reads the project, waiting for one. */
 const NO_AGENT_POLL_MS = 15_000;
+const EMPTY_SANDBOX_ITEMS: SandboxTemplate[] = [];
 
 export interface ProjectHomeSendOptions extends ComposerOptions {
   sandbox_slug?: string;
@@ -190,7 +198,7 @@ function ProjectHomeView({
     ...contract('config'),
     refetchOnWindowFocus: false,
   });
-  const sandboxItems: SandboxTemplate[] = sandboxesQuery.data?.items ?? [];
+  const sandboxItems: SandboxTemplate[] = sandboxesQuery.data?.items ?? EMPTY_SANDBOX_ITEMS;
   const defaultSlug = sandboxesQuery.data?.default_slug ?? 'default';
   const activeSlug = selectedSlug ?? defaultSlug;
   const metaSelected = isMyKortixAgentName(selectedAgent);
@@ -419,25 +427,29 @@ function ProjectHomeView({
   // The template chooser lives inside the overrides panel, not on the bar —
   // the bar keeps only agent + model. Meta takes a fixed sandbox, so it gets
   // the indicator instead of a picker whose choice would be ignored.
-  const sandboxSlot =
-    !metaSelected && showSandboxPicker
-      ? {
-          summary: selectedSlug
-            ? (sandboxItems.find((t) => t.slug === selectedSlug)?.name ?? selectedSlug)
-            : 'Agent default',
-          overridden: selectedSlug !== null,
-          control: (
-            <SandboxPicker
-              items={sandboxItems}
-              activeSlug={activeSlug}
-              selectedSlug={selectedSlug}
-              onSelect={setSelectedSlug}
-            />
-          ),
-          onReset: () => setSelectedSlug(null),
-          resetLabel: 'Reset to agent default',
-        }
-      : undefined;
+  const resetSandbox = useCallback(() => setSelectedSlug(null), []);
+  const sandboxSlot = useMemo(
+    () =>
+      !metaSelected && showSandboxPicker
+        ? {
+            summary: selectedSlug
+              ? (sandboxItems.find((t) => t.slug === selectedSlug)?.name ?? selectedSlug)
+              : 'Agent default',
+            overridden: selectedSlug !== null,
+            control: (
+              <SandboxPicker
+                items={sandboxItems}
+                activeSlug={activeSlug}
+                selectedSlug={selectedSlug}
+                onSelect={setSelectedSlug}
+              />
+            ),
+            onReset: resetSandbox,
+            resetLabel: 'Reset to agent default',
+          }
+        : undefined,
+    [metaSelected, showSandboxPicker, selectedSlug, sandboxItems, activeSlug, resetSandbox],
+  );
 
   const composer = (
     <ComposerChatInput
@@ -537,20 +549,24 @@ function ProjectHomeView({
           dashboardUrl={projectRowQuery.data?.dashboard_url}
         />
       ) : onboardingResolving && !wizardFinished ? null : onboarding && !wizardFinished && projectRowQuery.data ? (
-        <WorkspaceOnboardingWizard
-          projectId={projectId}
-          project={projectRowQuery.data}
-          onFinished={finishOnboarding}
-          checkout={onboardingCheckout}
-        />
+        <Suspense fallback={null}>
+          <WorkspaceOnboardingWizard
+            projectId={projectId}
+            project={projectRowQuery.data}
+            onFinished={finishOnboarding}
+            checkout={onboardingCheckout}
+          />
+        </Suspense>
       ) : firstChat ? (
-        <FirstChat
-          projectId={projectId}
-          composer={composer}
-          useCase={readOnboardingProfile(projectRowQuery.data).use_case}
-          profileLoading={projectRowQuery.isPending}
-          onPickStarter={applySuggestion}
-        />
+        <Suspense fallback={null}>
+          <FirstChat
+            projectId={projectId}
+            composer={composer}
+            useCase={readOnboardingProfile(projectRowQuery.data).use_case}
+            profileLoading={projectRowQuery.isPending}
+            onPickStarter={applySuggestion}
+          />
+        </Suspense>
       ) : (
         <ProjectHomeWelcomeBody
           projectId={projectId}

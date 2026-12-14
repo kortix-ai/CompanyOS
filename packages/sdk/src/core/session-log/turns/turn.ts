@@ -36,6 +36,7 @@ import {
   type TextBlock,
   type ToolCallBlock,
 } from '../types';
+import { tailStreamOf } from '../store';
 import { isV1Thread } from '../v1-view';
 import { messageOfBlock, v1RowsOf } from './v1-parts';
 
@@ -463,8 +464,56 @@ function inContextOnly(thread: SessionLogThread): SessionLogThread {
   return out;
 }
 
+const responseOf = (blocks: SessionLogBlock[]) =>
+  last(blocks, (b): b is TextBlock => b.type === 'text' && !!b.text.trim()) ?? null;
+
+interface StreamView {
+  options: SessionLogTurnsOptions;
+  ext: SessionLogThread['ext'];
+  tail: SessionLogMessage | undefined;
+  turns: SessionLogTurn[];
+}
+const streamViews = new WeakMap<object, StreamView>();
+
+/** Only the last reply's text or reasoning changed. All structural fields,
+ * including tool calls, usage, completion and reply ownership, are unchanged.
+ * A late reply to an earlier turn and an inbox reorder use full grouping. */
+function extendStream(view: StreamView, source: SessionLogThread, options: SessionLogTurnsOptions): SessionLogTurn[] | undefined {
+  const prior = view.options;
+  if (view.ext !== source.ext || prior.busy !== options.busy || prior.liveMessageId !== options.liveMessageId ||
+      prior.foldCompactions !== options.foldCompactions || prior.hideOutOfContext !== options.hideOutOfContext ||
+      prior.pricing !== options.pricing || prior.threads !== options.threads) return undefined;
+  const turn = view.turns.at(-1);
+  const old = turn?.assistant.at(-1);
+  const reply = source.messages.at(-1);
+  if (!turn || !old || old !== view.tail || !reply) return undefined;
+  if (old === reply) return view.turns.slice();
+  const assistant = turn.assistant.slice();
+  assistant[assistant.length - 1] = reply;
+  const blocks = turn.blocks.slice(0, turn.blocks.length - old.blocks.length).concat(reply.blocks);
+  for (const block of reply.blocks) messageOfBlock.set(block, reply);
+  const updated = { ...turn, assistant, blocks, response: responseOf(blocks) };
+  // The cache owns its array. Never edit a list a previous caller received.
+  view.turns[view.turns.length - 1] = updated;
+  view.tail = reply;
+  const cached = cache.get(turn.user);
+  if (cached?.turn === turn) cache.set(turn.user, { ...cached, assistant, turn: updated });
+  return view.turns.slice();
+}
+
 /** The turns of `thread`, see the module header. */
 export function sessionLogTurns(source: SessionLogThread, options: SessionLogTurnsOptions = {}): SessionLogTurn[] {
+  const stream = !options.held?.length && tailStreamOf(source.messages);
+  if (!stream) return groupTurns(source, options);
+  const view = streamViews.get(stream);
+  const extended = view && extendStream(view, source, options);
+  if (extended) return extended;
+  const turns = groupTurns(source, options);
+  streamViews.set(stream, { options: { ...options }, ext: source.ext, tail: source.messages.at(-1), turns: turns.slice() });
+  return turns;
+}
+
+function groupTurns(source: SessionLogThread, options: SessionLogTurnsOptions): SessionLogTurn[] {
   const thread = options.hideOutOfContext ? inContextOnly(source) : source;
   const held = new Set(options.held ?? NONE);
   const raw = drafts(thread.messages, held);
@@ -532,7 +581,7 @@ export function sessionLogTurns(source: SessionLogThread, options: SessionLogTur
       threads,
       plan: d === anchor,
       shell: shellOf(d),
-      response: last(blocks, (b): b is TextBlock => b.type === 'text' && !!b.text.trim()) ?? null,
+      response: responseOf(blocks),
       attachments: d.user.blocks.filter((b): b is AttachmentBlock => b.type === 'attachment' && (b.mime.startsWith('image/') || b.mime === 'application/pdf')),
       live,
       queued,

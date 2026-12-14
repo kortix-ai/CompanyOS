@@ -3885,6 +3885,9 @@ export const sessionTurns = kortixSchema.table(
       sql`${table.endReason} IS NULL OR ${table.endReason} IN ('completed', 'runtime_gone', 'failed', 'abandoned', 'unknown')`,
     ),
     index('session_turns_session_idx').on(table.sessionId, table.startedAt.desc()),
+    index('session_turns_ended_time_idx')
+      .on(table.sessionId, table.endedAt.desc().nullsFirst(), table.startedAt.desc())
+      .where(sql`${table.state} = 'ended'`),
     index('session_turns_message_time_idx')
       .on(table.sessionId, table.startedAt.desc())
       .where(sql`${table.messageId} is not null`),

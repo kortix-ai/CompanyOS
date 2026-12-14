@@ -4270,7 +4270,8 @@
       "description": "エージェントの実行にはモデルが必要です。ChatGPT や Claude のサブスクリプション、または自分のキーで任意のプロバイダーを使えます。",
       "ready": "{count, plural, other {# 個のモデルが利用可能}}",
       "addKey": "プロバイダーキーを追加",
-      "readFailed": "モデル一覧を読み込めませんでした。"
+      "readFailed": "モデル一覧を読み込めませんでした。",
+      "trialDescription": "任意です。無料トライアルには Kortix モデル用のクレジットが含まれます。ChatGPT、Claude、または自分のキーを接続すると、代わりにそれらを使えます。"
     },
     "chat": {
       "title": "Kortix を {channel} に追加",
@@ -4318,12 +4319,19 @@
       "invalid": "メールアドレスではありません: {value}",
       "empty": "メールアドレスを1件以上入力してください。",
       "already": "これらのメールアドレスは招待済みです。",
-      "failed": "{email}: {reason}"
+      "failed": "{email}: {reason}",
+      "trialDescription": "メンバーはこのワークスペースのエージェント、スキル、メモリを共有します。無料トライアルが始まると、各メンバーにメールが届きます。",
+      "heldMeta": "トライアル開始後にメールが届きます",
+      "added": "追加済み"
     },
     "finish": {
       "cta": "ワークスペースを開く",
-      "failed": "セットアップを完了できませんでした。{reason}"
-    }
+      "failed": "セットアップを完了できませんでした。{reason}",
+      "startTrial": "無料トライアルを開始",
+      "trialNote": "カードが必要です。本日の請求はありません。",
+      "checkoutFailed": "トライアルの決済ページを開けませんでした。もう一度お試しください。"
+    },
+    "signOut": "サインアウト"
   },
   "firstChat": {
     "title": "Kortix との最初のチャット",
@@ -30688,7 +30696,8 @@
     "setupTitle": "ワークスペースを準備しています",
     "setupDescription": "7日間の無料トライアルが始まりました。数秒で完了します。",
     "setupFailedTitle": "ワークスペースの準備がまだ完了していません",
-    "setupFailedDescription": "トライアルは有効で、失われたものはありません。もう一度試して設定を完了してください。"
+    "setupFailedDescription": "トライアルは有効で、失われたものはありません。もう一度試して設定を完了してください。",
+    "invitesFailed": "一部の招待を送信できませんでした: {emails}。設定からもう一度招待してください。"
   },
   "signupQuestions": {
     "heardFrom": {

@@ -2,10 +2,9 @@ import { setWorkspaceOnboardingProfile, type KortixProject, type OnboardingUseCa
 import { useCases } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
 
 /**
- * The two questions a new person answers before the trial Checkout
- * (`SignupQuestions`). The workspace does not exist yet (its repository is
- * made after the card), so the browser keeps the answers: a reload or a
- * Checkout the person left never asks twice. `heard_from` goes to PostHog
+ * The two questions a new person answers while their workspace is created
+ * (`SignupQuestions`). It does not exist yet, so the browser keeps the
+ * answers: a reload never asks twice. `heard_from` goes to PostHog
  * only; `use_case` is written to the workspace once there is one
  * (`saveSignupUseCase`). The sign-out sweep removes the key
  * (`APP_STORAGE_PREFIXES`).
@@ -62,8 +61,8 @@ export function signupQuestionsDone(): boolean {
  * Write the use case to the new workspace, as the setup wizard's first step
  * does, so the wizard never asks it again and the first chat suggests prompts
  * for it. Returns the updated workspace, or null when there was nothing to
- * save or the write failed: a lost answer must not keep a person out of the
- * workspace they just paid for.
+ * save or the write failed: a lost answer must not keep a person out of their
+ * workspace.
  */
 export async function saveSignupUseCase(projectId: string): Promise<KortixProject | null> {
   const { use_case: useCase } = readSignupAnswers();

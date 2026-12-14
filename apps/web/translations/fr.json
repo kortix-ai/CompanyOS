@@ -2885,6 +2885,13 @@
         },
         "once": "une fois",
         "onceLabel": "Montant unique de crédits"
+      },
+      "exit": {
+        "title": "Quitter sans abonnement ?",
+        "description": "Vous pouvez revenir à cette offre quand vous le souhaitez.",
+        "continue": "Continuer l’abonnement",
+        "leave": "Quitter sans abonnement",
+        "contact": "Contacter l’équipe (nouvel onglet)"
       }
     },
     "popular": "Populaire",

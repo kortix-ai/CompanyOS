@@ -2885,6 +2885,13 @@
         },
         "once": "una vez",
         "onceLabel": "Importe único de créditos"
+      },
+      "exit": {
+        "title": "¿Salir sin suscribirte?",
+        "description": "Puedes volver a este plan cuando quieras.",
+        "continue": "Continuar suscripción",
+        "leave": "Salir sin suscribirme",
+        "contact": "Contactar al equipo (abre otra pestaña)"
       }
     },
     "popular": "Popular",

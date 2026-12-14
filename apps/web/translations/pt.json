@@ -2885,6 +2885,13 @@
         },
         "once": "uma vez",
         "onceLabel": "Valor único de créditos"
+      },
+      "exit": {
+        "title": "Sair sem assinar?",
+        "description": "Você pode voltar a este plano quando quiser.",
+        "continue": "Continuar assinatura",
+        "leave": "Sair sem assinar",
+        "contact": "Contatar a equipe (abre outra aba)"
       }
     },
     "popular": "Popular",

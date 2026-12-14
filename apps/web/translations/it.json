@@ -2885,6 +2885,13 @@
         },
         "once": "una tantum",
         "onceLabel": "Importo una tantum di crediti"
+      },
+      "exit": {
+        "title": "Uscire senza abbonarti?",
+        "description": "Puoi tornare a questo piano quando vuoi.",
+        "continue": "Continua l'abbonamento",
+        "leave": "Esci senza abbonarti",
+        "contact": "Contatta il team (si apre in una nuova scheda)"
       }
     },
     "popular": "Popolare",

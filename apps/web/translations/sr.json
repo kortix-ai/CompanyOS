@@ -2885,6 +2885,13 @@
         },
         "once": "jednom",
         "onceLabel": "Jednokratni iznos kredita"
+      },
+      "exit": {
+        "title": "Napustiti bez pretplate?",
+        "description": "Možete se vratiti ovom planu kada budete spremni.",
+        "continue": "Nastavi pretplatu",
+        "leave": "Napusti bez pretplate",
+        "contact": "Kontaktiraj tim (otvara novu karticu)"
       }
     },
     "popular": "Популарно",

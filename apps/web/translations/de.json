@@ -2885,6 +2885,13 @@
         },
         "once": "einmalig",
         "onceLabel": "Einmaliger Credit-Betrag"
+      },
+      "exit": {
+        "title": "Ohne Abo verlassen?",
+        "description": "Du kannst jederzeit zu diesem Tarif zurückkehren.",
+        "continue": "Abo fortsetzen",
+        "leave": "Ohne Abo verlassen",
+        "contact": "Team kontaktieren (öffnet einen neuen Tab)"
       }
     },
     "popular": "Beliebt",

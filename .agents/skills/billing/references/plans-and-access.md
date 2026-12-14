@@ -226,6 +226,15 @@ runs and new workspaces stay on Free.
   on the server, then opens one onboarding chat (a session id derived from
   the workspace, so a replay opens the same chat) with the kickoff sent.
 
+### Leaving a billing-gate offer
+
+An unsubscribed person who dismisses a billing-gate subscribe, top-up or signup-trial
+modal gets one exit confirmation. Continue preserves the chosen amount and view;
+Leave closes without buying or changing billing admission. The optional Contact the
+team link opens the existing `/contact` page in a separate tab. Voluntary billing
+visits, including the sidebar, command palette and Free onboarding pitch, dismiss
+unchanged. A live subscription or successful programmatic close never prompts.
+
 ### Paying (the rule every surface reads)
 
 `kortix.account_is_paying(account_id)`, TS `isPayingAccount`: a paid tier

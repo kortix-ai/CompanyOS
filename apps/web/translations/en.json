@@ -2885,6 +2885,13 @@
         },
         "once": "once",
         "onceLabel": "One-time credit amount"
+      },
+      "exit": {
+        "title": "Leave without subscribing?",
+        "description": "You can return to this plan whenever you are ready.",
+        "continue": "Continue subscribing",
+        "leave": "Leave without subscribing",
+        "contact": "Contact the team (opens in a new tab)"
       }
     },
     "popular": "Popular",

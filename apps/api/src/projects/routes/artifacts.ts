@@ -558,7 +558,7 @@ export function registerArtifactRoutes(): void {
     summary: 'Restore an old version: its files are written back to Files, as a new save',
     ...auth,
     request: { params: ArtifactParams, body: { required: true, content: { 'application/json': { schema: z.object({ version: CommitId }) } } } },
-    responses: { 200: json(ArtifactDetailSchema, 'The artifact now'), ...errors(400, 403, 404, 409, 413, 415, 503) },
+    responses: { 200: json(ArtifactDetailSchema, 'The artifact now'), ...errors(400, 403, 404, 409, 413, 503) },
   }), async (c) => {
     const { workspaceId: projectId, artifactId } = c.req.valid('param');
     const loaded = await loadArtifact(c, projectId, artifactId, 'write');

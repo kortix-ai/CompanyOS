@@ -8,7 +8,7 @@ import { appArtifacts } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { checkUploadType, readUploadHead, type UploadTypeVerdict } from '../shared/upload-type-policy';
-import { type BucketStorage, bucketStorage, storageBackend } from '../object-store/bucket-storage';
+import { type BucketStorage, bucketStorage, isMissing, storageBackend } from '../object-store/bucket-storage';
 
 export const APP_ARTIFACT_BUCKET = 'app-artifacts';
 /** `app-artifacts`, on whichever store `KORTIX_STORAGE_BACKEND` selects. */
@@ -183,11 +183,12 @@ export async function createAppArtifactUploadUrl(
 
 /**
  * The upload type check of an App archive before it is finalized: its bytes
- * must be a gzip archive (`source.tar.gz`) under the shared upload type
- * policy. A refused archive is removed. Null: no archive is awaiting
- * finalization, or nothing was uploaded yet.
+ * must be a gzip archive. A refused archive is removed. `null`: no archive is
+ * awaiting finalization. `'missing'`: its bytes have not arrived. Throws
+ * `AppArtifactStorageUnavailableError` when the bytes cannot be read, so an
+ * unread archive is never finalized.
  */
-export async function checkUploadedAppArtifact(projectId: string, artifactId: string): Promise<UploadTypeVerdict | null> {
+export async function checkUploadedAppArtifact(projectId: string, artifactId: string): Promise<UploadTypeVerdict | 'missing' | null> {
   const [pending] = await db
     .select({ objectPath: appArtifacts.objectPath })
     .from(appArtifacts)
@@ -197,13 +198,13 @@ export async function checkUploadedAppArtifact(projectId: string, artifactId: st
     ))
     .limit(1);
   if (!pending?.objectPath) return null;
-  const { data, error } = await getSupabase()
-    .storage.from(APP_ARTIFACT_BUCKET)
+  const { data, error } = await appArtifactBucket()
     .download(pending.objectPath, {}, { signal: AbortSignal.timeout(30_000) })
     .asStream();
-  if (error || !data) return null;
-  const verdict = checkUploadType({ filename: 'source.tar.gz', head: await readUploadHead(data) });
-  if (!verdict.ok) await getSupabase().storage.from(APP_ARTIFACT_BUCKET).remove([pending.objectPath]).catch(() => undefined);
+  if (isMissing(error)) return 'missing';
+  if (error || !data) throw new AppArtifactStorageUnavailableError(error);
+  const verdict = checkUploadType({ surface: 'app_archive', filename: 'source.tar.gz', head: await readUploadHead(data) });
+  if (!verdict.ok) await appArtifactBucket().remove([pending.objectPath]).catch(() => undefined);
   return verdict;
 }
 

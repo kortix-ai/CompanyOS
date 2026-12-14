@@ -620,7 +620,7 @@ async function readMessageFiles(target: ChannelTarget, files: readonly ChannelFi
       continue;
     }
     // The shared upload type policy: a refused file stays out of the prompt, and the agent learns why.
-    const typed = checkUploadType({ filename: file.name ?? fileName(file, mime), mime: file.mime, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
+    const typed = checkUploadType({ surface: 'channel_message', filename: file.name ?? fileName(file, mime), mime: file.mime, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
     if (!typed.ok) {
       read.notes.push(
         typed.code === 'upload_type_blocked'

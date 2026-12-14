@@ -110,6 +110,7 @@ export function registerSessionAttachmentsRoutes(): void {
       // allowlist, or bytes that contradict the name. The stored type is the
       // one the policy accepted, never the client's Content-Type.
       const { mime } = assertUploadType({
+        surface: 'session_attachment',
         filename,
         mime: file.type,
         head: bytes.subarray(0, UPLOAD_SNIFF_BYTES),

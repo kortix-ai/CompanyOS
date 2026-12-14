@@ -115,7 +115,7 @@ function validateFilePart(part: PromptPartWire): string | { error: string; code:
     return error instanceof Error ? error.message : `file "${filename}" has malformed staged data`;
   }
   // Staged bytes are an upload too: the shared upload type policy decides.
-  const typed = checkUploadType({ filename, mime, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
+  const typed = checkUploadType({ surface: 'chat_attachment', filename, mime, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
   return typed.ok ? null : { error: typed.message, code: typed.code };
 }
 

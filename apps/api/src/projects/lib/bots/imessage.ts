@@ -195,7 +195,7 @@ export async function promptBotChatFromImessage(input: ImessagePromptInput): Pro
     }
     const filename = cleanFilename(file.filename);
     // The shared upload type policy: the stored type is the one it accepted.
-    const typed = checkUploadType({ filename, mime: file.mime, head: file.bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
+    const typed = checkUploadType({ surface: 'channel_message', filename, mime: file.mime, head: file.bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
     if (!typed.ok) return { ok: false, reason: 'invalid', message: typed.message };
     const mime = typed.mime;
     const saved = await sessionAttachmentStore().put({

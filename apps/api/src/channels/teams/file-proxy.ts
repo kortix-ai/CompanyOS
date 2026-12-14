@@ -276,7 +276,7 @@ export async function initiateTeamsUpload(
     };
   }
   // The shared upload type policy, before any Teams call.
-  const typed = checkUploadType({ filename: args.filename, head: base64UploadHead(args.contentBase64) });
+  const typed = checkUploadType({ surface: 'channel_post', filename: args.filename, head: base64UploadHead(args.contentBase64) });
   if (!typed.ok) return { ok: false, error: typed.message, status: 415, code: typed.code };
 
   // The address is the SERVER's: a conversation bound to this project, at the

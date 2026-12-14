@@ -187,7 +187,7 @@ export function readUploadFiles(body: Record<string, unknown>): { ok: true; file
     }
     bytes += Buffer.byteLength(contentBase64, 'base64');
     // The shared upload type policy, before any Slack call.
-    const typed = checkUploadType({ filename, head: base64UploadHead(contentBase64) });
+    const typed = checkUploadType({ surface: 'channel_post', filename, head: base64UploadHead(contentBase64) });
     if (!typed.ok) return { ok: false, error: typed.message, status: 415, code: typed.code };
     files.push({ filename, contentBase64, ...(typeof entry.title === 'string' && entry.title ? { title: entry.title } : {}) });
   }

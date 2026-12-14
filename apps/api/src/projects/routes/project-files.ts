@@ -491,7 +491,7 @@ export function registerProjectFilesRoutes(): void {
       const path = editedFilePath(body.path);
       if (!path) return c.json({ error: 'Invalid file path' }, 400);
       // The shared upload type policy: the saved text must fit the file's type (415).
-      assertUploadType({ filename: path, head: new TextEncoder().encode(body.content.slice(0, UPLOAD_SNIFF_BYTES)) });
+      assertUploadType({ surface: 'repository_file', filename: path, head: new TextEncoder().encode(body.content.slice(0, UPLOAD_SNIFF_BYTES)) });
       // Served from its config volume: a git commit would land where no read
       // looks. A config file of the default branch is saved on the volume
       // below; any other write is not available yet.

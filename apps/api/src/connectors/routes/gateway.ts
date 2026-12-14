@@ -425,7 +425,7 @@ const attachmentResponse = async (
   }
   // The shared upload type policy (415). The declared Content-Type still rides
   // with the file to the provider (an .ics invite stays text/calendar).
-  const typed = checkUploadType({ filename: metadata.filename, mime: metadata.contentType, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
+  const typed = checkUploadType({ surface: 'connector_attachment', filename: metadata.filename, mime: metadata.contentType, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
   if (!typed.ok) return c.json({ error: typed.message, message: typed.message, code: typed.code }, 415);
   try {
     const staged = await deps.attachmentStore.stage(

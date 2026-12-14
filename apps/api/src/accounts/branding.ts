@@ -504,9 +504,9 @@ export function registerBrandingRoutes(): void {
         );
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
-      // The shared upload type policy first (415), then this surface's own
-      // narrower allowlist: PNG, JPEG, WebP, ICO, or SVG without active content.
-      assertUploadType({ filename: file.name, mime: file.type, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
+      // The upload type policy: PNG, JPEG, WebP, ICO or SVG by its bytes (415).
+      // The sniffer then refuses an SVG that carries active content (400).
+      assertUploadType({ surface: 'branding_image', filename: file.name, mime: file.type, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
       const sniffed = sniffBrandingImage(bytes);
       if (!sniffed) {
         return c.json({ error: 'file must be a PNG, JPEG, WebP, SVG, or ICO image' }, 400);

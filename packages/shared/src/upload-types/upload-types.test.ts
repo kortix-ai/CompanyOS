@@ -2,13 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import {
   BLOCKED_EXTENSIONS,
   UPLOAD_SNIFF_BYTES,
+  UPLOAD_SURFACES,
   UPLOAD_TYPES,
-  assertUploadType,
+  type UploadSurface,
   checkUploadName,
   checkUploadType,
   readUploadHead,
   uploadExtension,
-} from './upload-type-policy';
+} from './index';
 
 const text = (value: string) => new TextEncoder().encode(value);
 const bin = (...parts: Array<number[] | string | Uint8Array>) => {
@@ -76,7 +77,8 @@ function tar(): Uint8Array {
   return out;
 }
 
-const verdict = (filename: string, head: Uint8Array, mime?: string) => checkUploadType({ filename, mime: mime ?? null, head });
+const verdict = (filename: string, head: Uint8Array, mime?: string) => checkUploadType({ surface: 'drive_file', filename, mime: mime ?? null, head });
+const on = (surface: UploadSurface, filename: string, head: Uint8Array, mime?: string) => checkUploadType({ surface, filename, mime: mime ?? null, head });
 
 describe('programs and installers are refused', () => {
   test.each([
@@ -93,7 +95,6 @@ describe('programs and installers are refused', () => {
     ['evil.exe.', 'x'],
     ['evil.exe  ', 'x'],
     ['EVIL.EXE', 'x'],
-    ['module.wasm', 'x'],
   ])('%s by its extension', (filename, body) => {
     const result = verdict(filename, text(body));
     expect(result).toMatchObject({ ok: false, code: 'upload_type_blocked' });
@@ -111,7 +112,7 @@ describe('programs and installers are refused', () => {
     ['image.jpg', MACHO, 'content:mach-o'],
     ['archive.zip', MACHO_FAT, 'content:mach-o-universal'],
     ['Main.txt', JAVA_CLASS, 'content:java-class'],
-    ['data.bin', WASM, 'content:webassembly'],
+    ['tool.snap', pad(bin('hsqs', new Uint8Array(24), [4, 0, 0, 0]), 96), 'content:squashfs-package'],
     ['letter.doc', cfb(MSI_CLSID), 'content:windows-installer'],
     ['lib.zip', bin('!<arch>\ndebian-binary   '), 'content:ar-archive'],
     ['tool.tar', pad(bin([0xed, 0xab, 0xee, 0xdb, 3, 0]), 96), 'content:rpm-package'],
@@ -162,6 +163,9 @@ describe('allowlisted types are accepted when the bytes are that type', () => {
     ['clip.mp4', MP4, 'video/mp4'],
     ['clip.mov', MOV, 'video/quicktime'],
     ['font.woff2', WOFF2, 'font/woff2'],
+    ['sql-wasm.wasm', WASM, 'application/wasm'],
+    ['Info.plist', bin('bplist00', [0xd1, 0, 1]), 'application/x-plist'],
+    ['page.test.tsx.snap', text('// Jest Snapshot v1'), 'text/plain'],
     ['app.sqlite', SQLITE, 'application/vnd.sqlite3'],
     ['model.onnx', bin([0x08, 0x07, 0x12, 0x04, 0x00]), 'application/octet-stream'],
     ['data.csv', text('name,amount\nA,1\n'), 'text/csv'],
@@ -189,10 +193,6 @@ describe('allowlisted types are accepted when the bytes are that type', () => {
   test('a file without an allowlisted extension is accepted as the allowlisted format its bytes are', () => {
     expect(verdict('pasted', PNG)).toMatchObject({ ok: true, mime: 'image/png' });
     expect(verdict('upload.blob', PDF)).toMatchObject({ ok: true, mime: 'application/pdf' });
-  });
-
-  test('UTF-16 text with a byte-order mark is text', () => {
-    expect(verdict('export.csv', bin([0xff, 0xfe], 'a\0,\0b\0'))).toMatchObject({ ok: true, mime: 'text/csv' });
   });
 
   test('text that mentions a PDF header after its first byte is still text', () => {
@@ -235,9 +235,139 @@ describe('content that contradicts the type is refused', () => {
     expect(verdict(filename, head)).toMatchObject({ ok: false, code: 'upload_content_mismatch' });
   });
 
+  test('a WebAssembly module is accepted only under its own name', () => {
+    expect(verdict('photo.png', WASM)).toMatchObject({ ok: false, code: 'upload_content_mismatch' });
+    expect(verdict('module.wasm', text('x'))).toMatchObject({ ok: false, code: 'upload_content_mismatch' });
+  });
+
   test('unknown binary content without an allowlisted extension is not allowed', () => {
     expect(verdict('blob.xyz', bin([1, 2, 3, 0, 4]))).toMatchObject({ ok: false, code: 'upload_type_not_allowed' });
     expect(verdict('firmware', bin([0xde, 0xad, 0, 0xbe, 0xef]))).toMatchObject({ ok: false, code: 'upload_type_not_allowed' });
+  });
+});
+
+describe('a text file must decode as UTF-8', () => {
+  const NOT_TEXT = 'It is not UTF-8 text. Save it with UTF-8 encoding and upload it again.';
+  test.each([
+    ['names.csv', bin('name\nJos', [0xe9], '\n')],
+    ['export.csv', bin([0xff, 0xfe], 'a\0,\0b\0')],
+    ['main.py', bin('x = 1\n', [0x00])],
+    ['data.json', bin('{"a":"', [0xc0, 0xaf], '"}')],
+  ])('%s is refused with what to do', (filename, head) => {
+    const result = verdict(filename, head);
+    expect(result).toMatchObject({ ok: false, code: 'upload_content_mismatch' });
+    expect(!result.ok && result.message).toBe(`Could not upload ${filename}. ${NOT_TEXT}`);
+  });
+
+  test('UTF-8 in any script is text, with or without a byte-order mark', () => {
+    expect(verdict('imena.csv', text('ime\nĐorđe\n日本語\n🎉\n'))).toMatchObject({ ok: true, mime: 'text/csv' });
+    expect(verdict('bom.csv', bin([0xef, 0xbb, 0xbf], 'a,b\n'))).toMatchObject({ ok: true, mime: 'text/csv' });
+  });
+
+  test('a character cut at the end of the bytes read is not an error', () => {
+    const whole = text(`${'a'.repeat(UPLOAD_SNIFF_BYTES - 1)}é`);
+    expect(verdict('long.txt', whole.subarray(0, UPLOAD_SNIFF_BYTES))).toMatchObject({ ok: true, mime: 'text/plain' });
+  });
+});
+
+describe('formats with a structure of their own', () => {
+  const HTML = text('<!doctype html><html><body><svg></svg><script>alert(1)</script></body></html>');
+
+  test('an .svg has an <svg> root, after its prolog, comments and DOCTYPE', () => {
+    for (const body of [
+      '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      '\uFEFF <?xml version="1.0"?>\n<!-- a > b -->\n<!-- c -->\n<svg>',
+      '<?xml version="1.0"?><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd"><svg:svg xmlns:svg="x">',
+      '<!DOCTYPE svg [ <!ENTITY ns "http://x"> ]><svg>',
+    ]) expect(verdict('logo.svg', text(body))).toMatchObject({ ok: true, mime: 'image/svg+xml' });
+    for (const body of ['<html><svg></svg></html>', '<!-- <svg> --><p>', '<svgx>', '<!-- open', 'hello'])
+      expect(verdict('logo.svg', text(body))).toMatchObject({ ok: false, code: 'upload_content_mismatch' });
+  });
+
+  test.each(['page.png', 'page.jpg', 'page.svg', 'page.pdf', 'page.docx', 'page.xls', 'page.rtf', 'page.eml', 'page.mp4', 'page.zip', 'page.sqlite', 'page.woff2', 'page.onnx', 'page.safetensors'])(
+    'an HTML page named %s is refused',
+    (filename) => expect(verdict(filename, HTML)).toMatchObject({ ok: false, code: 'upload_content_mismatch' }),
+  );
+
+  test('an HTML page that mentions a PDF header is not a PDF', () => {
+    expect(verdict('report.pdf', text('<html><!-- %PDF-1.7 --></html>'))).toMatchObject({ ok: false, code: 'upload_content_mismatch' });
+  });
+
+  test('an email is header lines first, in any 8-bit charset', () => {
+    expect(verdict('mail.eml', bin('Received: from a\r\nSubject: Jos', [0xe9], '\r\n\r\nhi'))).toMatchObject({ ok: true, mime: 'message/rfc822' });
+    expect(verdict('all.mbox', text('From a@example.test Mon Dec 14\nSubject: hi\n'))).toMatchObject({ ok: true, mime: 'message/rfc822' });
+  });
+
+  test('RTF and the newer Office format saved under .doc are kept as what they are', () => {
+    expect(verdict('a.rtf', text('{\\rtf1\\ansi hi}'))).toMatchObject({ ok: true, mime: 'application/rtf' });
+    expect(verdict('a.doc', text('{\\rtf1\\ansi hi}'))).toMatchObject({ ok: true, mime: 'application/rtf' });
+    expect(verdict('a.xls', ZIP)).toMatchObject({ ok: true, mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  });
+
+  test('a file type whose bytes were once unchecked has a signature now', () => {
+    const stl = new Uint8Array(84 + 50);
+    stl[80] = 1;
+    const noise = bin([0xde, 0xad, 0x00, 0xbe, 0xef], new Uint8Array(100));
+    const good: Array<[string, Uint8Array]> = [
+      ['part.stl', stl],
+      ['weights.pt', ZIP],
+      ['model.pkl', bin([0x80, 0x04, 0x95, 0, 0])],
+      ['model.safetensors', bin([0x40, 0, 0, 0, 0, 0, 0, 0], '{"a":{}}')],
+      ['cert.der', bin([0x30, 0x82, 0x03, 0x1f, 0])],
+      ['cert.pem', text('-----BEGIN CERTIFICATE-----\n')],
+      ['key.gpg', bin([0x99, 0x01, 0x0d, 0x04, 0])],
+    ];
+    for (const [filename, head] of good) {
+      expect(verdict(filename, head)).toMatchObject({ ok: true });
+      expect(verdict(filename, noise)).toMatchObject({ ok: false });
+    }
+  });
+});
+
+describe('a program inside a ZIP under another name', () => {
+  const entry = (name: string, size = 0) => {
+    const out = new Uint8Array(30 + name.length + size);
+    out.set([0x50, 0x4b, 0x03, 0x04]);
+    out[18] = size;
+    out[26] = name.length;
+    out.set(text(name), 30);
+    return out;
+  };
+  test.each([
+    ['notes.zip', bin(entry('META-INF/'), entry('META-INF/MANIFEST.MF', 4)), 'content:java-archive'],
+    ['report.docx', bin(entry('res/a.png', 9), entry('AndroidManifest.xml', 4)), 'content:android-package'],
+    ['photos.zip', bin(entry('Payload/'), entry('Payload/Demo.app/')), 'content:ios-package'],
+  ])('%s', (filename, head, reason) => {
+    expect(verdict(filename, head)).toMatchObject({ ok: false, code: 'upload_type_blocked', reason });
+  });
+  test('a document with a META-INF folder is not a program', () => {
+    expect(verdict('book.epub', bin(entry('mimetype', 20), entry('META-INF/container.xml', 4)))).toMatchObject({ ok: true, mime: 'application/epub+zip' });
+  });
+});
+
+describe('each surface has its allowlist', () => {
+  const HTML = text('<!doctype html><script>alert(1)</script>');
+  const WEBM = pad(bin([0x1a, 0x45, 0xdf, 0xa3]), 64);
+
+  test('no surface takes a renamed program, or an HTML page named .png', () => {
+    for (const surface of Object.keys(UPLOAD_SURFACES) as UploadSurface[]) {
+      expect(on(surface, 'photo.png', ELF)).toMatchObject({ ok: false, code: 'upload_type_blocked' });
+      expect(on(surface, 'photo.png', pe())).toMatchObject({ ok: false, code: 'upload_type_blocked' });
+      expect(on(surface, 'photo.png', HTML, 'image/png').ok).toBe(false);
+    }
+  });
+
+  test('an avatar, a logo, a recording and an App archive take only their own formats, by the bytes', () => {
+    expect(on('avatar', '', PNG, 'application/octet-stream')).toMatchObject({ ok: true, mime: 'image/png' });
+    expect(on('avatar', '', text('<svg/>'))).toMatchObject({ ok: false, code: 'upload_type_not_allowed' });
+    expect(on('branding_image', 'logo.svg', text('<svg/>'))).toMatchObject({ ok: true, mime: 'image/svg+xml' });
+    expect(on('branding_image', 'logo.png', PDF)).toMatchObject({ ok: false, code: 'upload_type_not_allowed' });
+    expect(on('audio_clip', 'blob', WEBM)).toMatchObject({ ok: true, format: 'matroska' });
+    expect(on('audio_clip', '', bin([0xff, 0xfb, 0x90, 0x00]))).toMatchObject({ ok: true, format: 'mp3' });
+    expect(on('audio_clip', 'talk.mp3', text('hello'))).toMatchObject({ ok: false, code: 'upload_type_not_allowed' });
+    expect(on('app_archive', 'source.tar.gz', GZIP)).toMatchObject({ ok: true, mime: 'application/gzip' });
+    expect(on('app_archive', 'source.tar.gz', ZIP)).toMatchObject({ ok: false, code: 'upload_type_not_allowed' });
+    expect(on('avatar', '', new Uint8Array(0))).toMatchObject({ ok: false, code: 'upload_type_not_allowed', message: 'Could not upload this file. Upload a PNG, JPEG, WebP, GIF or HEIC image.' });
   });
 });
 
@@ -254,22 +384,6 @@ describe('helpers', () => {
     expect(checkUploadName({ filename: 'setup.exe' })).toMatchObject({ ok: false, code: 'upload_type_blocked' });
     expect(checkUploadName({ filename: 'x', mime: 'application/x-msi' })).toMatchObject({ ok: false, code: 'upload_type_blocked' });
     expect(checkUploadName({ filename: 'photo.png', mime: 'image/png' })).toBeNull();
-  });
-
-  test('assertUploadType throws a 415 with the stable code and message', async () => {
-    let thrown: unknown;
-    try {
-      assertUploadType({ filename: 'photo.png', head: ELF });
-    } catch (error) {
-      thrown = error;
-    }
-    const response = (thrown as { getResponse(): Response }).getResponse();
-    expect(response.status).toBe(415);
-    expect(await response.json()).toEqual({
-      error: 'Could not upload photo.png. Kortix does not accept programs or installers.',
-      message: 'Could not upload photo.png. Kortix does not accept programs or installers.',
-      code: 'upload_type_blocked',
-    });
   });
 
   test('readUploadHead returns the first UPLOAD_SNIFF_BYTES of a stream sent in pieces', async () => {

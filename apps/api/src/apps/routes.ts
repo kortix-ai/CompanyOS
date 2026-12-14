@@ -690,7 +690,7 @@ export function registerAppsRoutes(): void {
         params: z.object({ workspaceId: z.string().uuid(), artifactId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), size_bytes: z.number().int().positive().max(MAX_ARCHIVE_BYTES) }) } } },
       },
-      responses: { 200: json(ArtifactObject, 'Artifact'), ...errors(400, 403, 404, 409, 415) },
+      responses: { 200: json(ArtifactObject, 'Artifact'), ...errors(400, 403, 404, 409, 415, 503) },
     }),
     async (c: any) => {
       const { workspaceId: projectId, artifactId } = c.req.param();
@@ -698,7 +698,14 @@ export function registerAppsRoutes(): void {
       if (gate instanceof Response) return gate;
       const body = c.req.valid('json');
       // The shared upload type policy: the uploaded bytes must be a gzip archive.
-      const typed = await checkUploadedAppArtifact(projectId, artifactId);
+      let typed: Awaited<ReturnType<typeof checkUploadedAppArtifact>>;
+      try {
+        typed = await checkUploadedAppArtifact(projectId, artifactId);
+      } catch (error) {
+        if (!(error instanceof AppArtifactStorageUnavailableError)) throw error;
+        return c.json({ error: 'App artifact storage is temporarily unavailable', code: 'artifact_storage_unavailable' }, 503);
+      }
+      if (typed === 'missing') return c.json({ error: 'The archive has not been uploaded. Upload it, then finalize.', code: 'artifact_not_uploaded' }, 409);
       if (typed && !typed.ok) return uploadTypeErrorResponse(typed);
       const [artifact] = await db.update(appArtifacts).set({
         status: 'uploaded', sha256: body.sha256, sizeBytes: body.size_bytes, updatedAt: new Date(),

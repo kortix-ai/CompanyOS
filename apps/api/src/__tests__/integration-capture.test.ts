@@ -15,6 +15,7 @@ mock.module('../capture/store', () => ({
     configured: true,
     bucket: 'test-bucket',
     getBytes: async (key: string) => objects.get(key) ?? null,
+    getHead: async (key: string, bytes: number) => objects.get(key)?.slice(0, bytes) ?? null,
     getText: async (key: string) => (objects.has(key) ? new TextDecoder().decode(objects.get(key)!) : null),
     head: async (key: string) => (objects.has(key) ? { bytes: objects.get(key)!.byteLength, etag: null } : null),
     remove: async (keys: string[]) => {

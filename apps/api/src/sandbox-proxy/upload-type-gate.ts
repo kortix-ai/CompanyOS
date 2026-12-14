@@ -46,7 +46,7 @@ const refused = (verdict: UploadTypeVerdict | null, origin: string): Response | 
 
 async function checkPart(file: File, filename: string): Promise<UploadTypeVerdict> {
   const head = new Uint8Array(await file.slice(0, UPLOAD_SNIFF_BYTES).arrayBuffer());
-  return checkUploadType({ filename: intendedName(filename), mime: file.type, head });
+  return checkUploadType({ surface: 'workspace_file', filename: intendedName(filename), mime: file.type, head });
 }
 
 /**
@@ -75,7 +75,7 @@ export async function refuseDaemonUpload(input: {
     } catch {
       return null; // The daemon answers 400 to a body that is not JSON.
     }
-    return typeof to === 'string' ? refused(checkUploadName({ filename: intendedName(to) }), origin) : null;
+    return typeof to === 'string' ? refused(checkUploadName({ surface: 'workspace_file', filename: intendedName(to) }), origin) : null;
   }
   if (route !== '/file/upload' && route !== '/file/append') return null;
 
@@ -99,7 +99,7 @@ export async function refuseDaemonUpload(input: {
     if (!filename || !(part instanceof File)) return null; // The daemon answers 400.
     const offset = field('offset');
     const startsFile = field('first') === 'true' || offset === undefined || Number(offset) === 0;
-    return refused(startsFile ? await checkPart(part, filename) : checkUploadName({ filename: intendedName(filename), mime: part.type }), origin);
+    return refused(startsFile ? await checkPart(part, filename) : checkUploadName({ surface: 'workspace_file', filename: intendedName(filename), mime: part.type }), origin);
   }
 
   const targetDir = field('path');

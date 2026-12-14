@@ -151,7 +151,13 @@ function applyMessage(state: SessionLogState, p: unknown): SessionLogState {
   return { ...state, messages: without(state, p.message_id), revs: { ...state.revs, [p.message_id]: p.rev } };
 }
 
-function applyDelta(state: SessionLogState, p: unknown): SessionLogState {
+/** Resolve a run's text only after finding a live target. A missed target must
+ * leave the wire ids available for replay once the message arrives. */
+export function applyLogDelta(
+  state: SessionLogState,
+  p: unknown,
+  readRun?: (thread: string, message: string, block: string) => string | undefined,
+): SessionLogState {
   if (!isObj(p) || typeof p.delta !== 'string' || typeof p.thread_id !== 'string') return state;
   const list = state.messages[p.thread_id];
   if (!list) return state;
@@ -167,8 +173,10 @@ function applyDelta(state: SessionLogState, p: unknown): SessionLogState {
   // record (its final put, or a page) already holds its whole text: a delta sent before its end and
   // applied after it (runtime frames are coalesced, control frames are not) would add it twice (F-012).
   if (message.status !== 'streaming') return state;
+  const text = readRun ? readRun(p.thread_id, message.message_id, block.id) : p.delta;
+  if (text === undefined) return state;
   const blocks = message.blocks.slice();
-  blocks[index] = { ...block, text: block.text + p.delta };
+  blocks[index] = { ...block, text: block.text + text };
   const next = list.slice();
   next[at] = { ...message, blocks };
   return { ...state, messages: { ...state.messages, [p.thread_id]: next } };
@@ -180,7 +188,7 @@ export function applySessionLogEvent(state: SessionLogState, event: SessionLogEv
     case 'log.message':
       return applyMessage(state, p);
     case 'log.block.delta':
-      return applyDelta(state, p);
+      return applyLogDelta(state, p);
     case 'log.thread':
       return isSessionLogThreadHead(p) ? { ...state, threads: { ...state.threads, [p.thread_id]: p } } : state;
     case 'log.state':

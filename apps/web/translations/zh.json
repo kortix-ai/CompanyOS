@@ -2885,6 +2885,13 @@
         },
         "once": "一次性",
         "onceLabel": "一次性积分金额"
+      },
+      "exit": {
+        "title": "不订阅就离开？",
+        "description": "准备好后，你可以随时返回此方案。",
+        "continue": "继续订阅",
+        "leave": "不订阅并离开",
+        "contact": "联系团队（在新标签页中打开）"
       }
     },
     "popular": "热门",
@@ -4271,7 +4278,8 @@
       "description": "智能体需要模型才能运行。使用你的 ChatGPT 或 Claude 订阅，或用你自己的密钥接入任意提供商。",
       "ready": "{count, plural, other {# 个模型可用}}",
       "addKey": "添加提供商密钥",
-      "readFailed": "无法读取模型列表。"
+      "readFailed": "无法读取模型列表。",
+      "trialDescription": "可选。免费试用包含用于 Kortix 模型的额度。连接 ChatGPT、Claude 或你自己的密钥即可改用它们。"
     },
     "chat": {
       "title": "将 Kortix 添加到 {channel}",
@@ -4319,12 +4327,19 @@
       "invalid": "不是邮箱地址：{value}",
       "empty": "请至少输入一个邮箱。",
       "already": "这些邮箱已被邀请。",
-      "failed": "{email}：{reason}"
+      "failed": "{email}：{reason}",
+      "trialDescription": "队友共享此工作区的智能体、技能和记忆。免费试用开始后，每人都会收到邮件。",
+      "heldMeta": "试用开始后会收到邮件",
+      "added": "已添加"
     },
     "finish": {
       "cta": "打开工作区",
-      "failed": "无法完成设置。{reason}"
-    }
+      "failed": "无法完成设置。{reason}",
+      "startTrial": "开始免费试用",
+      "trialNote": "需要银行卡。今天不收费。",
+      "checkoutFailed": "无法打开试用结账页面，请重试。"
+    },
+    "signOut": "退出登录"
   },
   "firstChat": {
     "title": "与 Kortix 的第一次聊天",
@@ -30689,7 +30704,8 @@
     "setupTitle": "正在设置你的工作区",
     "setupDescription": "你的 7 天免费试用已开始。只需几秒钟。",
     "setupFailedTitle": "你的工作区尚未就绪",
-    "setupFailedDescription": "你的试用已生效，没有任何内容丢失。请重试以完成设置。"
+    "setupFailedDescription": "你的试用已生效，没有任何内容丢失。请重试以完成设置。",
+    "invitesFailed": "部分邀请未发送：{emails}。请在设置中重新邀请。"
   },
   "signupQuestions": {
     "heardFrom": {

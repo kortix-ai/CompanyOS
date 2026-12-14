@@ -1,16 +1,14 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 
 /**
- * The signup trial's web side (KRTX-5516): the first workspace's Checkout,
- * started before the workspace has a repository, and the return that sets
- * the workspace up once the trial pays. The SDK is the boundary: its calls
+ * The signup trial's web side (KRTX-5516): the Checkout a workspace's setup
+ * ends on, and the return that opens the workspace once the trial pays. The SDK is the boundary: its calls
  * are recorded, nothing reaches a network.
  */
 type Row = { account_id: string; project_id: string; workspace_id: string; state: string; metadata?: Record<string, unknown> };
 
 const calls = {
   trial: [] as Array<{ accountId: string; successUrl: string; cancelUrl: string }>,
-  trialWorkspace: [] as Array<{ name: string; successUrl: string; cancelUrl: string }>,
   setup: [] as string[],
   onboarded: [] as string[],
   /** The setup writes on the workspace, in order. */
@@ -18,9 +16,6 @@ const calls = {
   assigned: [] as string[],
 };
 let trialResult: { status: 'checkout_created'; checkout_url: string } | { status: 'unavailable' } = { status: 'unavailable' };
-let trialWorkspaceResult:
-  | { status: 'checkout_created'; checkout_url: string; workspaceId: string; accountId: string }
-  | { status: 'unavailable' } = { status: 'unavailable' };
 let subscriptionStatus = 'no_subscription';
 /** What each `listWorkspaces` call answers, in order; the last one repeats. */
 let workspaceLists: Row[][] = [[]];
@@ -38,10 +33,6 @@ mock.module('@kortix/sdk', () => ({
   startSignupTrial: async (params: (typeof calls.trial)[number]) => {
     calls.trial.push(params);
     return trialResult;
-  },
-  startTrialWorkspace: async (params: (typeof calls.trialWorkspace)[number]) => {
-    calls.trialWorkspace.push(params);
-    return trialWorkspaceResult;
   },
   setupWorkspace: async (workspaceId: string) => {
     calls.setup.push(workspaceId);
@@ -81,7 +72,7 @@ Object.assign(globalThis, {
   },
 });
 
-const { openFirstWorkspaceTrial, openSignupTrialCheckout, readySignupTrialWorkspace, waitForTrialStart } = await import('./signup-trial');
+const { openSignupTrialCheckout, readySignupTrialWorkspace, waitForTrialStart } = await import('./signup-trial');
 
 const FAST = { attempts: 4, intervalMs: 0 };
 const row = (state: string, metadata: Record<string, unknown> = {}): Row => ({
@@ -96,7 +87,6 @@ const ONBOARDED = { onboarding_completed_at: '2026-12-10T00:00:00Z' };
 beforeEach(() => {
   for (const list of Object.values(calls)) list.length = 0;
   trialResult = { status: 'unavailable' };
-  trialWorkspaceResult = { status: 'unavailable' };
   subscriptionStatus = 'no_subscription';
   workspaceLists = [[]];
   listCalls = 0;
@@ -104,24 +94,6 @@ beforeEach(() => {
   stamped.clear();
   profileFails = false;
   signupAnswers = null;
-});
-
-describe('openFirstWorkspaceTrial', () => {
-  test('asks for the trial workspace with placeholder return URLs, then goes to its Checkout', async () => {
-    trialWorkspaceResult = { status: 'checkout_created', checkout_url: 'https://checkout.example.test/t', workspaceId: 'w1', accountId: 'acc-1' };
-    expect(await openFirstWorkspaceTrial('Rapid Lantern')).toBe(true);
-    expect(calls.trialWorkspace).toEqual([{
-      name: 'Rapid Lantern',
-      successUrl: 'https://app.example.test/workspaces/{WORKSPACE_ID}?signup_trial={ACCOUNT_ID}',
-      cancelUrl: 'https://app.example.test/workspaces/{WORKSPACE_ID}?signup_trial_canceled={ACCOUNT_ID}',
-    }]);
-    expect(calls.assigned).toEqual(['https://checkout.example.test/t']);
-  });
-
-  test('no trial for this person: false and no navigation, so the caller creates the usual way', async () => {
-    expect(await openFirstWorkspaceTrial('Rapid Lantern')).toBe(false);
-    expect(calls.assigned).toEqual([]);
-  });
 });
 
 describe('openSignupTrialCheckout', () => {
@@ -215,6 +187,13 @@ describe('the use case answered before the Checkout', () => {
     workspaceLists = [[row('active')]];
     expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: true });
     expect(calls.setupWrites).toEqual(['use_case=sales', 'stamp']);
+  });
+
+  test('changed in the setup wizard since: the answer on the workspace stays', async () => {
+    signupAnswers = JSON.stringify({ heard_from: 'youtube', use_case: 'sales' });
+    workspaceLists = [[row('active', { onboarding: { use_case: 'engineering' } })]];
+    await readySignupTrialWorkspace('acc-1', FAST);
+    expect(calls.setupWrites).toEqual(['stamp']);
   });
 
   test('a failed write never keeps the person out of the workspace they paid for', async () => {

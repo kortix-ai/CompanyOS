@@ -2885,6 +2885,13 @@
         },
         "once": "uma vez",
         "onceLabel": "Valor único de créditos"
+      },
+      "exit": {
+        "title": "Sair sem assinar?",
+        "description": "Você pode voltar a este plano quando quiser.",
+        "continue": "Continuar assinatura",
+        "leave": "Sair sem assinar",
+        "contact": "Contatar a equipe (abre outra aba)"
       }
     },
     "popular": "Popular",
@@ -4271,7 +4278,8 @@
       "description": "Os agentes precisam de um modelo para funcionar. Use sua assinatura do ChatGPT ou Claude, ou qualquer provedor com sua própria chave.",
       "ready": "{count, plural, one {# modelo pronto} other {# modelos prontos}}",
       "addKey": "Adicionar chave de provedor",
-      "readFailed": "Não foi possível ler a lista de modelos."
+      "readFailed": "Não foi possível ler a lista de modelos.",
+      "trialDescription": "Opcional. Seu teste grátis inclui créditos para os modelos da Kortix. Conecte o ChatGPT, o Claude ou sua própria chave para usar esses."
     },
     "chat": {
       "title": "Adicione o Kortix ao {channel}",
@@ -4319,12 +4327,19 @@
       "invalid": "Não é um e-mail: {value}",
       "empty": "Digite pelo menos um e-mail.",
       "already": "Esses e-mails já foram convidados.",
-      "failed": "{email}: {reason}"
+      "failed": "{email}: {reason}",
+      "trialDescription": "Seus colegas compartilham os agentes, skills e a memória deste workspace. Cada um recebe um e-mail quando seu teste grátis começar.",
+      "heldMeta": "Recebe um e-mail quando seu teste começar",
+      "added": "Adicionado"
     },
     "finish": {
       "cta": "Abrir workspace",
-      "failed": "Não foi possível concluir a configuração. {reason}"
-    }
+      "failed": "Não foi possível concluir a configuração. {reason}",
+      "startTrial": "Começar teste grátis",
+      "trialNote": "É necessário um cartão. Nada é cobrado hoje.",
+      "checkoutFailed": "Não foi possível abrir o pagamento do teste. Tente novamente."
+    },
+    "signOut": "Sair"
   },
   "firstChat": {
     "title": "Seu primeiro chat com Kortix",
@@ -30689,7 +30704,8 @@
     "setupTitle": "Configurando seu workspace",
     "setupDescription": "Seu teste de 7 dias começou. Isso leva alguns segundos.",
     "setupFailedTitle": "Seu workspace ainda não está pronto",
-    "setupFailedDescription": "Seu teste está ativo e nada foi perdido. Tente novamente para concluir a configuração."
+    "setupFailedDescription": "Seu teste está ativo e nada foi perdido. Tente novamente para concluir a configuração.",
+    "invitesFailed": "Alguns convites não foram enviados: {emails}. Convide-os novamente nas configurações."
   },
   "signupQuestions": {
     "heardFrom": {

@@ -30,6 +30,23 @@ export const PANEL_EVENTS = [
   'genui_block',
 ] as const;
 
+/** The workspace setup, reported by `@kortix/ui` through setUiTelemetry. */
+export const SETUP_EVENTS = [
+  /**
+   * A step of the setup wizard showed. `step`: an id of `ONBOARDING_STEPS` (`profile`,
+   * `model`, `chat`, `apps`, `connect`, `invite`). `position` and `total`: what the step bar
+   * says. The last one a person sent is where they left; the next event of a person who
+   * finished is `checkout_started`.
+   */
+  'onboarding_step_viewed',
+  /**
+   * "Skip setup" stamped the workspace onboarded from a step before the last (KRTX-5545), once,
+   * after the stamp held. `step`, `position`, `total`: the step it was pressed on. A refused
+   * stamp sends nothing. Only a setup with no trial Checkout offers it.
+   */
+  'onboarding_setup_skipped',
+] as const;
+
 /** Acquisition journey in the browser: marketing CTA → auth. Checkout and payment are API events. */
 export const JOURNEY_EVENTS = [
   /**
@@ -41,7 +58,7 @@ export const JOURNEY_EVENTS = [
   /** The browser landed after a finished sign-up or sign-in. `kind`, `method`. */
   'auth_completed',
   /**
-   * A new person answered or skipped a question between the account and the trial Checkout
+   * A new person answered or skipped one of the first two setup questions
    * (`SignupQuestions`). `question`: `heard_from` | `use_case`. `answer`: an id of
    * `HEARD_FROM` or an onboarding use case, else `skipped`. Going back and picking again
    * sends another one.
@@ -119,29 +136,12 @@ export const BILLING_EVENTS = [
   'billing_modal_clicked',
 ] as const;
 
-/**
- * The setup wizard of a new workspace (`@kortix/ui` workspace-onboarding-wizard), reported
- * through setUiTelemetry. Properties: `step` (profile | model | chat | apps | connect |
- * invite), `position` and `total` (1-based step counts). Never an answer, an app or an email.
- */
-export const ONBOARDING_EVENTS = [
-  /** A step settled on screen, once per step and wizard. A step the wizard passes over sends nothing. */
-  'onboarding_step_viewed',
-  /** "Skip setup" stamped the workspace onboarded from `step`; a refused stamp sends nothing. */
-  'onboarding_setup_skipped',
-] as const;
-
 export type PanelEvent = (typeof PANEL_EVENTS)[number];
-export type OnboardingEvent = (typeof ONBOARDING_EVENTS)[number];
+export type SetupEvent = (typeof SETUP_EVENTS)[number];
 export type JourneyEvent = (typeof JOURNEY_EVENTS)[number];
 export type PerformanceEvent = (typeof PERFORMANCE_EVENTS)[number];
 export type BillingEvent = (typeof BILLING_EVENTS)[number];
-export type AnalyticsEvent =
-  | PanelEvent
-  | OnboardingEvent
-  | JourneyEvent
-  | PerformanceEvent
-  | BillingEvent;
+export type AnalyticsEvent = PanelEvent | SetupEvent | JourneyEvent | PerformanceEvent | BillingEvent;
 
 export function track(
   event: AnalyticsEvent,

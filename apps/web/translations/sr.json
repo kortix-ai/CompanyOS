@@ -2885,6 +2885,13 @@
         },
         "once": "jednom",
         "onceLabel": "Jednokratni iznos kredita"
+      },
+      "exit": {
+        "title": "Napustiti bez pretplate?",
+        "description": "Možete se vratiti ovom planu kada budete spremni.",
+        "continue": "Nastavi pretplatu",
+        "leave": "Napusti bez pretplate",
+        "contact": "Kontaktiraj tim (otvara novu karticu)"
       }
     },
     "popular": "Популарно",
@@ -4271,7 +4278,8 @@
       "description": "Агентима је потребан модел да би радили. Користи своју ChatGPT или Claude претплату, или било ког провајдера са својим кључем.",
       "ready": "{count, plural, one {# модел спреман} few {# модела спремна} other {# модела спремно}}",
       "addKey": "Додај кључ провајдера",
-      "readFailed": "Листа модела није могла да се прочита."
+      "readFailed": "Листа модела није могла да се прочита.",
+      "trialDescription": "Опционо. Бесплатни пробни период укључује кредите за Kortix моделе. Повежи ChatGPT, Claude или свој кључ да уместо њих користиш те."
     },
     "chat": {
       "title": "Додај Kortix у {channel}",
@@ -4319,12 +4327,19 @@
       "invalid": "Nije e-adresa: {value}",
       "empty": "Unesite bar jednu e-adresu.",
       "already": "Ove e-adrese su već pozvane.",
-      "failed": "{email}: {reason}"
+      "failed": "{email}: {reason}",
+      "trialDescription": "Članovi tima dele agente, veštine i memoriju ovog workspace-a. Svako dobija e-poruku kada počne tvoj besplatni probni period.",
+      "heldMeta": "Dobija e-poruku kada počne probni period",
+      "added": "Dodato"
     },
     "finish": {
       "cta": "Отвори радни простор",
-      "failed": "Подешавање није могло да се заврши. {reason}"
-    }
+      "failed": "Подешавање није могло да се заврши. {reason}",
+      "startTrial": "Покрени бесплатни пробни период",
+      "trialNote": "Потребна је картица. Данас без наплате.",
+      "checkoutFailed": "Плаћање за пробни период није могло да се отвори. Покушај поново."
+    },
+    "signOut": "Одјави"
   },
   "firstChat": {
     "title": "Твоје прво ћаскање са Kortix-ом",
@@ -30689,7 +30704,8 @@
     "setupTitle": "Podešavamo tvoj radni prostor",
     "setupDescription": "Tvoja probna verzija od 7 dana je počela. Ovo traje nekoliko sekundi.",
     "setupFailedTitle": "Tvoj radni prostor još nije spreman",
-    "setupFailedDescription": "Tvoja probna verzija je aktivna i ništa nije izgubljeno. Pokušaj ponovo da završiš podešavanje."
+    "setupFailedDescription": "Tvoja probna verzija je aktivna i ništa nije izgubljeno. Pokušaj ponovo da završiš podešavanje.",
+    "invitesFailed": "Неке позивнице нису послате: {emails}. Позови их поново у подешавањима."
   },
   "signupQuestions": {
     "heardFrom": {

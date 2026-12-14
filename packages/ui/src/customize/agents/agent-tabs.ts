@@ -28,9 +28,10 @@ export type AgentTab = (typeof AGENT_TABS)[number];
 
 /** Access views, in the order of an `agents.<name>` block in kortix.yaml. */
 export const ACCESS_VIEWS = [
+  'agents',
+  'channels',
   'tools',
   'skills',
-  'subagents',
   'commands',
   'extensions',
   'connectors',
@@ -103,7 +104,8 @@ export function resolveAgentLocation(
   if (!tab || !tabs.includes(tab)) tab = tabs[0] ?? 'overview';
   if (tab !== 'access' && tab !== 'runtime') return { tab, view: null };
   const own = (tab === 'access' ? ACCESS_VIEWS : RUNTIME_VIEWS) as readonly AgentConfigSectionKey[];
-  const available = own.filter((key) => views.includes(key));
+  const viewSet = new Set(views);
+  const available = own.filter((key) => viewSet.has(key));
   return { tab, view: view && available.includes(view) ? view : (available[0] ?? null) };
 }
 
@@ -133,6 +135,7 @@ export const YAML_KEY_ROW = {
   enabled: 'basics',
   hidden: 'basics',
   mode: 'basics',
+  primary: 'basics',
   space: 'basics',
   color: 'basics',
   model: 'model',
@@ -148,18 +151,19 @@ export const YAML_KEY_ROW = {
   context: 'tools',
   permission: 'tools',
   skills: 'skills',
-  subagents: 'subagents',
+  // Deprecated: which agents this one calls is a rule in its Agents view.
+  subagents: 'agents',
   commands: 'commands',
   extensions: 'extensions',
   connectors: 'connectors',
   connectors_required: 'connectors',
   policy_sets: 'connectors',
+  // Not applied yet (AD42): the accounts an agent runs as, in YAML.
+  accounts: 'connectors',
   secrets: 'secrets',
   apps: 'apps',
   kortix_permissions: 'actions',
-  sandbox: 'workspace',
-  workspace: 'workspace',
-  network_egress: 'workspace',
+  environment: 'workspace',
 } as const satisfies Record<(typeof AGENT_BLOCK_KEYS_V3)[number], AgentRailKey>;
 
 /** The editor draft's wire names for a kortix.yaml key (v2 aliases included). */
@@ -167,6 +171,8 @@ const WIRE_KEY: Record<string, string> = {
   file: 'prompt_file',
   kortix_cli: 'kortix_permissions',
   connectors_personal: 'connectors_required',
+  // The deprecated wire name of `environment` (a template slug is the environment of that name).
+  sandbox: 'environment',
 };
 
 function fields(block: Record<string, unknown>): Map<string, string> {
@@ -203,6 +209,195 @@ export function changedItems(draft: object, baseline: object): AgentRailKey[] {
     changed.add((YAML_KEY_ROW as Record<string, AgentRailKey>)[yamlKey] ?? 'model');
   }
   return [...changed];
+}
+
+// ─── The one agent editor (flag `kortix_bot`) ───────────────────────────────
+//
+// With `kortix_bot` on, the workspace settings agent page and the chat's
+// settings dialog render ONE editor (`agent-editor.tsx`) with one nav: four
+// groups and Advanced, twelve rows. A row holds every sub-section that used
+// to be its own rail row, under section headings. The address is
+// `?tab=<row>[&view=<focus>]`: `view` names the sub-section a link points at.
+// Every old `?tab=` / `?view=` / `?section=` word still resolves to the row
+// that holds it now (`resolveAgentEditorRow`). With the flag off the page
+// keeps the rail above (`AGENT_TABS`), unchanged.
+
+export const AGENT_EDITOR_ROWS = [
+  'general',
+  'instructions',
+  'model',
+  'people',
+  'channels',
+  'triggers',
+  'connections',
+  'apps',
+  'files',
+  'secrets',
+  'identity',
+  'kortix',
+  'rules',
+  'skills',
+  'tools',
+  'extensions',
+  'commands',
+  'workspace',
+] as const;
+export type AgentEditorRow = (typeof AGENT_EDITOR_ROWS)[number];
+
+/** The nav's groups, in order. Advanced has no heading. */
+export const AGENT_EDITOR_GROUPS = [
+  { key: 'agent', rows: ['general', 'instructions', 'model'] },
+  { key: 'reach', rows: ['people', 'channels', 'triggers'] },
+  { key: 'work', rows: ['connections', 'apps', 'files', 'secrets', 'identity'] },
+  { key: 'boundary', rows: ['kortix', 'rules'] },
+  { key: 'build', rows: ['skills', 'tools', 'extensions', 'commands', 'workspace'] },
+] as const satisfies ReadonlyArray<{ key: string; rows: readonly AgentEditorRow[] }>;
+export type AgentEditorGroup = (typeof AGENT_EDITOR_GROUPS)[number]['key'];
+
+/** A sub-section a link may point at inside its row: the old rail row's word. */
+export type AgentEditorFocus =
+  | 'basics'
+  | 'skills'
+  | 'commands'
+  | 'extensions'
+  | 'tools'
+  | 'workspace'
+  | 'agents'
+  | 'actions'
+  | 'drives';
+
+export interface AgentEditorLocation {
+  row: AgentEditorRow;
+  /** The sub-section the link named; the row scrolls it into view. */
+  focus?: AgentEditorFocus;
+}
+
+/**
+ * Where each word a link can carry lands: the new rows themselves, the old
+ * tabs (`overview`, `basics`, `access`, `runtime`, the retired `instructions`
+ * and `people`), every old view or section, and the Bot modal's panes
+ * (`access` meant People there; as a URL word it was the old Access tab).
+ */
+const EDITOR_LOCATION_OF: Record<string, AgentEditorLocation> = {
+  general: { row: 'general' },
+  instructions: { row: 'instructions' },
+  model: { row: 'model' },
+  people: { row: 'people' },
+  channels: { row: 'channels' },
+  triggers: { row: 'triggers' },
+  connections: { row: 'connections' },
+  apps: { row: 'apps' },
+  files: { row: 'files' },
+  secrets: { row: 'secrets' },
+  identity: { row: 'identity' },
+  kortix: { row: 'kortix' },
+  rules: { row: 'rules' },
+  // Advanced split into its own rows; its old address opens the first.
+  advanced: { row: 'skills' },
+  // Old tabs.
+  overview: { row: 'general' },
+  basics: { row: 'general', focus: 'basics' },
+  // The old Access tab opened its first view, Tools.
+  access: { row: 'tools' },
+  runtime: { row: 'model' },
+  // Old views and sections.
+  agents: { row: 'rules', focus: 'agents' },
+  actions: { row: 'rules', focus: 'actions' },
+  permissions: { row: 'rules', focus: 'actions' },
+  connectors: { row: 'connections' },
+  drives: { row: 'files', focus: 'drives' },
+  skills: { row: 'skills' },
+  commands: { row: 'commands' },
+  extensions: { row: 'extensions' },
+  tools: { row: 'tools' },
+  workspace: { row: 'workspace' },
+  // The Bot modal's Capabilities pane, and the row's first name.
+  capabilities: { row: 'identity' },
+  abilities: { row: 'identity' },
+};
+
+/** The location one word names, or null for a word no link ever carried. */
+export function agentEditorLocationOf(word: string | null | undefined): AgentEditorLocation | null {
+  return (word && Object.hasOwn(EDITOR_LOCATION_OF, word) ? EDITOR_LOCATION_OF[word] : null) ?? null;
+}
+
+/**
+ * The row and sub-section a URL names, limited to the rows this viewer has
+ * (`rows`). A view names the row more precisely than its tab
+ * (`?tab=access&view=connectors` is Connections), then the tab, then a legacy
+ * `?section=`. An unknown or unavailable word falls back to the first row,
+ * never to a blank pane.
+ */
+export function resolveAgentEditorRow(
+  params: { tab: string | null; view: string | null; section: string | null },
+  rows: readonly AgentEditorRow[],
+): AgentEditorLocation {
+  const fromView = agentEditorLocationOf(params.view);
+  const found = fromView ?? agentEditorLocationOf(params.tab) ?? agentEditorLocationOf(params.section);
+  if (found && rows.includes(found.row)) return found;
+  return { row: rows[0] ?? 'general' };
+}
+
+/** The href of a row: General is the bare path. */
+export function agentEditorHref(pathname: string, row: AgentEditorRow, focus?: AgentEditorFocus | null): string {
+  if (row === 'general' && !focus) return pathname;
+  return focus ? `${pathname}?tab=${row}&view=${focus}` : `${pathname}?tab=${row}`;
+}
+
+/**
+ * Where every `agents.<name>` key in kortix.yaml is edited in the one editor.
+ * `agent-tabs.test.ts` fails when the manifest schema gains a key this map
+ * lacks, so no key is ever invisible.
+ */
+export const YAML_KEY_EDITOR_ROW = {
+  title: EDITOR_LOCATION_OF.general.row,
+  description: EDITOR_LOCATION_OF.general.row,
+  enabled: 'general',
+  hidden: 'general',
+  mode: 'general',
+  primary: 'general',
+  space: 'general',
+  color: 'general',
+  prompt: EDITOR_LOCATION_OF.instructions.row,
+  prompt_file: 'instructions',
+  model: 'model',
+  variant: 'model',
+  temperature: 'model',
+  top_p: 'model',
+  steps: 'model',
+  options: 'model',
+  run: 'model',
+  timeout: 'model',
+  connectors: 'connections',
+  connectors_required: 'connections',
+  policy_sets: 'connections',
+  accounts: 'connections',
+  apps: 'apps',
+  secrets: 'secrets',
+  // Deprecated: which agents this one calls is a rule in its Rules row.
+  subagents: 'rules',
+  kortix_permissions: 'kortix',
+  tools: 'tools',
+  codemode: 'tools',
+  context: 'tools',
+  permission: 'tools',
+  skills: 'skills',
+  commands: 'commands',
+  extensions: 'extensions',
+  environment: 'workspace',
+} as const satisfies Record<(typeof AGENT_BLOCK_KEYS_V3)[number], AgentEditorRow>;
+
+/** The editor rows that hold an unsaved edit. An unknown field lands on Workspace. */
+export function changedEditorRows(draft: object, baseline: object): AgentEditorRow[] {
+  const a = fields(draft as Record<string, unknown>);
+  const b = fields(baseline as Record<string, unknown>);
+  const changed = new Set<AgentEditorRow>();
+  for (const key of new Set([...a.keys(), ...b.keys()])) {
+    if (a.get(key) === b.get(key)) continue;
+    const yamlKey = WIRE_KEY[key] ?? key.replace(/^behavior\./, '');
+    changed.add((YAML_KEY_EDITOR_ROW as Record<string, AgentEditorRow>)[yamlKey] ?? 'workspace');
+  }
+  return AGENT_EDITOR_ROWS.filter((row) => changed.has(row));
 }
 
 /** Edit distance, for the not-found page's "did you mean". */

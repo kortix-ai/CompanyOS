@@ -2,11 +2,12 @@
 // grants (drives/folders.ts). Pure, so the rules are tested without a
 // database; drives/search-index/search.ts builds the inputs.
 
+import { pathLevel } from '../../iam/path-access';
 import {
   type FolderAccess,
   type FolderGrant,
   type FolderSubject,
-  folderAccess,
+  grantCounts,
   grantReaches,
   maxFolderAccess,
   pathWithinFolder,
@@ -27,8 +28,11 @@ export interface SearchReader {
  * and hold no grant inside. Both are only a narrowing: `access` decides.
  */
 export function personReader(grants: readonly FolderGrant[], subject: FolderSubject): SearchReader {
-  const access = (path: string) => folderAccess(path, grants, subject);
-  const reached = grants.filter((g) => grantReaches(g, subject) && access(g.path) !== 'none').map((g) => g.path);
+  const facts = { files: { grants, subject } };
+  const access = (path: string): FolderAccess => pathLevel(facts, 'files', path);
+  const reached = grants
+    .filter((g) => grantCounts(g, subject.projectFolderMade, subject.pathAccess) && grantReaches(g, subject) && access(g.path) !== 'none')
+    .map((g) => g.path);
   const protectedRoots = new Set<string>(subject.privateChannelFolders ?? []);
   for (const g of grants) {
     const own = personalFolderOf(g.path);

@@ -129,7 +129,7 @@ export function ChangeRequestsPanel({ open = false, onClose }: ChangeRequestsPan
           <Hint label={tI18nComplete.raw('texte16e6a752599')} side="bottom">
             <Button
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={tI18nComplete.raw('texte16e6a752599')}
               onClick={() => setOpenDialogShown(true)}
               className="text-muted-foreground hover:text-foreground active:scale-[0.96]"
@@ -181,7 +181,6 @@ export function ChangeRequestsPanel({ open = false, onClose }: ChangeRequestsPan
             action={
               status === 'open' ? (
                 <Button
-                  size="sm"
                   variant="outline"
                   className="gap-1.5"
                   onClick={() => setOpenDialogShown(true)}
@@ -244,7 +243,6 @@ export function ChangeRequestsPanel({ open = false, onClose }: ChangeRequestsPan
               <div className="flex justify-center pt-2">
                 <Button
                   variant="outline"
-                  size="sm"
                   disabled={isFetchingNextPage}
                   onClick={() => void fetchNextPage()}
                 >

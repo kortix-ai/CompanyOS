@@ -32,7 +32,7 @@ variable "assign_public_ip" {
 
 # ── Container ─────────────────────────────────────────────────────────────────
 variable "image" {
-  description = "Container image (e.g. ghcr.io/kortix-ai/kortix-api:TAG)."
+  description = "Container image: kortix/kortix-api:TAG on Docker Hub (staging, prod) or <account>.dkr.ecr.eu-central-1.amazonaws.com/kortix-dev/api:TAG (dev)."
   type        = string
 }
 
@@ -368,4 +368,10 @@ variable "worker" {
     )
     error_message = "worker.metric_environment must be dev, staging, prod or preview when worker.alarm_topic_arn is set: the StaleJobs alarm filters on that Environment dimension."
   }
+}
+
+variable "listener_ssl_policy" {
+  description = "ALB HTTPS listener security policy. Existing consumers retain the classical policy; qualify overrides per environment."
+  type        = string
+  default     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
 }

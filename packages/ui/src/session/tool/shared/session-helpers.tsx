@@ -118,7 +118,7 @@ export function SessionMetadataList({ sessions }: { sessions: ParsedSessionMeta[
             })
           }
           className={cn(
-            'flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left',
+            'flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left',
             navigationEnabled
               ? 'hover:bg-muted/60 group cursor-pointer transition-colors'
               : 'group cursor-default opacity-70 transition-colors',
@@ -165,12 +165,12 @@ export function InlineSessionMessagesList({ messages }: { messages: ParsedSessio
         <div
           key={msg.index}
           className={cn(
-            // `rounded-md`, not `rounded-2xl`: this card nests inside the bash
-            // tool's own `rounded-md` command card, and a 16px radius inside an
+            // `rounded-lg`, not `rounded-3xl`: this card nests inside the bash
+            // tool's own `rounded-lg` command card, and a 16px radius inside an
             // 8px one reads as a pill dropped into a panel. The conformance
             // sweep only scans `tool/tools/`, so this file never caught it.
-            'overflow-hidden rounded-md border',
-            msg.role === 'user' ? 'border-border/60' : 'border-border/40',
+            'overflow-hidden rounded-lg border',
+            msg.role === 'user' ? 'border-border' : 'border-border',
           )}
         >
           <div
@@ -221,7 +221,7 @@ export function InlineSessionMessagesList({ messages }: { messages: ParsedSessio
                         'rounded border px-1 py-0.5 text-xs',
                         toolStatus === 'completed'
                           ? cn(STATUS_BG.success, STATUS_BORDER.success, STATUS_TEXT.success)
-                          : 'bg-muted/50 border-border/50 text-muted-foreground',
+                          : 'bg-muted/50 border-border text-muted-foreground',
                       )}
                     >
                       {name}

@@ -7,6 +7,7 @@ import { MESSAGE_READ_CODE, STEER_NO_ACTIVE_TURN_CODE, type RuntimeCommandInfo }
 import type { SessionLogMessage } from '@kortix/api-contract/session-log'
 import type { HarnessTurnResponse, HarnessTurnService, RuntimePromptInput } from '../contract/turns'
 import { CommandNotEnabled, PromptRejected, parsePromptBody, type PiRuntime, type PromptInput } from './runtime'
+import { promptAuthorFrom } from './prompt-author'
 import { sessionLogView } from '../shared/session-log-journal'
 import { piQueued, piSessionLog } from './session-log'
 
@@ -61,10 +62,10 @@ function mimeOf(log: { threads?: Array<{ messages?: Array<{ blocks?: unknown[] }
   return null
 }
 
-/** The runtime's prompt input, or the 400 that refuses the body. */
-function toPrompt(input: RuntimePromptInput): PromptInput | HarnessTurnResponse {
+/** The runtime's prompt input, or the 400 that refuses the body. The boot claim admits through it too (boot.ts). */
+export function toPrompt(input: RuntimePromptInput): PromptInput | HarnessTurnResponse {
   try {
-    return parsePromptBody({
+    const prompt = parsePromptBody({
       ...(input.messageId ? { messageID: input.messageId } : {}),
       parts: input.parts,
       ...(input.agent ? { agent: input.agent } : {}),
@@ -75,6 +76,10 @@ function toPrompt(input: RuntimePromptInput): PromptInput | HarnessTurnResponse 
       ...(input.threadFiles ? { thread_files: input.threadFiles } : {}),
       ...(input.spaceAgents ? { space_agents: input.spaceAgents } : {}),
     })
+    // Read here, never by `parsePromptBody`: the `prompt_async` route parses its body with it, and
+    // apps/api's proxy drops a client's `author` on the Kortix prompt route only.
+    const author = promptAuthorFrom(input.author)
+    return author ? { ...prompt, author } : prompt
   } catch (err) {
     return answer(400, { error: err instanceof Error ? err.message : String(err) })
   }
@@ -190,7 +195,7 @@ export function createPiTurnService(runtime: () => PiRuntime | null): HarnessTur
           ...(body.message_id ? { messageID: body.message_id } : {}),
         })
       } catch (err) {
-        if (err instanceof CommandNotEnabled) return answer(403, { error: 'command_not_enabled', command: err.command, agent: err.agent })
+        if (err instanceof CommandNotEnabled) return answer(403, { error: 'command_not_enabled', code: 'command_not_enabled', command: err.command, agent: err.agent })
         return answer(400, { error: err instanceof Error ? err.message : String(err) })
       }
       try {

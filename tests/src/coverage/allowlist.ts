@@ -39,11 +39,38 @@ const SETUP_ROUTES: Array<[string, string]> = [
   ["POST", "/v1/setup/setup-wizard-step"],
 ];
 
+/** One reason for the 10 Managed PI ingress routes (#14410). */
+const MANAGED_PI_REASON =
+  "Managed PI ingress: the daemon contract answered for a `managed_pi` session, behind the `managed_pi` flag (off everywhere, stage 1). Only the provider's ingress calls it (the /v1/p proxy, prompt delivery, readiness, the event relay), with the session's service key; never a user. No local test profile has Platinum Managed PI. The translation and session logic is covered by apps/api/src/managed-pi/{session,translate,target}.test.ts.";
+
+/** The Managed PI routes MANAGED_PI_REASON covers, as [method, path] pairs. */
+const MANAGED_PI_ROUTES: Array<[string, string]> = [
+  ["ALL", "/internal/managed-pi/:*/*"],
+  ["POST", "/internal/managed-pi/:*/kortix/abort"],
+  ["GET", "/internal/managed-pi/:*/kortix/health"],
+  ["GET", "/internal/managed-pi/:*/kortix/runtime/agents"],
+  ["GET", "/internal/managed-pi/:*/kortix/runtime/events"],
+  ["GET", "/internal/managed-pi/:*/kortix/runtime/log"],
+  ["GET", "/internal/managed-pi/:*/kortix/runtime/log/messages/:*"],
+  ["GET", "/internal/managed-pi/:*/kortix/runtime/pending"],
+  ["POST", "/internal/managed-pi/:*/kortix/runtime/sessions/:*/abort"],
+  ["POST", "/internal/managed-pi/:*/kortix/runtime/sessions/:*/prompt"],
+];
+
 const allowFor = (routes: Array<[string, string]>, reason: string): AllowEntry[] =>
   routes.map(([method, path]) => ({ method, path, reason }));
 
 export const uncoveredAllow: AllowEntry[] = [
     ...allowFor(DRIVE_SYNC_ROUTES, DRIVE_SYNC_REASON),
+    ...allowFor(MANAGED_PI_ROUTES, MANAGED_PI_REASON),
+  // A session's own box wakes its session (a background job finished, a
+  // Monitor saw an event): called only by the in-guest daemon with its session
+  // sandbox credential, the drive-sync case.
+  {
+    method: "POST",
+    path: "/v1/workspaces/:*/sessions/:*/task-notices",
+    reason: "task notices: called only by a session's own in-guest daemon with its session sandbox credential, to wake its own session. Not an end-user API route. Covered against the real route with real session PATs in apps/api/src/__tests__/integration-task-notices.test.ts.",
+  },
   // Sales reconciliation (#11610): a machine route behind its own bearer
   // (SALES_RECONCILIATION_TOKEN), not a user or PAT. Its paging, cursor and
   // auth are proven in apps/api/src/accounts/sales-outbox.integration.test.ts.
@@ -51,6 +78,15 @@ export const uncoveredAllow: AllowEntry[] = [
     method: "GET",
     path: "/v1/system/confirmed-signups",
     reason: "sales reconciliation export behind its own token; covered by sales-outbox.integration.test.ts",
+  },
+  // QualiLoop's test endpoint: a machine route behind its own secret
+  // (QUALILOOP_AGENT_SECRET), off (404) unless that and QUALILOOP_KORTIX_PROJECT_ID
+  // are set. Every turn runs a real agent in a cloud sandbox, which the local
+  // profile excludes.
+  {
+    method: "POST",
+    path: "/v1/qualiloop/chat",
+    reason: "QualiLoop test endpoint behind its own secret, off unless configured; each turn needs a cloud sandbox. Verified against dev with `qualiloop connect check` (.agents/skills/qualiloop)",
   },
   // Routes of this cycle proven over real HTTP + PostgreSQL in apps/api's
   // integration suites rather than a flow: the subscription ones read a
@@ -153,6 +189,24 @@ export const uncoveredAllow: AllowEntry[] = [
       "DEBT, not a considered exemption, and NOT introduced by this branch. The route exists on the app but was missing from tests/spec/routes.generated.json, so the gate never saw it; regenerating the manifest for the headless-auth routes surfaced it. Nothing covers it — it needs a flow. This entry keeps the gap visible instead of letting a stale manifest re-hide it.",
   },
   {
+    method: "PUT",
+    path: "/v1/admin/api/projects/:*/restricted-models",
+    reason:
+      "Kortix staff only (platform operator): turns restricted managed models on for one workspace. Covered against the real route and database in apps/api/src/__tests__/integration-restricted-models-http.test.ts: a workspace manager gets 403 and nothing is stored; an operator write is read back by the gateway; a non-restricted id is 400; an unknown or archived project is 404.",
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/api/projects/:*/config-volume/import",
+    reason:
+      "Kortix staff only (platform operator): imports a workspace's config from git into its config volume, a real Platinum block volume, which the local profile excludes. The route is covered against the real app and a real database, a real local git repository and a fake Platinum in apps/api/src/__tests__/integration-config-import-http.test.ts: a member who is no operator gets 403 and nothing is written; an operator gets 200, then already_imported with no write; a refusal answers its status, code and paths (a manifest that does not parse answers its parse error, never the file text); a tree over 500 files answers 413 config_import_use_script before any Platinum call. The import behind it is covered by the other apps/api/src/__tests__/integration-config-import-*.test.ts files and integration-config-volume-import.test.ts.",
+  },
+  {
+    method: "POST",
+    path: "/v1/admin/api/projects/:*/project-folder/import",
+    reason:
+      "Kortix staff only (platform operator): copies every non-config path of a workspace's repository into the project folder (/Project) of its Files, a real Platinum volume, which the local profile excludes. The route is covered against the real app and a real database, a real local git repository and a fake Platinum in apps/api/src/__tests__/integration-project-folder-import-http.test.ts: a member who is no operator gets 403; no config volume version answers 409 config_volume_missing; a dry run answers the census, the uncopyable paths and the proof and writes nothing; a real run copies git's bytes and modes, every path of the commit lands in exactly one place, and a re-run writes nothing; a Drive file changed after the import is kept and listed. Its refusals (config_import_stale, project_folder_collision, project_folder_taken, 413 project_folder_import_use_script) are covered by integration-project-folder-import-refusals.test.ts.",
+  },
+  {
     method: "POST",
     path: "/v1/admin/api/accounts/:*/members/:*/role",
     reason:
@@ -169,6 +223,12 @@ export const uncoveredAllow: AllowEntry[] = [
     path: "/v1/platform/boot-timeline",
     reason:
       "sandbox-only telemetry sink called by the in-guest boot relay with a sandbox token; not an end-user API route",
+  },
+  {
+    method: "POST",
+    path: "/v1/platform/egress-pin",
+    reason:
+      "sandbox-only pin sink: the in-guest daemon pins its own sandbox's egress address once per IP family at boot with its session token. Not an end-user API route — same class as /v1/platform/boot-timeline. The per-family and boot-window rules run against real PostgreSQL in apps/api/src/__tests__/integration-sandbox-metadata-race.test.ts; verified live on a Platinum sandbox.",
   },
   {
     method: "POST",

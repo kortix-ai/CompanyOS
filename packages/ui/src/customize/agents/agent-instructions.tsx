@@ -31,7 +31,6 @@ import { docExtensions } from '../../markdown/doc-editor/doc-extensions';
 import { DocMenus } from '../../markdown/doc-editor/doc-menus';
 import { htmlToMarkdown, markdownToHtml } from '../../markdown/doc-editor/markdown';
 import { Button } from '../../primitives/button';
-import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import Hint from '../../primitives/hint';
 import { Skeleton } from '../../primitives/skeleton';
 import { MarkdownFrontmatterCard, parseFrontmatter } from '../../markdown/markdown-frontmatter';
@@ -146,7 +145,6 @@ export function AgentInstructions({
     return () => observer.disconnect();
   }, [editor, unfolded]);
 
-  const [confirmEdit, setConfirmEdit] = useState(false);
   const words = wordCount(body ?? '');
   const folded = long && !unfolded;
 
@@ -163,7 +161,7 @@ export function AgentInstructions({
       <div
         className={cn(
           // A filled block, no border. Folded, it has no bottom inset: the fade meets the edge.
-          'bg-popover relative overflow-hidden rounded-lg px-5 pt-4',
+          'bg-popover relative overflow-hidden rounded-xl px-5 pt-4',
           // Room for the pencil in the top-right corner.
           onAskMyKortix && 'pr-12',
           folded ? 'pb-0' : 'pb-4',
@@ -172,15 +170,15 @@ export function AgentInstructions({
       >
         <style>{ARTIFACT_DOC_CSS}</style>
         {onAskMyKortix ? (
-          // The Description box's pencil, in the same corner. My Kortix edits the
-          // instructions in a new session, so a click asks first.
+          // The Description box's pencil, in the same corner. It opens the composer
+          // with the request to My Kortix; nothing is sent until Send.
           <Hint label={tTabs('askToEdit')} side="top">
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={tTabs('askToEdit')}
-              onClick={() => setConfirmEdit(true)}
+              onClick={onAskMyKortix}
               className="text-muted-foreground hover:text-foreground absolute top-3 right-3 z-10"
             >
               <PencilSimpleIcon className="size-3.5" />
@@ -206,26 +204,13 @@ export function AgentInstructions({
         </div>
         {folded ? (
           <div className="to-popover absolute inset-x-0 bottom-0 flex h-32 items-end justify-center bg-gradient-to-b from-transparent to-80% pb-4">
-            <Button variant="secondary" size="sm" onClick={() => setUnfolded(true)}>
+            <Button variant="secondary" onClick={() => setUnfolded(true)}>
               {tI18nComplete.raw('textf5c9bd131486')}
               <CaretDownIcon className="size-3" />
             </Button>
           </div>
         ) : null}
       </div>
-      {onAskMyKortix ? (
-        <ConfirmDialog
-          open={confirmEdit}
-          onOpenChange={setConfirmEdit}
-          title={tTabs('editInstructionsConfirmTitle')}
-          description={tTabs('editInstructionsConfirmBody')}
-          confirmLabel={tTabs('askToEdit')}
-          onConfirm={() => {
-            setConfirmEdit(false);
-            onAskMyKortix();
-          }}
-        />
-      ) : null}
     </section>
   );
 }

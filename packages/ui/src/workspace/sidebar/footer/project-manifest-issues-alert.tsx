@@ -77,7 +77,7 @@ export function ProjectManifestIssuesAlertView({
         <ManifestIssueList health={health} />
       </SidebarAlertBody>
       <SidebarAlertActions>
-        <Button size="sm" className="w-full" disabled={pending} onClick={onFix}>
+        <Button className="w-full" disabled={pending} onClick={onFix}>
           {pending ? <Loading className="size-3.5 shrink-0" /> : null}
           <span className="truncate">{myKortix ? t('fix') : t('fixInSession')}</span>
         </Button>
@@ -94,18 +94,21 @@ export function ProjectManifestIssuesAlert({ projectId }: { projectId: string })
   if (!canWrite || !health) return null;
 
   return (
-    <ProjectManifestIssuesAlertView
-      health={health}
-      myKortix={myKortix}
-      pending={configure.pending}
-      onFix={() =>
-        configure.start({
-          text: manifestFixPrompt(health),
-          agent: myKortix ? MY_KORTIX_AGENT_NAME : null,
-          model: null,
-          variant: null,
-        })
-      }
-    />
+    <>
+      <ProjectManifestIssuesAlertView
+        health={health}
+        myKortix={myKortix}
+        pending={configure.pending}
+        onFix={() =>
+          configure.compose({
+            text: manifestFixPrompt(health),
+            agent: myKortix ? MY_KORTIX_AGENT_NAME : null,
+            model: null,
+            variant: null,
+          })
+        }
+      />
+      {configure.composer}
+    </>
   );
 }

@@ -45,18 +45,23 @@ mock.module('@/lib/supabase/client', () => ({
           if (aalHang) await aalHang;
           return aal;
         },
-        challengeAndVerify: async (args: { factorId: string; code: string }) => {
-          challengeAndVerifyCalls.push(args);
-          if (verifyHang) await verifyHang;
-          if (challengeAndVerifyResponse.error) return challengeAndVerifyResponse;
-          // The real verify mints the aal2 session BEFORE it resolves, so the
-          // onSuccess refetch of the AAL answer must see aal2 here.
-          aal = { data: { currentLevel: 'aal2', nextLevel: 'aal2' }, error: null };
-          return challengeAndVerifyResponse;
-        },
       },
     },
   }),
+}));
+
+// The verify runs server-side (POST /api/auth/mfa-verify): the aal2 session
+// lands in the HttpOnly cookie, never in this page.
+mock.module('@/lib/auth/session-api', () => ({
+  verifyMfaCode: async (args: { factorId: string; code: string }) => {
+    challengeAndVerifyCalls.push(args);
+    if (verifyHang) await verifyHang;
+    if (challengeAndVerifyResponse.error) throw new Error(challengeAndVerifyResponse.error.message);
+    // The server upgrades the session BEFORE it answers, so the onSuccess
+    // refetch of the AAL answer must see aal2 here.
+    aal = { data: { currentLevel: 'aal2', nextLevel: 'aal2' }, error: null };
+    return { access_token: 'aal2', expires_at: 4102444800, user: { id: 'u' } };
+  },
 }));
 
 mock.module('@/features/providers/auth-provider', () => ({ useAuth: () => authState }));
@@ -141,6 +146,23 @@ const uiLoadingMock = () => ({
   default: (props: Record<string, unknown>) => createElement('span', props, 'loading'),
 });
 mock.module('@kortix/ui/loading', uiLoadingMock);
+// input-otp reads `document`, which react-test-renderer has none of: one plain input
+// stands in, with the library's `onChange(value)` contract.
+const uiInputOtpMock = () => ({
+  InputOTP: ({ onChange, children: _children, containerClassName: _c, maxLength: _m, pattern: _p, ...props }: {
+    onChange?: (value: string) => void;
+    [key: string]: unknown;
+  }) =>
+    createElement('input', {
+      ...props,
+      onChange: (e: { target: { value: string } }) => onChange?.(e.target.value),
+    }),
+  InputOTPGroup: host('div'),
+  InputOTPSlot: host('div'),
+  InputOTPSeparator: host('div'),
+  REGEXP_ONLY_DIGITS: '^\\d+$',
+});
+mock.module('@kortix/ui/input-otp', uiInputOtpMock);
 
 mock.module('@phosphor-icons/react', () => ({
   ShieldCheckIcon: host('svg'),

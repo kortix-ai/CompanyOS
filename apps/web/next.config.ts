@@ -9,6 +9,7 @@ import path from 'path';
 import { buildBlumeDocs, getBlumeDocsOutputPaths } from './scripts/blume-docs.mjs';
 import { BLOG_ORIGIN } from './src/config/blog-origin';
 import { resolveTurbopackFileSystemCacheForBuild } from './src/config/turbopack-build-cache';
+import { relativizeTurbopackLoaders } from './src/config/turbopack-portable-loaders';
 import { locales } from './src/i18n/catalog.mjs';
 import { DESKTOP_SHELL_HEADER, workspaceRedirects } from './src/lib/workspace-redirects';
 import { SHIPPED_ICON_WEIGHTS } from '@kortix/ui/lib/icon-config';
@@ -251,9 +252,8 @@ const IS_PREVIEW_BUILD = process.env.KORTIX_PREVIEW_BUILD === '1';
 
 // --- Cross-origin dev / preview access -----------------------------------
 // The app is frequently reached through a proxy whose hostname differs from the
-// origin the browser sends: the Kortix platform proxy (p<port>-<id>.localhost:<port>),
-// a Daytona sandbox (<port>-<id>.daytonaproxy01.net), or a Cloudflare quick
-// tunnel (<id>.trycloudflare.com). Next's Server Action CSRF guard
+// origin the browser sends: the Kortix platform proxy (p<port>-<id>.localhost:<port>)
+// or a Cloudflare quick tunnel (<id>.trycloudflare.com). Next's Server Action CSRF guard
 // (app-render/action-handler.ts) rejects requests where the browser `Origin`
 // doesn't match the `host`/`x-forwarded-host` it sees — surfacing as
 // "Invalid Server Actions request." — and the dev `/_next/*` guard
@@ -278,8 +278,6 @@ const ALLOWED_PROXY_ORIGINS =
         '*.localhost',
         '*.localhost:3000',
         '*.localhost:8008',
-        // Daytona cloud sandbox proxy
-        '*.daytonaproxy01.net',
         // Cloudflare quick tunnel (KORTIX_URL in scripts/dev-local.sh)
         '*.trycloudflare.com',
         ...EXTRA_ALLOWED_ORIGINS,
@@ -492,6 +490,8 @@ const nextConfig = (): NextConfig => ({
       'date-fns',
       '@tanstack/react-query',
       'next-intl',
+      'motion',
+      '@base-ui/react',
     ],
   },
 
@@ -523,11 +523,25 @@ const nextConfig = (): NextConfig => ({
         destination: '/workspaces',
         permanent: false,
       },
-      // The paths people type to sign in or up (KRTX-3154). /auth asks for the
+      // /connections was the landing after a Pipedream sign-in; Kortix removed
+      // Pipedream (2026-12-04). A bookmark lands on the signed-in home.
+      {
+        source: '/connections',
+        destination: '/workspaces',
+        permanent: false,
+      },
+      // The paths people type to sign in (KRTX-3154). /auth asks for the
       // email first and picks sign-in or sign-up itself.
       {
-        source: '/:path(login|signin|sign-in|signup|sign-up|register)',
+        source: '/:path(login|signin|sign-in)',
         destination: '/auth',
+        permanent: false,
+      },
+      // The paths people type to sign up land on /signup, which explains
+      // Kortix and then hands over to /auth with the same query.
+      {
+        source: '/:path(sign-up|register)',
+        destination: '/signup',
         permanent: false,
       },
       // The per-release changelog moved to /changelog/releases (2026-10-19);
@@ -541,19 +555,6 @@ const nextConfig = (): NextConfig => ({
       // Every workspace page moved from /projects to /workspaces (2026-11-06):
       // src/lib/workspace-redirects.ts, with its mapping test beside it.
       ...workspaceRedirects(locales),
-      // Decks moved from the single /presentation route to the /presentations
-      // framework (index + one route per registered deck). The old paths were
-      // shared in Slack and calendar invites, so they keep working.
-      {
-        source: '/presentation',
-        destination: '/presentations/sales',
-        permanent: false,
-      },
-      {
-        source: '/presentation/platform',
-        destination: '/presentations/platform',
-        permanent: false,
-      },
       {
         // The docs site prefixes every absolute link with /docs (Blume `base`);
         // its download links (Kortix Capture installers) belong to the app.
@@ -1017,6 +1018,19 @@ const nextConfig = (): NextConfig => ({
         destination: '/',
         permanent: true,
       },
+      // Root pages that were removed without a redirect. Google still ranked
+      // them on 2026-12-14, so each one goes to its blog post, or home.
+      {
+        source: '/open-source-ai-management-system',
+        destination: '/blog/open-source-ai-management-system',
+        permanent: true,
+      },
+      {
+        source: '/open-source-ai-agent-platform',
+        destination: '/blog/open-source-ai-agent-platform',
+        permanent: true,
+      },
+      { source: '/ai-operating-system', destination: '/', permanent: true },
       // The blog is its own app now (see the /blog rewrite below) and is
       // English-only, so the localized copies this app used to serve
       // (/de/blog, /ja/blog/<slug>, …) and the old Markdown mirrors
@@ -1221,6 +1235,12 @@ const nextConfig = (): NextConfig => ({
             : []),
         ],
       },
+      // Next preserves this server header over the Route Handler's CSP.
+      // Private media must not become an active document on the app origin.
+      {
+        source: '/api/session-attachment-media/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
+      },
       // The session page is framed by host pages for a living (the Share
       // dialog's Embed snippet). Its rule must come after the global
       // `/:path*` rule: for the same header key, the LAST matching rule wins,
@@ -1320,7 +1340,8 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 export default function config(phase: string) {
   ensureBlumeDocsBuilt(phase);
 
-  return withSentryConfig(withBetterStack(withMDX(withNextIntl(nextConfig()))), {
+  // Relative loader paths keep the Turbopack dev cache valid in another worktree (see turbopack-portable-loaders.ts).
+  return withSentryConfig(withBetterStack(relativizeTurbopackLoaders(withMDX(withNextIntl(nextConfig())), __dirname)), {
     // Suppresses source map uploading logs during build
     silent: true,
 

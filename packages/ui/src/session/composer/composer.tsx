@@ -23,7 +23,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { useActiveSpace } from '../../internal/stores/active-space-store';
 import { MoonIcon, WarningIcon } from '@phosphor-icons/react';
-import { downloadDriveFile, SESSION_NOTICE, type SessionLogMessage } from '@kortix/sdk';
+import { downloadDriveFile, isSelectableAgent, SESSION_NOTICE, type SessionLogMessage } from '@kortix/sdk';
 import { agentDisplayName, MAX_PROMPT_ATTACHMENT_BYTES, newPastedContentId, type PastedContent, splitPastedContent, trimPastedText } from '@kortix/shared';
 import type { JSONContent } from '@tiptap/core';
 import type { RefObject } from 'react';
@@ -32,11 +32,11 @@ import {
   memo,
   Suspense,
   useCallback,
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
   useMemo,
+  useContext,
   useRef,
   useState,
   useSyncExternalStore,
@@ -44,6 +44,7 @@ import {
 import { extractClipboardFiles } from './clipboard-files';
 import { createDriveChipSync, type DriveChipSync, driveUploadName, drivePathsIn, withoutDriveChips } from './drive-mentions';
 import type { DriveMentionSource } from './menus/mention-menu';
+import { SpaceMentionContext } from './menus/space-mentions';
 import { mergeFailedSubmissionFiles } from './composer-draft-recovery';
 import { resolveComposerResetOnSend, type ComposerSendReset } from './composer-reset';
 import { disownSentAttachmentPreviews, revokeUnsentPreview } from './sent-attachment-previews';
@@ -51,6 +52,7 @@ import {
   isModelRequiredButUnavailable,
   NO_MODEL_AVAILABLE_ACTION_MESSAGE,
   NO_MODEL_AVAILABLE_MESSAGE,
+  noModelSendAction,
   resolveAvailableSelectedModel,
   modelRejectingAttachedImages,
 } from '../models/model-availability';
@@ -58,10 +60,11 @@ import { ImagesUnsupportedBar, ModelConnectionBar } from '../models/model-connec
 import { type ModelDefaultControls } from '../models/model-selector';
 import { useModelConnectionGate } from '../models/use-model-connection-gate';
 import { NO_AGENT_ACCESS_HINT, NO_AGENT_ACCESS_LABEL } from './composer-agent-access';
+import { resolveProgramAgent } from './agent-selector';
 import { useComposerDropZone } from './composer-drop-zone';
-import type { DraftScope, StoredDraft } from './draft/composer-draft';
-import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads } from './draft/draft-uploads';
-import { useComposerDraft } from './draft/use-composer-draft';
+import type { DraftScope, StoredDraft, StoredUpload } from './draft/composer-draft';
+import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads, sentDraftUpload } from './draft/draft-uploads';
+import { useComposerDraft, type DraftDocInput } from './draft/use-composer-draft';
 import { commandBlocker, sendBlocker, sendBlockerMessage } from './send-blockers';
 import {
   ComposerAboveCard,
@@ -127,8 +130,8 @@ import { useMenuRevalidation } from './hooks/use-file-search';
 import { useLatestRef } from './hooks/use-latest-ref';
 import { controlToOpenFor, hostSlashActions, localizedSlashActions, slashActionShown, type SlashAction } from './menus/slash-actions';
 import type { SlashFile } from './menus/slash-files';
-import { outsideAgentMentions, SpaceMentionContext } from './menus/space-mentions';
 import { promptHistoryEntries, stepPromptHistory } from './prompt-history';
+import { subscribeSuggestionListbox } from './menus/suggestion-aria';
 import { QuoteList } from './quote-list';
 import { createSubmitLatch } from './submit-latch';
 import type { AttachedFile, TrackedMention } from './types';
@@ -226,6 +229,12 @@ export interface SessionChatInputProps {
    */
   commandsResolved?: boolean;
   /**
+   * The commands a chip may RUN, when narrower than `commands` (the list the
+   * `@` menu offers). A session offers the workspace's skills while its
+   * runtime lists none; only the runtime's own list may run as a command.
+   */
+  runnableCommands?: Command[];
+  /**
    * The session's own files, as `/` palette rows — the Outputs card's
    * deliverables and the Context card's reads, built by
    * `menus/slash-files.ts`'s `sessionSlashFiles`.
@@ -273,6 +282,10 @@ export interface SessionChatInputProps {
   selectedVariant?: string | null;
   onVariantChange?: (variant: string | null | undefined) => void;
   messages?: SessionLogMessage[];
+  /** Precomputed prompt history entries so hosts can omit raw streaming `messages`. */
+  promptHistory?: readonly string[];
+  /** Precomputed context usage snapshot so hosts can omit raw streaming `messages`. */
+  contextUsage?: ContextUsage;
   sessionId?: string;
   projectId?: string;
   /**
@@ -312,6 +325,8 @@ export interface SessionChatInputProps {
   clearOnSend?: ComposerSendReset;
   modelRequired?: boolean;
   modelsLoading?: boolean;
+  /** The model catalog failed to load: the picker offers this retry. */
+  onRetryModels?: () => void;
   autoFocus?: boolean;
   placeholder?: string;
   /**
@@ -381,6 +396,12 @@ export interface SessionChatInputProps {
   onCompactClick?: () => void;
   /** Its own full-width card above the composer stack — the queued messages. */
   aboveSlot?: React.ReactNode;
+  /**
+   * A tab on the card's top edge, joined to it (an artifact's name): rendered directly before
+   * the card, so its bottom edge is the card's top edge in every engine. The card squares its
+   * top-left corner under it. Not rendered while a question tray wraps the card.
+   */
+  cardTab?: React.ReactNode;
   inputSlot?: React.ReactNode;
 
   toolbarSlot?: React.ReactNode;
@@ -415,6 +436,18 @@ export interface SessionChatInputProps {
    * composer that starts or continues a turn keeps it (see `ComposerUnderbar`).
    */
   hideAgentPicker?: boolean;
+  /**
+   * The host owns the model (a Bot): the `/` menu drops its Switch model and
+   * Set reasoning effort rows. Pass no `onModelChange` either, so the toolbar
+   * draws no picker. Default false.
+   */
+  hideModelPicker?: boolean;
+  /**
+   * The host shows the conversation space meter elsewhere (a Bot shows it in its
+   * header): the underbar drops its ring. `messages` still feed prompt history.
+   * Default false.
+   */
+  hideContextMeter?: boolean;
   /**
    * The agent picker shows the agent's tile alone, its name in the tooltip
    * and the menu. A narrow inline toolbar (a channel's thread panel) gives
@@ -472,6 +505,8 @@ export interface SessionChatInputProps {
    *  goes full width and the card squares its top corners, so both read as
    *  one surface. */
   questionActive?: boolean;
+  /** While a question is open: the editor's placeholder, over the default answer prompt. */
+  questionPlaceholder?: string | null;
   /**
    * A labeled submit button replaces the icon send/stop control, busy or
    * not. Set while the composer edits a queued message: its send saves the
@@ -539,7 +574,26 @@ export const COMPOSER_SHELL_CLASS = 'relative z-10 mx-auto w-full max-w-210 shri
  * rediscovered by the next notice that gets added.
  */
 export const COMPOSER_INPUT_SLOT_CLASS =
-  'bg-sidebar border-border flex w-full flex-col items-center gap-2 rounded-t-xl border border-b-0 p-1 empty:hidden';
+  'bg-card border-border flex w-full flex-col items-center gap-2 rounded-t-2xl border border-b-0 p-1 empty:hidden';
+
+/**
+ * While an ask is docked (a question, an approval, an access request), one
+ * muted tray holds the ask AND the composer card: the card sits inset at its
+ * bottom, fully rounded. The tray is `bg-card` with the global border around
+ * its outer edges, so the ask never blends into the transcript above it
+ * (KRTX-5394): `--card` sits apart from `--background` in every interface
+ * palette, where `--sidebar` equals it in most. The card has no shadow. Concentric corners: the tray is
+ * `rounded-2xl` with a `p-1` inset, so the card inside is `rounded-xl`.
+ *
+ * The session composer draws the tray in two parts, so the underbar (attach,
+ * agent, settings) stays outside it: the strip above the card is the top
+ * (`COMPOSER_INPUT_SLOT_CLASS`), and `COMPOSER_DOCK_TRAY_BOTTOM_CLASS` wraps
+ * only the card. A host that draws the ask and its card itself (the inbox
+ * deck) uses the whole tray, `COMPOSER_DOCK_TRAY_CLASS`.
+ */
+export const COMPOSER_DOCK_TRAY_CLASS = 'bg-card flex w-full flex-col rounded-2xl border p-1';
+export const COMPOSER_DOCK_TRAY_BOTTOM_CLASS =
+  'bg-card w-full rounded-b-2xl border border-t-0 px-1 pb-1';
 
 /** Stable empty defaults so a fresh `[]` per render never breaks memoization. */
 export const EMPTY_AGENTS: Agent[] = [];
@@ -585,6 +639,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   commands: runtimeCommands = EMPTY_COMMANDS,
   /** Whether the live command list has EVER resolved — see `planUnresolvedCommandChip`. */
   commandsResolved = false,
+  runnableCommands: runnableCommandsProp,
   slashFiles = EMPTY_SLASH_FILES,
   onCommand,
   onHoldCommand,
@@ -596,6 +651,8 @@ function ComposerImpl(props: SessionChatInputProps) {
   selectedVariant = null,
   onVariantChange,
   messages,
+  promptHistory: promptHistoryProp,
+  contextUsage: contextUsageProp,
   sessionId,
   projectId,
   draftScope = null,
@@ -607,6 +664,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   clearOnSend = true,
   modelRequired = false,
   modelsLoading = false,
+  onRetryModels,
   autoFocus,
   placeholder = 'Ask anything…',
   hint,
@@ -630,6 +688,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   questionButtonLabel = null,
   questionCanAct = true,
   onQuestionAction,
+  questionPlaceholder,
   escCount = 0,
   parentClassName,
   } = props;
@@ -642,15 +701,6 @@ function ComposerImpl(props: SessionChatInputProps) {
   const tThreads = useTranslations('threads');
 
   const dockId = `composer-slash-dock-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
-
-  // Inside a space (flag `chat`): the agents a sent message named from outside
-  // it. Mentioning one never adds it; the line above the card asks first.
-  const spaceMentions = useContext(SpaceMentionContext);
-  const spaceMentionsRef = useRef(spaceMentions);
-  useEffect(() => {
-    spaceMentionsRef.current = spaceMentions;
-  }, [spaceMentions]);
-  const [outsideAsk, setOutsideAsk] = useState<string[]>([]);
 
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   // Synchronous mirror of `attachedFiles`, for the one reader that cannot
@@ -755,6 +805,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   const hostSlashRows = (useSlashActions ?? useNoSlashActions)();
   // A host that hides the harness lists none of its commands, and a typed "/init" stays text.
   const commands = runtimeSlashEnabled ? runtimeCommands : EMPTY_COMMANDS;
+  const runnableCommands = runtimeSlashEnabled ? (runnableCommandsProp ?? runtimeCommands) : EMPTY_COMMANDS;
   const dragDepthRef = useRef(0);
   const savedDocBeforeQuestionRef = useRef<JSONContent | null>(null);
   // A host that owns the controller leaves this composer's own one idle: hooks
@@ -795,7 +846,17 @@ function ComposerImpl(props: SessionChatInputProps) {
     () => finishedDraftUploads(attachedFiles, promptAttachmentItems),
     [attachedFiles, promptAttachmentItems],
   );
-  const draftUploads = useMemo(() => finishedUploads.map(({ upload }) => upload), [finishedUploads]);
+  /**
+   * Finished uploads a kept-on-screen send (`clearOnSend={false}`) holds until its host takes it.
+   * Submitting them hides them from the tray's list, but they are still the draft's: a reload
+   * while the host waits brings them back with the text.
+   */
+  const [sendingUploads, setSendingUploads] = useState<readonly StoredUpload[]>([]);
+  const draftUploads = useMemo(() => {
+    const listed = finishedUploads.map(({ upload }) => upload);
+    const ids = new Set(listed.map((upload) => upload.attachment_id));
+    return [...listed, ...sendingUploads.filter((upload) => !ids.has(upload.attachment_id))];
+  }, [finishedUploads, sendingUploads]);
   const finishedUploadsRef = useRef(finishedUploads);
   useEffect(() => {
     finishedUploadsRef.current = finishedUploads;
@@ -892,9 +953,12 @@ function ComposerImpl(props: SessionChatInputProps) {
   const [historyIndex, setHistoryIndex] = useState<number | null>(null);
   const historyIndexRef = useRef<number | null>(null);
   const applyingHistoryRef = useRef(false);
-  const historyEntries = useMemo(() => promptHistoryEntries(messages), [messages]);
+  const historyEntries = useMemo(
+    () => promptHistoryProp ?? promptHistoryEntries(messages),
+    [promptHistoryProp, messages],
+  );
   const handleEditorDocChange = useCallback(
-    (doc: JSONContent, isEmpty: boolean) => {
+    (doc: DraftDocInput, isEmpty: boolean) => {
       pasteUndoRef.current = [];
       if (!applyingHistoryRef.current && historyIndexRef.current !== null) {
         historyIndexRef.current = null;
@@ -914,7 +978,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   const [activeSpace] = useActiveSpace(projectId ?? '');
   const scopeConfig = useProjectConfig(projectId);
   const primaryAgents = useMemo(() => {
-    const base = agents.filter((a) => !a.hidden && a.mode !== 'subagent');
+    const base = agents.filter(isSelectableAgent);
     if (!activeSpace || !scopeConfig) return base;
     const spaceByName = new Map(scopeConfig.agents.map((a) => [a.name, a.space ?? null]));
     return base.filter(
@@ -979,12 +1043,20 @@ function ComposerImpl(props: SessionChatInputProps) {
       if (!files) return;
       appendAttachedFiles(Array.from(files));
       e.target.value = '';
+      // Back to typing: the caret returns to the message once the files land.
+      // One frame later, so a menu that opened the picker (the `+` menu) has
+      // finished handing focus back to its trigger first.
+      requestAnimationFrame(() => editorRef.current?.focus());
     },
     [disabled, lockForQuestion, appendAttachedFiles],
   );
 
   const handleAttachClick = useCallback(() => {
-    fileInputRef.current?.click();
+    const input = fileInputRef.current;
+    if (!input) return;
+    // A dismissed picker returns to typing too (`cancel` fires on the input).
+    input.addEventListener('cancel', () => requestAnimationFrame(() => editorRef.current?.focus()), { once: true });
+    input.click();
   }, []);
 
   // "Add context" (Task 5): a fresh `attachRequestId` opens the same file
@@ -1142,13 +1214,18 @@ function ComposerImpl(props: SessionChatInputProps) {
       })),
     [lockForQuestionRef, pickDriveFileRef, removeAttachedFileRef],
   );
-  const handleDocChangeWithDrive = useCallback(
-    (doc: JSONContent, isEmpty: boolean) => {
-      handleEditorDocChange(doc, isEmpty);
-      driveChipSync().onDoc(doc, applyingHistoryRef.current);
+  const handleDocChangeWithDriveLazy = useCallback(
+    (getDoc: () => JSONContent, isEmpty: boolean, hasDriveChip: boolean) => {
+      handleEditorDocChange(getDoc, isEmpty);
+      // Skip JSON serialization on normal typing when no drive chips exist or were tracked.
+      if (hasDriveChip || driveChipSyncRef.current !== null) {
+        driveChipSync().onDoc(getDoc(), applyingHistoryRef.current);
+      }
     },
     [driveChipSync, handleEditorDocChange],
   );
+  // Inside a space (flag `chat`) the `@` menu lists people and agents only.
+  const spaceMentions = useContext(SpaceMentionContext);
   const driveMentions = useMemo<DriveMentionSource | null>(
     // A host that keeps files in its own store (`takeFiles`) gets no Drive rows.
     () =>
@@ -1291,81 +1368,40 @@ function ComposerImpl(props: SessionChatInputProps) {
     return () => editorElement.removeEventListener('keydown', onKeyDown);
   }, [editorElement, cycleAgent]);
 
+  // Wire aria-controls + aria-activedescendant directly from the open suggestion
+  // menu's lightweight pub-sub (`menus/suggestion-aria.ts`) while the editor has
+  // focus — zero `document.body` MutationObserver or `querySelectorAll` scans.
   useEffect(() => {
     if (!editorElement) return;
 
-    const isSuggestionListbox = (el: Element): el is HTMLElement => {
-      if (!(el instanceof HTMLElement)) return false;
-      if (el.getAttribute('role') !== 'listbox') return false;
-      const label = el.getAttribute('aria-label');
-      return label === 'Mention suggestions' || label === 'Commands and actions';
-    };
+    let unsubscribe: (() => void) | null = null;
 
-    let attached: HTMLElement | null = null;
-    let attrObserver: MutationObserver | null = null;
-    let bodyObserver: MutationObserver | null = null;
-
-    const sync = () => {
-      if (!attached) return;
-      if (!attached.id) {
-        const suffix =
-          attached.getAttribute('aria-label') === 'Mention suggestions' ? 'mention' : 'slash';
-        attached.id = `composer-suggestions-${suffix}`;
-      }
-      editorElement.setAttribute('aria-controls', attached.id);
-      const activeId = attached.getAttribute('aria-activedescendant');
-      if (activeId) editorElement.setAttribute('aria-activedescendant', activeId);
-      else editorElement.removeAttribute('aria-activedescendant');
-    };
-
-    const detachListbox = () => {
-      attrObserver?.disconnect();
-      attrObserver = null;
-      attached = null;
+    const clearAria = () => {
       editorElement.removeAttribute('aria-controls');
       editorElement.removeAttribute('aria-activedescendant');
     };
 
-    const attachListbox = (el: HTMLElement) => {
-      attached = el;
-      attrObserver = new MutationObserver(sync);
-      attrObserver.observe(el, { attributes: true, attributeFilter: ['aria-activedescendant'] });
-      sync();
+    const startSync = () => {
+      if (unsubscribe) return;
+      unsubscribe = subscribeSuggestionListbox((state) => {
+        if (!state) {
+          clearAria();
+          return;
+        }
+        editorElement.setAttribute('aria-controls', state.id);
+        if (state.activeId) editorElement.setAttribute('aria-activedescendant', state.activeId);
+        else editorElement.removeAttribute('aria-activedescendant');
+      });
     };
 
-    const findListbox = (): HTMLElement | null => {
-      const candidates = document.body.querySelectorAll<HTMLElement>('[role="listbox"]');
-      for (const el of candidates) {
-        if (isSuggestionListbox(el)) return el;
-      }
-      return null;
+    const stopSync = () => {
+      unsubscribe?.();
+      unsubscribe = null;
+      clearAria();
     };
 
-    const reconcile = () => {
-      const found = findListbox();
-      if (found && found !== attached) {
-        detachListbox();
-        attachListbox(found);
-      } else if (!found && attached) {
-        detachListbox();
-      }
-    };
-
-    const startObserving = () => {
-      if (bodyObserver) return;
-      reconcile(); // initial sync — no waiting for the first future mutation
-      bodyObserver = new MutationObserver(reconcile);
-      bodyObserver.observe(document.body, { childList: true, subtree: true });
-    };
-
-    const stopObserving = () => {
-      bodyObserver?.disconnect();
-      bodyObserver = null;
-      detachListbox();
-    };
-
-    const onFocusIn = () => startObserving();
-    const onFocusOut = () => stopObserving();
+    const onFocusIn = () => startSync();
+    const onFocusOut = () => stopSync();
 
     editorElement.addEventListener('focusin', onFocusIn);
     editorElement.addEventListener('focusout', onFocusOut);
@@ -1374,13 +1410,13 @@ function ComposerImpl(props: SessionChatInputProps) {
       document.activeElement === editorElement ||
       editorElement.contains(document.activeElement)
     ) {
-      startObserving();
+      startSync();
     }
 
     return () => {
       editorElement.removeEventListener('focusin', onFocusIn);
       editorElement.removeEventListener('focusout', onFocusOut);
-      stopObserving();
+      stopSync();
     };
   }, [editorElement]);
 
@@ -1398,27 +1434,35 @@ function ComposerImpl(props: SessionChatInputProps) {
     onTypeAhead: handleTypeAhead,
   });
 
-  const { hasSelectableModels, isSelectableModel, entitlementsPending } =
-    useModelConnectionGate(models);
-  const availableSelectedModel = entitlementsPending
-    ? selectedModel
-    : resolveAvailableSelectedModel(selectedModel, isSelectableModel);
+  const {
+    hasSelectableModels,
+    isSelectableModel,
+    canConnectProvider,
+    openConnectProvider,
+    modal: providerModal,
+  } = useModelConnectionGate(models);
+  const availableSelectedModel = resolveAvailableSelectedModel(selectedModel, isSelectableModel);
+  // A program agent (`run`) runs its command, never a model: no model is needed to send.
+  const programAgent = resolveProgramAgent(primaryAgents, selectedAgent);
+  const needsModel = modelRequired && !programAgent;
+  // A catalog that failed to load is not an empty one: its answer is not in
+  // yet either, so nothing below reads it as "no model". The picker offers the
+  // retry (KRTX-5451).
+  const catalogPending = modelsLoading || !!onRetryModels;
   const modelUnavailable = isModelRequiredButUnavailable({
-    modelRequired,
+    modelRequired: needsModel,
     selectedModel: availableSelectedModel,
     lockForQuestion,
-    // The same two "not in yet" flags `noModelsConnected` below reads. Without
-    // them this refused every send made before the catalog landed — project
-    // home paints a focusable composer ~1.1s after navigation, while
+    // The same "not in yet" flag `noModelsConnected` below reads. Without it
+    // this refused every send made before the catalog landed — project home
+    // paints a focusable composer ~1.1s after navigation, while
     // `/model-picker`, `/detail` and `/model-defaults` are all still in flight.
-    modelsLoading,
-    entitlementsPending,
+    modelsLoading: catalogPending,
   });
   const noModelsConnected =
-    modelRequired &&
+    needsModel &&
     !lockForQuestion &&
-    !modelsLoading &&
-    !entitlementsPending &&
+    !catalogPending &&
     (!availableSelectedModel || !hasSelectableModels);
   // Quotes alone are a message — but not an answer: a question-locked send
   // takes only the typed text, so quotes cannot enable it there.
@@ -1432,7 +1476,10 @@ function ComposerImpl(props: SessionChatInputProps) {
    * prompt and runs under the agent that asked it.
    */
   const agentUnavailable = noAccessibleAgents && !lockForQuestion;
-  const submitDisabled = disabled || modelUnavailable || agentUnavailable || lockForApproval;
+  const noModelAction = noModelSendAction({ modelUnavailable, canConnectProvider });
+  // Send stays clickable with no model when it can open the provider setup instead.
+  const submitDisabled =
+    disabled || noModelAction === 'refuse' || agentUnavailable || lockForApproval;
   /** A failed upload refuses Send. The Send control's tooltip says why. */
   const attachmentFailed = attachmentsBlockSend(promptAttachmentItems);
   /** The selected model cannot read an attached image: the tray under the card and Send say so. */
@@ -1453,9 +1500,11 @@ function ComposerImpl(props: SessionChatInputProps) {
    * Kept out of `submitDisabled` on purpose: that value also gates the voice
    * recorder, and dictation is one of the ways out of this state.
    */
+  // A skill chip with files attached sends as an ordinary message (the skill
+  // named inline, the files carried), so it never refuses: see `handleSubmit`.
   const commandAttachmentPlan = planCommandAttachments(
     {
-      isCommand: draftWillRunCommand(draftCommandChipLabel, commands),
+      isCommand: attachedFiles.length === 0 && draftWillRunCommand(draftCommandChipLabel, runnableCommands),
       attachmentCount: attachedFiles.length,
     },
     tI18nComplete,
@@ -1676,8 +1725,8 @@ function ComposerImpl(props: SessionChatInputProps) {
    * token would ripple through `slashActions` into the memoized editor.
    */
   const rawContextUsage = useMemo(
-    () => getContextUsage(messages, models, availableSelectedModel),
-    [messages, models, availableSelectedModel],
+    () => contextUsageProp ?? getContextUsage(messages, models, availableSelectedModel),
+    [contextUsageProp, messages, models, availableSelectedModel],
   );
   const contextUsage = useMemo<ContextUsage>(
     () => ({
@@ -1705,12 +1754,13 @@ function ComposerImpl(props: SessionChatInputProps) {
     ],
   );
 
+  const hideModelPicker = props.hideModelPicker ?? false;
   const slashActions = useMemo(() => {
     // Rows whose handler this host did not provide are dropped, not shown
     // dead — the `set-scope` lesson in `slash-actions.ts`: a row that
     // highlights, offers "Use", and does nothing is worse than no row.
     // A row whose control the host hides is dropped too (`slashActionShown`).
-    const host = { modelPickerEnabled, contextMeterEnabled, runtimeSlashEnabled };
+    const host = { modelPickerEnabled: modelPickerEnabled && !hideModelPicker, contextMeterEnabled, runtimeSlashEnabled };
     const available = localizedSlashActions(tI18nComplete).filter((action) => {
       if (!slashActionShown(action.id, host)) return false;
       if (action.id === 'switch-agent') return canSwitchAgent;
@@ -1732,7 +1782,7 @@ function ComposerImpl(props: SessionChatInputProps) {
     }).concat(hostSlashActions(hostSlashRows));
   }, [
     selectedAgent, agents, agentLabels, canSwitchAgent, onCompactClick, onContextClick, contextUsage, tI18nComplete,
-    modelPickerEnabled, contextMeterEnabled, runtimeSlashEnabled, hostSlashRows,
+    modelPickerEnabled, hideModelPicker, contextMeterEnabled, runtimeSlashEnabled, hostSlashRows,
   ]);
 
   const handleSelectAction = useCallback(
@@ -1784,7 +1834,12 @@ function ComposerImpl(props: SessionChatInputProps) {
         errorToast(NO_AGENT_ACCESS_LABEL, { description: NO_AGENT_ACCESS_HINT });
         return;
       }
-      if (modelUnavailable) {
+      // Enter and Send alike: the draft stays in the editor and nothing is sent.
+      if (noModelAction === 'open-provider-setup') {
+        openConnectProvider('providers');
+        return;
+      }
+      if (noModelAction === 'refuse') {
         errorToast(NO_MODEL_AVAILABLE_MESSAGE, {
           description: NO_MODEL_AVAILABLE_ACTION_MESSAGE,
         });
@@ -1821,10 +1876,15 @@ function ComposerImpl(props: SessionChatInputProps) {
       // Every quote leads the message, or the command args, as its own
       // `<reply_context>` line. A question's custom answer below reads
       // `draft.text`, so it never carries them.
+      // A skill chip runs as a command only when no file is attached. With
+      // files, the message goes out as an ordinary message that names the
+      // skill inline (`/name ...`) and carries the files: picking a skill from
+      // `@` next to a file must not refuse the send. An empty list is how
+      // `planDraftSubmission` already sends a chip it cannot run.
       const plan = planDraftSubmission({
         commandName: draft?.commandName,
         text: draft?.text ?? '',
-        commands: commands ?? [],
+        commands: filesNow.length ? [] : runnableCommands,
         commandSplit: draft?.commandSplit,
         quotes: quotesNow.map((quote) => quote.text),
         pastes: pastesNow,
@@ -1929,7 +1989,8 @@ function ComposerImpl(props: SessionChatInputProps) {
       // the files back to the stash, so there is nothing there to lose.
       const unresolvedGuard = planUnresolvedCommandChip(
         {
-          commandName: draft?.commandName,
+          // With files the chip is sent as text by design (above), not lost.
+          commandName: filesNow.length ? undefined : draft?.commandName,
           commandsResolved,
           attachmentCount: filesNow.length,
         },
@@ -1964,18 +2025,59 @@ function ComposerImpl(props: SessionChatInputProps) {
         setAttachedFiles([]);
       }
 
-      // At hand-off, BEFORE the host runs: a send with uploads posts later, and a
-      // reload in that window must not restore the sent draft. Explicit, NOT
-      // derived from `reset.clear`: a composer can hand a send off without
-      // emptying itself (`clearOnSend={false}`) and its saved draft still has
-      // to go. A refused send saves the draft again in `onFailed`.
-      clearSavedDraft();
+      // A composer that emptied itself hands the draft off now, BEFORE the host
+      // runs: a send with uploads posts later, and a reload in that window must
+      // not restore the sent draft. A refused send saves the draft again in
+      // `onFailed`. A composer that keeps the sent text on screen
+      // (`clearOnSend={false}`: a new session's first prompt) keeps it saved
+      // until the host takes the send: its host holds the prompt until the
+      // server does, so a reload or a failed upload in that window finds the
+      // draft.
+      if (reset.clear) clearSavedDraft();
+      // What the kept draft holds now. Only this snapshot is spent when the host
+      // takes the send: anything added while it waited (project home's billing
+      // check runs before it locks) is a new draft.
+      const draftSnapshot = () =>
+        JSON.stringify([
+          editorRef.current?.getDocument() ?? null,
+          quotesRef.current.map((quote) => quote.text),
+          pastesRef.current,
+          attachedFilesRef.current.map((file) => (file.kind === 'remote' ? file.url : file.uploadId)),
+        ]);
+      const sentDraft = reset.clear ? null : draftSnapshot();
+      // The kept draft's files stay saved until the host takes or refuses the send: a ready
+      // one now, one still uploading once it finishes.
+      const heldUploads: StoredUpload[] = [];
+      const hold = (uploads: StoredUpload[]) => {
+        heldUploads.push(...uploads);
+        setSendingUploads((held) => [...held, ...uploads]);
+      };
+      const sendSettled = new AbortController();
+      if (!reset.clear) {
+        const ready = finishedDraftUploads(filesNow, promptAttachments.attachments);
+        if (ready.length > 0) hold(ready.map(({ upload }) => upload));
+        for (const file of filesNow) {
+          const uploadId = attachedFileUploadId(file);
+          if (!uploadId || ready.some((entry) => entry.uploadId === uploadId)) continue;
+          promptAttachments.whenReady([uploadId], { signal: sendSettled.signal }).then(
+            ([part]) => {
+              const upload = sentDraftUpload(file, part);
+              if (upload && !sendSettled.signal.aborted) hold([upload]);
+            },
+            // A failed upload refuses the send; its draft returns with the tray.
+            () => {},
+          );
+        }
+      }
+      const releaseHeldUploads = () => {
+        sendSettled.abort();
+        if (heldUploads.length > 0)
+          setSendingUploads((held) => held.filter((upload) => !heldUploads.includes(upload)));
+      };
       // The host paints the message, then returns. A send with uploads returns
       // right after the paint (`deliverAfterPaint`), so the next Send never waits
       // behind them. The host releases the uploads after its POST; a send it keeps
       // on screen as failed still holds them for its Retry.
-      const outside = spaceMentionsRef.current ? outsideAgentMentions(spaceMentionsRef.current, trimmed) : [];
-      if (outside.length > 0) setOutsideAsk(outside);
       await runComposerSend({
         submission: attachmentSubmission,
         controller: promptAttachments,
@@ -1983,12 +2085,15 @@ function ComposerImpl(props: SessionChatInputProps) {
         send: () =>
           onSend(trimmed, filesToSend, mentionsToSend, attachmentSubmission, placement),
         onSent: () => {
+          if (sentDraft !== null && draftSnapshot() === sentDraft) clearSavedDraft();
+          releaseHeldUploads();
           for (const url of reset.urlsToRevoke) revokeUnsentPreview(url);
         },
         onFailed: () => {
           // The host refused the send before anything durable happened. Its uploads
           // are back in the tray, and the draft returns: a failed file shows its
           // Retry; a ready one sends again without re-upload.
+          releaseHeldUploads();
           sendRefused();
           const currentDoc = editorRef.current?.getDocument() ?? null;
           const currentIsEmpty = editorRef.current?.isEmpty() ?? true;
@@ -2024,9 +2129,8 @@ function ComposerImpl(props: SessionChatInputProps) {
           // The tray draws these files again, so the sent cache no longer owns their pictures.
           disownSentAttachmentPreviews(sentFiles);
           // The draft was cleared at hand-off; the editor holds it again, so save it. Only where
-          // Send cleared the editor — a composer that kept its draft on screen (`clearOnSend`
-          // false) never lost it, and a connector-gate Retry that sends it later must not bring
-          // it back as a saved draft.
+          // Send cleared the editor: a composer that kept its draft on screen (`clearOnSend`
+          // false) kept it saved too.
           const restoredDoc = editorRef.current?.getDocument();
           if (reset.clear && restoredDoc)
             handleDocChange(restoredDoc, editorRef.current?.isEmpty() ?? true);
@@ -2036,7 +2140,8 @@ function ComposerImpl(props: SessionChatInputProps) {
     },
     [
       agentUnavailable,
-      modelUnavailable,
+      noModelAction,
+      openConnectProvider,
       modelRejectingImages,
       lockForApproval,
       disabled,
@@ -2184,15 +2289,23 @@ function ComposerImpl(props: SessionChatInputProps) {
         prefillId,
         landedPrefillId,
         submittedPrefillId: submittedPrefillIdRef.current,
-        submitDisabled,
-        loading: modelsLoading || entitlementsPending,
+        // A prefill never opens the provider setup by itself: it waits for a model.
+        submitDisabled: submitDisabled || modelUnavailable,
+        loading: catalogPending,
       })
     ) {
       return;
     }
     submittedPrefillIdRef.current = prefillId as number;
     handleSubmitRef.current();
-  }, [submitWhenReady, prefillId, landedPrefillId, submitDisabled, modelsLoading, entitlementsPending]);
+  }, [
+    submitWhenReady,
+    prefillId,
+    landedPrefillId,
+    submitDisabled,
+    modelUnavailable,
+    catalogPending,
+  ]);
 
   /**
    * Up/Down through prompt history. Only from an empty composer, or while a
@@ -2239,6 +2352,7 @@ function ComposerImpl(props: SessionChatInputProps) {
     lockForApproval,
     lockForQuestion,
     questionButtonLabel,
+    questionPlaceholder,
     placeholder: hint ?? placeholder,
   });
 
@@ -2276,6 +2390,8 @@ function ComposerImpl(props: SessionChatInputProps) {
     promptAttachmentItems,
     removeAttachedFile,
     driveMentions,
+    // Inside a space the `@` menu lists people and agents only.
+    mentionProjectId: spaceMentions ? null : (projectId ?? null),
     retryAttachedFile,
     pastes,
     removePaste,
@@ -2291,7 +2407,8 @@ function ComposerImpl(props: SessionChatInputProps) {
     historyPosition:
       historyIndex === null ? null : { index: historyIndex + 1, total: historyEntries.length },
     setIsEmpty,
-    handleDocChange: handleDocChangeWithDrive,
+    handleDocChangeLazy: handleDocChangeWithDriveLazy,
+    contextUsage: contextUsageProp ?? (messages !== undefined ? contextUsage : undefined),
     allSessions,
     slashActions,
     handleSelectAction,
@@ -2323,10 +2440,6 @@ function ComposerImpl(props: SessionChatInputProps) {
     quotes,
     quoteListLabels,
     handleRemoveQuote,
-    spaceAsk:
-      outsideAsk.length > 0 && spaceMentions?.renderOutsideAsk
-        ? spaceMentions.renderOutsideAsk(outsideAsk[0]!, () => setOutsideAsk((list) => list.slice(1)))
-        : null,
   };
 
   return (
@@ -2343,6 +2456,7 @@ function ComposerImpl(props: SessionChatInputProps) {
         parentClassName,
       )}
     >
+      {providerModal}
       <ComposerAboveCard {...props} {...aboveProps} />
       <ComposerCard {...props} {...cardProps} />
     </div>

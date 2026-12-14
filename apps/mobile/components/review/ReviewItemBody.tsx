@@ -11,14 +11,15 @@ import type { ReviewItem, ReviewVerdict } from '@kortix/sdk';
 
 import { fileStatusMeta } from '@/components/diff/PatchDiffView';
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
+import { SelectableMarkdownText } from '@/components/kortix/selectable-markdown';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Icon } from '@/components/ui/icon';
 import { ClockIcon } from '@/lib/icons';
 import { Text } from '@/components/ui/text';
 import type { ChangeRequestDiff } from '@/lib/projects/projects-client';
-import { splitFilePath } from '@/lib/review/review-detail';
+import { changeRequestWebUrl, splitFilePath } from '@/lib/review/review-detail';
 import { formatApprovalExpiresIn } from '@/lib/review/review-meta';
-import { openExternalLink } from '@/lib/utils/open-link';
+import { openExternalLink, openLink } from '@/lib/utils/open-link';
 import { isSafeExternalLink } from '@/lib/markdown/safe-link';
 
 /** Files listed before "N more files": the rest are one tap away on the web. */
@@ -101,10 +102,25 @@ export function ReviewBody({
             // One action: the sheet title already names it.
             <Section key={action.id} title={action.title === item.title ? undefined : action.title}>
               <Text variant="muted">{action.consequence}</Text>
+              {action.previewAuthorized !== false && action.approvalContext ? (
+                <Text selectable>{action.approvalContext}</Text>
+              ) : null}
+              {action.previewAuthorized !== false && action.resolvedPreview ? (
+                <Text variant="code" selectable>{JSON.stringify(action.resolvedPreview, null, 2)}</Text>
+              ) : null}
+              {action.previewAuthorized !== false && action.resolvedError ? (
+                <Text variant="muted">
+                  Couldn't load the draft. Review the agent's description carefully.
+                </Text>
+              ) : null}
               {action.previewAuthorized === false ? (
                 <Text variant="muted">You do not have access to this call's arguments.</Text>
               ) : action.argsPreview.length === 0 ? (
-                <Text variant="muted">No arguments.</Text>
+                <Text variant="muted">
+                  {action.reviewComplete === false && !action.resolvedPreview
+                    ? 'No reviewable preview was recorded. You can deny this request.'
+                    : 'No arguments.'}
+                </Text>
               ) : (
                 <View className="gap-2">
                   {action.argsPreview.map((arg) => (
@@ -210,7 +226,9 @@ function ChangeBody({
     <>
       {detail.whatChanged.length > 0 ? (
         <Section title="What changed">
-          <Lines lines={detail.whatChanged} />
+          <SelectableMarkdownText isDark={isDark} allowGenui={false}>
+            {detail.whatChanged.join('\n')}
+          </SelectableMarkdownText>
         </Section>
       ) : null}
       {detail.impact ? (
@@ -263,7 +281,12 @@ function ChangeBody({
               );
             })}
             {files.length > shown.length ? (
-              <SettingsRow label={`${files.length - shown.length} more files on the web`} right={null} dense />
+              <SettingsRow
+                label={`${files.length - shown.length} more files on the web`}
+                external
+                dense
+                onPress={() => void openLink(changeRequestWebUrl(projectId, item)).catch(() => {})}
+              />
             ) : null}
           </SettingsGroup>
         ) : null

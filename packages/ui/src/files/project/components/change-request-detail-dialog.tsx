@@ -17,8 +17,12 @@ import { useTranslations } from '../../../i18n';
  * has actually gone wrong and the reader has to act on them.
  */
 
-import { UnifiedMarkdown } from '../../../markdown';
+import { lazy, Suspense } from 'react';
 import { Badge } from '../../../primitives/badge';
+
+const UnifiedMarkdown = lazy(() =>
+  import('../../../markdown').then((mod) => ({ default: mod.UnifiedMarkdown })),
+);
 import { Button } from '../../../primitives/button';
 import { ButtonGroup } from '../../../primitives/button-group';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '../../../primitives/alert';
@@ -43,7 +47,7 @@ import {
 import { EmptyState } from '../../../primitives/empty-state';
 import { useProjectManifestHealth } from '../../../internal/lib/manifest-health';
 import { useProjectCans } from '../../../internal/lib/use-project-can';
-import { REVIEW_CONTROL_ACTIONS, changeRequestControlsFrom } from '@kortix/sdk';
+import { REVIEW_CONTROL_ACTIONS, changeRequestControlsFrom, isSuggestionReviewStale } from '@kortix/sdk';
 import {
   ArrowCounterClockwiseIcon,
   CheckIcon,
@@ -59,6 +63,9 @@ import { useProjectContext } from '../context';
 import { uiRoutes } from '../../../lib/routes';
 import { useUiRouter } from '../../../providers/ui-provider';
 import { ChangeRequestStatusBadge } from './change-request-status-badge';
+import { ChangeRequestOutcomeNote } from './change-request-outcome-note';
+import { ChangeRequestRevertButton } from './change-request-revert-button';
+import { canRevertChangeRequest } from '../change-request-outcome';
 import { useChangeRequestRecovery } from '../hooks/use-change-request-recovery';
 import {
   useChangeRequest,
@@ -87,6 +94,7 @@ interface ChangeRequestDetailDialogProps {
 
 export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }: ChangeRequestDetailDialogProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tChange = useTranslations('sessionUi.changeRequest');
   const router = useUiRouter();
   const open = crId !== null;
   const detailQuery = useChangeRequest(crId);
@@ -144,6 +152,10 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
     mergeError?.code === 'MERGE_CONFLICT' && isCurrentError
       ? (mergeError.data?.conflicts ?? [])
       : null;
+  // The suggestion is not the one the person reviewed (a write joined it, or the accept
+  // named no revision): nothing merged, and the merge hook reads it and its diff again.
+  // The sentence stays above the new diff until the next accept.
+  const reviewStale = isCurrentError && isSuggestionReviewStale(mergeError);
 
   const previewHasConflicts = Boolean(
     cr?.status === 'open' && preview && !preview.is_up_to_date && !preview.can_merge,
@@ -171,6 +183,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
       // Recoverable blocks render in the dialog. Everything else stays a toast.
       onError: (err) => {
         const code = (err as { code?: string })?.code;
+        if (isSuggestionReviewStale(err)) return;
         if (code !== 'MANIFEST_INVALID' && code !== 'MERGE_CONFLICT') errorToast(err.message);
       },
     });
@@ -209,9 +222,11 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
   };
 
   const blocked = recoveryBlocker !== null;
-  // An open change offers Dismiss and the apply; a closed one offers Reopen.
+  // An open change offers Dismiss and the apply; a closed one offers Reopen;
+  // a merged one, not yet reverted, offers Revert to a viewer who may merge.
   const hasDecision =
     cr?.status === 'open' ? controls.canClose || controls.canMerge : controls.canClose;
+  const canRevert = cr ? canRevertChangeRequest(cr, controls.canMerge) : false;
 
   return (
     <Modal open={open} onOpenChange={(v) => !v && onClose()}>
@@ -224,7 +239,6 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             {cr?.origin_session_id && projectId ? (
               <Button
                 variant="secondary"
-                size="sm"
                 onClick={() => {
                   router.push(uiRoutes().session(projectId, cr.origin_session_id as string));
                   onClose();
@@ -236,7 +250,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             <ModalClose asChild>
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon"
                 aria-label={tI18nComplete.raw('text7d9eb7acb13e')}
               >
                 <XIcon className="size-4" />
@@ -297,6 +311,8 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
           <div className="space-y-4 px-5 py-4">
             {/* Problems only. A proposal that can be applied says so by having
                 an enabled Apply button — it does not also need a chip. */}
+            {cr ? <ChangeRequestOutcomeNote cr={cr} /> : null}
+
             {manifestIssues !== null && (
               <BannerAlert variant="destructive" ><BannerAlertMedia><WarningIcon /></BannerAlertMedia><BannerAlertTitle>{tI18nComplete('text8e5d6f03865c', { value0: manifestFile })}</BannerAlertTitle><BannerAlertDescription>
                 {manifestIssues.length > 0 ? (
@@ -337,6 +353,12 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
               </BannerAlertDescription></BannerAlert>
             )}
 
+            {reviewStale && (
+              <BannerAlert variant="warning">
+                <BannerAlertDescription>{tChange('suggestionChanged')}</BannerAlertDescription>
+              </BannerAlert>
+            )}
+
             {alreadyApplied && (
               <BannerAlert variant="default" className="items-center"><BannerAlertMedia><CheckIcon /></BannerAlertMedia><BannerAlertDescription>
                 {tI18nComplete.raw('text30b077fb0e07')} {cr?.base_ref}.
@@ -348,7 +370,9 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
                 changes", a label for the screen the reader was already on. */}
             {cr?.description && (
               <div className="text-foreground text-sm wrap-break-word [&_pre]:overflow-x-auto">
-                <UnifiedMarkdown content={cr.description} trust="agent" />
+                <Suspense fallback={<p className="whitespace-pre-wrap">{cr.description}</p>}>
+                  <UnifiedMarkdown content={cr.description} trust="agent" />
+                </Suspense>
               </div>
             )}
 
@@ -356,7 +380,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             {diffQuery.isLoading ? (
               <div className="space-y-2">
                 <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-64 w-full rounded-md" />
+                <Skeleton className="h-64 w-full rounded-lg" />
               </div>
             ) : entries.length > 0 ? (
               <section className="space-y-2">
@@ -401,6 +425,22 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             dialog put these in the header on desktop and in a sticky bar on
             mobile, so the same two buttons lived in two different places.
         --------------------------------------------------------------- */}
+        {cr && cr.status === 'merged' && (
+          // Mounted for every merged request: a refused revert's dialog stays
+          // when the read after it hides the trigger (the footer goes with it).
+          <ChangeRequestRevertButton
+            cr={cr}
+            canRevert={canRevert}
+            renderTrigger={(trigger) => (
+              <div
+                className="border-border bg-sidebar/95 flex shrink-0 items-center gap-2 border-t px-5 py-3 backdrop-blur-sm"
+                style={{ paddingBottom: 'calc(var(--spacing) * 3 + env(safe-area-inset-bottom))' }}
+              >
+                <div className="ml-auto">{trigger}</div>
+              </div>
+            )}
+          />
+        )}
         {cr && cr.status !== 'merged' && hasDecision && (
           <div
             className="border-border bg-sidebar/95 flex shrink-0 items-center gap-2 border-t px-5 py-3 backdrop-blur-sm"
@@ -412,7 +452,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
               <>
                 {controls.canClose ? (
                   <Button
-                    variant="outline-ghost"
+                    variant="outline"
                     onClick={handleDismiss}
                     disabled={closeMutation.isPending}
                     className="active:scale-[0.96]"

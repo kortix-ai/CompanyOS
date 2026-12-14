@@ -197,7 +197,7 @@ export async function tokenAgentPrincipalScope(input: {
   try {
     const binding = await loadTokenBinding(input.tokenId);
     if (!binding?.serviceAccountId) return null;
-    const token = { serviceAccountId: binding.serviceAccountId, userId: input.userId ?? null };
+    const token = { serviceAccountId: binding.serviceAccountId, userId: input.userId ?? null, sessionId: binding.sessionId };
     if (!(await agentPrincipalModeFor(input.projectId, input.agentGrant ?? binding.agentGrant, token))) return null;
     agentId = binding.serviceAccountId;
   } catch {

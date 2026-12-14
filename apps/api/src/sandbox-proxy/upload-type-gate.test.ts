@@ -12,9 +12,9 @@ const HTML = Buffer.from('<!doctype html><script>1</script>');
 const ELF = Buffer.concat([Buffer.from([0x7f]), Buffer.from('ELF'), Buffer.from([2, 1, 1, 0]), Buffer.alloc(56)]);
 const uuid = '00000000-0000-4000-8000-000000000001';
 
-async function send(path: string, parts: Record<string, string | File>, port = 8000) {
+async function send(path: string, parts: Record<string, string | File> | Array<[string, string | File]>, port = 8000) {
   const form = new FormData();
-  for (const [key, value] of Object.entries(parts)) form.append(key, value);
+  for (const [key, value] of Array.isArray(parts) ? parts : Object.entries(parts)) form.append(key, value);
   const request = new Request('http://proxy.test/', { method: 'POST', body: form });
   const response = await refuseDaemonUpload({ port, method: 'POST', path, headers: request.headers, body: await request.arrayBuffer(), origin: '' });
   return response ? { status: response.status, ...((await response.json()) as { code: string; message: string }) } : null;
@@ -46,6 +46,18 @@ describe('refuseDaemonUpload', () => {
     expect(await chunk(HTML, 'photo.png', '0')).toMatchObject({ code: 'upload_content_mismatch' });
     expect(await chunk(HTML, 'photo.png', '1024')).toBeNull();
     expect(await chunk(HTML, 'setup.exe', '1024')).toMatchObject({ code: 'upload_type_blocked' });
+  });
+
+  // The daemon reads a repeated field as absent: it would store the part under its field name, or start a file
+  // from a chunk this gate took for a later one.
+  test.each(['path', 'filename', 'offset', 'first'])('refuses a request that sends `%s` twice', async (repeated) => {
+    const file = new File([new Uint8Array(PNG)], 'photo.png');
+    const fields: Array<[string, string | File]> = [['path', '/workspace'], ['filename', 'photo.png'], ['offset', '1024'], ['first', 'false']];
+    const twice = fields.filter(([name]) => name === repeated);
+    for (const route of ['/file/upload', '/file/append']) {
+      expect(await send(route, [...fields, ['file', file]])).toBeNull();
+      expect(await send(route, [...fields, ...twice, ['file', file]])).toMatchObject({ status: 400, code: 'invalid_multipart' });
+    }
   });
 
   test('leaves every other port and route alone', async () => {

@@ -45,6 +45,14 @@ function intendedName(filename: string): string {
   return WRITE_TEMP_NAME.exec(base)?.[1] ?? filename;
 }
 
+/**
+ * The text fields that say where and how the daemon stores a file. It reads a
+ * repeated field as absent (`parseBody({ all: true })` makes it a list), so a
+ * request that repeats one is refused: the two sides would check and store
+ * under different names.
+ */
+const SINGLE_FIELDS = ['path', 'filename', 'offset', 'first'] as const;
+
 const refused = (verdict: UploadTypeVerdict | null, origin: string): Response | null =>
   verdict && !verdict.ok ? jsonProxyError({ error: verdict.message, message: verdict.message, code: verdict.code }, 415, origin) : null;
 
@@ -92,6 +100,8 @@ export async function refuseDaemonUpload(input: {
     // Fail closed: a body this edge cannot read is not forwarded unchecked.
     return jsonProxyError({ error: 'Invalid multipart form data', code: 'invalid_multipart' }, 400, origin);
   }
+  const repeated = SINGLE_FIELDS.find((name) => form.getAll(name).length > 1);
+  if (repeated) return jsonProxyError({ error: `Send the form field "${repeated}" once`, code: 'invalid_multipart' }, 400, origin);
   const field = (name: string): string | undefined => {
     const value = form.get(name);
     return typeof value === 'string' ? value : undefined;

@@ -13,14 +13,23 @@ import {
   XLogoIcon,
   YoutubeLogoIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import type { ProvisionPhase } from '@kortix/sdk';
+import { useState } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 import { track } from '@/lib/track';
-import { Button } from '@kortix/ui/button';
-import { StepNav } from '@kortix/ui/internal/auth/auth-primitives';
+import { useAuth } from '@/features/providers/auth-provider';
+import { OnboardingFrame, SkipButton, StepActions } from '@kortix/ui/workspace/home/onboarding-frame';
 import { OnboardingOptions, USE_CASE_ICONS } from '@kortix/ui/workspace/home/onboarding-options';
-import { useCases } from '@kortix/ui/workspace/home/workspace-onboarding-steps';
+import { rememberDraftStep } from '@kortix/ui/workspace/home/onboarding-draft';
+import {
+  ASKED_BEFORE,
+  onboardingStepCount,
+  readOnboardingChat,
+  stepAfterProfile,
+  useCases,
+} from '@kortix/ui/workspace/home/workspace-onboarding-steps';
+import { HandoffSteps } from '@kortix/ui/workspace/new/workspace-handoff';
 
 import {
   HEARD_FROM,
@@ -55,31 +64,53 @@ const HEARD_FROM_NAMES: Partial<Record<HeardFrom, string>> = {
 
 const QUESTIONS = ['heard_from', 'use_case'] as const;
 
+/** The wizard's own count, plus the question only this screen asks. */
+const stepTotal = () => ASKED_BEFORE + onboardingStepCount();
+
 /**
- * The two questions between the new account and the trial Checkout: where the
- * person heard about Kortix, and what they will use it for. One click each,
- * and each can be skipped. Every answer is one `signup_question_answered`
- * event, sent on the click: most people who leave do so on the Checkout right
- * after this, and their answers are the ones worth reading.
+ * Open the new workspace's setup on the step after the questions: answered or
+ * skipped, the use case was asked once. Its bar is kept too, so this screen's
+ * own frame stands until the wizard is up (`OnboardingCover`).
  */
-export function SignupQuestions({ onDone }: { onDone: () => void }) {
+export function continueSetupIn(projectId: string): void {
+  rememberDraftStep(projectId, stepAfterProfile(readOnboardingChat()), {
+    current: QUESTIONS.length,
+    total: stepTotal(),
+    asked: ASKED_BEFORE,
+    signOut: true,
+  });
+}
+
+/**
+ * The first two steps of a new person's setup: where they heard about Kortix,
+ * and what they will use it for. One click each, and each can be skipped.
+ * They are asked before there is a workspace: it is created while they answer
+ * (`onFirstAnswer`), and its setup wizard goes on from the third step, on the
+ * same screen with the same step bar (`OnboardingFrame`). Every answer is one
+ * `signup_question_answered` event, sent on the click.
+ *
+ * `creating`: both are done and the workspace is not there yet. The third step
+ * waits for it on this same screen, with the server's progress.
+ */
+export function SignupQuestions({
+  creating,
+  phase,
+  onFirstAnswer,
+  onDone,
+}: {
+  creating: boolean;
+  /** The latest provisioning phase the create streamed. */
+  phase: ProvisionPhase | null;
+  onFirstAnswer: () => void;
+  onDone: () => void;
+}) {
   const t = useTranslations('signupQuestions');
   const tSetup = useTranslations('workspaceOnboarding');
+  const { signOut } = useAuth();
   const [answers, setAnswers] = useState<SignupAnswers>(readSignupAnswers);
   const [index, setIndex] = useState(answers.heard_from ? 1 : 0);
   const question = QUESTIONS[index]!;
-
-  // A new question moves focus to its heading, so a screen reader reads the
-  // screen that replaced the old one. Not on first paint: the page just loaded.
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const moved = useRef(false);
-  useEffect(() => {
-    if (moved.current) headingRef.current?.focus();
-  }, [index]);
-  const go = (next: number) => {
-    moved.current = true;
-    setIndex(next);
-  };
+  const [total] = useState(stepTotal);
 
   const answer = (given: SignupAnswers) => {
     const next = { ...answers, ...given };
@@ -90,61 +121,59 @@ export function SignupQuestions({ onDone }: { onDone: () => void }) {
       { question, answer: given[question] ?? 'skipped' },
       { beforeNavigation: true },
     );
-    if (index < QUESTIONS.length - 1) go(index + 1);
+    onFirstAnswer();
+    if (index < QUESTIONS.length - 1) setIndex(index + 1);
     else onDone();
   };
 
+  if (creating) {
+    return (
+      <OnboardingFrame
+        data-testid="signup-questions"
+        step="creating"
+        title={t('creating')}
+        progress={{ current: QUESTIONS.length, total, locked: QUESTIONS.length, onSelect: () => {} }}
+        onSignOut={() => void signOut()}
+      >
+        <div role="status" aria-live="polite" aria-busy="true" className="flex justify-center">
+          <HandoffSteps phase={phase} hold />
+        </div>
+      </OnboardingFrame>
+    );
+  }
+
   const title = question === 'heard_from' ? t('heardFrom.title') : tSetup('profile.title');
-  const progress = (step: number) => tSetup('progress', { current: step + 1, total: QUESTIONS.length });
 
   return (
-    // `sm:-mx-6` takes back the page column's padding: the grid is then as wide
-    // as the workspace wizard's, and the longest answer fits on one line.
-    <div className="flex flex-col items-center gap-8 sm:-mx-6" data-testid="signup-questions">
-      <StepNav
-        className="w-40"
-        current={index}
-        total={QUESTIONS.length}
-        label={progress(index)}
-        stepLabel={progress}
-        onSelect={go}
-      />
-      <h1
-        ref={headingRef}
-        tabIndex={-1}
-        className="text-foreground text-center text-2xl font-medium tracking-tight text-balance outline-none"
-      >
-        {title}
-      </h1>
-      <div className="w-full">
-        {question === 'heard_from' ? (
-          <OnboardingOptions
-            label={title}
-            options={HEARD_FROM.map((id) => ({
-              id,
-              label: HEARD_FROM_NAMES[id] ?? t(`heardFrom.${id}`),
-              mark: HEARD_FROM_ICONS[id],
-            }))}
-            value={answers.heard_from === 'skipped' ? undefined : answers.heard_from}
-            onPick={(id) => answer({ heard_from: id })}
-          />
-        ) : (
-          <OnboardingOptions
-            label={title}
-            options={useCases.map((id) => ({ id, label: tSetup(`useCases.${id}`), mark: USE_CASE_ICONS[id] }))}
-            value={answers.use_case === 'skipped' ? undefined : answers.use_case}
-            onPick={(id) => answer({ use_case: id })}
-          />
-        )}
-      </div>
-      <Button
-        type="button"
-        variant="link"
-        className="text-muted-foreground hover:text-foreground hit-area-2 no-underline hover:no-underline"
-        onClick={() => answer({ [question]: 'skipped' })}
-      >
-        {tSetup('skip')}
-      </Button>
-    </div>
+    <OnboardingFrame
+      data-testid="signup-questions"
+      step={question}
+      title={title}
+      progress={{ current: index, total, onSelect: setIndex }}
+      onSignOut={() => void signOut()}
+    >
+      {question === 'heard_from' ? (
+        <OnboardingOptions
+          label={title}
+          options={HEARD_FROM.map((id) => ({
+            id,
+            label: HEARD_FROM_NAMES[id] ?? t(`heardFrom.${id}`),
+            mark: HEARD_FROM_ICONS[id],
+          }))}
+          value={answers.heard_from === 'skipped' ? undefined : answers.heard_from}
+          onPick={(id) => answer({ heard_from: id })}
+        />
+      ) : (
+        <OnboardingOptions
+          label={title}
+          options={useCases.map((id) => ({ id, label: tSetup(`useCases.${id}`), mark: USE_CASE_ICONS[id] }))}
+          value={answers.use_case === 'skipped' ? undefined : answers.use_case}
+          onPick={(id) => answer({ use_case: id })}
+        />
+      )}
+      <StepActions>
+        <SkipButton onClick={() => answer({ [question]: 'skipped' })} />
+      </StepActions>
+    </OnboardingFrame>
   );
 }

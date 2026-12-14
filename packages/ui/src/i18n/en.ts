@@ -2539,13 +2539,6 @@ const catalog = {
       "hr_recruiting": "People and hiring",
       "other": "Something else"
     },
-    "model": {
-      "title": "Connect a model",
-      "description": "Agents need a model to run. Use your ChatGPT or Claude subscription, or any provider with your own key.",
-      "ready": "{count, plural, one {# model ready} other {# models ready}}",
-      "addKey": "Add provider key",
-      "readFailed": "The model list could not be read."
-    },
     "chat": {
       "title": "Add Kortix to {channel}",
       "description": "Mention Kortix in any channel to hand it a task.",
@@ -2592,12 +2585,19 @@ const catalog = {
       "invalid": "Not an email: {value}",
       "empty": "Type at least one email.",
       "already": "These emails are already invited.",
-      "failed": "{email}: {reason}"
+      "failed": "{email}: {reason}",
+      "trialDescription": "Teammates share this workspace's agents, skills and memory. Each one gets an email once your free trial starts.",
+      "heldMeta": "Gets an email once your trial starts",
+      "added": "Added"
     },
     "finish": {
       "cta": "Open workspace",
-      "failed": "Setup could not be finished. {reason}"
-    }
+      "failed": "Setup could not be finished. {reason}",
+      "startTrial": "Start free trial",
+      "trialNote": "A card is required. No charge today.",
+      "checkoutFailed": "Could not open the trial checkout. Try again."
+    },
+    "signOut": "Sign out"
   },
   "firstChat": {
     "title": "Your first chat with Kortix",
@@ -3097,6 +3097,7 @@ const catalog = {
       "billingRequired": "Your plan or credits do not allow uploads right now.",
       "budgetExceeded": "Too many unsent uploads. Unused uploads expire within 24 hours.",
       "tooLarge": "This file is larger than 50 MiB.",
+      "fileType": "This file is a program, or its contents do not match its name.",
       "expired": "This upload expired. Remove it and attach the file again.",
       "checkConnection": "Check your connection, then retry.",
       "driveFileUnavailable": "{name} could not be attached from Drive. It may have moved, or you can no longer open it.",

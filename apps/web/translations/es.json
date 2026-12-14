@@ -2885,6 +2885,13 @@
         },
         "once": "una vez",
         "onceLabel": "Importe único de créditos"
+      },
+      "exit": {
+        "title": "¿Salir sin suscribirte?",
+        "description": "Puedes volver a este plan cuando quieras.",
+        "continue": "Continuar suscripción",
+        "leave": "Salir sin suscribirme",
+        "contact": "Contactar al equipo (abre otra pestaña)"
       }
     },
     "popular": "Popular",
@@ -4265,13 +4272,6 @@
       "hr_recruiting": "Personas y contratación",
       "other": "Otra cosa"
     },
-    "model": {
-      "title": "Conecta un modelo",
-      "description": "Los agentes necesitan un modelo para funcionar. Usa tu suscripción de ChatGPT o Claude, o cualquier proveedor con tu propia clave.",
-      "ready": "{count, plural, one {# modelo listo} other {# modelos listos}}",
-      "addKey": "Añadir clave de proveedor",
-      "readFailed": "No se pudo leer la lista de modelos."
-    },
     "chat": {
       "title": "Añade Kortix a {channel}",
       "description": "Menciona a Kortix en cualquier canal para darle una tarea.",
@@ -4318,12 +4318,19 @@
       "invalid": "No es un correo: {value}",
       "empty": "Escribe al menos un correo.",
       "already": "Estos correos ya están invitados.",
-      "failed": "{email}: {reason}"
+      "failed": "{email}: {reason}",
+      "trialDescription": "Tus compañeros comparten los agentes, las skills y la memoria de este workspace. Cada uno recibe un correo cuando empiece tu prueba gratis.",
+      "heldMeta": "Recibe un correo cuando empiece tu prueba",
+      "added": "Añadido"
     },
     "finish": {
       "cta": "Abrir workspace",
-      "failed": "No se pudo terminar la configuración. {reason}"
-    }
+      "failed": "No se pudo terminar la configuración. {reason}",
+      "startTrial": "Empezar prueba gratis",
+      "trialNote": "Se requiere una tarjeta. Hoy no se cobra nada.",
+      "checkoutFailed": "No se pudo abrir el pago de la prueba. Inténtalo de nuevo."
+    },
+    "signOut": "Cerrar sesión"
   },
   "firstChat": {
     "title": "Tu primer chat con Kortix",
@@ -10927,6 +10934,7 @@
       "billingRequired": "Tu plan o tus créditos no permiten subir archivos ahora.",
       "budgetExceeded": "Demasiadas cargas sin enviar. Las cargas sin usar caducan en 24 horas.",
       "tooLarge": "Este archivo supera los 50 MiB.",
+      "fileType": "Este archivo es un programa o su contenido no coincide con su nombre.",
       "expired": "Esta carga caducó. Elimínala y vuelve a adjuntar el archivo.",
       "checkConnection": "Comprueba tu conexión y vuelve a intentarlo.",
       "driveFileUnavailable": "No se pudo adjuntar {name} desde Drive. Puede que se haya movido o que ya no puedas abrirlo.",
@@ -30690,7 +30698,8 @@
     "setupTitle": "Configurando tu espacio de trabajo",
     "setupDescription": "Tu prueba de 7 días ha comenzado. Esto tarda unos segundos.",
     "setupFailedTitle": "Tu espacio de trabajo aún no está listo",
-    "setupFailedDescription": "Tu prueba está activa y no se ha perdido nada. Vuelve a intentarlo para terminar la configuración."
+    "setupFailedDescription": "Tu prueba está activa y no se ha perdido nada. Vuelve a intentarlo para terminar la configuración.",
+    "invitesFailed": "Algunas invitaciones no se enviaron: {emails}. Vuelve a invitarlos en Configuración."
   },
   "signupQuestions": {
     "heardFrom": {
@@ -30699,7 +30708,8 @@
       "ai_assistant": "Asistente de IA",
       "friend_or_colleague": "Un amigo o colega",
       "other": "En otro sitio"
-    }
+    },
+    "creating": "Creando tu espacio de trabajo"
   },
   "connectorRulesDraft": {
     "unsaved": "Sin guardar",

@@ -94,6 +94,7 @@ import { rewriteDeckTitle } from './deck-title';
 import { logger } from '../lib/logger';
 import { canvasTitle, docTitle, fileTitle, htmlTitle, kindFitsType, pickEntry, resolveArtifactKind, typeOfEntry, type ArtifactKind, type ArtifactType } from './formats';
 import { entrySaves } from './versions';
+import { assertUploadType, UPLOAD_SNIFF_BYTES } from '../shared/upload-type-policy';
 import { CanvasError, parseCanvas } from '@kortix/shared/canvas';
 export const ARTIFACT_VISIBILITIES = ['private', 'project', 'public'] as const;
 export type ArtifactVisibility = (typeof ARTIFACT_VISIBILITIES)[number];
@@ -456,7 +457,8 @@ function decodeFile(path: string, file: FileInput): Uint8Array<ArrayBuffer> {
   throw new ArtifactError(400, `File ${path} needs content or content_base64`, 'invalid_file');
 }
 
-function encodeFiles(files: Record<string, FileInput>) {
+/** `stored`: the bytes are read back from Files (a restore), so they are no upload to check. */
+function encodeFiles(files: Record<string, FileInput>, stored = false) {
   const out: Array<{ rel: string; bytes: Uint8Array<ArrayBuffer> }> = [];
   let total = 0;
   for (const [raw, file] of Object.entries(files)) {
@@ -464,6 +466,8 @@ function encodeFiles(files: Record<string, FileInput>) {
     if (!rel) throw new ArtifactError(400, `Invalid file path: ${raw}`, 'invalid_path');
     const bytes = decodeFile(rel, file);
     if (bytes.byteLength > MAX_FILE_BYTES) throw new ArtifactError(413, `${rel} is larger than 16 MB`, 'file_too_large');
+    // The upload type policy: 415 for a program, a type off the allowlist, or bytes that contradict the name.
+    if (!stored) assertUploadType({ surface: 'artifact_file', filename: rel, head: bytes.subarray(0, UPLOAD_SNIFF_BYTES) });
     total += bytes.byteLength;
     out.push({ rel, bytes });
   }
@@ -747,14 +751,14 @@ export async function entryVersion(row: ArtifactRow, at?: string): Promise<strin
  */
 export async function publishChanges(
   row: ArtifactRow,
-  input: { title?: string; description?: string | null; kind?: ArtifactKind; files: Record<string, FileInput>; base_version?: string },
+  input: { title?: string; description?: string | null; kind?: ArtifactKind; files: Record<string, FileInput>; base_version?: string; stored?: boolean },
   /** Feature gates of the caller's project. Internal callers that are not a person's request leave the default. */
   gates: { canvas: boolean } = { canvas: true },
 ): Promise<ArtifactRow> {
   if (row.type === 'canvas') refuseCanvasOff(gates.canvas);
   refuseKindMismatch(input.kind, row.type, row.entry);
   const drive = await driveOf(row);
-  const encoded = encodeFiles(input.files);
+  const encoded = encodeFiles(input.files, input.stored);
   // A single-file artifact takes its entry under any name of the same kind
   // (`index.md` for a doc, a renamed `deck-v2.pptx` for a deck).
   // A file artifact never takes `index.md`/`index.html`: that would write text over a deck.
@@ -843,7 +847,7 @@ export async function restoreVersion(row: ArtifactRow, commit: string): Promise<
     files[f.path] = { content_base64: Buffer.from(bytes).toString('base64') };
   }
   if (!Object.keys(files).length) throw new ArtifactError(404, 'Version not found', 'version_not_found');
-  return publishChanges(row, { files });
+  return publishChanges(row, { files, stored: true });
 }
 
 /** The artifact's files, now or at a commit: a folder's tree, or the single file. */

@@ -88,9 +88,10 @@ export function registerEnvironmentsRoutes(): void {
         rethrowConfigVolumeUnavailable(err);
         return undefined;
       });
-      if (manifest === undefined) return c.json({ error: 'The project has no readable kortix.yaml.', code: 'manifest_read' }, 400);
       const unread = await unreadConfigOf(loaded.actor, projectId, loaded.row);
       const root = loaded.row.manifestPath ?? MANIFEST_FILENAME;
+      // That kortix.yaml is broken is for a caller who may read it; another one gets an empty list.
+      if (manifest === undefined && !unread?.file(root)) return c.json({ error: 'The project has no readable kortix.yaml.', code: 'manifest_read' }, 400);
       const origins = manifest?.imports?.origins.environments ?? {};
       return c.json(environmentsView(manifest?.raw ?? {}, (name) => unread?.file((name !== null && origins[name]) || root) ?? false), 200);
     },

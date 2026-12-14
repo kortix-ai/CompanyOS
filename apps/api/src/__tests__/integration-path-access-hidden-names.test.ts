@@ -341,6 +341,17 @@ describe('a route that repeats a line of a config file', () => {
     expect(await seen(fx.as(w, reader.bearer))).toEqual([200, ['base', 'spare'], 'base']);
   });
 
+  test('a broken kortix.yaml: only a person who may read it learns that', async () => {
+    const w = await closedWorkspace({ ...WITH, 'kortix.yaml': 'environments: [\n' });
+    const reader = await personWithId(w, { actions }, 'reader');
+    const answers = async (as: Workspace) => {
+      const [environments, secrets] = [await call(as, 'GET', `/v1/projects/${w.projectId}/environments`), await call(as, 'GET', `/v1/projects/${w.projectId}/secrets`)];
+      return [environments.status, environments.body.environments, secrets.status, secrets.body.manifest_status];
+    };
+    expect((await answers(w))[0]).toBe(400);
+    expect(await answers(fx.as(w, reader.bearer))).toEqual([200, [], 200, 'loaded']);
+  });
+
   test("an App's agents: the ones whose file is shared with the reader", async () => {
     const w = await closedWorkspace(WITH);
     const reader = await personWithId(w, { actions }, 'reader');

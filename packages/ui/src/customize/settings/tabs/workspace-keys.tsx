@@ -149,7 +149,7 @@ export function WorkspaceKeysSection({
   let body: ReactNode;
   if (keysQuery.isLoading) {
     body = (
-      <Skeleton className="h-14 rounded-lg sm:-mx-4" />
+      <Skeleton className="h-14 rounded-xl sm:-mx-4" />
     );
   } else if (keysQuery.isError) {
     body = isMfaRequired(keysQuery.error) ? (

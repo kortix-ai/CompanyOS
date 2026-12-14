@@ -131,7 +131,7 @@ export function GitDestinationFields({
   });
 
   if (workspaceId && providersQuery.isLoading) {
-    return <div aria-busy="true" className="bg-muted h-10 w-full rounded-md motion-safe:animate-pulse" />;
+    return <div aria-busy="true" className="bg-muted h-10 w-full rounded-lg motion-safe:animate-pulse" />;
   }
   if (providersQuery.isError) {
     return (

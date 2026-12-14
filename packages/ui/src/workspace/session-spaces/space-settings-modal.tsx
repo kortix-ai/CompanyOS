@@ -48,7 +48,7 @@ export function isSpaceSettingsPane(value: string | null | undefined): value is 
  * draws it, so the two settings surfaces read as one.
  */
 const RAIL_ROW =
-  'h-8 flex-none gap-2 rounded-md border-0 px-2 text-sm font-medium transition-none max-lg:w-auto lg:w-full lg:justify-start ' +
+  'h-8 flex-none gap-2 rounded-lg border-0 px-2 text-sm font-medium transition-none max-lg:w-auto lg:w-full lg:justify-start ' +
   'data-[state=inactive]:text-sidebar-foreground data-[state=active]:bg-active data-[state=active]:text-foreground hover:data-[state=inactive]:bg-hover [&_svg]:size-4';
 
 type Draft = { name: string; description: string; instructions: string; icon: ProjectSessionGroup['icon'] };

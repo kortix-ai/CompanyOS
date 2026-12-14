@@ -8,7 +8,7 @@
  * Rendered in two places: the Rules tab of the Connectors page
  * (`capabilities/connectors/connectors-page.tsx`), and the Connectors section
  * of the customize panel. Both are narrow columns, so
- * the layout is a single stack of `Label` + `bg-popover rounded-md border`
+ * the layout is a single stack of `Label` + `bg-popover rounded-lg border`
  * panels — the `settings-view.tsx` dialect. No `SectionCard`, no `List`.
  *
  * Plain-language framing (the UI never says the wire value):
@@ -287,8 +287,8 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
 
         {query.isLoading ? (
           <div className="grid gap-2 sm:grid-cols-2">
-            <Skeleton className="h-18 rounded-md" />
-            <Skeleton className="h-18 rounded-md" />
+            <Skeleton className="h-18 rounded-lg" />
+            <Skeleton className="h-18 rounded-lg" />
           </div>
         ) : (
           <div className="grid gap-2 sm:grid-cols-2">
@@ -301,7 +301,7 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
                   onClick={() => setDefaultMode(opt.value)}
                   aria-pressed={selected}
                   className={cn(
-                    'flex cursor-pointer flex-col items-start gap-1 rounded-md border px-4 py-3 text-left',
+                    'flex cursor-pointer flex-col items-start gap-1 rounded-lg border px-4 py-3 text-left',
                     // Never `transition-all` — `scale` is listed so the press
                     // feedback below actually eases instead of snapping.
                     'transition-[background-color,border-color,scale] duration-normal ease-out',
@@ -366,11 +366,11 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
         {query.isLoading ? (
           <div className="space-y-2">
             {[0, 1].map((i) => (
-              <Skeleton key={i} className="h-28 rounded-md" />
+              <Skeleton key={i} className="h-28 rounded-lg" />
             ))}
           </div>
         ) : draft.length === 0 ? (
-          <div className="bg-popover rounded-md border">
+          <div className="bg-popover rounded-lg border">
             <EmptyState
               icon={ShieldCheckIcon}
               size="sm"
@@ -409,10 +409,10 @@ export function PoliciesPanel({ projectId }: { projectId: string }) {
 
       {/* ── Save bar (only while there is something to save) ────────────────── */}
       {dirty && (
-        <div className="bg-popover z-10 mt-auto flex flex-wrap items-center justify-between gap-3 rounded-md border px-4 py-3">
+        <div className="bg-popover z-10 mt-auto flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3">
           <p className="text-muted-foreground min-w-0 text-xs text-pretty">
             {tI18nHardcoded.raw('i18nComplete.text53121d4517f7')}{' '}
-            <code className="bg-muted text-foreground rounded-sm px-1 py-0.5 font-mono text-xs">
+            <code className="bg-muted text-foreground rounded-md px-1 py-0.5 font-mono text-xs">
               kortix.yaml
             </code>
             .
@@ -461,7 +461,7 @@ function RuleRow({
   const position = index + 1;
 
   return (
-    <li className="bg-popover space-y-3 rounded-md border px-4 py-3">
+    <li className="bg-popover space-y-3 rounded-lg border px-4 py-3">
       <div className="flex items-start gap-3">
         <span className="text-muted-foreground flex h-9 w-4 shrink-0 items-center justify-end font-mono text-xs tabular-nums">
           {position}

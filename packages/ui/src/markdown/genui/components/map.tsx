@@ -100,10 +100,10 @@ export function GenuiMapView({
   const canvas = Boolean(styleUrl) && all.length > 0;
   return (
     <figure className="flex flex-col gap-2" aria-label={label}>
-      <div className={cn('border-border rounded-xl border', canvas && 'p-0 overflow-hidden ')}>
+      <div className={cn('border-border rounded-2xl border', canvas && 'p-0 overflow-hidden ')}>
         {canvas ? (
           // The well keeps MAP_BOX's 280px, the box the pending block reserves.
-          <div className={cn(MAP_BOX, 'bg-card rounded-md border-0')}>
+          <div className={cn(MAP_BOX, 'bg-card rounded-lg border-0')}>
             <Suspense
               fallback={
                 <div className="flex h-full items-center justify-center">

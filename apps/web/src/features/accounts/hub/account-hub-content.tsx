@@ -46,6 +46,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ConnectingScreen } from '@/components/dashboard/connecting-screen';
 import { AccessHelp } from '@/components/iam/access-help';
 import { WorkspaceAccessRequests } from '@/components/iam/workspace-access-requests';
+import { GrantRequestsSection } from '@kortix/ui/access';
 import { WorkspaceAccessSection } from '@/features/workspace/settings/workspace-access-section';
 import { AddGitHubAccountDialog } from '@kortix/ui/access/iam/add-github-account-dialog';
 import { WorkspaceKeysSection } from '@kortix/ui/customize/settings/tabs/workspace-keys';
@@ -458,6 +459,15 @@ export function AccountHubContent({
               />
             ) : (
               <>
+              {workspaceId ? (
+                <GrantRequestsSection
+                  className="mb-8"
+                  workspaceId={workspaceId}
+                  currentUserId={user.id}
+                  personEmail={(userId) => members.find((member) => member.user_id === userId)?.email}
+                  highlightId={pageSearchParams?.get('request')}
+                />
+              ) : null}
               {workspaceId && account.project_count <= 1 ? (
                 <div className="mb-8">
                   <WorkspaceAccessRequests
@@ -514,7 +524,7 @@ export function AccountHubContent({
 
           {activeSection === 'groups' && sectionVisible.groups ? (
             entitlementsLoading ? (
-              <Skeleton className="h-64 w-full rounded-md" />
+              <Skeleton className="h-64 w-full rounded-lg" />
             ) : (
               <GroupsTab
                 accountId={account.account_id}
@@ -537,7 +547,7 @@ export function AccountHubContent({
 
           {activeSection === 'roles' && sectionVisible.roles ? (
             entitlementsLoading ? (
-              <Skeleton className="h-64 w-full rounded-md" />
+              <Skeleton className="h-64 w-full rounded-lg" />
             ) : (
               <RolesTab
                 accountId={account.account_id}
@@ -550,7 +560,7 @@ export function AccountHubContent({
           {activeSection === 'audit' && canReadAudit ? (
             <div className="space-y-10">
               {entitlementsLoading ? (
-                <Skeleton className="h-64 w-full rounded-md" />
+                <Skeleton className="h-64 w-full rounded-lg" />
               ) : auditEnabled ? (
                 <AuditTab
                   accountId={account.account_id}
@@ -624,7 +634,7 @@ export function AccountHubContent({
           {activeSection === 'identity' && canWriteAccount && !activeSetup ? (
             <div className="space-y-10">
               {entitlementsLoading ? (
-                <Skeleton className="h-40 w-full rounded-md" />
+                <Skeleton className="h-40 w-full rounded-lg" />
               ) : enterpriseIdentityEnabled ? (
                 <>
                   <SsoCard accountId={account.account_id} canManage={canWriteAccount} />
@@ -642,7 +652,7 @@ export function AccountHubContent({
               mirroring the server's 402 on the write routes. */}
           {activeSection === 'branding' && sectionVisible.branding ? (
             entitlementsLoading ? (
-              <Skeleton className="h-64 w-full rounded-md" />
+              <Skeleton className="h-64 w-full rounded-lg" />
             ) : brandingEnabled ? (
               <BrandingTab accountId={account.account_id} canManage={canWriteAccount} />
             ) : (
@@ -752,7 +762,7 @@ function GitHubConnectionCard({
       />
 
       {installationsQuery.isLoading ? (
-        <Skeleton className="h-15 w-full rounded-lg" />
+        <Skeleton className="h-15 w-full rounded-xl" />
       ) : installationsQuery.isError ? (
         <BannerAlert variant="warning" ><BannerAlertMedia><Github /></BannerAlertMedia><BannerAlertTitle>{tI18nComplete.raw('textd3a118da5b46')}</BannerAlertTitle><BannerAlertDescription>
           {(installationsQuery.error as Error).message}
@@ -1261,7 +1271,7 @@ function MembersCard({
       {isLoading ? (
         <div className="space-y-1">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-11 w-full rounded-lg" />
+            <Skeleton key={i} className="h-11 w-full rounded-xl" />
           ))}
         </div>
       ) : null}

@@ -98,7 +98,7 @@ import {
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 
 const modKey =
   typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
@@ -129,7 +129,7 @@ interface SessionSiteHeaderProps {
   live?: boolean;
 }
 
-export function SessionSiteHeader({
+export const SessionSiteHeader = memo(function SessionSiteHeader({
   sessionId,
   sessionTitle,
   isMobileView,
@@ -850,7 +850,7 @@ export function SessionSiteHeader({
                 variant="secondary"
                 aria-label={shareLabel}
                 onClick={() => setShareOpen(true)}
-                className="cursor-pointer rounded-md active:scale-[0.96]"
+                className="cursor-pointer rounded-lg active:scale-[0.96]"
               >
                 <Share />
                 {tI18nHardcoded.raw('i18nComplete.text29887a5ff984')}
@@ -903,4 +903,4 @@ export function SessionSiteHeader({
       )}
     </>
   );
-}
+});

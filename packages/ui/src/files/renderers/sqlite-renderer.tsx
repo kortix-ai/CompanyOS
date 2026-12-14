@@ -853,7 +853,7 @@ export function SqliteRenderer({
           </div>
           <button
             onClick={() => setReloadKey((key) => key + 1)}
-            className="hover:bg-muted inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-3 text-xs transition-colors"
+            className="hover:bg-muted inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs transition-colors"
           >
             <RefreshCw className="h-3 w-3" />
             {tHardcodedUi.raw('i18nComplete.text942087cc2d41')}
@@ -951,12 +951,12 @@ export function SqliteRenderer({
           )}
 
           {/* View mode toggle */}
-          <div className="bg-muted/60 ml-1 flex items-center rounded-md p-0.5">
+          <div className="bg-muted/60 ml-1 flex items-center rounded-lg p-0.5">
             {(['data', 'schema', 'query'] as const).map((mode) => (
               <button
                 key={mode}
                 className={cn(
-                  'inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-2 text-xs transition-colors',
+                  'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs transition-colors',
                   viewMode === mode
                     ? 'bg-background text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground',
@@ -1070,7 +1070,7 @@ export function SqliteRenderer({
                   {isEditable && (
                     <>
                       <button
-                        className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors"
+                        className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors"
                         onClick={handleAddRow}
                         title={tHardcodedUi.raw(
                           'componentsFileRenderersSqliteRenderer.line941JsxAttrTitleInsertRow',
@@ -1079,7 +1079,7 @@ export function SqliteRenderer({
                         <Plus className="h-3.5 w-3.5" />
                       </button>
                       <button
-                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors"
+                        className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors"
                         onClick={handleDeleteSelected}
                         title={tHardcodedUi.raw(
                           'componentsFileRenderersSqliteRenderer.line948JsxAttrTitleDeleteSelectedRows',
@@ -1117,7 +1117,7 @@ export function SqliteRenderer({
                   </div>
 
                   <button
-                    className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md transition-colors"
+                    className="text-muted-foreground hover:text-foreground hover:bg-muted inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg transition-colors"
                     onClick={handleExportCsv}
                     title={tHardcodedUi.raw(
                       'componentsFileRenderersSqliteRenderer.line979JsxAttrTitleExportAsCsv',
@@ -1217,7 +1217,7 @@ export function SqliteRenderer({
                     {copied ? 'Copied' : 'Copy'}
                   </Button>
                 </div>
-                <pre className="bg-muted/50 text-muted-foreground overflow-x-auto rounded-md border p-4 font-mono text-xs whitespace-pre-wrap select-text">
+                <pre className="bg-muted/50 text-muted-foreground overflow-x-auto rounded-lg border p-4 font-mono text-xs whitespace-pre-wrap select-text">
                   {selectedTableInfo.sql || tHardcodedUi.raw('i18nComplete.text86dcb7f9e791')}
                 </pre>
               </div>
@@ -1228,7 +1228,7 @@ export function SqliteRenderer({
                   {tHardcodedUi.raw('componentsFileRenderersSqliteRenderer.line1077JsxTextColumns')}
                   {selectedTableInfo.columns.length})
                 </h3>
-                <div className="overflow-hidden rounded-md border">
+                <div className="overflow-hidden rounded-lg border">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="bg-muted/50 border-b">
@@ -1365,7 +1365,7 @@ export function SqliteRenderer({
                     </span>
                     <button
                       className={cn(
-                        'inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-2.5 text-xs transition-colors',
+                        'inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-2.5 text-xs transition-colors',
                         sqlQuery.trim()
                           ? 'bg-primary text-primary-foreground hover:bg-primary/90'
                           : 'bg-muted text-muted-foreground cursor-not-allowed',
@@ -1388,7 +1388,7 @@ export function SqliteRenderer({
                   onKeyDown={handleQueryKeyDown}
                   placeholder={`SELECT * FROM "${selectedTable || 'table_name'}" LIMIT 100`}
                   className={cn(
-                    'bg-muted/30 h-24 w-full cursor-text rounded-md border px-3 py-2 font-mono text-xs',
+                    'bg-muted/30 h-24 w-full cursor-text rounded-lg border px-3 py-2 font-mono text-xs',
                     'focus:ring-ring resize-none focus:ring-1 focus:outline-none',
                     'placeholder:text-muted-foreground',
                   )}
@@ -1471,7 +1471,7 @@ export function SqliteRenderer({
             else e.stopPropagation();
           }}
         >
-          <div className="bg-background border-border flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-md border shadow-md">
+          <div className="bg-background border-border flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border shadow-md">
             {/* Header */}
             <div className="flex items-center justify-between border-b px-4 py-2.5">
               <div className="flex min-w-0 items-center gap-2">

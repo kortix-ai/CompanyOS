@@ -80,7 +80,7 @@ export function RestoreNotice({ notice, onDismiss }: { notice: SessionLogRestore
   );
   return (
     // `info`: the neutral tone keeps `Alert`'s default fill under a hairline (two boundaries).
-    <BannerAlert variant="default" role="status" data-restore-notice="" className="mb-6 rounded-md"><BannerAlertMedia><ClockCounterClockwiseIcon /></BannerAlertMedia><BannerAlertTitle>{t('restoreTitle')}</BannerAlertTitle><BannerAlertDescription>
+    <BannerAlert variant="default" role="status" data-restore-notice="" className="mb-6 rounded-lg"><BannerAlertMedia><ClockCounterClockwiseIcon /></BannerAlertMedia><BannerAlertTitle>{t('restoreTitle')}</BannerAlertTitle><BannerAlertDescription>
       {notice.missing.length > 0 && <span>{t('restoreMissing', { items })} </span>}
       {t('restoreAgent')}
     </BannerAlertDescription><BannerAlertActions>{<Button variant="ghost" size="icon" onClick={onDismiss} aria-label={t('restoreDismiss')} className="text-muted-foreground">
@@ -93,7 +93,7 @@ function TranscriptMarker({ icon: Icon, label, kind, meta }: { icon: ComponentTy
   return (
     <div role="note" data-transcript-marker={kind} className="flex items-center gap-2 py-2">
       <div className="bg-border h-px flex-1" />
-      <div className="bg-muted flex min-w-0 max-w-[85%] items-center gap-2 rounded-md px-3 py-1.5">
+      <div className="bg-muted flex min-w-0 max-w-[85%] items-center gap-2 rounded-lg px-3 py-1.5">
         <Icon className="text-muted-foreground size-3.5 shrink-0" />
         <span className="text-muted-foreground min-w-0 truncate text-xs">{label}</span>
         {meta ? (

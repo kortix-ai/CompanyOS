@@ -134,6 +134,7 @@ export type ParsedRedirectUris = { ok: true; value: string[] } | { ok: false; er
  */
 export function parseRedirectUris(text: string): ParsedRedirectUris {
   const out: string[] = [];
+  const seen = new Set<string>();
   for (const rawLine of text.split(/\r?\n/)) {
     const value = rawLine.trim();
     if (!value) continue;
@@ -152,7 +153,10 @@ export function parseRedirectUris(text: string): ParsedRedirectUris {
     if (url.hash || value.endsWith('#')) {
       return { ok: false, error: `Redirect URIs can't carry a #fragment: ${value}` };
     }
-    if (!out.includes(value)) out.push(value);
+    if (!seen.has(value)) {
+      seen.add(value);
+      out.push(value);
+    }
   }
   if (out.length === 0) return { ok: false, error: 'Add at least one redirect URI.' };
   if (out.length > MAX_REDIRECT_URIS) {
@@ -307,7 +311,7 @@ export function OAuthAppsCard({ accountId, canManage }: OAuthAppsCardProps) {
 
       {clientsQuery.isLoading ? (
         <div className="space-y-2">
-          <Skeleton className="h-14 rounded-lg sm:-mx-4" />
+          <Skeleton className="h-14 rounded-xl sm:-mx-4" />
         </div>
       ) : clientsQuery.error ? (
         <ErrorState
@@ -652,10 +656,12 @@ function OAuthAppSheetForm({ accountId, scopesSupported, client }: OAuthAppSheet
     }
   }
 
+  const selectedScopes = new Set(form.scopes);
+
   const toggleScope = (scope: string, checked: boolean) =>
     patch({
       scopes: checked
-        ? scopesSupported.filter((s) => s === scope || form.scopes.includes(s))
+        ? scopesSupported.filter((s) => s === scope || selectedScopes.has(s))
         : form.scopes.filter((s) => s !== scope),
     });
 
@@ -765,7 +771,7 @@ function OAuthAppSheetForm({ accountId, scopesSupported, client }: OAuthAppSheet
           <Label>{tI18nComplete.raw('text0d5644ff52ce')}</Label>
           {/* The sidebar's Connect MCP / Connect your computer block: one
               filled row per scope, a 1px seam between them, outer corners
-              rounded-md and inner corners rounded-sm. No border, no padding. */}
+              rounded-lg and inner corners rounded-md. No border, no padding. */}
           <div className="flex flex-col gap-px">
             {scopesSupported.map((scope) => (
               // The Checkbox's own label IS the row: one fill, one padding.
@@ -774,10 +780,10 @@ function OAuthAppSheetForm({ accountId, scopesSupported, client }: OAuthAppSheet
               // Its hover/checked tints are overridden so the row stays flat.
               <Checkbox
                 key={scope}
-                checked={form.scopes.includes(scope)}
+                checked={selectedScopes.has(scope)}
                 onCheckedChange={(checked) => toggleScope(scope, checked === true)}
                 disabled={mutation.isPending}
-                className="bg-hover hover:bg-hover has-data-[state=checked]:bg-hover has-data-[state=checked]:hover:bg-hover items-start rounded-sm px-2.5 py-2 first:rounded-t-md last:rounded-b-md [&>button]:mt-px"
+                className="bg-hover hover:bg-hover has-data-[state=checked]:bg-hover has-data-[state=checked]:hover:bg-hover items-start rounded-md px-2.5 py-2 first:rounded-t-lg last:rounded-b-lg [&>button]:mt-px"
                 label={
                   <span className="flex min-w-0 flex-col">
                     <span className="font-medium">{scope}</span>
@@ -795,7 +801,7 @@ function OAuthAppSheetForm({ accountId, scopesSupported, client }: OAuthAppSheet
         </div>
 
         {isEdit ? (
-          <div className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
+          <div className="flex items-center justify-between gap-4 rounded-lg border px-4 py-3">
             <div className="min-w-0 space-y-0.5">
               <Label htmlFor={fieldId('active')}>
                 {tI18nComplete.raw('text92340695899b')}

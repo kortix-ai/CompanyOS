@@ -69,7 +69,7 @@ export function ExclusionItem({
 
 export function Tile({ icon: TileIcon }: { icon: Icon }) {
   return (
-    <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-sm">
+    <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
       <TileIcon className="size-4" />
     </span>
   );

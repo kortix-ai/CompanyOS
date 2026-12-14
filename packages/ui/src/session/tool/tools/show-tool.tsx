@@ -356,7 +356,7 @@ export function ShowTool({ call, sessionId }: ToolProps) {
   return (
     <div
       data-component="tool-trigger"
-      className="bg-secondary flex w-full flex-col overflow-hidden rounded-lg border-[0.5px]"
+      className="bg-secondary flex w-full flex-col overflow-hidden rounded-xl border-[0.5px]"
     >
       <div className="flex items-center justify-between gap-2 px-2 py-1.5">
         {inlineTabs ? (

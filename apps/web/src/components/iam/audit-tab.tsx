@@ -407,7 +407,7 @@ export function AuditTab({
         <div className="space-y-2">
           {Array.from({ length: 8 }).map((_, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length placeholder
-            <Skeleton key={index} className="h-8 w-full rounded-md" />
+            <Skeleton key={index} className="h-8 w-full rounded-lg" />
           ))}
         </div>
       ) : null}
@@ -968,7 +968,7 @@ function EventCard({
   const [showRaw, setShowRaw] = useState(false);
 
   return (
-    <aside className="bg-popover border-border w-full shrink-0 space-y-5 rounded-md border p-4 lg:sticky lg:top-4 lg:w-80">
+    <aside className="bg-popover border-border w-full shrink-0 space-y-5 rounded-lg border p-4 lg:sticky lg:top-4 lg:w-80">
       <header className="flex items-start gap-3">
         <span className="mt-0.5">
           <ActorAvatar actor={actor} />
@@ -995,7 +995,7 @@ function EventCard({
           <p className="text-muted-foreground text-xs font-medium">
             {tI18nComplete.raw('textbbd4b6a86bc6')}
           </p>
-          <ul className="bg-muted/40 space-y-1.5 rounded-md p-3">
+          <ul className="bg-muted/40 space-y-1.5 rounded-lg p-3">
             {changes.slice(0, CHANGE_LIMIT).map((change) => (
               <li key={change.key} className="text-sm [overflow-wrap:anywhere]">
                 <span className="text-muted-foreground">{humanKey(change.key)}: </span>
@@ -1093,7 +1093,7 @@ function OutcomeBadge({
 function JsonPane({ data }: { data: unknown }) {
   const code = JSON.stringify(data, null, 2);
   return (
-    <div className="border-border bg-background overflow-hidden rounded-md border">
+    <div className="border-border bg-background overflow-hidden rounded-lg border">
       <CopyOverlay code={code}>
         {/* `HighlightedCode` hardcodes its own text size on its `<code>`; the
             `[&_code]:` selector is one specificity step above it. */}

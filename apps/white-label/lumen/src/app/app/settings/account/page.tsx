@@ -24,7 +24,7 @@ import { useEffect, useState } from 'react';
 
 function Card({ title, body, children }: { title: string; body?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-lg border border-border bg-card p-5">
+    <section className="rounded-xl border border-border bg-card p-5">
       <h2 className="font-display text-xl tracking-[-0.02em]">{title}</h2>
       {body && <p className="mt-1 text-sm text-muted-foreground">{body}</p>}
       <div className="mt-4">{children}</div>
@@ -211,11 +211,11 @@ function TwoStepCard({ enabled, orgId }: { enabled: boolean; orgId: string }) {
             <li>
               In your authenticator app, add an account with this key, or{' '}
               <a className="underline underline-offset-2" href={setup.uri}>open it on this device</a>:
-              <code className="mt-1 block w-fit rounded-md bg-muted px-2 py-1 font-mono text-[13px]" data-testid="two-step-key">{setupKey(setup.uri)}</code>
+              <code className="mt-1 block w-fit rounded-lg bg-muted px-2 py-1 font-mono text-[13px]" data-testid="two-step-key">{setupKey(setup.uri)}</code>
             </li>
             <li>
               Keep these backup codes somewhere safe. Each signs you in once without the app:
-              <code className="mt-1 grid w-fit grid-cols-2 gap-x-6 rounded-md bg-muted px-2 py-1 font-mono text-[13px]" data-testid="two-step-backup">
+              <code className="mt-1 grid w-fit grid-cols-2 gap-x-6 rounded-lg bg-muted px-2 py-1 font-mono text-[13px]" data-testid="two-step-backup">
                 {setup.backupCodes.map((c) => <span key={c}>{c}</span>)}
               </code>
             </li>

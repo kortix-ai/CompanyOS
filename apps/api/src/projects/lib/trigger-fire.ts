@@ -16,6 +16,7 @@ import { renderSessionKey, triggerFilterMatches } from './trigger-payload';
 import { keepRunFailure } from '../trigger-execution-store';
 import { TRIGGER_REUSE_RETIRED_AT } from './trigger-run-outcome';
 import { disableSessionReminder, reminderPromptText } from './session-reminders';
+import { reopenAgentChatRun } from './agent-bots/runs';
 import { triggerTargetOf } from './runtime-triggers';
 import { accountMemberRow } from '../../iam/membership-read';
 import type { TriggerFireSource } from './trigger-webhook-auth';
@@ -30,6 +31,7 @@ import { triggerChecksOverlap, triggerOverlapReason } from './trigger-overlap';
 import { captureAccountProductEvent } from '../../iam/account-analytics';
 import { admitReminderFire, goalForSession, goalSuccessorAllowed, goalSuccessorMetadata } from '../goals/admission';
 import { GOAL_SESSION_SOURCE } from '../goals/effects';
+import { goalFileScopeFolder } from '../goals/rules';
 
 /**
  * Find a user we can attribute trigger-spawned sessions to. Git-backed
@@ -435,6 +437,8 @@ async function fireGitTriggerOnce(input: {
   capacityRouting?: { intendedModel: string; model: string; reason: string };
   /** Authenticated session dispatcher; never supplied by the payload. */
   callerSessionId?: string | null;
+  /** A session dispatcher that is not the new session's parent (a replay): it still cuts its file scope (session-lifecycle/file-scope.ts). */
+  fileScopeFromSessionId?: string | null;
   /** The workspace event this fire reacts to (events/log.ts): a session it starts records it as its cause. */
   causedByEventId?: string | null;
   /** The platform notice the prompt carries into an existing session (enqueueTriggerPrompt). */
@@ -652,6 +656,8 @@ async function fireSessionReminder(
     : 'no-session';
   if (typeof outcome === 'object') return outcome;
   if (outcome === 'queued' || outcome === 'deduped') {
+    // A fire into a Bot task's session re-opens its run, and a done task (`kortix_bot`). Never throws.
+    if (outcome === 'queued') await reopenAgentChatRun(project.metadata, sessionId!);
     return { status: 'queued', sessionId: sessionId!, deduped: outcome === 'deduped', reason: 'prompt queued for delivery' };
   }
   if (outcome === 'not-in-channel') return { status: 'failed', ...REMINDER_AUTHOR_NOT_IN_CHANNEL, retryable: false };
@@ -709,6 +715,8 @@ async function fireReminderSuccessor(
     userId: actor,
     requestingPrincipalType: 'human',
     callerSessionId: failedSessionId,
+    // A goal's successor is a session of that goal: it keeps the goal's folder (drives/own-files.ts withGoalFolder).
+    fileScopeGoalFolder: goal.goal ? goalFileScopeFolder(goal.goal) : null,
     request: input.request,
     queuePolicy: 'on_backpressure',
     idempotencyKey: input.idempotencyKey ?? null,
@@ -844,6 +852,9 @@ async function createGitTriggerSession(
     // account-local policy. Queued creates resolve it when the worker runs.
     visibility: 'private',
     callerSessionId: input.callerSessionId,
+    // The file scope also follows a dispatcher that is not the parent, and the session that emitted the cause event.
+    fileScopeFromSessionId: input.fileScopeFromSessionId ?? null,
+    fileScopeCauseEventId: input.causedByEventId ?? null,
     request: input.request,
     queuePolicy: 'on_backpressure',
     idempotencyKey: input.idempotencyKey ?? null,

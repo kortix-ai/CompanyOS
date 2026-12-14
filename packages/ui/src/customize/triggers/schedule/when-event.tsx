@@ -61,9 +61,9 @@ import { useEventAppConnect } from './use-event-app-connect';
 function Skeletons() {
   return (
     <div className="space-y-1.5">
-      <Skeleton className="h-12 rounded-md" />
-      <Skeleton className="h-12 rounded-md" />
-      <Skeleton className="h-12 rounded-md" />
+      <Skeleton className="h-12 rounded-lg" />
+      <Skeleton className="h-12 rounded-lg" />
+      <Skeleton className="h-12 rounded-lg" />
     </div>
   );
 }
@@ -101,7 +101,7 @@ function AppTile({ app, onPick }: { app: EventApp; onPick: () => void }) {
       <button
         type="button"
         onClick={onPick}
-        className="hover:bg-accent/50 duration-fast flex w-full cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors"
+        className="hover:bg-accent/50 duration-fast flex w-full cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors"
       >
         <AppGlyphTile />
         <span className="min-w-0 flex-1">
@@ -211,7 +211,7 @@ function AppBrowser({
 function AppHeader({ app, onChange }: { app: EventApp; onChange: () => void }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   return (
-    <div className="flex items-center gap-3 rounded-md border px-3 py-2">
+    <div className="flex items-center gap-3 rounded-lg border px-3 py-2">
       <AppGlyphTile />
       <span className="min-w-0 flex-1">
         <span className="text-foreground block truncate text-sm font-medium">{app.name}</span>
@@ -333,7 +333,7 @@ function EventList({
                 <button
                   type="button"
                   onClick={() => onPick(eventType)}
-                  className="hover:bg-accent/50 duration-fast flex w-full cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors"
+                  className="hover:bg-accent/50 duration-fast flex w-full cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="text-foreground block truncate text-sm font-medium">
@@ -379,7 +379,7 @@ function SelectedEvent({
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const poll = describePollHint(eventType);
   return (
-    <div className="flex items-center gap-3 rounded-md border px-3 py-2">
+    <div className="flex items-center gap-3 rounded-lg border px-3 py-2">
       <AppGlyphTile />
       <span className="min-w-0 flex-1">
         <span className="text-foreground block truncate text-sm font-medium">
@@ -465,7 +465,7 @@ function Connection({
             </SelectContent>
           </Select>
         ) : (
-          <div className="bg-popover rounded-md border px-3 py-2 text-sm">
+          <div className="bg-popover rounded-lg border px-3 py-2 text-sm">
             {profileLabel(active.name, active.slug)}
           </div>
         )}

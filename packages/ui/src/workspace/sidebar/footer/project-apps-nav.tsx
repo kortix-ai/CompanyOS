@@ -6,7 +6,10 @@ import { NAV_ROW_ACTION_CLASS, ProjectNavRow } from '../../../internal/layout/pr
 import { useTranslations } from '../../../i18n';
 import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
 import { useProjectCan } from '../../../internal/lib/use-project-can';
-import { useArtifactMutations, useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
+import { useCallback } from 'react';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import { listApps, listArtifactFolders, listArtifacts } from '@kortix/sdk';
+import { contract, qk, useArtifactMutations, useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
 import { BooksIcon, CardsThreeIcon, GlobeSimpleIcon, PlusIcon } from '@phosphor-icons/react';
 import { useUiPathname, useUiRouter } from '../../../providers/ui-provider';
 import { Button } from '../../../primitives/button';
@@ -59,25 +62,55 @@ function under(pathname: string | null, href: string): boolean {
 
 /**
  * The Apps row. With `library` on it is the Library: Apps and artifacts, one
- * page. Off, it is Apps only, and `ProjectArtifactsNavItem` sits under it.
+ * page. Off, it is Apps only, and `ProjectArtifactsNavItem` is its own row.
  */
 export function ProjectAppsNavItem({ projectId }: { projectId: string }) {
   const library = useLibraryEnabled(projectId);
   return library ? <LibraryNavRow projectId={projectId} /> : <AppsOnlyNavRow projectId={projectId} />;
 }
 
+/** Matches `LibraryView`'s default `useArtifacts(projectId, { scope: 'all', limit: 200 })` cache key. */
+const LIBRARY_ARTIFACT_FILTER = { scope: 'all', limit: 200 } as const;
+const LIBRARY_ARTIFACT_FILTER_KEY = JSON.stringify(LIBRARY_ARTIFACT_FILTER);
+
+function prefetchProjectApps(queryClient: QueryClient, projectId: string): void {
+  void queryClient.prefetchQuery({
+    queryKey: qk.project.apps(projectId),
+    queryFn: () => listApps(projectId),
+    ...contract('inventory'),
+  });
+}
+
+function prefetchProjectArtifacts(queryClient: QueryClient, projectId: string): void {
+  void queryClient.prefetchQuery({
+    queryKey: qk.project.artifactList(projectId, LIBRARY_ARTIFACT_FILTER_KEY),
+    queryFn: () => listArtifacts(projectId, LIBRARY_ARTIFACT_FILTER),
+    ...contract('inventory'),
+  });
+  void queryClient.prefetchQuery({
+    queryKey: [...qk.project.artifacts(projectId), 'folders'],
+    queryFn: () => listArtifactFolders(projectId),
+    ...contract('inventory'),
+  });
+}
+
 /** `library` off: the Apps row, to `/apps`, which lists the project's Apps. */
 function AppsOnlyNavRow({ projectId }: { projectId: string }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const pathname = useUiPathname();
+  const queryClient = useQueryClient();
   const canDeploy = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_DEPLOY);
   const apps = useProjectApps(projectId);
+  const prefetchApps = useCallback(() => {
+    if (!projectId) return;
+    prefetchProjectApps(queryClient, projectId);
+  }, [projectId, queryClient]);
   const href = projectId ? uiRoutes().apps(projectId) : null;
   const visible = canDeploy.allowed === true || (!canDeploy.isLoading && (apps.data?.length ?? 0) > 0);
   if (!href || !visible) return null;
   const label = tI18nComplete.raw('text89dd748442c1');
   return (
-    <ProjectNavRow active={under(pathname, href)} label={label} href={href} prefetch>
+    <ProjectNavRow active={under(pathname, href)} label={label} href={href} prefetch onIntent={prefetchApps}>
       <span className="shrink-0">
         <GlobeSimpleIcon />
       </span>
@@ -86,14 +119,25 @@ function AppsOnlyNavRow({ projectId }: { projectId: string }) {
   );
 }
 
+/** The Artifacts row shows when the `artifacts` flag is on and the Library (which lists them) is off. */
+export function useArtifactsRowVisible(projectId: string | undefined): boolean {
+  const library = useLibraryEnabled(projectId);
+  const artifactsOn = useFeatureFlag(projectId ?? '', 'artifacts').enabled === true;
+  return !!projectId && !library && artifactsOn;
+}
+
 /** `library` off: the Artifacts row, to `/artifacts`, where the project has Artifacts. */
 export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
   const t = useTranslations('artifacts');
   const pathname = useUiPathname();
-  const library = useLibraryEnabled(projectId);
-  const artifactsOn = useFeatureFlag(projectId, 'artifacts').enabled === true;
+  const queryClient = useQueryClient();
+  const visible = useArtifactsRowVisible(projectId);
+  const prefetchArtifacts = useCallback(() => {
+    if (!projectId) return;
+    prefetchProjectArtifacts(queryClient, projectId);
+  }, [projectId, queryClient]);
   const href = projectId ? uiRoutes().artifacts(projectId) : null;
-  if (!href || library || !artifactsOn) return null;
+  if (!href || !visible) return null;
   const label = t('title');
   return (
     <ProjectNavRow
@@ -101,6 +145,7 @@ export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
       label={label}
       href={href}
       prefetch
+      onIntent={prefetchArtifacts}
       action={<ArtifactCreateMenu projectId={projectId} href={href} />}
     >
       <span className="shrink-0">
@@ -111,13 +156,11 @@ export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
   );
 }
 
-/** What the "+" makes besides a doc and a sheet: each opens `/apps/new` on that kind, where the agent makes it. */
-const AGENT_KINDS = ['slides'] as const;
-
 /**
- * The Artifacts row's "+": the Create menu of the Artifacts page, from the sidebar. A doc and a
- * sheet open at once, empty; slides open the composer on their kind. Rows the person cannot use are
- * left out, and with none left there is no "+". The last row opens the Artifacts page.
+ * The Artifacts row's "+": the Create menu of the Artifacts page, from the sidebar. A doc, a
+ * sheet and slides (a blank deck) open at once, empty. It shows where the Artifacts page's
+ * Create makes them: the editors on and artifact write allowed. With neither, there is no "+".
+ * The last row opens the Artifacts page.
  */
 function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: string }) {
   const tApps = useTranslations('appsList');
@@ -130,10 +173,7 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
   const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE).allowed === true;
   const canDoc = editorsOn && canWrite;
-  // Slides are an artifact kind too: an agent makes them only while the editors are on.
-  const canStart = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SESSION_START).allowed === true;
-  const canAgent = editorsOn && canStart;
-  if (!canDoc && !canAgent) return null;
+  if (!canDoc) return null;
   const go = (to: string) => {
     if (isMobile) setOpenMobile(false);
     router.push(to);
@@ -161,6 +201,7 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
   };
   const DocGlyph = KIND_GLYPH.doc;
   const SheetGlyph = KIND_GLYPH.sheet;
+  const DeckGlyph = KIND_GLYPH.slides;
   const label = tApps('createMenu');
   return (
     <DropdownMenu>
@@ -168,7 +209,7 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
         <DropdownMenuTrigger asChild>
           <Button
             variant="secondary"
-            size="icon"
+            size="icon-xs"
             aria-label={label}
             aria-busy={create.isPending || undefined}
             data-testid="sidebar-artifact-create"
@@ -179,26 +220,16 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
         </DropdownMenuTrigger>
       </Hint>
       <DropdownMenuContent align="start" side="right">
-        {canDoc ? (
-          <DropdownMenuItem onSelect={() => void newDoc()} disabled={create.isPending}>
-            <DocGlyph /> {tApps('kind.doc')}
-          </DropdownMenuItem>
-        ) : null}
-        {canDoc ? (
-          <DropdownMenuItem onSelect={() => void newSheet()} disabled={create.isPending}>
-            <SheetGlyph /> {tApps('kind.sheet')}
-          </DropdownMenuItem>
-        ) : null}
-        {canAgent
-          ? AGENT_KINDS.map((kind) => {
-              const Glyph = KIND_GLYPH[kind];
-              return (
-                <DropdownMenuItem key={kind} onSelect={() => go(`${uiRoutes().project(projectId)}/apps/new?kind=${kind}`)}>
-                  <Glyph /> {tApps(`kind.${kind}`)}
-                </DropdownMenuItem>
-              );
-            })
-          : null}
+        <DropdownMenuItem onSelect={() => void newDoc()} disabled={create.isPending}>
+          <DocGlyph /> {tApps('kind.doc')}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void newSheet()} disabled={create.isPending}>
+          <SheetGlyph /> {tApps('kind.sheet')}
+        </DropdownMenuItem>
+        {/* The deck's blank file is the web app's: its Artifacts page makes it (`?create=deck`) and opens it. */}
+        <DropdownMenuItem onSelect={() => go(`${href}?create=deck`)} disabled={create.isPending}>
+          <DeckGlyph /> {tApps('kind.slides')}
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => go(href)}>
           <CardsThreeIcon /> {tArtifacts('title')}
@@ -212,7 +243,14 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
 function LibraryNavRow({ projectId }: { projectId: string }) {
   const tLibrary = useTranslations('appsList');
   const pathname = useUiPathname();
+  const queryClient = useQueryClient();
   const visible = useAppsRowVisible(projectId);
+  const artifactsOn = useFeatureFlag(projectId, 'artifacts').enabled === true;
+  const prefetchLibrary = useCallback(() => {
+    if (!projectId) return;
+    prefetchProjectApps(queryClient, projectId);
+    if (artifactsOn) prefetchProjectArtifacts(queryClient, projectId);
+  }, [artifactsOn, projectId, queryClient]);
   const href = projectId ? uiRoutes().apps(projectId) : null;
   if (!href || !visible) return null;
   const label = tLibrary('library');
@@ -222,6 +260,7 @@ function LibraryNavRow({ projectId }: { projectId: string }) {
       label={label}
       href={href}
       prefetch
+      onIntent={prefetchLibrary}
     >
       {/* shrink-0 so the glyph keeps its box when the label is long or the
               sidebar is narrow — the sibling rows wrap their icons the same way. */}

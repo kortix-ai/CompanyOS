@@ -81,7 +81,7 @@ function MenuButton({
   );
 }
 
-const MENU = 'bg-popover text-popover-foreground flex items-center gap-0.5 rounded-lg border p-1 shadow-md';
+const MENU = 'bg-popover text-popover-foreground flex items-center gap-0.5 rounded-xl border p-1 shadow-md';
 
 export function DocMenus({
   editor,

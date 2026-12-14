@@ -364,10 +364,10 @@ function AnalyticsSkeleton() {
   return (
     <>
       <StatGridSkeleton />
-      <Skeleton className="h-[320px] rounded-md" />
+      <Skeleton className="h-[320px] rounded-lg" />
       <div className="grid gap-5 lg:grid-cols-2">
-        <Skeleton className="h-[280px] rounded-md" />
-        <Skeleton className="h-[280px] rounded-md" />
+        <Skeleton className="h-[280px] rounded-lg" />
+        <Skeleton className="h-[280px] rounded-lg" />
       </div>
     </>
   );

@@ -165,7 +165,7 @@ const INSPECTOR_Z = 2147483000;
 
 function LayerInspector() {
   const snapshot = useSyncExternalStore(subscribeToBody, readOpenLayers, serverLayers);
-  if (snapshot === null) return null;
+  if (snapshot === null || typeof document === 'undefined') return null;
 
   const layers = JSON.parse(snapshot) as InspectedLayer[];
   const results = layers.map((layer, index) => {
@@ -180,7 +180,7 @@ function LayerInspector() {
     <div
       aria-hidden
       data-testid="modal-stack-inspector"
-      className="bg-popover pointer-events-none fixed right-4 bottom-4 w-72 space-y-2 rounded-md border px-4 py-3 shadow-md"
+      className="bg-popover pointer-events-none fixed right-4 bottom-4 w-72 space-y-2 rounded-lg border px-4 py-3 shadow-md"
       style={{ zIndex: INSPECTOR_Z }}
     >
       <div className="flex items-center justify-between gap-3">

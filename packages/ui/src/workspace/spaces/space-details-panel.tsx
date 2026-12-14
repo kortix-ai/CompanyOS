@@ -206,7 +206,7 @@ function Row({
   return (
     <li>
       {href ? (
-        <Link href={href} className="hover:bg-hover focus-visible:ring-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 outline-none focus-visible:ring-2">
+        <Link href={href} className="hover:bg-hover focus-visible:ring-ring flex min-h-9 items-center gap-2.5 rounded-lg px-2 outline-none focus-visible:ring-2">
           {body}
         </Link>
       ) : (
@@ -237,12 +237,13 @@ function AgentsSection({ projectId, space, editable }: { projectId: string; spac
   const update = useUpdateProjectSpace(projectId);
   const projectDefault = config?.default_agent ?? null;
   const agents = space.kind === 'dm' ? (space.dm_agent_name ? [space.dm_agent_name] : []) : (space.agents ?? []);
+  const agentSet = new Set(agents);
   // No agent list: a new thread starts on the project's default agent.
   const shown = agents.length > 0 ? agents : projectDefault ? [projectDefault] : [];
   const spaceName = space.slug ?? space.name;
   const addable = (config?.agents ?? [])
     .filter((agent) => agent.enabled !== false)
-    .filter((agent) => !agents.includes(agent.name));
+    .filter((agent) => !agentSet.has(agent.name));
   const save = (next: string[], done: string) =>
     update.mutate(
       { spaceId: space.space_id, input: { agents: next } },
@@ -289,7 +290,7 @@ function AgentsSection({ projectId, space, editable }: { projectId: string; spac
         const label = agentLabel(agent);
         const isDefault = index === 0;
         // The project's default stands in for an empty list: nothing to move or remove.
-        const listed = agents.includes(agent);
+        const listed = agentSet.has(agent);
         return (
           <PrincipalRow
             key={agent}

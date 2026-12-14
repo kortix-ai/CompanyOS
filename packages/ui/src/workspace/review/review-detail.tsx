@@ -45,7 +45,9 @@ import {
   XIcon as X,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { ChangeFiles } from './change-files';
+import { ChangeFiles } from '../../files/project/components/change-files';
+import { isSuggestionItem, isSuggestionRef } from './map';
+import { SuggestionFacts } from '../../files/project/components/suggestion-facts';
 import { formatItemAgeLong } from './review-actions';
 import {
   APPROVAL_ACTION_ICON,
@@ -56,10 +58,11 @@ import {
   reviewKindLabel,
   reviewStatusLabel,
 } from './review-meta';
-import { type ApprovalAction, type ReviewItem, type ReviewStatus, isSafeRisk } from './types';
+import { type ApprovalAction, type ReviewedAccept, type ReviewItem, type ReviewStatus, isSafeRisk } from './types';
 
 export interface ReviewActions {
-  resolve: (id: string, status: ReviewStatus, toast?: string, feedback?: string) => void;
+  /** `reviewed`: a change's Merge, the revision captured when the person decided. */
+  resolve: (id: string, status: ReviewStatus, toast?: string, feedback?: string, reviewed?: ReviewedAccept) => void;
   decideAction: (itemId: string, actionId: string, decision: 'approved' | 'denied') => void;
   /** Open the item's originating session (e.g. to watch the agent revise). */
   openSession?: (sessionId: string) => void;
@@ -83,7 +86,7 @@ export interface ReviewActions {
 /** A muted bordered panel — the friendly content surface. */
 function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn('bg-popover rounded-md border px-4 py-3.5', className)}>{children}</div>
+    <div className={cn('bg-popover rounded-lg border px-4 py-3.5', className)}>{children}</div>
   );
 }
 
@@ -244,11 +247,11 @@ function ApprovalActionRow({
   const args = action.argsPreview ?? [];
   const busy = !!pending;
   return (
-    <div className="bg-popover rounded-md border px-4 py-3">
+    <div className="bg-popover rounded-lg border px-4 py-3">
       <div className="flex items-start gap-3">
         <span
           className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-sm',
+            'flex size-9 shrink-0 items-center justify-center rounded-md',
             safe ? 'bg-kortix-green/15' : 'bg-kortix-orange/15',
           )}
         >
@@ -379,7 +382,7 @@ function ApprovalBody({
               ))}
             </div>
             {wholeItem && decides && (
-              <div className="bg-popover flex items-center justify-between gap-3 rounded-md border px-4 py-3">
+              <div className="bg-popover flex items-center justify-between gap-3 rounded-lg border px-4 py-3">
                 <p className="text-muted-foreground min-w-0 text-sm text-pretty">
                   {tI18nComplete.raw('text91273d498d36')} {list.length}{' '}
                   {tI18nComplete.raw('text9a24d7803caa')}
@@ -465,7 +468,7 @@ function OutputFileRow({
         <button
           type="button"
           onClick={() => useFilePreviewStore.getState().openPreview(file.path)}
-          className="hover:bg-hover duration-fast focus-visible:ring-ring flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          className="hover:bg-hover duration-fast focus-visible:ring-ring flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none"
         >
           {body}
         </button>
@@ -509,7 +512,7 @@ export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output
       {media ? (
         // A video takes a 16:9 box: the inline card's fixed height bars a
         // landscape cut top and bottom, worst on a phone.
-        <div className={cn('overflow-hidden rounded-md border', video && 'aspect-video')}>
+        <div className={cn('overflow-hidden rounded-lg border', video && 'aspect-video')}>
           <ShowContentRenderer type="file" path={media.path} fill={video} />
         </div>
       ) : null}
@@ -576,7 +579,7 @@ function DecisionBody({
                 onClose();
               }}
               className={cn(
-                'focus-visible:ring-kortix-blue w-full rounded-md border px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
+                'focus-visible:ring-kortix-blue w-full rounded-lg border px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:outline-none',
                 opt.recommended ? 'border-primary/40 bg-primary/[0.03]' : 'bg-popover',
                 !locked && 'hover:border-primary/40 hover:bg-primary/[0.05] active:scale-[0.99]',
                 locked && 'opacity-60',
@@ -618,7 +621,7 @@ function BatchBody({ item }: { item: Extract<ReviewItem, { kind: 'batch' }> }) {
           {children.length} {tI18nComplete.raw('texte97caf2c8a6f')} {needsReview}{' '}
           {tI18nComplete.raw('text967458798444')}
         </SectionLabel>
-        <ul className="bg-popover divide-border max-h-72 divide-y overflow-y-auto rounded-md border">
+        <ul className="bg-popover divide-border max-h-72 divide-y overflow-y-auto rounded-lg border">
           {children.map((c) => (
             <li key={c.id} className="flex items-center gap-2.5 px-4 py-2">
               {c.status === 'done' ? (
@@ -656,7 +659,7 @@ function FeedbackComposer({
     ref.current?.focus();
   }, []);
   return (
-    <div className="bg-popover space-y-2 rounded-md border px-4 py-3">
+    <div className="bg-popover space-y-2 rounded-lg border px-4 py-3">
       <textarea
         ref={ref}
         value={text}
@@ -747,10 +750,23 @@ function ActionBar({
   const hasConflicts = item.kind === 'change' && conflicts.length > 0;
   const showPrimary = actions.allows(item, 'approve');
 
+  // A suggestion (a held config change) is rejected at once: no agent session takes a note back.
+  const suggestion = isSuggestionItem(item);
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {openSession}
-      {secondaryLabel && !composing && actions.allows(item, 'changes') && (
+      {secondaryLabel && suggestion && actions.allows(item, 'reject') ? (
+        <Button
+          variant="ghost"
+          onClick={() => {
+            actions.resolve(item.id, 'rejected', `${secondaryLabel} · done`);
+            onBack();
+          }}
+        >
+          {secondaryLabel}
+        </Button>
+      ) : null}
+      {secondaryLabel && !suggestion && !composing && actions.allows(item, 'changes') && (
         <Button variant="ghost" onClick={() => setComposing(true)}>
           {secondaryLabel}
         </Button>
@@ -808,7 +824,9 @@ function ChangeFacts({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }
   if (!hasRefs && !hasCounts) return null;
   return (
     <>
-      {hasRefs && (
+      {/* A suggestion has no git refs to show (`held:person`): who wrote it and what accepting it needs. */}
+      {hasRefs && isSuggestionRef(adv.headRef) && crId ? <SuggestionFacts crId={crId} /> : null}
+      {hasRefs && !isSuggestionRef(adv.headRef) && (
         <span className="flex items-center gap-1.5">
           <Badge variant="secondary" className="align-middle font-mono">
             {adv.baseRef || '—'}
@@ -1012,7 +1030,7 @@ export function ReviewDetail({
         <ClosePaneButton onClick={onBack} part="back" />
         <span
           className={cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-sm',
+            'flex size-6 shrink-0 items-center justify-center rounded-md',
             item.status === 'needs_you' ? tile.tint : ROW_TILE_NEUTRAL,
           )}
         >

@@ -72,7 +72,7 @@ export function PtyAttachStatus({
         role="status"
         aria-live="polite"
         className={cn(
-          'bg-popover text-muted-foreground pointer-events-auto flex h-8 max-w-full items-center gap-2 rounded-md border pl-3 text-xs shadow-md',
+          'bg-popover text-muted-foreground pointer-events-auto flex h-8 max-w-full items-center gap-2 rounded-lg border pl-3 text-xs shadow-md',
           actionLabel ? 'pr-0.5' : 'pr-3',
         )}
       >

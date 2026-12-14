@@ -195,7 +195,7 @@ function LoadingRows() {
     <>
       {SKELETON_WIDTHS.map((width) => (
         <SidebarMenuItem key={width} className="flex h-8 items-center gap-2 px-2">
-          <Skeleton className="size-4 shrink-0 rounded-sm py-0 motion-reduce:animate-none" />
+          <Skeleton className="size-4 shrink-0 rounded-md py-0 motion-reduce:animate-none" />
           <Skeleton className={cn('h-3 py-0 motion-reduce:animate-none', width)} />
         </SidebarMenuItem>
       ))}

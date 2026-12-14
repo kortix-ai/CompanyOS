@@ -187,7 +187,7 @@ export function PrincipalHover({
               : undefined
           }
           className={cn(
-            'focus-visible:ring-ring inline-flex max-w-full min-w-0 items-center rounded-sm text-left outline-none focus-visible:ring-2',
+            'focus-visible:ring-ring inline-flex max-w-full min-w-0 items-center rounded-md text-left outline-none focus-visible:ring-2',
             canOpen ? 'cursor-pointer' : 'cursor-default',
             className,
           )}
@@ -233,13 +233,13 @@ export function PrincipalRow({
   onOpened?: () => void;
 }) {
   return (
-    <li className={actions ? 'hover:bg-hover flex items-center rounded-md pr-1' : undefined}>
+    <li className={actions ? 'hover:bg-hover flex items-center rounded-lg pr-1' : undefined}>
       <PrincipalHover
         projectId={projectId}
         principal={principal}
         onOpened={onOpened}
         className={cn(
-          'flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1',
+          'flex min-h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1',
           actions ? 'flex-1' : 'hover:bg-hover',
         )}
       >
@@ -294,7 +294,7 @@ function AgentSummary({ projectId, name, onOpenProfile }: { projectId: string; n
     <div className="space-y-3 p-4">
       <div className="flex items-start gap-3">
         <span className="relative shrink-0">
-          <AgentMark slug={name} size={28} tile={40} className="rounded-md" />
+          <AgentMark slug={name} size={28} tile={40} className="rounded-lg" />
           {/* Only a real state earns a dot: a paused or switched-off agent. */}
           {paused || off ? (
             <span
@@ -450,7 +450,7 @@ function AgentProfile({ projectId, name }: { projectId: string; name: string }) 
   return (
     <div className="space-y-5 px-5 pb-6">
       <div className="flex flex-col items-center gap-2 pt-2 text-center">
-        <AgentMark slug={name} size={42} tile={56} className="rounded-md" />
+        <AgentMark slug={name} size={42} tile={56} className="rounded-lg" />
         <h3 className="text-lg font-semibold">{label}</h3>
         <p className="text-muted-foreground text-sm text-pretty">{agent?.description || t('agent')}</p>
       </div>
@@ -524,7 +524,7 @@ function SpaceLinkRow({ projectId, space, name, tag }: { projectId: string; spac
     <li>
       <Link
         href={href}
-        className="hover:bg-hover focus-visible:ring-ring flex min-h-9 items-center gap-2.5 rounded-md px-2 outline-none focus-visible:ring-2"
+        className="hover:bg-hover focus-visible:ring-ring flex min-h-9 items-center gap-2.5 rounded-lg px-2 outline-none focus-visible:ring-2"
       >
         <SpaceAvatar space={space} size="sm" label={name} projectId={projectId} />
         <span className="min-w-0 flex-1 truncate text-sm">{name}</span>

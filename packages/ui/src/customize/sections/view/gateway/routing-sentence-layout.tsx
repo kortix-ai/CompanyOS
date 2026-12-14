@@ -196,7 +196,7 @@ export function RoutingSentenceLayout({
 
   return (
     <div className="space-y-8">
-      <div className="overflow-hidden rounded-lg border">
+      <div className="overflow-hidden rounded-xl border">
         <div
           className={cn(
             COLUMNS,
@@ -401,7 +401,7 @@ export function RoutingSentenceLayout({
         <DisclosureTrigger>
           <button
             type="button"
-            className="text-muted-foreground hover:text-foreground -mx-1 flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-1 text-xs font-medium transition-colors"
+            className="text-muted-foreground hover:text-foreground -mx-1 flex cursor-pointer items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-medium transition-colors"
           >
             <CaretDownIcon
               className={cn('size-3.5 shrink-0 transition-transform', defaultsOpen && 'rotate-180')}

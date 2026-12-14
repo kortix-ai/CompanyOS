@@ -96,7 +96,7 @@ export function FullScreenPresentationViewer({
           data-sidebar-collapsed=""
         >
           <div className="flex items-center gap-3">
-            <div className="relative shrink-0 rounded-2xl border border-zinc-300 bg-zinc-200/60 p-2 dark:border-zinc-700 dark:bg-zinc-900">
+            <div className="relative shrink-0 rounded-3xl border border-zinc-300 bg-zinc-200/60 p-2 dark:border-zinc-700 dark:bg-zinc-900">
               <Presentation className="h-5 w-5 text-zinc-500 dark:text-zinc-400" />
             </div>
 
@@ -170,7 +170,7 @@ export function FullScreenPresentationViewer({
           <div className="flex h-full w-full flex-col">
             {/* Presentation Container */}
             <div
-              className="flex-1 overflow-hidden rounded-xl bg-transparent"
+              className="flex-1 overflow-hidden rounded-2xl bg-transparent"
               style={{ aspectRatio: '16 / 9' }}
             >
               {renderSlide}

@@ -311,7 +311,7 @@ function TemplateCard({
 
   return (
     <>
-      <li className="bg-popover overflow-hidden rounded-md border">
+      <li className="bg-popover overflow-hidden rounded-lg border">
         {/* One left edge for the whole card. The header used to lead with a
             `size-9` tile, which pushed the name and status to x=64px while the
             spec grid below started at x=16px — two competing left edges inside
@@ -523,7 +523,7 @@ export function SandboxTabView({
         {isLoading ? (
           <div className="space-y-2">
             {TEMPLATE_SKELETON_ROWS.map((row) => (
-              <Skeleton key={row} className={cn(TEMPLATE_SKELETON_HEIGHT, 'rounded-md')} />
+              <Skeleton key={row} className={cn(TEMPLATE_SKELETON_HEIGHT, 'rounded-lg')} />
             ))}
           </div>
         ) : isError ? (

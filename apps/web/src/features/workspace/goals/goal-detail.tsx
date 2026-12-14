@@ -83,7 +83,7 @@ function LegacyGoalLink({ projectId, scope, slug }: { projectId: string; scope: 
           <ul className="flex flex-col">
             {matches.map((g) => (
               <li key={g.goalId}>
-                <Link href={goalHref(projectId, g) ?? '#'} className="hover:bg-hover focus-visible:ring-ring flex h-9 min-w-0 items-center gap-2 rounded-md px-2 text-sm outline-none focus-visible:ring-2">
+                <Link href={goalHref(projectId, g) ?? '#'} className="hover:bg-hover focus-visible:ring-ring flex h-9 min-w-0 items-center gap-2 rounded-lg px-2 text-sm outline-none focus-visible:ring-2">
                   <GoalStatusIcon state={goalIconState(g)} />
                   <span className="text-foreground min-w-0 truncate">{g.record.title}</span>
                   <span className="text-muted-foreground ml-auto min-w-0 truncate text-xs">{g.folder}</span>
@@ -258,7 +258,7 @@ function QuestionForYou({ projectId, goal, actions }: { projectId: string; goal:
   const who = personOf(goal.record.created_by_user_id);
   return (
     // A callout, not a section: the one place the page asks a person for something.
-    <section className="bg-kortix-orange/15 flex flex-col gap-3 rounded-xl p-4" aria-label={t('questionForYou')} data-testid="goal-needs-you">
+    <section className="bg-kortix-orange/15 flex flex-col gap-3 rounded-2xl p-4" aria-label={t('questionForYou')} data-testid="goal-needs-you">
       <div className="flex items-center gap-2">
         <GoalStatusIcon state="waiting" />
         <h2 className="text-foreground text-sm font-semibold">{goal.capabilities.answer ? t('questionForYou') : t('waitingOnPerson', { person: who ?? t('anotherMember') })}</h2>

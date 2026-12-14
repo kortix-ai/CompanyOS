@@ -182,7 +182,7 @@ function EntityModalSkeleton({ kind }: { kind: EntityKind }) {
         <ModalTitle className="sr-only">
           {tI18nComplete.raw('textdc380888c4e2')} {kind}
         </ModalTitle>
-        <Skeleton className="h-5 w-48 rounded-sm" aria-hidden />
+        <Skeleton className="h-5 w-48 rounded-md" aria-hidden />
       </ModalHeader>
 
       <ModalBody className="max-h-[70vh] overflow-hidden p-0">
@@ -192,13 +192,13 @@ function EntityModalSkeleton({ kind }: { kind: EntityKind }) {
           {OWNS_ITS_DIRECTORY[kind] ? (
             <div className="border-border shrink-0 space-y-1.5 border-b p-2 lg:h-full lg:w-64 lg:border-r lg:border-b-0">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-7 w-full rounded-md" />
+                <Skeleton key={i} className="h-7 w-full rounded-lg" />
               ))}
             </div>
           ) : null}
           <div className="min-w-0 flex-1 space-y-3 p-4">
-            <Skeleton className="h-4 w-32 rounded-sm" />
-            <Skeleton className="h-40 w-full rounded-md" />
+            <Skeleton className="h-4 w-32 rounded-md" />
+            <Skeleton className="h-40 w-full rounded-lg" />
           </div>
         </div>
       </ModalBody>

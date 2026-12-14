@@ -64,7 +64,6 @@ import { SessionThreadTitle } from '@/components/session/SessionThreadTitle';
 import { SessionParticipantStack } from '@/components/session/SessionParticipantStack';
 import { SessionParticipantsSheet } from '@/components/session/SessionParticipantsSheet';
 import { SubAgentHeaderChip } from '@/components/session/SubAgentHeaderChip';
-import { SubAgentListSheet } from '@/components/session/SubAgentListSheet';
 import { useComposerModels, useProjectDetail, useSessionMessageAuthors, useSessionParticipants } from '@/lib/projects/hooks';
 import { messageAvatarPerson, messageSessionAuthor, type AvatarPerson } from '@/lib/session/participants';
 import { stopRefusalMessage, turnStoppedBy, viewerMayStop } from '@/lib/session/turn-stop';
@@ -265,15 +264,17 @@ interface SessionPageProps {
    * sub-agent thread, which has no project-session row of its own.
    */
   sessionTitle?: string;
+  /** A mark before the header title: the Bot's pixel mark when the thread is a Bot chat. */
+  sessionTitleLeading?: React.ReactNode;
   /**
    * The open session's sub-agent relation (COR-162): `subAgentRelation` over
    * the project session rows — the relation the session list nests by. The
    * caller computes it; this page only renders it.
    */
   subAgentRelation?: SubAgentRelation | null;
-  /** The project sessions this session spawned (`subAgentsOf`), for the "N sub-agents" sheet. */
-  subAgents?: ProjectSession[];
-  /** Opens a project session — the parent, or a sub-agent picked in the sheet. */
+  /** Opens the sub-agent list (ProjectScreen's `SubAgentListSheet`), for a thread with no `···` menu to hold it. */
+  onOpenSubAgents?: () => void;
+  /** Opens a project session: the parent. */
   onOpenProjectSession?: (session: ProjectSession) => void;
   /** The model sheet's Agent tab `+`: starts a new session that creates an agent. */
   onCreateAgent?: () => void;
@@ -295,7 +296,6 @@ const EMPTY_MESSAGES = frozenEmpty<SessionLogThread['messages'][number]>();
 const EMPTY_SESSIONS = frozenEmpty<Session>();
 const EMPTY_COMMANDS = frozenEmpty<Command>();
 const EMPTY_IDS = frozenEmpty<string>();
-const EMPTY_PROJECT_SESSIONS = frozenEmpty<ProjectSession>();
 const EMPTY_PROMPTS = frozenEmpty<SessionPrompt>();
 /** No failed send to check: nothing to look up. */
 const NOTHING_HELD: ServerHeldSendIds = { messageIds: new Set(), clientMessageIds: new Set() };
@@ -367,7 +367,7 @@ function readSavedScrollOffset(sessionId: string): number {
   return typeof saved?.scrollOffset === 'number' ? saved.scrollOffset : 0;
 }
 
-function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpenDrawer, onOpenRightDrawer, onRenamePress, onAddPeople, sessionTitle, subAgentRelation: subAgentRelationValue, subAgents, onOpenProjectSession, onCreateAgent, boundAgentName, projectSession }: SessionPageProps) {
+function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpenDrawer, onOpenRightDrawer, onRenamePress, onAddPeople, sessionTitle, sessionTitleLeading, subAgentRelation: subAgentRelationValue, onOpenSubAgents, onOpenProjectSession, onCreateAgent, boundAgentName, projectSession }: SessionPageProps) {
   const router = useRouter();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -1300,13 +1300,24 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // Who can open this session, and who wrote each prompt. A new prompt with
   // no recorded author yet makes the authors hook ask once more.
   const participants = useSessionParticipants(projectId, projectSessionId).data;
+  // Keyed by the ids, not by `turns`: a stream delta makes a new `turns` array
+  // with the same ids, and a new array here would re-sort wanted author ids
+  // every 64 ms and remake `renderItem` per delta.
+  const userMessageIdsKey = turns.map((turn) => turn.id).join('\n');
+  const userMessageIds = useMemo(
+    () => (userMessageIdsKey ? userMessageIdsKey.split('\n') : EMPTY_IDS),
+    [userMessageIdsKey],
+  );
+  const queuedAuthorIdsKey = queuedMessages
+    .map((prompt) => (prompt.wire_message_id ? `${prompt.message_id}\n${prompt.wire_message_id}` : prompt.message_id))
+    .join('\n');
   // Every user message and queued prompt on screen wants an author.
   const wantedAuthorIds = useMemo(
     () => [
-      ...turns.map((turn) => turn.id),
-      ...queuedMessages.flatMap((prompt) => [prompt.message_id, ...(prompt.wire_message_id ? [prompt.wire_message_id] : [])]),
+      ...userMessageIds,
+      ...(queuedAuthorIdsKey ? queuedAuthorIdsKey.split('\n') : EMPTY_IDS),
     ],
-    [turns, queuedMessages],
+    [userMessageIds, queuedAuthorIdsKey],
   );
   // `isBusy`: a turn's end reads the authors again, for who stopped it.
   const messageAuthors = useSessionMessageAuthors(projectId, projectSessionId, wantedAuthorIds, isBusy).data;
@@ -1341,13 +1352,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   }, [messageAuthors, viewerPerson]);
   // The Kortix session that sent a message (a coordinator, a spawn), same
   // memo rule as `senderOf`.
-  // Keyed by the ids, not by `turns`: a stream delta makes a new `turns` array
-  // with the same ids, and a new array here would remake `renderItem` per delta.
-  const userMessageIdsKey = turns.map((turn) => turn.id).join('\n');
-  const userMessageIds = useMemo(
-    () => (userMessageIdsKey ? userMessageIdsKey.split('\n') : []),
-    [userMessageIdsKey],
-  );
   const sessionAuthorOf = useMemo(() => {
     const cache = new Map<string, ReturnType<typeof messageSessionAuthor>>();
     return (messageId: string) => {
@@ -2335,14 +2339,28 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [isCompacting, hasCompactionTurn, hasTurns, showTranscriptBusyRow, sessionId, projectId, projectSessionId, isBusy, endPaddingStyle],
   );
 
+  const listContentContainerStyle = useMemo(() => ({ paddingTop: listTopInset }), [listTopInset]);
+  const refreshControl = useMemo(
+    () => (
+      <RefreshControl
+        refreshing={pulling}
+        onRefresh={handlePullRefresh}
+        // Android draws the spinner over the list: start it below the
+        // floating header and its fade, not under them.
+        progressViewOffset={listTopInset}
+      />
+    ),
+    [pulling, handlePullRefresh, listTopInset],
+  );
+
   const title = sessionTitle ?? (session?.title || 'New Session');
 
   // ── Sub-agent relationship (COR-162) ────────────────────────────────────
   // The same relation as the session list (`metadata.spawned_by_session`,
   // `lib/session/sub-agents.ts`), computed by `ProjectScreen` over the
-  // project session rows. The parent and every sub-agent open through the
-  // project-session open path (`onOpenProjectSession`), like a drawer row.
-  const subAgentListSheetRef = useRef<SheetRef>(null);
+  // project session rows. The parent opens through the project-session open
+  // path (`onOpenProjectSession`), like a drawer row; the sub-agent list is
+  // ProjectScreen's (`onOpenSubAgents`), also opened by the `···` menus.
   // The header's avatar stack opens who can open this session.
   const participantsSheetRef = useRef<SheetRef>(null);
   const openParticipantsSheet = useCallback(() => participantsSheetRef.current?.open(), []);
@@ -2357,13 +2375,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     if (headerRelation.type === 'child') {
       onOpenProjectSession?.(headerRelation.parent);
     } else {
-      subAgentListSheetRef.current?.open();
+      onOpenSubAgents?.();
     }
-  }, [headerRelation, onOpenProjectSession]);
-  const handleSubAgentSelect = useCallback(
-    (child: ProjectSession) => onOpenProjectSession?.(child),
-    [onOpenProjectSession],
-  );
+  }, [headerRelation, onOpenProjectSession, onOpenSubAgents]);
 
   return (
     <Reanimated.View style={pageStyle} className="bg-background">
@@ -2382,6 +2396,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         title={
           <SessionThreadTitle
             title={title}
+            leading={sessionTitleLeading}
             onPress={onRenamePress}
             status={liveUpdates.paused ? liveUpdates.statusLabel : null}
           />
@@ -2391,17 +2406,18 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             2026-09-23), not here. The `···` button opens the session actions
             sheet (COR-140 Task 5) for the open thread's session. A thread
             whose project session has not loaded yet has no `···`, so the
-            relation chip (or nothing) holds the edge there. */}
+            relation chip (or nothing) holds the edge there. With the `···`,
+            the sub-agent count is its Subagents item (KRTX-5564): the chip
+            keeps only the link up to the parent. */}
         {onOpenRightDrawer ? (
           <ProjectHeaderActions onOpenMore={onOpenRightDrawer}>
             <SessionParticipantStack participants={participants} onPress={openParticipantsSheet} />
-            <SubAgentHeaderChip relation={headerRelation} onPress={handleSubAgentRelationPress} />
+            <SubAgentHeaderChip relation={headerRelation} countInMenu onPress={handleSubAgentRelationPress} />
           </ProjectHeaderActions>
         ) : (
           <SubAgentHeaderChip relation={headerRelation} onPress={handleSubAgentRelationPress} />
         )}
       </FloatingMenuButton>
-      <SubAgentListSheet ref={subAgentListSheetRef} subAgents={subAgents ?? EMPTY_PROJECT_SESSIONS} onSelect={handleSubAgentSelect} />
       <SessionParticipantsSheet
         ref={participantsSheetRef}
         participants={participants}
@@ -2438,7 +2454,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           // render unit, so 11 kept far more mounted turns than a fling needs.
           windowSize={7}
           updateCellsBatchingPeriod={32}
-          contentContainerStyle={{ paddingTop: listTopInset }}
+          contentContainerStyle={listContentContainerStyle}
           ListHeaderComponent={olderHistoryHeader ?? undefined}
           maintainVisibleContentPosition={holdPosition ? MAINTAIN_FIRST_VISIBLE : undefined}
           showsVerticalScrollIndicator={false}
@@ -2455,15 +2471,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           // falls back to 'on-drag' (closes once the user starts scrolling).
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           keyboardShouldPersistTaps="handled"
-          refreshControl={
-            <RefreshControl
-              refreshing={pulling}
-              onRefresh={handlePullRefresh}
-              // Android draws the spinner over the list: start it below the
-              // floating header and its fade, not under them.
-              progressViewOffset={listTopInset}
-            />
-          }
+          refreshControl={refreshControl}
           ListFooterComponent={listFooter}
           onScrollToIndexFailed={handleScrollToIndexFailed}
         />
@@ -2526,6 +2534,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               key={`approvals-${projectId}-${projectSessionId}`}
               projectId={projectId}
               sessionId={projectSessionId}
+              isBusy={isBusy}
+              streamConnected={streamConnected}
             />
           ) : null}
           <SessionChatInput
@@ -2672,7 +2682,7 @@ type TurnBodyRender = (
  * re-renders the working row alone; a run change re-renders the rows whose
  * run props changed (`useAgentRunLayout` keeps the others' objects).
  */
-function TurnRow({
+const TurnRow = React.memo(function TurnRow({
   store,
   item,
   index,
@@ -2690,7 +2700,7 @@ function TurnRow({
   const isWorkingTurn = item.live || (!!runProps.runHosted && !!runProps.runTurns?.some((turn) => turn.live));
   const sessionStatus = useRowStore(store, (live) => (isWorkingTurn ? live.status : undefined));
   return render(item, index, runProps, absorbed, isWorkingTurn, sessionStatus);
-}
+});
 
 /** Web: `ease-[cubic-bezier(0.23,1,0.32,1)]` on the scroll-to-bottom button. */
 const SCROLL_BUTTON_EASING = ReanimatedEasing.bezier(0.23, 1, 0.32, 1);

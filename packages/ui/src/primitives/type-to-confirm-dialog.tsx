@@ -167,7 +167,7 @@ function TypeToConfirmBody({
       >
         <ModalBody>
           {consequences?.length ? (
-            <div className="bg-popover space-y-2 rounded-md border px-4 py-3">
+            <div className="bg-popover space-y-2 rounded-lg border px-4 py-3">
               <p className="text-sm font-medium">{consequencesTitle}</p>
               <ul className="text-muted-foreground list-disc space-y-1.5 pl-5 text-sm text-pretty">
                 {(() => {

@@ -184,7 +184,7 @@ function PermissionRuleRow({
             transition={{ type: 'spring', duration: 0.3, bounce: 0 }}
             className="overflow-hidden"
           >
-            <div className="bg-muted/40 space-y-1.5 rounded-md p-2">
+            <div className="bg-muted/40 space-y-1.5 rounded-lg p-2">
               {ruleCount === 0 ? (
                 <p className="text-muted-foreground px-1 pt-0.5 text-xs text-pretty">
                   {tI18nComplete.raw('text8d1833ac5f65')}
@@ -330,7 +330,7 @@ function PermissionEditor({
       {PERMISSION_RULE_GROUPS.map((group) => (
         <section key={group.label} className="space-y-3">
           <SettingsSubsectionHeader title={group.label} />
-          <div className="bg-popover divide-border divide-y rounded-md border">
+          <div className="bg-popover divide-border divide-y rounded-lg border">
             {group.keys.map((key) => (
               <PermissionRuleRow
                 key={key}
@@ -345,7 +345,7 @@ function PermissionEditor({
 
       <section className="space-y-3">
         <SettingsSubsectionHeader title={PERMISSION_ACTION_ONLY_GROUP_LABEL} />
-        <div className="bg-popover divide-border divide-y rounded-md border">
+        <div className="bg-popover divide-border divide-y rounded-lg border">
           {PERMISSION_ACTION_ONLY_KEYS.map((key) => (
             <div key={key} className="flex items-center justify-between gap-3 px-4 py-3">
               <PermissionKeyName permKey={key} />

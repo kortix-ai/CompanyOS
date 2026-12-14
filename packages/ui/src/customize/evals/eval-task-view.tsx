@@ -161,7 +161,7 @@ export function EvalTaskView({
         <div className="flex flex-col gap-3" aria-busy>
           <Skeleton className="h-7 w-72" />
           <Skeleton className="h-4 w-96" />
-          <Skeleton className="h-60 w-full rounded-md" />
+          <Skeleton className="h-60 w-full rounded-lg" />
         </div>
       ) : (
         <>
@@ -352,7 +352,7 @@ function TaskResults({
 }) {
   const t = useTranslations('evals');
   const router = useUiRouter();
-  if (query.isLoading) return <Skeleton className="h-40 w-full rounded-md" />;
+  if (query.isLoading) return <Skeleton className="h-40 w-full rounded-lg" />;
   if (query.isError)
     return (
       <ErrorState

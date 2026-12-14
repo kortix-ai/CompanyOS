@@ -169,7 +169,7 @@ export function DevicesView({ accountId }: { accountId: string }) {
       {query.isLoading ? (
         <div className="space-y-2" aria-busy>
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-12 rounded-md" />
+            <Skeleton key={i} className="h-12 rounded-lg" />
           ))}
         </div>
       ) : query.isError ? (
@@ -247,7 +247,7 @@ function FleetHealth({
             aria-pressed={active === bucket}
             onClick={() => onPick(active === bucket ? null : bucket)}
             className={cn(
-              'hover:bg-muted flex items-center gap-1.5 rounded-md px-1.5 py-0.5 tabular-nums transition-colors',
+              'hover:bg-muted flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 tabular-nums transition-colors',
               active === bucket ? 'bg-muted text-foreground' : 'text-foreground',
             )}
           >

@@ -223,7 +223,7 @@ function DeviceAuthorize() {
                 {t('accessHint')}
               </p>
             </div>
-            <div className="rounded-md border px-3.5">
+            <div className="rounded-lg border px-3.5">
               <ComputerCapabilities />
             </div>
           </div>

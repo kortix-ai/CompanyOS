@@ -194,7 +194,7 @@ async function editorSave(w: Workspace, token: string, branch: string, label: st
 }
 
 describe('a root in a folder: its config folders take their own write right', () => {
-  test('agents, skills and workflows beside config/kortix.yaml need the actions they need beside a root at the top; path_access off and on agree', async () => {
+  test('agents, skills and workflows beside config/kortix.yaml need the actions they need beside a root at the top; path_access on holds what off refuses, and agrees on everything else', async () => {
     const answers: Record<'off' | 'on', Answer[]> = { off: [], on: [] };
     for (const flag of ['off', 'on'] as const) {
       const { w, bearers, branch } = await nestedWorkspace(flag === 'on');
@@ -210,7 +210,15 @@ describe('a root in a folder: its config folders take their own write right', ()
       out.push(await change(w, as('skill'), 'skill role removes a skill file', [], ['config/skills/triage/notes.md']));
       out.push(await change(w, as('skillAgent'), 'skill and agent role removes a skill file', [], ['config/skills/triage/notes.md']));
     }
-    expect(answers.on).toEqual(answers.off);
+    // path_access on (PR4, AD2): the same rights decide; a write the role lacks keeps its read level, so it becomes a
+    // suggestion (202 held) instead of a 403. The editor save overlaps the file role's suggestion on the same prompt
+    // (409 held_change_overlap). Every other answer equals path_access off: nothing is looser.
+    const editor = 'file role edits an agent prompt in the editor';
+    expect(answers.on).toEqual(
+      answers.off.map(([label, status, result]): Answer =>
+        status !== 403 ? [label, status, result] : label === editor ? [label, 409, 'held_change_overlap'] : [label, 202, 'held'],
+      ),
+    );
     expect(answers.off).toEqual([
       ['file role edits an agent prompt', 403, AGENT],
       ['file role edits an agent prompt in the editor', 403, AGENT],
@@ -368,5 +376,27 @@ describe('a change of manifest_path needs every manifest write permission: the n
     const switched = await call({ ...w, token: settingsFile }, 'PATCH', `/v1/workspaces/${w.projectId}`, { manifest_path: 'kortix.yaml' });
     expect([switched.status, switched.body.code, switched.body.action]).toEqual([403, DENIED, AGENT]);
     expect((await row(w.projectId)).manifestPath).toBe(ROOT_PATH);
+  });
+});
+
+describe('a root in a folder with path_access on: /Skills is the skills folder beside it (PR6b with #14151)', () => {
+  test('removing the last skill beside config/kortix.yaml takes the skill\'s config grants and keeps the /Skills grant', async () => {
+    const { w } = await nestedWorkspace(true);
+    await db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
+      select ${w.accountId}, 'user', ${w.owner}, r.role_id, 'project', ${w.projectId}, 'config', p.path, 'manual'
+        from kortix.roles r, (values ('/Skills'), ('/Skills/triage')) as p(path)
+       where r.account_id is null and r.key = 'folder-writer'`);
+    const r = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base: fx.headOf(w),
+      message: 'synthetic: the last skill goes',
+      files: [{ path: ROOT_PATH, content: ROOT.replace('skills:\n  triage: config/skills/triage\n', '') }],
+      removes: ['config/skills/triage/SKILL.md', 'config/skills/triage/notes.md'],
+    });
+    expect([r.status, r.body.status]).toEqual([200, 'applied']);
+    const rows = await db.execute<{ path: string }>(sql`
+      select object_id as path from kortix.role_assignments
+       where scope_id = ${w.projectId} and object_type = 'config' order by object_id`);
+    expect(rows.map((row) => row.path)).toEqual(['/Skills']);
   });
 });

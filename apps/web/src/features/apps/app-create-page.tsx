@@ -45,7 +45,7 @@ export function AppCreatePage({ projectId }: { projectId: string }) {
           <>
             <Link
               href={appsHref}
-              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-sm text-sm outline-none focus-visible:ring-2"
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-md text-sm outline-none focus-visible:ring-2"
             >
               {library.enabled === true ? tApps('library') : tI18nComplete.raw('text89dd748442c1')}
             </Link>

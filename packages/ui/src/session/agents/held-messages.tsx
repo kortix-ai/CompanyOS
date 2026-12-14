@@ -34,7 +34,7 @@ export function HeldMessageCard({ message, pending, onApprove, onDeny }: HeldMes
     <div
       data-held-message={message.id}
       data-testid="held-message-card"
-      className="border-border bg-background flex min-w-0 gap-1.5 rounded-lg border p-3 text-sm"
+      className="border-border bg-background flex min-w-0 gap-1.5 rounded-xl border p-3 text-sm"
     >
       <div className="flex min-w-0 flex-1 flex-col gap-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">

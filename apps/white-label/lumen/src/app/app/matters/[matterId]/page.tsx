@@ -19,7 +19,7 @@ import { useState } from 'react';
 
 function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-border bg-card p-5">
+    <section className="rounded-2xl border border-border bg-card p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-medium">{title}</h2>
         {action}

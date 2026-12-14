@@ -1379,7 +1379,15 @@
       "signInAgain": "Entrar novamente"
     },
     "restoreFailed": "Não foi possível restaurar este espaço de trabalho",
-    "setUpFailed": "Não foi possível configurar este espaço de trabalho"
+    "setUpFailed": "Não foi possível configurar este espaço de trabalho",
+    "heardFrom": {
+      "title": "Como você conheceu o Kortix?",
+      "google_search": "Pesquisa no Google",
+      "ai_assistant": "Assistente de IA",
+      "friend_or_colleague": "Amigo ou colega",
+      "other": "Em outro lugar",
+      "skip": "Pular"
+    }
   },
   "artifacts": {
     "title": "Artefatos",
@@ -1447,6 +1455,7 @@
       "slides": "Slides",
       "sheet": "Planilhas",
       "page": "Páginas",
+      "canvas": "Telas",
       "app": "Apps"
     },
     "empty": "Sua biblioteca ainda está vazia",
@@ -1487,5 +1496,33 @@
     "restoreFailed": "Não foi possível restaurar a versão",
     "revertFailed": "Não foi possível reverter a versão",
     "openReviewHint": "Abre o Review"
+  },
+  "bots": {
+    "section": "Bots",
+    "needsYouLabel_one": "{{name}}, {{count}} item precisa de você",
+    "needsYouLabel_other": "{{name}}, {{count}} itens precisam de você",
+    "workingLabel": "{{name}}, trabalhando",
+    "askLabel": "{{title}}, precisa de você",
+    "openFailed": "Não foi possível abrir {{name}}. Tente novamente.",
+    "needsYou": {
+      "title": "Precisa de você",
+      "buttonLabel_one": "Precisa de você, {{count}} item",
+      "buttonLabel_other": "Precisa de você, {{count}} itens",
+      "empty": "Nada precisa de você",
+      "partial": "Alguns itens não foram carregados",
+      "resolvedToday": "Resolvido hoje",
+      "loadFailed": "Não foi possível carregar.",
+      "tryAgain": "Tentar novamente",
+      "rowLabel": "{{kind}}, {{title}}, {{time}}",
+      "kind": {
+        "question": "Pergunta",
+        "permission": "Permissão",
+        "approval": "Aprovar ação",
+        "access": "Acesso",
+        "review": "Revisão",
+        "change_request": "Pedido de alteração",
+        "goal": "Meta"
+      }
+    }
   }
 }

@@ -97,7 +97,7 @@ function legendTarget(focus: Focus, key: string) {
       focus.toggle(key);
     },
     className: cn(
-      'hover:bg-hover focus-visible:bg-hover duration-fast cursor-pointer rounded-sm transition-colors outline-none',
+      'hover:bg-hover focus-visible:bg-hover duration-fast cursor-pointer rounded-md transition-colors outline-none',
       selected && 'bg-hover text-foreground',
     ),
   };
@@ -162,7 +162,7 @@ function PieFigure({
               onClick={() => focus.toggle(slice.key)}
               aria-label={`${slice.label}: ${format(slice.value)} (${slice.percent}%)`}
               className={cn(
-                'focus-visible:ring-ring duration-fast flex min-h-1.5 min-w-0 flex-col justify-between overflow-hidden rounded-md text-left transition-opacity outline-none focus-visible:ring-2',
+                'focus-visible:ring-ring duration-fast flex min-h-1.5 min-w-0 flex-col justify-between overflow-hidden rounded-lg text-left transition-opacity outline-none focus-visible:ring-2',
                 small ? 'p-0' : 'p-3',
                 i < 2 ? 'text-background' : 'text-foreground',
               )}

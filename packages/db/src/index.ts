@@ -122,6 +122,11 @@ export {
   botHandles,
   botPairingCodes,
   botHandleThrottle,
+  agentProfiles,
+  agentChats,
+  agentChatRuns,
+  agentChatTasks,
+  agentChatMessages,
   projectSpaceWatchers,
   projectSpaceEvents,
   projectGoals,
@@ -206,6 +211,7 @@ export {
   configHeldFiles,
   driveMountRevocations,
   driveConflicts,
+  agentFileDefaults,
   driveIndexEntries,
   // Notification inbox, preferences, watchers, Web Push (KRTX-1742)
   notifications,
@@ -268,6 +274,7 @@ export {
   sessionMessageReactions,
   sessionPendingPermissions,
   sessionColleagueAccess,
+  accessGrantRequests,
   yoloMemberTokens,
   stripeWebhookEventsProcessed,
   // Tunnel
@@ -347,6 +354,7 @@ export {
   accountSsoGroupMappings,
   // Session policy
   accountSessionActivity,
+  passwordChanges,
   // Service accounts
   serviceAccounts,
   // Connector (connectors)

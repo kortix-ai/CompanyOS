@@ -310,7 +310,7 @@ export function RoleSelect({
     value.kind === 'custom' && !customRoles.some((r) => r.role_id === value.roleId);
 
   if (rbacEnabled && rolesQuery.isLoading && value.kind === 'custom') {
-    return <Skeleton className={className ?? 'h-9 w-full rounded-lg'} />;
+    return <Skeleton className={className ?? 'h-9 w-full rounded-xl'} />;
   }
 
   return (

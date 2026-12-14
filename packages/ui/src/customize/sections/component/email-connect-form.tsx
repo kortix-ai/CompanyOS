@@ -279,7 +279,7 @@ export function EmailConnectForm({
             ) : null}
             <span className="text-muted-foreground text-sm">@</span>
             {home === 'managed' ? (
-              <span className="bg-muted text-foreground flex h-9 min-w-0 flex-1 items-center rounded-md px-3 text-sm">
+              <span className="bg-muted text-foreground flex h-9 min-w-0 flex-1 items-center rounded-lg px-3 text-sm">
                 <span className="truncate">{managedDomain}</span>
               </span>
             ) : (
@@ -422,7 +422,7 @@ function AddDomain({
   const add = useAddEmailDomain();
   const [value, setValue] = useState('');
   return (
-    <div className="bg-muted/40 space-y-2 rounded-md border p-3">
+    <div className="bg-muted/40 space-y-2 rounded-lg border p-3">
       <div className="flex gap-2">
         <Input
           aria-label={t('domainAddLabel')}
@@ -465,7 +465,7 @@ function DomainRecords({
   const verify = useVerifyEmailDomain();
   const setup = verify.data?.domain.domain === domain.domain ? verify.data.setup : null;
   return (
-    <div className="space-y-3 rounded-md border p-3">
+    <div className="space-y-3 rounded-lg border p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-foreground text-sm font-medium">{t('recordsTitle', { domain: domain.domain })}</p>
@@ -490,7 +490,7 @@ function DomainRecords({
           </Link>
         </Button>
       ) : null}
-      <ul className="divide-y rounded-md border">
+      <ul className="divide-y rounded-lg border">
         {domain.records.map((record) => (
           <RecordRow key={`${record.type}:${record.name}:${record.value}`} record={record} />
         ))}

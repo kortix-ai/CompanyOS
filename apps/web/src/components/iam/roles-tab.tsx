@@ -203,7 +203,7 @@ function RoleLine({
           <button
             type="button"
             onClick={onOpen}
-            className="text-foreground focus-visible:after:ring-ring/50 truncate text-left text-sm outline-none after:absolute after:inset-0 focus-visible:after:rounded-lg focus-visible:after:ring-2"
+            className="text-foreground focus-visible:after:ring-ring/50 truncate text-left text-sm outline-none after:absolute after:inset-0 focus-visible:after:rounded-xl focus-visible:after:ring-2"
           >
             {title}
           </button>
@@ -762,7 +762,7 @@ function RoleDialog(props: RoleDialogProps) {
           {matrixError ? (
             <div className="space-y-2">
               <Label>{tI18nComplete.raw('text9460f16ac9b5')}</Label>
-              <div className="bg-popover rounded-md border px-4 py-3">
+              <div className="bg-popover rounded-lg border px-4 py-3">
                 <ErrorState
                   size="sm"
                   title={tI18nComplete.raw('text72934bcb9486')}
@@ -784,7 +784,7 @@ function RoleDialog(props: RoleDialogProps) {
           ) : matrixLoading ? (
             <div className="space-y-2">
               <Label>{tI18nComplete.raw('text9460f16ac9b5')}</Label>
-              <Skeleton className="h-64 w-full rounded-md" />
+              <Skeleton className="h-64 w-full rounded-lg" />
             </div>
           ) : (
             <RoleCapabilityMatrix

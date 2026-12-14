@@ -78,10 +78,11 @@ import {
   REVIEW_SEGMENTS,
   formatReviewAge,
   reviewItemTone,
+  reviewVerdictError,
   reviewVerdictToast,
   type ReviewTone,
 } from '@/lib/review/review-meta';
-import { planReviewVerdict } from '@/lib/review/review-verdict';
+import { planReviewVerdict, type ReviewedAccept } from '@/lib/review/review-verdict';
 import { reviewKeys, useReviewItems, useReviewVerdict } from '@/lib/review/use-review';
 import { THEME } from '@/lib/utils/theme';
 import { sessionDisplayTitle } from '@/lib/session/session-list';
@@ -112,6 +113,32 @@ const EMPTY_TITLE: Record<ReviewSegment, string> = {
   waiting: 'Nothing is waiting',
   done: 'Nothing reviewed yet',
 };
+
+const ReviewListRow = React.memo(function ReviewListRow({
+  item,
+  toneColor,
+  onOpen,
+}: {
+  item: ReviewItem;
+  toneColor: (tone: ReviewTone) => string;
+  onOpen: (id: string) => void;
+}) {
+  const handlePress = React.useCallback(() => onOpen(item.id), [onOpen, item.id]);
+  const meta = [item.agent, formatReviewAge(item.createdAt)].filter(Boolean).join(' · ');
+  const color = toneColor(reviewItemTone(item.kind, item.status));
+  const leading = React.useMemo(
+    () => <Icon as={REVIEW_KIND_ICONS[item.kind]} size={20} color={color} />,
+    [item.kind, color],
+  );
+  return (
+    <SettingsRow
+      leading={leading}
+      label={item.title}
+      description={item.summary ? `${item.summary} · ${meta}` : meta}
+      onPress={handlePress}
+    />
+  );
+});
 
 export function ReviewPage({
   page,
@@ -152,12 +179,14 @@ export function ReviewPage({
     },
     onError: (failure) => {
       haptics.warning();
-      toast.error((failure as Error)?.message ?? 'The review action failed');
+      toast.error(reviewVerdictError(failure));
     },
   });
   const sendVerdict = React.useCallback(
-    (item: ReviewItem, verdict: ReviewVerdict, text?: string) => {
-      const plan = planReviewVerdict(item.id, verdict, text);
+    // `reviewed`: what the swipe captured (the revision of the diff the card
+    // showed). The deck sends it after the Undo window, unchanged.
+    (item: ReviewItem, verdict: ReviewVerdict, text?: string, reviewed?: ReviewedAccept) => {
+      const plan = planReviewVerdict(item.id, verdict, text, reviewed);
       if (!plan) return Promise.resolve();
       // Settles once the list holds the result (useReviewVerdict's onSuccess
       // writes it); the deck keeps the card hidden until then. Errors toast
@@ -239,19 +268,39 @@ export function ReviewPage({
     sheetRef.current?.open();
   }, []);
 
+  const handleOpenAdd = React.useCallback(() => {
+    haptics.tap();
+    createSheetRef.current?.present();
+  }, []);
+
+  const handleOpenVersions = React.useCallback(() => {
+    haptics.tap();
+    setVersionsOpened(true);
+    versionsSheetRef.current?.present();
+  }, []);
+
+  const handleSelectSegment = React.useCallback(
+    (index: number) => {
+      const next = REVIEW_SEGMENTS[index].key;
+      if (next === segment) return;
+      haptics.selection();
+      setSegment(next);
+    },
+    [segment],
+  );
+
+  const scrollContentStyle = React.useMemo(() => ({ paddingBottom: contentInset }), [contentInset]);
+  const refreshControl = React.useMemo(
+    () => <RefreshControl refreshing={pulling} onRefresh={handlePull} />,
+    [pulling, handlePull],
+  );
+
   return (
     <View className="flex-1 bg-background">
       <PageHeader
         title={page.label}
         onOpenDrawer={onOpenDrawer}
-        onAdd={
-          canOpenChange
-            ? () => {
-                haptics.tap();
-                createSheetRef.current?.present();
-              }
-            : undefined
-        }
+        onAdd={canOpenChange ? handleOpenAdd : undefined}
         addLabel="Open a change request"
         rightActions={
           <>
@@ -272,11 +321,7 @@ export function ReviewPage({
             variant="ghost"
             size={HEADER_BUTTON_SIZE}
             className="rounded-full"
-            onPress={() => {
-              haptics.tap();
-              setVersionsOpened(true);
-              versionsSheetRef.current?.present();
-            }}
+            onPress={handleOpenVersions}
             accessibilityLabel="Versions"
             accessibilityHint="Opens the workspace's versions">
             <Icon as={ClockCounterClockwiseIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
@@ -312,9 +357,9 @@ export function ReviewPage({
           ) : (
           <ScrollView
             className="flex-1"
-            contentContainerStyle={{ paddingBottom: contentInset }}
+            contentContainerStyle={scrollContentStyle}
             showsVerticalScrollIndicator={false}
-            refreshControl={<RefreshControl refreshing={pulling} onRefresh={handlePull} />}>
+            refreshControl={refreshControl}>
             {/* A failed background refetch keeps the list: the error shows only with no data. */}
             {isLoading ? (
               <View className="gap-3 px-4 pt-3">
@@ -341,24 +386,9 @@ export function ReviewPage({
               <View className="px-4 pt-1">
                 {visible.length > 0 ? (
                   <SettingsGroup>
-                    {visible.map((item) => {
-                      const meta = [item.agent, formatReviewAge(item.createdAt)].filter(Boolean).join(' · ');
-                      return (
-                        <SettingsRow
-                          key={item.id}
-                          leading={
-                            <Icon
-                              as={REVIEW_KIND_ICONS[item.kind]}
-                              size={20}
-                              color={toneColor(reviewItemTone(item.kind, item.status))}
-                            />
-                          }
-                          label={item.title}
-                          description={item.summary ? `${item.summary} · ${meta}` : meta}
-                          onPress={() => openItem(item.id)}
-                        />
-                      );
-                    })}
+                    {visible.map((item) => (
+                      <ReviewListRow key={item.id} item={item} toneColor={toneColor} onOpen={openItem} />
+                    ))}
                   </SettingsGroup>
                 ) : null}
                 {hasNextPage ? (
@@ -384,12 +414,7 @@ export function ReviewPage({
               glass
               items={SEGMENT_TABS}
               activeIndex={REVIEW_SEGMENTS.findIndex(({ key }) => key === segment)}
-              onSelect={(index) => {
-                const next = REVIEW_SEGMENTS[index].key;
-                if (next === segment) return;
-                haptics.selection();
-                setSegment(next);
-              }}
+              onSelect={handleSelectSegment}
             />
           </PinnedBar>
           )}

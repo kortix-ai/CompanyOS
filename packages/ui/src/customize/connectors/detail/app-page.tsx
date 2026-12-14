@@ -90,7 +90,7 @@ import { ConnectorStatusBadge } from './status-badge';
 const SURFACE_ROW = 'flex items-center gap-3 px-4 py-3';
 
 /** One bordered group of rows, divided. Shared by both lists on the page. */
-const ROW_GROUP = 'bg-popover divide-y overflow-hidden rounded-md border';
+const ROW_GROUP = 'bg-popover divide-y overflow-hidden rounded-lg border';
 
 const surfaceLabel = (kind: string) => wayKindLabel(kind as WayKind);
 
@@ -231,10 +231,10 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
   if (redirectTo || (appQuery && (appQuery.isPending || connectorsQuery.isPending))) {
     return (
       <DetailPageShell busy>
-        <Skeleton className="h-4 w-24 rounded-sm py-0" />
+        <Skeleton className="h-4 w-24 rounded-md py-0" />
         <div className="flex items-center gap-3">
           <Skeleton className="size-10 py-0" />
-          <Skeleton className="h-6 w-48 rounded-sm py-0" />
+          <Skeleton className="h-6 w-48 rounded-md py-0" />
         </div>
         <Skeleton className="h-16 w-full py-0" />
         <Skeleton className="h-16 w-full py-0" />
@@ -459,7 +459,7 @@ function CatalogAppPage({ projectId, appSegment }: { projectId: string; appSegme
       ) : null}
 
       {!channelPlatform && (infoCells.length > 0 || resolved.description) ? (
-        <div className="bg-popover divide-border divide-y overflow-hidden rounded-md border">
+        <div className="bg-popover divide-border divide-y overflow-hidden rounded-lg border">
           {infoCells.length > 0 ? (
             <dl className="flex flex-wrap gap-x-8 gap-y-3 px-4 py-3">
               {infoCells.map((cell) => (

@@ -1380,7 +1380,15 @@
       "signInAgain": "Sign in again"
     },
     "restoreFailed": "Couldn't restore this workspace",
-    "setUpFailed": "Couldn't set up this workspace"
+    "setUpFailed": "Couldn't set up this workspace",
+    "heardFrom": {
+      "title": "How did you hear about Kortix?",
+      "google_search": "Google search",
+      "ai_assistant": "AI assistant",
+      "friend_or_colleague": "Friend or colleague",
+      "other": "Somewhere else",
+      "skip": "Skip"
+    }
   },
   "artifacts": {
     "title": "Artifacts",
@@ -1448,6 +1456,7 @@
       "slides": "Slides",
       "sheet": "Sheets",
       "page": "Pages",
+      "canvas": "Canvases",
       "app": "Apps"
     },
     "empty": "Nothing in your library yet",
@@ -1488,5 +1497,33 @@
     "restoreFailed": "Could not restore the version",
     "revertFailed": "Could not revert the version",
     "openReviewHint": "Opens Review"
+  },
+  "bots": {
+    "section": "Bots",
+    "needsYouLabel_one": "{{name}}, {{count}} item needs you",
+    "needsYouLabel_other": "{{name}}, {{count}} items need you",
+    "workingLabel": "{{name}}, working",
+    "askLabel": "{{title}}, needs you",
+    "openFailed": "Couldn't open {{name}}. Try again.",
+    "needsYou": {
+      "title": "Needs you",
+      "buttonLabel_one": "Needs you, {{count}} item",
+      "buttonLabel_other": "Needs you, {{count}} items",
+      "empty": "Nothing needs you",
+      "partial": "Some items did not load",
+      "resolvedToday": "Resolved today",
+      "loadFailed": "Couldn't load what needs you.",
+      "tryAgain": "Try again",
+      "rowLabel": "{{kind}}, {{title}}, {{time}}",
+      "kind": {
+        "question": "Question",
+        "permission": "Permission",
+        "approval": "Approve action",
+        "access": "Access",
+        "review": "Review",
+        "change_request": "Change request",
+        "goal": "Goal"
+      }
+    }
   }
 }

@@ -112,7 +112,7 @@ function TallCard({ art, title, body, action, light }: { art: ReactNode; title: 
       onPointerEnter={(event) => light && event.pointerType === 'mouse' && setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       className={cn(
-        'relative isolate flex flex-col overflow-hidden rounded-xl border p-6 sm:p-8 lg:min-h-[460px]',
+        'relative isolate flex flex-col overflow-hidden rounded-2xl border p-6 sm:p-8 lg:min-h-[460px]',
         light ? 'bg-foreground text-background border-transparent' : 'border-border bg-card',
       )}
     >
@@ -158,7 +158,7 @@ function PlansBand({ prompt }: { prompt: string }) {
   }));
   const [monthlyUsd, setMonthlyUsd] = useState<number>(ENTRY_TIER_USD);
   return (
-    <div className="border-border mt-16 overflow-hidden rounded-xl border">
+    <div className="border-border mt-16 overflow-hidden rounded-2xl border">
       <div className="divide-border grid grid-cols-1 divide-y lg:grid-cols-3 lg:divide-x lg:divide-y-0">
         {plans.map((plan) => (
           <PricingPlanCard
@@ -368,7 +368,7 @@ export function FactoryHome({ loops }: { loops: LoopView[] }) {
               title="One conversation sets up the whole loop"
               lead="The prompt walks your coding agent through the setup with you, and stops when one real run has finished."
             />
-            <div className="border-border mt-16 grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-xl border md:grid-cols-2 [&>*]:border-b [&>*:last-child]:border-b-0 md:[&>*:nth-child(odd)]:border-r md:[&>*:nth-last-child(-n+2)]:border-b-0">
+            <div className="border-border mt-16 grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border md:grid-cols-2 [&>*]:border-b [&>*:last-child]:border-b-0 md:[&>*:nth-child(odd)]:border-r md:[&>*:nth-last-child(-n+2)]:border-b-0">
               {STEPS.map((step) => (
                 <ArtCell key={step.title} {...step} />
               ))}

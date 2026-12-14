@@ -39,7 +39,7 @@ export function FoldTrigger({ children }: { children: React.ReactNode }) {
 /** An app with events, as trigger screens draw it: a neutral glyph on a muted tile, never the brand's logo. */
 export function AppGlyphTile() {
   return (
-    <span aria-hidden className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-sm">
+    <span aria-hidden className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-md">
       <PlugIcon className="text-muted-foreground size-3.5" />
     </span>
   );

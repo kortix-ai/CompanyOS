@@ -20,7 +20,7 @@ const fieldTriggerClasses = [
 
 export const triggerVariants = cva(
   [
-    'group/ui-trigger flex w-fit shrink-0 cursor-pointer items-center justify-between gap-2 rounded-md border border-transparent font-normal outline-none',
+    'group/ui-trigger flex w-fit shrink-0 cursor-pointer items-center justify-between gap-2 rounded-lg border border-transparent font-normal outline-none',
     'text-foreground data-placeholder:text-muted-foreground',
     // Never `transition-all`: only the properties that actually change on hover/press.
     'transition-[background-color,border-color,color,box-shadow,transform] duration-normal ease-out',

@@ -603,8 +603,10 @@ function ComputerSetup({ machine }: { machine: TunnelConnection | undefined }) {
   const grants = useComputerGrants();
   const [asked, setAsked] = useState(false);
   const missing = setupMissing(grants.data?.missing, machine);
+  const missingSet = new Set(missing);
+  const rawMissingSet = new Set(grants.data?.missing ?? []);
   // macOS gives the app a grant the agent process lacks: the agent predates it.
-  const agentBehind = missing.some((step) => step !== 'files' && !grants.data?.missing?.includes(step));
+  const agentBehind = missing.some((step) => step !== 'files' && !rawMissingSet.has(step));
   const request = useMutation({
     retry: false,
     mutationFn: () => desktopComputerRequestGrants({ restartAgent: agentBehind }),
@@ -615,13 +617,14 @@ function ComputerSetup({ machine }: { machine: TunnelConnection | undefined }) {
   // The steps shown: every one that was missing while this dialog was open, so
   // a step that turns green stays in view. Adjusted during render.
   const [steps, setSteps] = useState<readonly SetupStep[]>([]);
-  const added = missing.filter((step) => !steps.includes(step));
+  const stepSet = new Set(steps);
+  const added = missing.filter((step) => !stepSet.has(step));
   if (added.length > 0) setSteps([...steps, ...added]);
   if (steps.length === 0) return null;
   const done = missing.length === 0;
 
   return (
-    <section className="space-y-3 rounded-md border p-4">
+    <section className="space-y-3 rounded-lg border p-4">
       <div className="space-y-1">
         <p className="text-sm font-medium">{done ? t('setup.doneTitle') : t('setup.title')}</p>
         <p className="text-muted-foreground text-xs text-pretty">
@@ -629,11 +632,11 @@ function ComputerSetup({ machine }: { machine: TunnelConnection | undefined }) {
         </p>
       </div>
       <ul className="divide-border divide-y">
-        {SETUP_STEPS.filter(({ key }) => steps.includes(key)).map(({ key, icon: StepIcon }) => {
-          const allowed = !missing.includes(key);
+        {SETUP_STEPS.filter(({ key }) => stepSet.has(key)).map(({ key, icon: StepIcon }) => {
+          const allowed = !missingSet.has(key);
           return (
             <li key={key} className="flex items-center gap-3 py-2.5">
-              <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-sm">
+              <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
                 <StepIcon className="size-4" />
               </span>
               <div className="min-w-0 flex-1 space-y-0.5">

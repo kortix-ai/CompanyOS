@@ -170,7 +170,7 @@ function SubSessionTreeNode({
         ref={rowRef}
         onClick={() => hasChildren && setExpanded(!expanded)}
         className={cn(
-          'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs',
+          'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs',
           hasChildren && 'hover:bg-muted/40 cursor-pointer',
           !hasChildren && 'cursor-default',
         )}
@@ -295,7 +295,7 @@ export function SubSessionSection({ source, session, allSessions, pricingLookup,
                 </div>
               )}
             </div>
-            <div className="bg-popover rounded-md border">
+            <div className="bg-popover rounded-lg border">
               <div className="grid grid-cols-3 gap-4 px-4 py-4">
                 <Stat label={t.raw('combinedMessages')} value={totals.messages.all.toLocaleString()} />
                 <Stat label={t.raw('tokensIn')} value={fmt.number(totals.tokens.input)} />

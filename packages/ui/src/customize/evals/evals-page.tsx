@@ -96,7 +96,7 @@ export function EvalsPage({ projectId }: { projectId: string }) {
       ) : loading ? (
         <div className="flex flex-col gap-2" aria-busy>
           {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-12 w-full rounded-md" />
+            <Skeleton key={i} className="h-12 w-full rounded-lg" />
           ))}
         </div>
       ) : list.length === 0 ? (

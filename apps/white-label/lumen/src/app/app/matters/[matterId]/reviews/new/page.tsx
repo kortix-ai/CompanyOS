@@ -71,11 +71,11 @@ export default function NewReviewPage() {
           </section>
         </div>
         <aside className="space-y-4">
-          <section className="rounded-xl border border-border bg-card p-4">
+          <section className="rounded-2xl border border-border bg-card p-4">
             <h2 className="text-sm font-medium">Documents</h2>
             <DocumentPicker docs={ready} loading={docs === undefined} value={chosen} onChange={setPicked} />
           </section>
-          <section className="rounded-xl border border-border bg-card p-4">
+          <section className="rounded-2xl border border-border bg-card p-4">
             <p className="text-xs text-muted-foreground">
               {chosen.length} documents × {columns.length} columns = <span className="font-mono tabular-nums text-foreground">{cells}</span> cells. The table fills as
               each document is read, 4 documents per workspace.

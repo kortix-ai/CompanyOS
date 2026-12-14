@@ -273,7 +273,7 @@ export function WorkflowTool(props: ToolProps) {
         {/* The run card's header, alone: its progress and its result live in the run's own session. */}
         <div
           data-testid="workflow-run-link"
-          className="border-border bg-background mt-1.5 flex w-full min-w-0 flex-wrap items-start gap-x-2.5 gap-y-1.5 rounded-lg border px-4 py-3 text-left text-xs"
+          className="border-border bg-background mt-1.5 flex w-full min-w-0 flex-wrap items-start gap-x-2.5 gap-y-1.5 rounded-xl border px-4 py-3 text-left text-xs"
         >
           <span className="flex h-5 shrink-0 items-center">
             {runnerEnded === 'done' ? (

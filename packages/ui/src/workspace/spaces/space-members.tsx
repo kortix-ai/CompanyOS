@@ -239,7 +239,7 @@ function AddMembersForm({
             ))}
           </ul>
         ) : null}
-        <div className="border-border overflow-hidden rounded-md border">
+        <div className="border-border overflow-hidden rounded-lg border">
           <InputGroupSearch className="border-b">
             <InputGroupSearchIcon>
               <MagnifyingGlassIcon />

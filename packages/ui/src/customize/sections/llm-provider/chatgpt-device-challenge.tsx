@@ -45,7 +45,7 @@ export function ChatGptDeviceChallenge({ url, code, description }: {
       </div>
 
       {code ? (
-        <div className="border-border bg-muted flex min-h-10 items-center gap-2 rounded-sm border py-1 pr-1 pl-3">
+        <div className="border-border bg-muted flex min-h-10 items-center gap-2 rounded-md border py-1 pr-1 pl-3">
           <code className="text-foreground min-w-0 flex-1 font-mono text-lg font-semibold tracking-widest tabular-nums">
             {code}
           </code>

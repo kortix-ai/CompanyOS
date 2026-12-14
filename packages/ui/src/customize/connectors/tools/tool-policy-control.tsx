@@ -97,7 +97,7 @@ export function ToolPolicyControl({
               if (!chosen) onChange(segment.choice);
             }}
             className={cn(
-              'rounded-sm px-2 text-xs font-medium whitespace-nowrap',
+              'rounded-md px-2 text-xs font-medium whitespace-nowrap',
               'focus-visible:ring-kortix-blue focus-visible:ring-[0.6px] focus-visible:outline-none',
               'disabled:pointer-events-none disabled:opacity-50',
               'transition-[color,background-color,box-shadow,scale] duration-normal ease-default active:scale-[0.96] motion-reduce:transition-none',
@@ -129,7 +129,7 @@ export function ToolPolicyControl({
           aria-label={resetHint ?? resetLabel}
           title={resetHint ?? resetLabel}
           onClick={() => onChange('default')}
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-kortix-blue inline-flex items-center gap-1 rounded-sm text-xs focus-visible:ring-[0.6px] focus-visible:outline-none"
+          className="text-muted-foreground hover:text-foreground focus-visible:ring-kortix-blue inline-flex items-center gap-1 rounded-md text-xs focus-visible:ring-[0.6px] focus-visible:outline-none"
         >
           <ArrowCounterClockwiseIcon className="size-3" aria-hidden />
           {resetLabel}

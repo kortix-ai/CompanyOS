@@ -162,7 +162,7 @@ export function ModelChip({
   return (
     <span
       className={cn(
-        'bg-secondary text-secondary-foreground inline-flex h-9 max-w-full min-w-0 items-center gap-2 rounded-md pl-2.5 text-sm',
+        'bg-secondary text-secondary-foreground inline-flex h-9 max-w-full min-w-0 items-center gap-2 rounded-lg pl-2.5 text-sm',
         onRemove ? 'pr-1' : 'pr-3',
       )}
     >

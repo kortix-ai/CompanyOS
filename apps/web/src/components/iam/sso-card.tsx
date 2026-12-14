@@ -262,7 +262,7 @@ export function SsoCard({ accountId, canManage }: SsoCardProps) {
             them; the collapsed section below is the re-copy escape hatch. */}
         {!provider && providerQuery.isLoading && (
           <div className="px-4 py-5">
-            <Skeleton className="h-12 w-full rounded-md" />
+            <Skeleton className="h-12 w-full rounded-lg" />
           </div>
         )}
         {!provider && !providerQuery.isLoading && providerQuery.isError && (
@@ -314,7 +314,7 @@ export function SsoCard({ accountId, canManage }: SsoCardProps) {
                   {tI18nComplete.raw('textae030e046fcf')}
                 </dt>
                 <dd className="mt-1">
-                  <code className="bg-muted/60 text-foreground rounded-sm px-1.5 py-0.5 font-mono text-xs">
+                  <code className="bg-muted/60 text-foreground rounded-md px-1.5 py-0.5 font-mono text-xs">
                     {provider.group_claim_name}
                   </code>
                 </dd>
@@ -466,7 +466,7 @@ export function SsoCard({ accountId, canManage }: SsoCardProps) {
                 )}
                 {mappingsQuery.isLoading ? (
                   <div className="px-4 py-3">
-                    <Skeleton className="h-8 w-full rounded-md" />
+                    <Skeleton className="h-8 w-full rounded-lg" />
                   </div>
                 ) : mappings.length === 0 ? (
                   <p className="text-muted-foreground px-4 py-4 text-xs">
@@ -678,7 +678,7 @@ export function EditProviderDialog({
 
         <ModalBody className="max-h-[60vh] space-y-4 overflow-y-auto">
           {spUrls && (
-            <SpDetails urls={spUrls} className="bg-muted/20 rounded-md border px-3 py-3" />
+            <SpDetails urls={spUrls} className="bg-muted/20 rounded-lg border px-3 py-3" />
           )}
 
           <div className="space-y-1.5">

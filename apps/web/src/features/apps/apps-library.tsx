@@ -1,12 +1,11 @@
 'use client';
 
-import { useTranslations } from '@/i18n/use-translations';
 import type { App, Artifact, ArtifactKind } from '@kortix/sdk';
 import { artifactKindOf } from '@kortix/ui/kind-glyphs';
-import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import {
   AppWindowIcon,
   BrowserIcon,
+  ShapesIcon,
   FilePdfIcon,
   FileTextIcon,
   PresentationChartIcon,
@@ -21,7 +20,7 @@ import {
  * kind. A PDF is a document: it sits under Docs and keeps its own label.
  */
 export type { ArtifactKind };
-export const LIBRARY_TABS = ['all', 'doc', 'slides', 'sheet', 'page', 'app'] as const;
+export const LIBRARY_TABS = ['all', 'doc', 'slides', 'sheet', 'page', 'canvas', 'app'] as const;
 export type LibraryTab = (typeof LIBRARY_TABS)[number];
 
 /** What one card or row shows: an App, or an artifact of one kind. */
@@ -36,6 +35,7 @@ export const KIND_ICON: Record<LibraryKind, Icon> = {
   slides: PresentationChartIcon,
   sheet: TableIcon,
   page: BrowserIcon,
+  canvas: ShapesIcon,
 };
 
 /** The glyph a tab's empty state draws: its kind's, and the grid for All. */
@@ -70,37 +70,4 @@ export function itemKey(item: LibraryItem): string {
 export function itemTimes(item: LibraryItem): { created: string; updated: string } {
   const source = item.type === 'app' ? item.app : item.artifact;
   return { created: source.created_at, updated: source.updated_at };
-}
-
-/**
- * The tab row: All, then every kind, always. A kind with nothing in it keeps
- * its tab and shows its own empty state, so the row never shifts as the lists
- * load or a delete empties a kind.
- */
-export function LibraryTabs({
-  value,
-  onValueChange,
-  tabs = LIBRARY_TABS,
-}: {
-  value: LibraryTab;
-  onValueChange: (next: LibraryTab) => void;
-  /** The tabs this project offers: every kind where artifacts exist, All and Apps elsewhere. */
-  tabs?: readonly LibraryTab[];
-}) {
-  const t = useTranslations('appsList');
-  return (
-    <Tabs value={value} onValueChange={(next) => onValueChange(next as LibraryTab)} className="min-w-0">
-      {/* Six tabs outgrow a phone: the row scrolls sideways inside a padded
-          wrapper (an `overflow-x-auto` on the list itself clips the active pill). */}
-      <div className="-m-1 [scrollbar-width:none] overflow-x-auto p-1">
-        <TabsList variant="secondary" size="xs" aria-label={t('tabsLabel')} className="w-max">
-          {tabs.map((tab) => (
-            <TabsTrigger key={tab} value={tab} data-testid={`apps-tab-${tab}`} size="xs" className={LIBRARY_TAB_ACTIVE}>
-              {t(`tabs.${tab}`)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </div>
-    </Tabs>
-  );
 }

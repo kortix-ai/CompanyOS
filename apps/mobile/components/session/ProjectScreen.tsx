@@ -47,6 +47,7 @@ import {
   PROJECT_FILES_ROUTE,
   PROJECT_HOME_ROUTE,
   PROJECT_INBOX_ROUTE,
+  PROJECT_NEEDS_YOU_ROUTE,
   PROJECT_PAGE_ROUTE,
   PROJECT_SESSIONS_ROUTE,
   PROJECT_VIEW_ROUTE,
@@ -82,7 +83,7 @@ import {
   sessionDisplayTitle,
   subsessionTitle,
 } from '@/lib/session/session-list';
-import { subAgentRelation, subAgentsOf } from '@/lib/session/sub-agents';
+import { subAgentRelation, subAgentsOf, type SubAgentRelation } from '@/lib/session/sub-agents';
 import { ProjectLeftDrawer } from '@/components/session/ProjectLeftDrawer';
 import {
   SessionActionsLiveBridge,
@@ -97,6 +98,8 @@ import {
   type SessionActionsInitialView,
   type SessionActionsSheetRef,
 } from '@/components/session/SessionActionsSheet';
+import { SubAgentListSheet } from '@/components/session/SubAgentListSheet';
+import type { SheetRef } from '@/components/kortix/sheet';
 import { Drawer } from 'react-native-drawer-layout';
 import { DrawerPeekCard, DrawerSidebarDim, useDrawerBackdropColor } from '@/components/session/DrawerPeekCard';
 import { haptics, useOpenHaptic } from '@/lib/haptics';
@@ -117,7 +120,12 @@ import { useReviewNeedsYou } from '@/lib/review/use-review';
 import { needsYouBySession } from '@/lib/session/needs-you';
 import { runtimeSessionsOf, sessionParentId } from '@kortix/sdk';
 import { ArtifactViewerSheet } from '@/components/artifacts/ArtifactViewerSheet';
-import { KortixProjectProvider, useNotificationInbox, useSessionsNeedingInput } from '@kortix/sdk/react';
+import { KortixProjectProvider, useBots, useFeatureFlag, useNotificationInbox, useSessionsNeedingInput } from '@kortix/sdk/react';
+import type { Bot } from '@kortix/sdk';
+import { useTranslation } from 'react-i18next';
+import { BotChatOpener, BotThreadMark, useMarkBotReadWhileVisible } from '@/components/bots/bot-chat';
+import { useToast } from '@/components/kortix/toast-provider';
+import { botChatOpenMove, botIdForSession } from '@/lib/bots/bot-rows';
 import { NOTIFICATION_INBOX_LIMIT } from '@/lib/notifications/inbox';
 import { carryOverLegacyKinds } from '@/lib/notifications/registration';
 import { useSavedCopy } from '@/hooks/useSavedCopy';
@@ -198,6 +206,38 @@ const coveringRouteOptions = ({ route }: { route: { params?: object } }) => ({
 
 /** Shared empty list: a fresh `[]` per render would re-render the thread. */
 const EMPTY_SUB_AGENTS: ProjectSession[] = [];
+const EMPTY_PROJECT_SESSIONS: ProjectSession[] = [];
+
+function sameSubAgentRelation(a: SubAgentRelation | null, b: SubAgentRelation | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.type !== b.type) return false;
+  if (a.type === 'parent' && b.type === 'parent') return a.count === b.count;
+  if (a.type === 'child' && b.type === 'child') {
+    return (
+      a.parent.session_id === b.parent.session_id &&
+      a.parentTitle === b.parentTitle &&
+      a.parent.runtime_session_id === b.parent.runtime_session_id &&
+      a.parent.updated_at === b.parent.updated_at
+    );
+  }
+  return false;
+}
+
+function sameSubAgentList(a: ProjectSession[], b: ProjectSession[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (
+      a[i].session_id !== b[i].session_id ||
+      a[i].updated_at !== b[i].updated_at ||
+      a[i].name !== b[i].name ||
+      a[i].status !== b[i].status
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** The stack's `screenListeners`, as a function of the focused route. */
 type StackScreenListeners = Extract<
@@ -287,7 +327,7 @@ export function ProjectScreen() {
 
   // Data
   // Repo-first project sessions (web model): GET /projects/:id/sessions.
-  const { data: projectSessions = [] } = useProjectSessions(projectId, { poll: isFocused });
+  const { data: projectSessions = EMPTY_PROJECT_SESSIONS } = useProjectSessions(projectId, { poll: isFocused });
 
   // Project route stack (ProjectRoutes).
   const [homeKey, setHomeKey] = useState(0);
@@ -325,6 +365,22 @@ export function ProjectScreen() {
     () => needsYouBySession(reviewNeedsYou.items, needsInput.data),
     [reviewNeedsYou.items, needsInput.data]
   );
+
+  // Kortix Bots (`kortix_bot`): off, nothing below loads (a null project id)
+  // and the screen is unchanged. A Bot chat is a normal session: a drawer row
+  // asks the server for the viewer's current chat (`BotChatOpener`, one mount
+  // per tap) and opens it through the same open path as any session. Which
+  // Bot a thread belongs to comes from the Bot list (`chat_session_id`), so a
+  // relaunch or a notification shows the same header as a drawer tap.
+  const { t } = useTranslation();
+  const toast = useToast();
+  const botsOn = useFeatureFlag(projectId, 'kortix_bot').enabled;
+  const botList = useBots(botsOn ? projectId : null).data;
+  // `swap`: a drawer row opened it, so the thread swaps in with no slide.
+  const [botOpen, setBotOpen] = useState<{ bot: Bot; nonce: number; swap: boolean } | null>(null);
+  // Project session id → Bot id, for the chats this screen opened: the header
+  // until the Bot list names the chat (a first chat, an older server).
+  const [botChatSessions, setBotChatSessions] = useState<Readonly<Record<string, string>>>({});
 
   // The caller's notifications across every project (KRTX-1742): the home bell's
   // Notifications count. The Notifications page reads the same query (same
@@ -370,14 +426,32 @@ export function ProjectScreen() {
   const activeParentSession = useProjectSession(projectId, activeParentSessionId).data ?? null;
   // The open thread's sub-agent relation (COR-162): the same relation the
   // session list nests by (`metadata.spawned_by_session`), over the same rows.
-  const activeSubAgentRelation = useMemo(
-    () => subAgentRelation(activeProjectSession, activeParentSession, projectSessions),
-    [activeProjectSession, activeParentSession, projectSessions]
-  );
-  const activeSubAgents = useMemo(
-    () => (activeProjectSession ? subAgentsOf(activeProjectSession.session_id, projectSessions) : EMPTY_SUB_AGENTS),
-    [activeProjectSession, projectSessions]
-  );
+  // Structurally stabilized so unchanged `projectSessions` refetches keep the
+  // same object/array references and do not cascade re-renders into `SessionPage`.
+  const prevSubAgentRelationRef = useRef<SubAgentRelation | null>(null);
+  const activeSubAgentRelation = useMemo(() => {
+    const next = subAgentRelation(activeProjectSession, activeParentSession, projectSessions);
+    if (sameSubAgentRelation(prevSubAgentRelationRef.current, next)) {
+      return prevSubAgentRelationRef.current;
+    }
+    prevSubAgentRelationRef.current = next;
+    return next;
+  }, [activeProjectSession, activeParentSession, projectSessions]);
+  const prevSubAgentsRef = useRef<ProjectSession[]>(EMPTY_SUB_AGENTS);
+  const activeSubAgents = useMemo(() => {
+    const next = activeProjectSession
+      ? subAgentsOf(activeProjectSession.session_id, projectSessions)
+      : EMPTY_SUB_AGENTS;
+    if (sameSubAgentList(prevSubAgentsRef.current, next)) {
+      return prevSubAgentsRef.current;
+    }
+    prevSubAgentsRef.current = next;
+    return next;
+  }, [activeProjectSession, projectSessions]);
+  // Their list (`SubAgentListSheet`): the session menus' Subagents
+  // (KRTX-5564), and the count chip of a thread with no `···` (a Bot chat).
+  const subAgentListSheetRef = useRef<SheetRef>(null);
+  const openSubAgents = useCallback(() => subAgentListSheetRef.current?.open(), []);
 
 
 
@@ -540,6 +614,16 @@ export function ProjectScreen() {
   const shownRuntimeId = shownSessionId && !activePageId ? activeSessionId : null;
   const shownRuntimeIdRef = useRef(shownRuntimeId);
   shownRuntimeIdRef.current = shownRuntimeId;
+  // The Bot whose chat is on screen (its root thread, not a sub-agent of it).
+  // A thread whose row is not loaded (a Bot chat is never in the session
+  // lists) falls back to the project session id it was opened with.
+  const botLookupId =
+    shownSessionId ?? (activeSessionId && !activePageId ? (openedProjectSessionIdsRef.current[activeSessionId] ?? null) : null);
+  const shownBotId = botsOn ? botIdForSession(botList, botLookupId, botChatSessions) : null;
+  const shownBot = useMemo(
+    () => (shownBotId ? (botList?.find((bot) => bot.bot_id === shownBotId) ?? null) : null),
+    [shownBotId, botList]
+  );
 
   // Push (components/notifications/PushNotificationsBridge): the session on
   // screen suppresses its own notification banner while this project is on top.
@@ -661,6 +745,43 @@ export function ProjectScreen() {
     returnHome();
   }, [projectId, returnHome]);
 
+  // A Bot row: the drawer has closed; ask for the chat's current session.
+  const openBotFromDrawer = useCallback((bot: Bot) => {
+    setBotOpen((prev) => ({ bot, nonce: (prev?.nonce ?? 0) + 1, swap: true }));
+  }, []);
+  // A Needs you row that its Bot's chat answers (`ProjectRouteValue.openBotChat`): the same open, with the push slide.
+  const openBotChat = useCallback((bot: Bot) => {
+    setBotOpen((prev) => ({ bot, nonce: (prev?.nonce ?? 0) + 1, swap: false }));
+  }, []);
+  const handleBotChatOpen = useCallback(
+    (bot: Bot, sessionId: string, swap: boolean) => {
+      setBotOpen(null);
+      setBotChatSessions((prev) => (prev[sessionId] === bot.bot_id ? prev : { ...prev, [sessionId]: bot.bot_id }));
+      if (botChatOpenMove(sessionId, shownSessionIdRef.current) === 'none') return;
+      haptics.tap();
+      if (swap) drawerSwapRef.current = drawerRowSwapKey('open', sessionId);
+      handleOpenSessionById(sessionId);
+    },
+    [handleOpenSessionById]
+  );
+  const handleBotChatError = useCallback(
+    (bot: Bot) => {
+      setBotOpen(null);
+      toast.error(t('bots.openFailed', { name: bot.name }));
+    },
+    [toast, t]
+  );
+  // A Bot's ask in another session: open that session.
+  const openSessionIdFromDrawer = useCallback(
+    (sessionId: string) => {
+      if (sessionId === shownSessionIdRef.current) return;
+      haptics.tap();
+      drawerSwapRef.current = drawerRowSwapKey('open', sessionId);
+      handleOpenSessionById(sessionId);
+    },
+    [handleOpenSessionById]
+  );
+
   // The left drawer. It mounts through renderDrawerContent, so it stays mounted while visually closed.
   // The drawer's gear button is gone (COR-123/COR-160 Task 4): the project
   // Settings page is reached from Settings (drawer avatar) → project row.
@@ -674,6 +795,9 @@ export function ProjectScreen() {
           activeParentSessionId={activeParentSessionId}
           reviewNeedsYouCount={reviewNeedsYouCount}
           needsYouBySession={needsYouSessions}
+          activeBotId={shownBotId}
+          onOpenBot={openBotFromDrawer}
+          onOpenSessionById={openSessionIdFromDrawer}
           // New session opens project home: its composer starts the session.
           onNewSession={startNewSession}
           onOpenProjectSession={openSessionFromDrawer}
@@ -695,6 +819,9 @@ export function ProjectScreen() {
       drawerOpen,
       reviewNeedsYouCount,
       needsYouSessions,
+      shownBotId,
+      openBotFromDrawer,
+      openSessionIdFromDrawer,
       startNewSession,
       openSessionFromDrawer,
       openSubsessionFromDrawer,
@@ -796,11 +923,28 @@ export function ProjectScreen() {
   const canRenameSession = !!activeProjectSession && !showsSubsession;
   // Add people: web's rule, only a viewer the server lets change access.
   const canShareSession = canRenameSession && activeProjectSession.can_manage_sharing !== false;
+  // A Bot chat's header names the Bot and wears its mark, not the session title.
+  const threadBot = showsSubsession ? null : shownBot;
   const threadTitle = showsSubsession
     ? (activeSubsession ? subsessionTitle(activeSubsession) : undefined)
-    : activeProjectSession
-      ? sessionDisplayTitle(activeProjectSession)
-      : undefined;
+    : threadBot
+      ? threadBot.name
+      : activeProjectSession
+        ? sessionDisplayTitle(activeProjectSession)
+        : undefined;
+  const threadBotId = threadBot?.bot_id ?? null;
+  const threadBotBuiltin = threadBot?.builtin;
+  const threadTitleLeading = useMemo(
+    () => (threadBotId ? <BotThreadMark bot={{ bot_id: threadBotId, builtin: threadBotBuiltin }} /> : undefined),
+    [threadBotId, threadBotBuiltin]
+  );
+  const shownConnectingTitle = shownBot ? shownBot.name : connectingTitle;
+  // The open Bot chat marks itself read while it shows.
+  useMarkBotReadWhileVisible(
+    projectId,
+    threadBot,
+    !!threadBot && !!activeSessionId && threadReady && !activePageId && isFocused
+  );
   // The row's agent binds the root thread only; a sub-session runs its own.
   // `'default'` is the server's spelling of "no agent bound" (web's session page).
   const boundAgentName =
@@ -843,12 +987,15 @@ export function ProjectScreen() {
             projectSessionId={threadProjectSessionId}
             onBack={handleBack}
             onOpenDrawer={openDrawer}
-            onOpenRightDrawer={canOpenSessionActions ? openActiveSessionActions : undefined}
-            onRenamePress={canRenameSession ? renameActiveSession : undefined}
-            onAddPeople={canShareSession ? shareActiveSession : undefined}
+            // A Bot chat has no session actions (pin, archive, delete): web's Bot header has none.
+            onOpenRightDrawer={canOpenSessionActions && !threadBot ? openActiveSessionActions : undefined}
+            onRenamePress={canRenameSession && !threadBot ? renameActiveSession : undefined}
+            // A Bot chat is one person and the Bot: no Share (web's Bot header).
+            onAddPeople={canShareSession && !threadBot ? shareActiveSession : undefined}
             sessionTitle={threadTitle}
+            sessionTitleLeading={threadTitleLeading}
             subAgentRelation={activeSubAgentRelation}
-            subAgents={activeSubAgents}
+            onOpenSubAgents={openSubAgents}
             onOpenProjectSession={handleOpenProjectSession}
             onCreateAgent={createAgent}
             boundAgentName={boundAgentName}
@@ -864,7 +1011,7 @@ export function ProjectScreen() {
               onPress={openDrawer}
               // The thread's header gradient (`SessionPage` passes `fade` too).
               fade
-              title={<SessionThreadTitle title={connectingTitle} />}
+              title={<SessionThreadTitle title={shownConnectingTitle} leading={shownBot ? threadTitleLeading : undefined} />}
             />
             <DrawerAwareSessionConnecting
               firstMessage={connectingFirstPrompt?.text}
@@ -902,13 +1049,16 @@ export function ProjectScreen() {
     canShareSession,
     shareActiveSession,
     threadTitle,
+    threadTitleLeading,
+    threadBot,
     activeSubAgentRelation,
-    activeSubAgents,
+    openSubAgents,
     handleOpenProjectSession,
     createAgent,
     boundAgentName,
     connectingProjectSessionId,
-    connectingTitle,
+    shownConnectingTitle,
+    shownBot,
     connectingFirstPrompt,
     connectError,
     handleCancelConnect,
@@ -961,20 +1111,26 @@ export function ProjectScreen() {
   );
   // A drawer row's context menu: the drawer closes first, and Files pushes on
   // the next frame, over the thread (ProjectLeftDrawer's `closeThen`).
-  const openFilesFromMenu = useCallback(() => {
-    if (!drawerOpenRef.current) {
-      openFilesOverThread();
-      return;
-    }
-    closeDrawer();
-    requestAnimationFrame(openFilesOverThread);
-  }, [closeDrawer, openFilesOverThread]);
+  const closeDrawerThen = useCallback(
+    (next: () => void) => {
+      if (!drawerOpenRef.current) {
+        next();
+        return;
+      }
+      closeDrawer();
+      requestAnimationFrame(next);
+    },
+    [closeDrawer]
+  );
+  const openFilesFromMenu = useCallback(() => closeDrawerThen(openFilesOverThread), [closeDrawerThen, openFilesOverThread]);
+  const openSubAgentsFromMenu = useCallback(() => closeDrawerThen(openSubAgents), [closeDrawerThen, openSubAgents]);
   // Mutations and handlers only: the open thread's runtime state is read by
   // `SessionActionsLiveBridge` (rendered below), so this screen does not
   // re-render on a busy flip, a compaction or a diff refetch.
   const sessionActions = useSessionActions(projectId, {
     openSheet: openSessionSheetPage,
     onOpenFiles: openFilesFromMenu,
+    onOpenSubAgents: openSubAgentsFromMenu,
   });
   sessionActionsRef.current = sessionActions;
   // Stable: the live state goes through its store, so a busy flip re-renders
@@ -999,6 +1155,9 @@ export function ProjectScreen() {
     () => ({ unreadCount: notificationsUnreadCount, onOpen: openNotifications }),
     [notificationsUnreadCount, openNotifications]
   );
+  // Needs you (`kortix_bot` only): a push of the Needs you page over home, the bell's move.
+  const openNeedsYou = useCallback(() => navigateProjectRoute(PROJECT_NEEDS_YOU_ROUTE), [navigateProjectRoute]);
+  const homeOpenNeedsYou = botsOn ? openNeedsYou : undefined;
   const homeContent = useMemo(
     () => (
       <View className="flex-1 bg-background">
@@ -1008,12 +1167,22 @@ export function ProjectScreen() {
           onSubmitNewSession={submitNewSession}
           onOpenDrawer={openDrawer}
           notifications={homeNotifications}
+          onOpenNeedsYou={homeOpenNeedsYou}
           initialDraft={initialDraft}
           consumeInitialDraft={consumeInitialDraft}
         />
       </View>
     ),
-    [projectId, isDashboardSending, submitNewSession, openDrawer, homeNotifications, initialDraft, consumeInitialDraft]
+    [
+      projectId,
+      isDashboardSending,
+      submitNewSession,
+      openDrawer,
+      homeNotifications,
+      homeOpenNeedsYou,
+      initialDraft,
+      consumeInitialDraft,
+    ]
   );
 
   // Memoized: a new value re-renders every project route that reads it.
@@ -1035,6 +1204,7 @@ export function ProjectScreen() {
       openSessionActions,
       openSubPage,
       renderSubPage,
+      openBotChat,
     }),
     [
       homeContent,
@@ -1052,6 +1222,7 @@ export function ProjectScreen() {
       openSessionActions,
       openSubPage,
       renderSubPage,
+      openBotChat,
     ]
   );
 
@@ -1107,6 +1278,7 @@ export function ProjectScreen() {
               It has its own stack inside, so its pages push in the sheet. */}
           <Stack.Screen name={PROJECT_ACCOUNT_ROUTE} options={SETTINGS_SHEET_OPTIONS} />
           <Stack.Screen name={PROJECT_INBOX_ROUTE} options={coveringRouteOptions} />
+          <Stack.Screen name={PROJECT_NEEDS_YOU_ROUTE} options={coveringRouteOptions} />
           <Stack.Screen name={PROJECT_PAGE_ROUTE} options={{ gestureEnabled: true }} />
         </Stack>
       </ProjectRouteProvider>
@@ -1129,6 +1301,7 @@ export function ProjectScreen() {
         // The header menu needs View changes' count before it opens.
         readChanges={NATIVE_MENU_AVAILABLE}
         activeSession={activeProjectSession ?? null}
+        subAgents={activeSubAgents.length}
       />
       <Stack.Screen options={{ headerShown: false }} />
       <ProjectDrawerOpenProvider value={drawerOpen}>
@@ -1181,7 +1354,9 @@ export function ProjectScreen() {
         projectId={projectId}
         actions={sessionActions}
         onOpenFiles={openFilesOverThread}
+        onOpenSubAgents={openSubAgentsFromMenu}
       />
+      <SubAgentListSheet ref={subAgentListSheetRef} subAgents={activeSubAgents} onSelect={handleOpenProjectSession} />
 
       {/* The workspace switcher (COR-124, Workspaces ux.md §3), opened by
           the drawer's switcher row. A picked workspace closes the drawer too. */}
@@ -1193,6 +1368,16 @@ export function ProjectScreen() {
         openProjectRoute={replaceProject}
         onOpenWorkspaceSettings={openWorkspaceSettings}
       />
+
+      {botOpen ? (
+        <BotChatOpener
+          key={botOpen.nonce}
+          projectId={projectId}
+          botId={botOpen.bot.bot_id}
+          onOpen={(sessionId) => handleBotChatOpen(botOpen.bot, sessionId, botOpen.swap)}
+          onError={() => handleBotChatError(botOpen.bot)}
+        />
+      ) : null}
     </SessionActionsProvider>
   );
 }

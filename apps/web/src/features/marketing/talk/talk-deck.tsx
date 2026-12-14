@@ -141,14 +141,14 @@ export function TalkDeck() {
         <span className="px-2 tabular-nums">
           {String(index + 1).padStart(2, '0')} / {SLIDES.length}
         </span>
-        <button type="button" aria-label="Speaker notes (N)" onClick={() => setNotes((v) => !v)} className="hover:text-foreground rounded-sm p-1.5">
+        <button type="button" aria-label="Speaker notes (N)" onClick={() => setNotes((v) => !v)} className="hover:text-foreground rounded-md p-1.5">
           <NotepadIcon className="size-4" />
         </button>
         <button
           type="button"
           aria-label="Fullscreen (F)"
           onClick={() => void document.documentElement.requestFullscreen().catch(() => undefined)}
-          className="hover:text-foreground rounded-sm p-1.5"
+          className="hover:text-foreground rounded-md p-1.5"
         >
           <CornersOutIcon className="size-4" />
         </button>

@@ -253,7 +253,7 @@ export default function AdminAdminsPage() {
   return (
     <AdminPageShell title={t.raw('text8273a67b55a7')} description={t.raw('text7224bf4cf7a2')}>
       {isLoading ? (
-        <Skeleton className="h-40 w-full rounded-md" />
+        <Skeleton className="h-40 w-full rounded-lg" />
       ) : error || !data ? (
         <BannerAlert variant="destructive">
           <BannerAlertDescription>{t('text1a71221d0f95', { value0: error?.message ?? '' })}</BannerAlertDescription>

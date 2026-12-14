@@ -171,6 +171,7 @@ export function StepNav({
   label,
   stepLabel,
   onSelect,
+  locked = 0,
   disabled = false,
   className,
 }: {
@@ -181,6 +182,8 @@ export function StepNav({
   /** The name of the button that returns to step `index`. */
   stepLabel: (index: number) => string;
   onSelect: (index: number) => void;
+  /** The first steps of the flow this screen cannot return to: passed, but no button. */
+  locked?: number;
   disabled?: boolean;
   className?: string;
 }) {
@@ -194,7 +197,7 @@ export function StepNav({
           );
           return (
             <li key={index} className="flex-1" aria-current={index === current ? 'step' : undefined}>
-              {index < current ? (
+              {index < current && index >= locked ? (
                 <button
                   type="button"
                   aria-label={stepLabel(index)}
@@ -323,7 +326,7 @@ export function FieldError({ id, message }: { id: string; message: string }) {
 
 export function ErrorStrip({ message }: { message: string }) {
   return (
-    <div className="bg-kortix-red/15 text-foreground mb-5 flex items-center gap-2 rounded-md px-3 py-2.5">
+    <div className="bg-kortix-red/15 text-foreground mb-5 flex items-center gap-2 rounded-lg px-3 py-2.5">
       <DangerTriangleSolid weight="fill" className="text-kortix-red size-4 shrink-0" />
       <span className="text-sm">{message}</span>
     </div>
@@ -332,7 +335,7 @@ export function ErrorStrip({ message }: { message: string }) {
 
 export function InfoStrip({ message }: { message: string }) {
   return (
-    <div className="bg-muted text-foreground mb-5 flex items-center gap-2 rounded-md px-3 py-2.5">
+    <div className="bg-muted text-foreground mb-5 flex items-center gap-2 rounded-lg px-3 py-2.5">
       <InfoCircleSolid weight="fill" className="text-muted-foreground size-4 shrink-0" />
       <span className="text-sm">{message}</span>
     </div>
@@ -341,7 +344,7 @@ export function InfoStrip({ message }: { message: string }) {
 
 export function SuccessStrip({ message }: { message: string }) {
   return (
-    <div className="bg-muted text-foreground mb-5 flex items-center gap-2 rounded-md px-3 py-2.5">
+    <div className="bg-muted text-foreground mb-5 flex items-center gap-2 rounded-lg px-3 py-2.5">
       <InfoCircleSolid weight="fill" className="text-kortix-green size-4 shrink-0" />
       <span className="text-sm">{message}</span>
     </div>
@@ -355,7 +358,7 @@ export function SuccessStrip({ message }: { message: string }) {
  */
 export function DeviceCodeHeader({ code, countdown }: { code: string; countdown: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-md border px-3.5 py-3">
+    <div className="flex items-center justify-between gap-3 rounded-lg border px-3.5 py-3">
       <span className="text-foreground font-mono text-lg font-medium tracking-widest tabular-nums">
         {code}
       </span>

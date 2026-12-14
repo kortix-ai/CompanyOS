@@ -73,7 +73,7 @@ const PINS: Record<string, Pin> = {
  *  guard and the group's own `--help` all print the same bytes. */
 // PR #12798 added space-related session flags to the group help. The terminal
 // protocol with resume added `shell -- <command>`. `resize` added its line.
-const GROUP_HELP_SHA = '87f9bf6d23ec8687b6b7b2f5fa83c2818af98c1844476f46d8f82f7aa9fccc96';
+const GROUP_HELP_SHA = '408abe51cb25af78f3ad3cc9ae2822e0d015c51826ef2ea04eb636079926ea3c';
 
 async function runCli(args: string[]) {
   const env: Record<string, string | undefined> = {

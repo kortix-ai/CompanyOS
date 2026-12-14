@@ -28,9 +28,9 @@ not a `Select` in one dialog.
 ## The surface is shared: add nothing
 
 Every floating panel takes one surface from `menu-recipe.ts`: `bg-popover`,
-the border, `rounded-lg`, `shadow-xs`. Menus add `p-1`; `PopoverContent` and
+the border, `rounded-xl`, `shadow-xs`. Menus add `p-1`; `PopoverContent` and
 `HoverCardContent` add `p-4`. Rows take one recipe: `min-h-8`, `px-2`,
-`gap-2`, `rounded-sm`, `text-sm font-medium`, the glyph at 16px in the row's
+`gap-2`, `rounded-md`, `text-sm font-medium`, the glyph at 16px in the row's
 ink, the hover fill, the selected check.
 
 **So a `*Content` or a row never takes** `bg-*`, `border-*`, `rounded-*`,

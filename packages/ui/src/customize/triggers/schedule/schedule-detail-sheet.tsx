@@ -479,8 +479,8 @@ function SheetPanel({
         <TabsContent value="settings" forceMount className="data-[state=inactive]:hidden">
           {loading ? (
             <div className="space-y-2">
-              <Skeleton className="h-16 rounded-md" />
-              <Skeleton className="h-28 rounded-md" />
+              <Skeleton className="h-16 rounded-lg" />
+              <Skeleton className="h-28 rounded-lg" />
             </div>
           ) : (
             <SheetForm

@@ -13,6 +13,8 @@
  *                                      (app/projects/[id]/account/_layout.tsx)
  *   /projects/[id]/inbox    inbox    — the caller's notifications across
  *                                      every project (drawer, KRTX-1742)
+ *   /projects/[id]/needs-you needs-you — what waits on the caller in this
+ *                                      project (home header, `kortix_bot`)
  *   /projects/[id]/page     page     — a sub-page (`?pageId=`), pushed over
  *                                      the page it was opened from: project
  *                                      Settings from Settings, Schedules or
@@ -64,6 +66,7 @@ import {
 import type { NativeStackNavigationProp } from 'expo-router/native-stack';
 
 import { useLocalSearchParams } from 'expo-router';
+import type { Bot } from '@kortix/sdk';
 import type { ProjectSession } from '@/lib/projects/projects-client';
 import {
   DRAWER_SWAP_PARAMS,
@@ -84,6 +87,7 @@ export {
   PROJECT_FILES_ROUTE,
   PROJECT_HOME_ROUTE,
   PROJECT_INBOX_ROUTE,
+  PROJECT_NEEDS_YOU_ROUTE,
   PROJECT_PAGE_ROUTE,
   PROJECT_SESSIONS_ROUTE,
   PROJECT_VIEW_ROUTE,
@@ -156,6 +160,12 @@ export interface ProjectRouteValue {
    * page pushes inside the sheet.
    */
   renderSubPage: (pageId: SubPageId, onBack: () => void, onOpenPage?: (pageId: SubPageId) => void) => React.ReactNode;
+  /**
+   * Open the caller's current chat with a Bot (`kortix_bot`): the drawer Bot
+   * row's open, with the push slide. A covering route then replaces itself
+   * with the view (useCoveringRoute). Stable.
+   */
+  openBotChat: (bot: Bot) => void;
 }
 
 const ProjectRouteContext = React.createContext<ProjectRouteValue | null>(null);

@@ -97,7 +97,7 @@ export function SpacesPage({ projectId }: { projectId: string }) {
       <ul aria-hidden className="space-y-1 px-3">
         {SKELETON_KEYS.map((key) => (
           <li key={key} className="flex h-11 items-center gap-3">
-            <Skeleton className="size-6 shrink-0 rounded-md py-0" />
+            <Skeleton className="size-6 shrink-0 rounded-lg py-0" />
             <Skeleton className="h-3.5 w-40 py-0" />
           </li>
         ))}
@@ -209,11 +209,11 @@ function SpaceRow({ projectId, space, onEdit }: { projectId: string; space: Proj
   else if (audience.kind === 'private') access = { icon: <LockSimpleIcon className="size-3.5" />, label: t('private') };
   else access = { icon: <UsersIcon className="size-3.5" />, label: t('sharedShort') };
   return (
-    <li className="group/row hover:bg-hover focus-within:bg-hover duration-fast flex items-center rounded-md pr-2 transition-colors">
+    <li className="group/row hover:bg-hover focus-within:bg-hover duration-fast flex items-center rounded-lg pr-2 transition-colors">
       <Link
         href={href}
         prefetch
-        className="focus-visible:ring-ring flex h-11 min-w-0 flex-1 items-center gap-3 rounded-md px-3 outline-none focus-visible:ring-2"
+        className="focus-visible:ring-ring flex h-11 min-w-0 flex-1 items-center gap-3 rounded-lg px-3 outline-none focus-visible:ring-2"
       >
         <SpaceIconBare space={space} className="size-5 text-base" />
         <span className="text-foreground min-w-0 flex-1 truncate text-sm first-letter:uppercase">{space.name}</span>

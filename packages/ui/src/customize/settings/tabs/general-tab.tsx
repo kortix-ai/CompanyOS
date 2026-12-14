@@ -205,8 +205,8 @@ export function GeneralTabView({
 
       {isLoading ? (
         <div className="space-y-5">
-          <Skeleton className="h-40 rounded-md" />
-          <Skeleton className="h-20 rounded-md" />
+          <Skeleton className="h-40 rounded-lg" />
+          <Skeleton className="h-20 rounded-lg" />
         </div>
       ) : isError ? (
         <ErrorState

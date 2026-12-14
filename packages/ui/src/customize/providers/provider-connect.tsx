@@ -270,7 +270,7 @@ function ProviderGroup({
       <h3 className="text-muted-foreground px-1 pb-1.5 text-xs font-medium tabular-nums">
         {label}
       </h3>
-      <div className="bg-popover divide-border divide-y overflow-hidden rounded-md border">
+      <div className="bg-popover divide-border divide-y overflow-hidden rounded-lg border">
         {rows.map((row) => (
           <ProviderRow key={row.id} row={row} selected={row.id === selectedId} onSelect={onSelect} />
         ))}

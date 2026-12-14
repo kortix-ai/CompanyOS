@@ -84,7 +84,7 @@ export function AppMachinesPanel({ projectId, app, canDeploy }: { projectId: str
                 machines, with the same spacing between them. */}
             <section className="flex flex-col gap-2">
               <h3 className="text-muted-foreground text-xs font-medium">{tI18nComplete.raw('textb1a7e40c2d19')}</h3>
-              <div className="bg-muted/40 flex flex-col gap-3 rounded-lg border p-4">
+              <div className="bg-muted/40 flex flex-col gap-3 rounded-xl border p-4">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-foreground truncate font-mono text-sm font-medium">{group}</span>
                   <span className="flex shrink-0 items-center gap-2">
@@ -135,7 +135,7 @@ function MachineCount({ count, pending, onScale }: { count: number; pending: boo
   const step =
     'text-muted-foreground hover:text-foreground hover:bg-muted/50 flex h-full w-7.5 items-center justify-center transition-colors disabled:pointer-events-none disabled:opacity-40';
   return (
-    <div className="flex h-7.5 items-center overflow-hidden rounded-md border">
+    <div className="flex h-7.5 items-center overflow-hidden rounded-lg border">
       <button
         type="button"
         className={step}
@@ -195,7 +195,7 @@ function MachineRow({
   // Same lanes as a release row: id (w-20), state and version on one line,
   // time (w-15), one action (w-20).
   return (
-    <li className="hover:bg-muted/50 flex h-11 items-center gap-3 rounded-md px-2">
+    <li className="hover:bg-muted/50 flex h-11 items-center gap-3 rounded-lg px-2">
       <span className="text-foreground w-20 shrink-0 font-mono text-sm font-medium">{machine.machine_id.slice(0, 8)}</span>
       <span className="min-w-0 flex-1 truncate text-sm">
         <span className={running ? 'text-kortix-green' : 'text-foreground'}>{stateLabel}</span>
@@ -236,7 +236,7 @@ export function AppVolumesPanel({ projectId, app, canDeploy, canAdmin }: { proje
     <div className="space-y-1">
       {rows.map((volume) => (
         <div key={volume.volume_id}>
-          <div className="hover:bg-muted/40 flex items-center gap-3 rounded-md px-2 py-1.5">
+          <div className="hover:bg-muted/40 flex items-center gap-3 rounded-lg px-2 py-1.5">
             <button
               type="button"
               className="text-foreground w-32 shrink-0 cursor-pointer truncate text-left font-mono text-xs"

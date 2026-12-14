@@ -154,7 +154,7 @@ undoToast('Session archived', { undoLabel: 'Undo', onUndo: restore });
   the create button, the empty state has none.
 - `SettingsEmpty` takes one sentence and an optional `action`. No icon, no
   second paragraph.
-- `Skeleton` is already `rounded-md`: pass only a height and a width. Draw
+- `Skeleton` is already `rounded-lg`: pass only a height and a width. Draw
   the rows the content will have (three rows, not ten), inside the same card.
 - `Loading` goes before the label in a button and replaces its leading icon.
   It sizes and inks itself: no `size-*`, no color. `Button` has no `loading`
@@ -181,7 +181,7 @@ earned by a list of rows.
   `containerClassName="rounded-none border-0 bg-transparent"`
   (`apps/web/src/components/iam/audit-tab.tsx`). An `Alert` or an `Item`
   inside a bordered div loses the div.
-- **Never hand-roll the card:** no `rounded-md border p-4`, no
+- **Never hand-roll the card:** no `rounded-lg border p-4`, no
   `bg-card border`, no copy of the settings-card classes (536 shipped
   strings do). Use the group, or no box.
 - **Rows are split by the group's hairlines, never by gaps or by a border on

@@ -4,10 +4,10 @@ Part of [`kortix-design-system`](../SKILL.md). Moved verbatim from the old singl
 
 ## Card & panel patterns (no SectionCard)
 
-A panel inside another panel, a form panel in a settings section and a floating panel are `bg-popover rounded-md border` surfaces. A bordered list that sits directly on a page is `bg-background` plus `border-border`: the color rule wins over this recipe ([`color.md`](../../kortix-brand/references/visual/color.md), in-flow section, Q11). Two sanctioned ways to build a panel — never `SectionCard`:
+A panel inside another panel, a form panel in a settings section and a floating panel are `bg-popover rounded-lg border` surfaces. A bordered list that sits directly on a page is `bg-background` plus `border-border`: the color rule wins over this recipe ([`color.md`](../../kortix-brand/references/visual/color.md), in-flow section, Q11). Two sanctioned ways to build a panel — never `SectionCard`:
 
 - **`Card`** (`packages/ui/src/primitives/card.tsx`) — the codified panel. Use it when the surface has a title/description/action header, distinct content, or a footer. Slots carry the spacing (`px-4`, `pt-5`/`pb-5`, `gap-5` between slots — the panel `px-4 py-5` rhythm); the bordered element itself has **no padding**, so flush children (tables, lists, images) sit edge-to-edge.
-- **Hand-composed `div`** — for a one-off padded block inside a section, the one-div shorthand `bg-popover rounded-md border px-4 py-5` is fine (the `project-settings-page.tsx` pattern). The moment the panel needs a flush child or an internal seam, move the padding onto inner sections.
+- **Hand-composed `div`** — for a one-off padded block inside a section, the one-div shorthand `bg-popover rounded-lg border px-4 py-5` is fine (the `project-settings-page.tsx` pattern). The moment the panel needs a flush child or an internal seam, move the padding onto inner sections.
 
 Panels are **flat**: border, no shadow — elevation is for overlays (see _Elevation_ under Tokens).
 
@@ -44,7 +44,7 @@ a `Modal` or in a legacy `customize/sections/view/*` screen.
 ```tsx
 <section className="space-y-4">
   <Label>Repository</Label>
-  <div className="bg-popover space-y-5 rounded-md border px-4 py-5">
+  <div className="bg-popover space-y-5 rounded-lg border px-4 py-5">
     <FieldGroup className="grid gap-3 sm:grid-cols-2">
       {/* fields */}
     </FieldGroup>
@@ -91,7 +91,7 @@ keys") are **one bordered container with a hairline between rows**:
 ```tsx
 <section className="space-y-2">
   <h3 className="text-muted-foreground text-xs font-medium">People with access</h3>
-  <ul className="divide-border border-border divide-y rounded-md border">
+  <ul className="divide-border border-border divide-y rounded-lg border">
     <li className="flex min-h-14 items-center gap-3 px-3 py-2">
       {/* leading: size-8 avatar or tile */}
       {/* body: min-w-0 flex-1, name over meta, leading-tight */}
@@ -123,7 +123,7 @@ older customize views; do not copy it into new work.
 
 ```tsx
 <ul className="space-y-2">
-  <li className="group bg-popover flex items-center gap-3 rounded-md border px-4 py-2 transition-colors">
+  <li className="group bg-popover flex items-center gap-3 rounded-lg border px-4 py-2 transition-colors">
     {/* leading: size-9 tinted icon tile */}
     {/* body: min-w-0 flex-1 */}
     {/* trailing: Button */}
@@ -177,7 +177,7 @@ Paper "New menu · icon + title + description", V03 (Jay, 2026-10-13).
   {/* 280px */}
   <DropdownMenuItem className="items-start gap-2.5 py-1.5">
     {" "}
-    {/* px-2 rounded-sm from menuRow */}
+    {/* px-2 rounded-md from menuRow */}
     <ChatCircleIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="text-foreground text-sm font-[550]">Create in chat</span>
@@ -243,7 +243,7 @@ from the rows and shifts the layout when the mode starts.
 
 - **Component:** `ActionBar` and `ActionBarDock` (`packages/ui/src/primitives/action-bar.tsx`,
   import `@kortix/ui/action-bar`; live demo `/design-system#comp-action-bar`).
-  Never hand-build a `bg-popover rounded-lg border shadow-md` bar. If a mode
+  Never hand-build a `bg-popover rounded-xl border shadow-md` bar. If a mode
   needs something the bar lacks, add a prop to `ActionBar`.
 - **Props:** `title` (the mode in a few words, announced with `aria-live`),
   `description` (one muted fact), `leading` (a glyph, such as the clipboard),
@@ -288,7 +288,7 @@ event is a meta-ink glyph with no tile.
 
 ```tsx
 <span className={cn(
-  'flex size-9 items-center justify-center rounded-sm',
+  'flex size-9 items-center justify-center rounded-md',
   merged && 'bg-kortix-green/15',
   failed && 'bg-kortix-red/15',
   open && 'bg-kortix-blue/15',

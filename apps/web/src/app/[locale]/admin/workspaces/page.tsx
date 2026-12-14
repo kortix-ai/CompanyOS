@@ -324,7 +324,7 @@ export default function AdminProjectsPage() {
  */
 function ProjectsTableSkeleton() {
   return (
-    <div className="bg-popover overflow-hidden rounded-md border">
+    <div className="bg-popover overflow-hidden rounded-lg border">
       <div className="bg-accent border-b px-5 py-2">
         <Skeleton className="h-4 w-40" />
       </div>

@@ -173,7 +173,7 @@ export function AppEventsSection({
       </div>
 
       {events.isPending ? (
-        <ul className="divide-border divide-y overflow-hidden rounded-md border" aria-busy>
+        <ul className="divide-border divide-y overflow-hidden rounded-lg border" aria-busy>
           {[0, 1, 2].map((key) => (
             <li key={key} className="flex h-10 items-center gap-3 px-3">
               <Skeleton className="size-2 rounded-full py-0" />
@@ -206,7 +206,7 @@ export function AppEventsSection({
           {rows.length === 0 ? (
             <p className="text-muted-foreground text-xs">{t.raw('text216e5ffc0e54')}</p>
           ) : (
-            <ul className="divide-border divide-y overflow-hidden rounded-md border">
+            <ul className="divide-border divide-y overflow-hidden rounded-lg border">
               {rows.map((row) => (
                 <EventRow key={row.log_id} projectId={projectId} row={row} locale={locale} t={t} initialOpen />
               ))}
@@ -227,7 +227,7 @@ export function AppEventsSection({
               value1: String(started),
             })}
           </p>
-          <ul className="divide-border divide-y overflow-hidden rounded-md border">
+          <ul className="divide-border divide-y overflow-hidden rounded-lg border">
             {rows.slice(0, SHOWN).map((row) => (
               <EventRow key={row.log_id} projectId={projectId} row={row} locale={locale} t={t} />
             ))}
@@ -307,7 +307,7 @@ function EventRow({
               <span className="wrap-anywhere">{reason}</span>
             </Detail>
           ) : null}
-          <pre className="bg-popover text-foreground overflow-auto rounded-md border px-3 py-2.5 font-mono text-xs whitespace-pre">
+          <pre className="bg-popover text-foreground overflow-auto rounded-lg border px-3 py-2.5 font-mono text-xs whitespace-pre">
             {row.truncated ? row.raw : JSON.stringify(row.data ?? {}, null, 2)}
           </pre>
           {row.session_id ? (

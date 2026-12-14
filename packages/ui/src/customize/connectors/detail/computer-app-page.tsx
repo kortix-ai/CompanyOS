@@ -84,7 +84,7 @@ export function ComputerAppPage({ projectId }: { projectId: string }) {
 
       <section className="space-y-3">
         <h2 className="text-foreground text-sm font-medium">{t('computerHowTitle')}</h2>
-        <ol className="bg-popover divide-y overflow-hidden rounded-md border">
+        <ol className="bg-popover divide-y overflow-hidden rounded-lg border">
           {HOW_IT_WORKS.map((key, index) => (
             <li key={key} className="flex gap-3 px-4 py-3">
               <span className="text-muted-foreground w-4 shrink-0 text-sm tabular-nums">{index + 1}</span>
@@ -96,7 +96,7 @@ export function ComputerAppPage({ projectId }: { projectId: string }) {
 
       <section className="space-y-3">
         <h2 className="text-foreground text-sm font-medium">{t('computerCanDoTitle')}</h2>
-        <div className="bg-popover rounded-md border px-4">
+        <div className="bg-popover rounded-lg border px-4">
           <ComputerCapabilities />
         </div>
       </section>

@@ -107,7 +107,7 @@ export function ImageFrame({
   return (
     <div
       aria-busy={pending}
-      className={cn('bg-muted relative w-full overflow-hidden rounded-md', fill && 'h-full', className)}
+      className={cn('bg-muted relative w-full overflow-hidden rounded-lg', fill && 'h-full', className)}
       style={
         fill
           ? undefined
@@ -122,7 +122,7 @@ export function ImageFrame({
           type="button"
           onClick={onOpen}
           aria-label={openLabel ?? alt}
-          className="focus-visible:ring-kortix-base block size-full cursor-zoom-in rounded-md focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
+          className="focus-visible:ring-kortix-base block size-full cursor-zoom-in rounded-lg focus-visible:ring-2 focus-visible:outline-none focus-visible:ring-inset"
         >
           {image}
         </button>

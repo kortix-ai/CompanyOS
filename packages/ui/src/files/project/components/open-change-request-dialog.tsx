@@ -101,7 +101,7 @@ function BranchRow({ branch }: { branch: ProjectBranch }) {
 const NO_BRANCHES: ProjectBranch[] = [];
 
 const PICKER_TRIGGER_CLASS =
-  'py-2 flex-1 min-w-0 rounded-sm border-0 bg-transparent px-2 hover:bg-muted/40 focus:ring-0';
+  'py-2 flex-1 min-w-0 rounded-md border-0 bg-transparent px-2 hover:bg-muted/40 focus:ring-0';
 
 export function OpenChangeRequestDialog({
   open,
@@ -286,7 +286,7 @@ export function OpenChangeRequestDialog({
                 />
               </div>
 
-              <div className="border-border divide-border bg-popover divide-y rounded-md border">
+              <div className="border-border divide-border bg-popover divide-y rounded-lg border">
                 {sessionMode ? (
                   <>
                     <FieldRow label={tHardcodedUi.raw('i18nComplete.text218197693424')}>

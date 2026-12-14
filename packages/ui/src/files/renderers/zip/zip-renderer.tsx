@@ -411,7 +411,7 @@ function EntryPreview({ zip, entry }: { zip: JSZip; entry: ZipEntry }) {
     return imageUrl ? (
       <div className="flex items-start justify-center p-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={imageUrl} alt={entry.name} className="max-w-full rounded-md" />
+        <img src={imageUrl} alt={entry.name} className="max-w-full rounded-lg" />
       </div>
     ) : (
       <Centered>

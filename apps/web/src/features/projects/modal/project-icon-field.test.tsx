@@ -327,7 +327,7 @@ describe('ProjectIconField popover geometry', () => {
   });
 
   test('the popover clips the picker to its own radius', () => {
-    // The picker is a square-cornered flex column filling a rounded-lg surface.
+    // The picker is a square-cornered flex column filling a rounded-xl surface.
     expect(code).toMatch(/<PopoverContent[\s\S]*?className="[^"]*\boverflow-hidden\b/);
   });
 });

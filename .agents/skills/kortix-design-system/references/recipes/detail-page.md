@@ -12,7 +12,7 @@ Example domain: one scheduled trigger.
     title="Weekly churn report"
     breadcrumb={
       <>
-        <Link href={triggersHref} className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-sm text-sm outline-none focus-visible:ring-2">Triggers</Link>
+        <Link href={triggersHref} className="text-muted-foreground hover:text-foreground focus-visible:ring-ring shrink-0 rounded-md text-sm outline-none focus-visible:ring-2">Triggers</Link>
         <CaretRightIcon className="text-muted-foreground size-3 shrink-0" aria-hidden />
       </>
     }

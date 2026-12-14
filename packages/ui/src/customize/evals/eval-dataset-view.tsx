@@ -188,7 +188,7 @@ export function EvalDatasetView({ projectId, dataset }: { projectId: string; dat
           {tasks.isLoading ? (
             <div className="flex flex-col gap-2" aria-busy>
               <Skeleton className="h-8 w-64" />
-              <Skeleton className="h-40 w-full rounded-md" />
+              <Skeleton className="h-40 w-full rounded-lg" />
             </div>
           ) : (
             <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>

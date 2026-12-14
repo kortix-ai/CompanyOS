@@ -26,7 +26,7 @@ import {
   TerminalWindowIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { useEffect, useId, type ReactNode } from 'react';
+import { useEffect, useId, useSyncExternalStore, type ReactNode } from 'react';
 
 import { Button } from '../../primitives/button';
 import { Modal, ModalContent, ModalDescription, ModalTitle } from '../../primitives/modal';
@@ -119,7 +119,7 @@ export function AppsModal({
                 onClick={(event) => {
                   if (openExternalRoute(DESKTOP_DOWNLOAD_URL)) event.preventDefault();
                 }}
-                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 self-start rounded-sm text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
+                className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1 self-start rounded-md text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none"
               >
                 {t('allDownloads')}
                 <ArrowUpRightIcon className="size-3 shrink-0" />
@@ -209,11 +209,14 @@ function ChromeSection({ onManage }: { onManage: () => void }) {
   );
 }
 
+const subscribeNoop = () => () => {};
+const getClientInShell = () => typeof window !== 'undefined' && isDesktop();
+
 function DevicesSection({ onOpenComputer }: { onOpenComputer: () => void }) {
   const t = useTranslations('appsModal.computer');
   const { owned } = useOwnsPairedComputer();
   const live = owned.some((machine) => machine.isLive);
-  const inShell = typeof window !== 'undefined' && isDesktop();
+  const inShell = useSyncExternalStore(subscribeNoop, getClientInShell, () => false);
   const platform = typeof navigator === 'undefined' ? null : detectPlatform(navigator.userAgent);
   const download =
     platform && !isMobilePlatform(platform) ? desktopDownloadUrl(platform) : desktopDownloadUrl();
@@ -375,7 +378,7 @@ function AppRow({
 }) {
   return (
     <li className="flex items-center gap-3 py-3">
-      <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-sm">
+      <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-md">
         <RowIcon className="size-5" />
       </span>
       <div className="min-w-0 flex-1 space-y-0.5">

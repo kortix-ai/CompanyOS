@@ -98,7 +98,7 @@ export function ConnectorSettings({
 
   return (
     <div className="space-y-8">
-      <div className="bg-popover divide-y rounded-md border">
+      <div className="bg-popover divide-y rounded-lg border">
         <div className="flex items-center justify-between gap-4 px-4 py-3">
           <div className="min-w-0">
             <Label htmlFor={nameId} className="text-sm font-medium">
@@ -163,7 +163,7 @@ export function ConnectorSettings({
           another account (Accounts) or different rules per agent (a rule set
           on Rules), so the row says that first. */}
       {!isChannel && !isComputer ? (
-        <div className="bg-popover rounded-md border px-4 py-3">
+        <div className="bg-popover rounded-lg border px-4 py-3">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-foreground text-sm font-medium">{t('anotherProfileTitle')}</p>
@@ -192,7 +192,7 @@ export function ConnectorSettings({
           The row stays neutral — `variant="destructive"` belongs on the confirm
           button inside `ConfirmDialog`, not on the panel. */}
       {!isChannel && !isComputer ? (
-        <div className="bg-popover rounded-md border px-4 py-3">
+        <div className="bg-popover rounded-lg border px-4 py-3">
           <div className="flex items-center justify-between gap-4">
             <div className="min-w-0">
               <p className="text-foreground text-sm font-medium">

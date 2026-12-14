@@ -113,7 +113,7 @@ export function SessionParticipantStack({
   return (
     <HoverCard open={open} onOpenChange={setOpen}>
       <HoverCardTrigger asChild>
-        <span role="img" aria-label={label} className="hover:bg-secondary flex h-7 cursor-pointer items-center rounded-md p-0.5">
+        <span role="img" aria-label={label} className="hover:bg-secondary flex h-7 cursor-pointer items-center rounded-lg p-0.5">
           <AvatarGroup className="-space-x-1.5">
             {shown.map((person) => (
               <ParticipantAvatar key={person.user_id} person={person} size="sm" />

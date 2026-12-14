@@ -50,7 +50,7 @@ import {
   XIcon,
   type Icon as PhosphorIcon,
 } from '@phosphor-icons/react';
-import { useState, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { tabRows, tabUnreadCount, withoutNotificationParam, type NotificationTab } from './notification-rows';
 import { webPushSupported } from './web-push';
 
@@ -182,7 +182,7 @@ export function NotificationInboxView({
           {state === 'loading' ? (
             <div className="space-y-0.5">
               {[0, 1, 2].map((index) => (
-                <Skeleton key={index} className="h-14 w-full rounded-lg" />
+                <Skeleton key={index} className="h-14 w-full rounded-xl" />
               ))}
             </div>
           ) : state === 'error' ? (
@@ -248,7 +248,7 @@ function InboxRow({ row, onOpen }: { row: InboxNotification; onOpen: () => void 
       href={withoutNotificationParam(row.url)}
       onClick={onOpen}
       data-unread={unread ? '' : undefined}
-      className="hover:bg-hover focus-visible:ring-ring flex items-start gap-3 rounded-lg px-3 py-2.5 outline-none focus-visible:ring-2"
+      className="hover:bg-hover focus-visible:ring-ring flex items-start gap-3 rounded-xl px-3 py-2.5 outline-none focus-visible:ring-2"
     >
       <mark.icon className={cn('mt-0.5 size-4 shrink-0', mark.className, !unread && 'opacity-60')} aria-hidden />
       <span className="min-w-0 flex-1">
@@ -293,6 +293,8 @@ function InboxRow({ row, onOpen }: { row: InboxNotification; onOpen: () => void 
  * without it, "Notification settings" opens the project's Settings overlay.
  * `header` sits above the page (the account pages' top bar).
  */
+const subscribeNoop = () => () => {};
+
 export function NotificationInbox({
   settingsHref,
   header,
@@ -309,11 +311,13 @@ export function NotificationInbox({
   const requestPermission = useWebNotificationStore((s) => s.requestPermission);
   const setPreference = useWebNotificationStore((s) => s.setPreference);
   const dismissPrompt = useWebNotificationStore((s) => s.dismissPrompt);
+  const notificationSupported = useSyncExternalStore(subscribeNoop, isNotificationSupported, () => false);
+  const pushSupported = useSyncExternalStore(subscribeNoop, webPushSupported, () => false);
   if (!viewerId) return null;
 
   // A fresh profile enables notifications before OS permission is granted.
   const offerTurnOn =
-    isNotificationSupported() &&
+    notificationSupported &&
     (!notificationsOn || permission === 'default') &&
     permission !== 'denied' &&
     !promptDismissed;
@@ -323,7 +327,7 @@ export function NotificationInbox({
       rows={inbox.data?.notifications ?? []}
       state={inbox.data ? 'ready' : inbox.isError ? 'error' : 'loading'}
       unreadCount={inbox.unreadCount}
-      prompt={offerTurnOn ? (webPushSupported() ? t('inbox.promptPush') : t('inbox.promptBackground')) : null}
+      prompt={offerTurnOn ? (pushSupported ? t('inbox.promptPush') : t('inbox.promptBackground')) : null}
       settings={
         settingsHref
           ? { href: settingsHref }

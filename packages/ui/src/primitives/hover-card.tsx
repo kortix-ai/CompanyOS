@@ -106,7 +106,7 @@ function HoverCardTrigger({
  *
  * `menu-recipe.ts` reconciled the dropdown, context menu, select and popover
  * surfaces onto one description of "a hairline-bordered card lifted off the
- * canvas". This one was missed and kept its own `rounded-md` + `shadow-sm`,
+ * canvas". This one was missed and kept its own `rounded-lg` + `shadow-sm`,
  * so a hover card sat a step flatter and 2px tighter than every other floating
  * panel — which is why `token-progress.tsx` had to patch `shadow-md` back on at
  * its call site. The recipe owns the surface and the enter/exit now.

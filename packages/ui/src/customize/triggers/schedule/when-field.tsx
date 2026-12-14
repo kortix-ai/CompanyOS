@@ -237,7 +237,7 @@ export function WhenField({
         loop
         value={activeKey}
         onValueChange={setActive}
-        className="border-border h-auto rounded-md border"
+        className="border-border h-auto rounded-lg border"
       >
         <CommandInput
           compact
@@ -392,7 +392,7 @@ function PickedWhen({
     <div className="space-y-1.5">
       <div
         className={cn(
-          'bg-popover border-border flex min-h-10 items-center gap-3 rounded-md border py-1 pl-3',
+          'bg-popover border-border flex min-h-10 items-center gap-3 rounded-lg border py-1 pl-3',
           onChange ? 'pr-1' : 'pr-3',
         )}
       >

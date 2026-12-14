@@ -55,24 +55,41 @@ export function agentChannelRows(
   };
 }
 
-export function AgentChannels({ projectId, agentName, agentLabel }: { projectId: string; agentName: string; agentLabel: string }) {
-  const t = useTranslations('agentChannels');
+/**
+ * The channels that answer as `agentName`, and how many channels the
+ * workspace has in all ("2 of 5"). `total` is undefined while a read is in flight.
+ */
+export function useAgentChannelRows(projectId: string, agentName: string) {
   const numbers = usePhoneNumbers(projectId);
   const inboxes = useEmailInboxes(projectId);
   const bindings = useChannelBindings(projectId);
   const loading = numbers.isPending || inboxes.isPending || bindings.isPending;
-  const { phone: phoneRows, email: inboxRows, threads: threadRows } = agentChannelRows(agentName, {
-    numbers: numbers.data?.numbers ?? [],
-    inboxes: inboxes.data ?? [],
-    bindings: bindings.data?.bindings ?? [],
+  const allNumbers = numbers.data?.numbers ?? [];
+  const allInboxes = inboxes.data ?? [];
+  const allBindings = bindings.data?.bindings ?? [];
+  const rows = agentChannelRows(agentName, {
+    numbers: allNumbers,
+    inboxes: allInboxes,
+    bindings: allBindings,
     defaultAgent: bindings.data?.projectDefaultAgent ?? null,
   });
+  return {
+    ...rows,
+    loading,
+    count: rows.phone.length + rows.email.length + rows.threads.length,
+    total: loading ? undefined : allNumbers.length + allInboxes.length + allBindings.length,
+  };
+}
+
+export function AgentChannels({ projectId, agentName, agentLabel }: { projectId: string; agentName: string; agentLabel: string }) {
+  const t = useTranslations('agentChannels');
+  const { phone: phoneRows, email: inboxRows, threads: threadRows, loading } = useAgentChannelRows(projectId, agentName);
 
   const group = (title: string, rows: readonly ChannelRow[]): ReactNode =>
     rows.length === 0 ? null : (
       <section className="space-y-2" key={title}>
         <p className="text-foreground text-sm font-medium">{title}</p>
-        <ul className="border-border divide-border divide-y rounded-md border px-3">
+        <ul className="border-border divide-border divide-y rounded-lg border px-3">
           {rows.map((row) => (
             <li key={row.id} className="flex min-w-0 items-center gap-3 py-2.5">
               <span className="text-foreground min-w-0 flex-1 truncate text-sm">{row.name}</span>
@@ -97,7 +114,7 @@ export function AgentChannels({ projectId, agentName, agentLabel }: { projectId:
       {loading ? (
         <div className="space-y-2">
           {[0, 1].map((row) => (
-            <Skeleton key={row} className="h-12 rounded-md" />
+            <Skeleton key={row} className="h-12 rounded-lg" />
           ))}
         </div>
       ) : phoneRows.length + inboxRows.length + threadRows.length === 0 ? (

@@ -173,7 +173,7 @@ export function AgentsLineView({
         data-testid="agents-line"
         aria-label={t('openAgent', { name: only.handle })}
         onClick={() => onOpen({ sessionId: only.sessionId, title: only.handle })}
-        className="text-muted-foreground hit-area-y-3 min-w-0 shrink gap-1.5 rounded-lg px-2 text-xs font-normal tabular-nums"
+        className="text-muted-foreground hit-area-y-3 min-w-0 shrink gap-1.5 rounded-xl px-2 text-xs font-normal tabular-nums"
       >
         <AgentStateMark state={LINE_STATE[summary.mark]} />
         <span className="max-w-64 min-w-0 truncate">{text}</span>
@@ -189,7 +189,7 @@ export function AgentsLineView({
           variant="ghost"
           data-testid="agents-line"
           aria-label={compact ? `${t('label')}: ${text}` : undefined}
-          className="text-muted-foreground hit-area-y-3 min-w-0 shrink gap-1.5 rounded-lg px-2 text-xs font-normal tabular-nums"
+          className="text-muted-foreground hit-area-y-3 min-w-0 shrink gap-1.5 rounded-xl px-2 text-xs font-normal tabular-nums"
         >
           <AgentStateMark state={LINE_STATE[summary.mark]} />
           <span className="max-w-64 min-w-0 truncate">{text}</span>
@@ -397,7 +397,7 @@ function AgentLineRow({
     <li
       data-testid="agents-line-row"
       data-agent-row={row.sessionId}
-      className="group/row hover:bg-hover focus-within:bg-hover flex min-w-0 items-start rounded-md"
+      className="group/row hover:bg-hover focus-within:bg-hover flex min-w-0 items-start rounded-lg"
     >
       <div onClick={onOpen} className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 py-2 pl-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -512,7 +512,7 @@ function WorkflowLineRow({
   const title = run.title || run.name || t('runFallback');
   return (
     <li data-testid="agents-line-row" data-workflow-run={run.runId}>
-      <div className="group/row hover:bg-hover focus-within:bg-hover flex min-w-0 items-center gap-1 rounded-sm">
+      <div className="group/row hover:bg-hover focus-within:bg-hover flex min-w-0 items-center gap-1 rounded-md">
         <button
           type="button"
           aria-expanded={open}

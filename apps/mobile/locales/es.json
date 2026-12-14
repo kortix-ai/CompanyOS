@@ -1379,7 +1379,15 @@
       "signInAgain": "Volver a iniciar sesión"
     },
     "restoreFailed": "No se pudo restaurar este espacio de trabajo",
-    "setUpFailed": "No se pudo configurar este espacio de trabajo"
+    "setUpFailed": "No se pudo configurar este espacio de trabajo",
+    "heardFrom": {
+      "title": "¿Cómo conociste Kortix?",
+      "google_search": "Búsqueda en Google",
+      "ai_assistant": "Asistente de IA",
+      "friend_or_colleague": "Un amigo o colega",
+      "other": "En otro sitio",
+      "skip": "Saltar"
+    }
   },
   "artifacts": {
     "title": "Artefactos",
@@ -1447,6 +1455,7 @@
       "slides": "Diapositivas",
       "sheet": "Hojas",
       "page": "Páginas",
+      "canvas": "Lienzos",
       "app": "Apps"
     },
     "empty": "Tu biblioteca aún está vacía",
@@ -1487,5 +1496,33 @@
     "restoreFailed": "No se pudo restaurar la versión",
     "revertFailed": "No se pudo revertir la versión",
     "openReviewHint": "Abre Review"
+  },
+  "bots": {
+    "section": "Bots",
+    "needsYouLabel_one": "{{name}}, {{count}} elemento te necesita",
+    "needsYouLabel_other": "{{name}}, {{count}} elementos te necesitan",
+    "workingLabel": "{{name}}, trabajando",
+    "askLabel": "{{title}}, te necesita",
+    "openFailed": "No se pudo abrir {{name}}. Inténtalo de nuevo.",
+    "needsYou": {
+      "title": "Te necesita",
+      "buttonLabel_one": "Te necesita, {{count}} elemento",
+      "buttonLabel_other": "Te necesita, {{count}} elementos",
+      "empty": "Nada te necesita",
+      "partial": "Algunos elementos no se cargaron",
+      "resolvedToday": "Resuelto hoy",
+      "loadFailed": "No se pudo cargar.",
+      "tryAgain": "Reintentar",
+      "rowLabel": "{{kind}}, {{title}}, {{time}}",
+      "kind": {
+        "question": "Pregunta",
+        "permission": "Permiso",
+        "approval": "Aprobar acción",
+        "access": "Acceso",
+        "review": "Revisión",
+        "change_request": "Solicitud de cambio",
+        "goal": "Objetivo"
+      }
+    }
   }
 }

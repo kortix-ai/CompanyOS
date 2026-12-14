@@ -169,7 +169,7 @@ function SubagentBody({ sub, projectId, sessionId, density }: { sub: Subagent; p
   if (sub.kind === 'error') return <SessionPeekRowError onRetry={() => void sub.row.refetch()} />;
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 px-7 pt-6" aria-busy="true">
-      <Skeleton className="ml-auto h-9 w-2/5 rounded-xl" />
+      <Skeleton className="ml-auto h-9 w-2/5 rounded-2xl" />
       <Skeleton className="h-4 w-4/5" />
       <Skeleton className="h-4 w-3/5" />
     </div>
@@ -295,7 +295,7 @@ export function SubagentPanel({ sessionId, title, handle, projectId: projectIdPr
           <HoverCardTrigger asChild>
             <div
               tabIndex={0}
-              className="hover:bg-secondary focus-visible:ring-ring duration-fast -ml-1.5 flex h-8 min-w-0 cursor-default items-center gap-2 rounded-md px-1.5 transition-colors outline-none focus-visible:ring-2"
+              className="hover:bg-secondary focus-visible:ring-ring duration-fast -ml-1.5 flex h-8 min-w-0 cursor-default items-center gap-2 rounded-lg px-1.5 transition-colors outline-none focus-visible:ring-2"
             >
               <h2 data-agent-state={sub.agent?.state} className="flex min-w-0">
                 <AgentChip handle={face} name={name} plain className="max-w-none" />
@@ -391,7 +391,7 @@ function SubagentMessageBox({
         autoFocus={autoFocus && finePointer()}
         isSending={send.isPending}
         clearOnSend
-        cardClassName="rounded-lg"
+        cardClassName="rounded-xl"
         underbarPlacement="inline"
         slashMenuPlacement="above"
         onSend={async (text, _files, mentions, attachments) => {

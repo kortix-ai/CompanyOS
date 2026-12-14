@@ -418,7 +418,7 @@ export function ImageRenderer({
                           // A hairline on every swatch, not just the white one:
                           // without it the white chip vanishes on a light
                           // toolbar and the black one on a dark toolbar.
-                          'border-foreground/20 size-3.5 rounded-[3px] border',
+                          'border-foreground/20 size-3.5 rounded-sm border',
                           // The selected swatch gets a ring rather than a
                           // filled/inverted button, so the three chips stay
                           // readable as a colour comparison.
@@ -462,7 +462,7 @@ export function ImageRenderer({
       >
         {imgError ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
-            <span className="bg-muted/60 flex size-9 items-center justify-center rounded-sm">
+            <span className="bg-muted/60 flex size-9 items-center justify-center rounded-md">
               <ImageOff className="text-muted-foreground size-5" />
             </span>
             <div className="space-y-1">

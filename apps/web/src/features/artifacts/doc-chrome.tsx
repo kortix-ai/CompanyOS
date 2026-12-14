@@ -47,6 +47,7 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import { clearFind, readFind, replaceAll, replaceCurrent, setFind, stepFind } from './doc-find';
 import type { DocTab } from './doc-tabs';
+import { BAR_GLYPH, FLOATING_BAR } from './floating-bar';
 
 export type DocMode = 'editing' | 'viewing';
 export type DocZoom = number | 'fit';
@@ -89,7 +90,7 @@ export function DocViewControls({
   const t = useTranslations('artifacts.docPage');
   const mod = useModKey();
   return (
-    <div className="bg-background rounded-md">
+    <div className="bg-background rounded-lg">
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button variant="secondary" aria-label={t('zoomLabel')} className="tabular-nums">
@@ -315,7 +316,7 @@ export function DocTabStrip({
           aria-current={i === active ? 'page' : undefined}
           onClick={() => onPick(i)}
           className={cn(
-            'rounded-md px-2 py-1 text-sm transition-colors duration-fast',
+            'rounded-lg px-2 py-1 text-sm transition-colors duration-fast',
             i === active
               ? 'bg-accent text-foreground'
               : 'text-muted-foreground hover:text-foreground hover:bg-accent/60',
@@ -391,12 +392,13 @@ export function DocToolbar({
     }),
   });
   if (!editing) return null;
+  const activeSet = new Set(state.active);
   return (
     <div className="pointer-events-none sticky bottom-0 z-10 flex flex-col items-center gap-2 px-3 pb-4">
       <div
         role="toolbar"
         aria-label={t('toolbar')}
-        className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border p-1 shadow-xs"
+        className={`pointer-events-auto max-w-full overflow-x-auto ${FLOATING_BAR}`}
       >
         {toolGroups(onPickMedia).map((group, index) => (
               <Fragment key={index}>
@@ -406,8 +408,8 @@ export function DocToolbar({
                     key={tool.id}
                     icon={tool.icon}
                     label={t(tool.labelKey)}
-                    active={state.active.includes(tool.id)}
-                    disabled={tool.id === 'table' && state.active.includes('table')}
+                    active={activeSet.has(tool.id)}
+                    disabled={tool.id === 'table' && activeSet.has('table')}
                     onClick={() => tool.run(editor)}
                   />
                 ))}
@@ -419,7 +421,7 @@ export function DocToolbar({
 }
 
 export function Divider() {
-  return <span aria-hidden className="bg-border mx-1 h-4 w-px shrink-0" />;
+  return <span aria-hidden className="bg-border mx-1 h-5 w-px shrink-0" />;
 }
 
 export function ToolButton({
@@ -446,7 +448,7 @@ export function ToolButton({
         onClick={onClick}
         className="aria-pressed:bg-accent"
       >
-        <Glyph aria-hidden />
+        <Glyph aria-hidden className={BAR_GLYPH} />
       </Button>
     </Hint>
   );
@@ -498,7 +500,7 @@ export function DocFindBar({
       role="search"
       aria-label={t(replace ? 'findReplace' : 'find')}
       onKeyDown={onKey}
-      className="bg-popover pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-lg border shadow-xs motion-safe:animate-in motion-safe:fade-in-0"
+      className="bg-popover pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-xl border shadow-xs motion-safe:animate-in motion-safe:fade-in-0"
     >
       {/* Each row carries its own inset, so the rule between them runs edge to edge. */}
       <div className="flex items-center gap-0.5 p-1">

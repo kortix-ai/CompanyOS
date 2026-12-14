@@ -10,6 +10,7 @@ import {
   type AdminConnector,
   type ConnectorAction,
   type ConnectorPolicyRule,
+  connectorRulesHeld,
   getConnectorPolicies,
   listOperations,
   setAgentConnectorAccess,
@@ -17,6 +18,8 @@ import {
   setConnectorSensitive,
   upsertConnectorPolicySet,
 } from '@kortix/sdk';
+import { useFeatureFlag } from '@kortix/sdk/react';
+import { agentOwnPolicySetName } from '@kortix/manifest-schema';
 import {
   CaretRightIcon,
   LockIcon,
@@ -42,6 +45,7 @@ import {
 import { Skeleton } from '../../../primitives/skeleton';
 import { cn } from '../../../internal/lib/utils';
 import { errorToast, successToast } from '../../../primitives/toast';
+import { useHeldWriteToast } from '../../../internal/lib/held-write-toast';
 import { EmptyState } from '../../../primitives/empty-state';
 import { ErrorState } from '../../../primitives/error-state';
 import Hint from '../../../primitives/hint';
@@ -65,7 +69,7 @@ import {
   summarizeToolDecisions,
   toolChoice,
 } from '../tools/tool-policy';
-import { connectorPoliciesKey, supportsPolicySets } from '../tools/policy-sets';
+import { agentBlockFile, connectorPoliciesKey, isAgentOwnStoredSet, supportsPolicySets } from '../tools/policy-sets';
 import { groupByKortixTopic } from '../tools/kortix-topics';
 import { ToolPolicyControl } from '../tools/tool-policy-control';
 import { CatalogNoMatch } from '../../shared/catalog/catalog-empty-state';
@@ -205,14 +209,23 @@ export function ConnectorTools({
   const t = useTranslations('connectorPages');
   const tRules = useTranslations('connectorRulesDraft');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const heldToast = useHeldWriteToast();
   const queryClient = useQueryClient();
   const slug = connector.slug;
   // Null edits the base rules; a name edits that policy set's rules. The
   // query key carries it, so each list caches on its own.
+  const pathAccess = useFeatureFlag(projectId, 'path_access').enabled;
+  // The set an agent's own rules live in. With path access on, its own set inline in its file
+  // (`@<agent>`): the rule routes write it there (A7.4). Off: a kortix.yaml set named after it.
+  const ownSetName = agent ? (agent.ownSet ?? (pathAccess ? agentOwnPolicySetName(agent.name) : agentRuleSetName(agent.name))) : null;
   // An agent's page edits the agent's set: the one it has, else its own, made on the first save.
-  const agentSet = agent ? (agent.ruleSet ?? agent.ownSet ?? agentRuleSetName(agent.name)) : null;
+  const agentSet = agent ? (agent.ruleSet ?? ownSetName) : null;
   const agentSetExists = agent ? agent.ruleSets.includes(agentSet!) : true;
-  const [policySet, setPolicySet] = useState<string | null>(agentSet);
+  // Path access off: only the agent's YAML block writes its own set inline (`@<agent>`), so it is read-only here.
+  const inYaml = agent !== undefined && !pathAccess && isAgentOwnStoredSet(agentSet, agent.name);
+  const [pickedSet, setPolicySet] = useState<string | null>(agentSet);
+  // An agent's page has no set picker: it edits the agent's set, which follows the flag and its access as they load.
+  const policySet = agent ? agentSet : pickedSet;
   const onPolicySet = useCallback((next: string | null) => setPolicySet(next), []);
   const scope: PolicyScope = policySet ? 'set' : 'base';
   const showSets = supportsPolicySets(connector.provider) && !agent;
@@ -377,6 +390,13 @@ export function ConnectorTools({
     },
     onError: (error, _write, context) => {
       if (context?.previous) queryClient.setQueryData(queryKey, context.previous);
+      // A change the API holds for a person (202): a suggestion, nothing saved. The draft went with it.
+      const held = connectorRulesHeld(error);
+      if (held) {
+        setDraft(null);
+        heldToast.announce(held);
+        return;
+      }
       errorToast(error.message || tI18nComplete.raw('text2b52d8b009f9'));
     },
     onSettled: () => {
@@ -401,11 +421,11 @@ export function ConnectorTools({
   });
 
   const busy = writePolicies.isPending || sensitiveMutation.isPending;
-  const frozen = !canWrite;
+  const frozen = !canWrite || inYaml;
 
   // A click changes the draft; Save writes every change in one request.
   const stage = (paths: readonly string[], choice: PolicyChoice) => {
-    if (paths.length === 0) return;
+    if (paths.length === 0 || frozen) return;
     const changed = new Set(pending?.changed ?? []);
     for (const path of paths) changed.add(path);
     setDraft({
@@ -533,8 +553,14 @@ export function ConnectorTools({
         />
       ) : null}
 
+      {agent && inYaml ? (
+        <p className="text-muted-foreground text-xs text-pretty" data-testid="agent-rules-in-yaml">
+          {t('toolsAgentRulesInYaml', { agent: agent.label, file: agentBlockFile(agent.name, pathAccess) })}
+        </p>
+      ) : null}
+
       {/* A set other agents share: a change here changes them too, so say so. */}
-      {agent?.ruleSet && agent.ruleSet !== (agent.ownSet ?? agentRuleSetName(agent.name)) ? (
+      {agent?.ruleSet && agent.ruleSet !== ownSetName && !isAgentOwnStoredSet(agent.ruleSet, agent.name) ? (
         <p className="text-muted-foreground text-xs text-pretty" data-testid="agent-rules-scope">
           {t('toolsAgentSharedSet', { agent: agent.label, set: agent.ruleSet })}
         </p>
@@ -560,7 +586,7 @@ export function ConnectorTools({
               </InputGroupSearch>
             ) : null}
             <Tabs value={filter} onValueChange={(value) => setFilter(value as typeof filter)}>
-              <TabsList aria-label={tRules('filterLabel')}>
+              <TabsList size="sm" aria-label={tRules('filterLabel')}>
                 <TabsTrigger value="all">{tRules('filterAll')}</TabsTrigger>
                 <TabsTrigger value="ask">{tRules('filterAsk', { count: summary.ask })}</TabsTrigger>
                 <TabsTrigger value="block">{tRules('filterBlock', { count: summary.block })}</TabsTrigger>
@@ -577,7 +603,7 @@ export function ConnectorTools({
         ) : listQuery.isLoading ? (
           <div className="space-y-2">
             {[0, 1, 2].map((row) => (
-              <Skeleton key={row} className="h-12 rounded-md" />
+              <Skeleton key={row} className="h-12 rounded-lg" />
             ))}
           </div>
         ) : null
@@ -616,7 +642,7 @@ export function ConnectorTools({
       {part === 'agents' ? null : listQuery.isPending ? (
         <div className="space-y-2">
           {[0, 1, 2].map((row) => (
-            <Skeleton key={row} className="h-14 rounded-md" />
+            <Skeleton key={row} className="h-14 rounded-lg" />
           ))}
         </div>
       ) : listQuery.isError ? (

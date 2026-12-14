@@ -54,10 +54,10 @@ export function WorkspaceBrowserDefaults({ projectId }: { projectId: string }) {
     <section className="space-y-3" data-testid="workspace-browser-defaults">
       <SettingsSubsectionHeader title={t('title')} description={t('description')} />
       {!draft || !defaults.data ? (
-        <Skeleton className="h-48 rounded-md" />
+        <Skeleton className="h-48 rounded-lg" />
       ) : (
         <form
-          className="bg-popover space-y-3 rounded-md border p-4"
+          className="bg-popover space-y-3 rounded-lg border p-4"
           onSubmit={(e) => {
             e.preventDefault();
             if (canEdit && !update.isPending) save();

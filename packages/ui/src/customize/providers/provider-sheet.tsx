@@ -292,7 +292,7 @@ export function ProviderKeyForm({
         </div>
         <div
           className={cn(
-            multi && 'border-border divide-border bg-input divide-y overflow-hidden rounded-md border',
+            multi && 'border-border divide-border bg-input divide-y overflow-hidden rounded-lg border',
             multi && error && 'border-destructive',
           )}
         >
@@ -384,7 +384,7 @@ export function SavedKey({
         <code className="text-muted-foreground truncate font-mono text-xs">{envVars.join(' · ')}</code>
       </div>
       <div className="flex items-center gap-2">
-        <div className="bg-muted text-muted-foreground flex h-9 min-w-0 flex-1 items-center rounded-md px-3 text-sm">
+        <div className="bg-muted text-muted-foreground flex h-9 min-w-0 flex-1 items-center rounded-lg px-3 text-sm">
           <span aria-hidden className="truncate font-mono tracking-widest">
             ••••••••••••••••
           </span>
@@ -418,7 +418,7 @@ export function ConnectChoice({
   const t = useTranslations('providerSheet');
   return (
     <div className="space-y-3" data-provider-connect-choice="">
-      <div className="border-border space-y-3 rounded-lg border p-4">
+      <div className="border-border space-y-3 rounded-xl border p-4">
         <div className="space-y-1.5">
           <Badge variant="info" size="sm">
             {t('fewerSteps')}
@@ -430,7 +430,7 @@ export function ConnectChoice({
           {t('signInAction', { name })}
         </Button>
       </div>
-      {onUseKey ? <div className="border-border space-y-3 rounded-lg border p-4">
+      {onUseKey ? <div className="border-border space-y-3 rounded-xl border p-4">
         <div className="space-y-1.5">
           <Badge variant="muted" size="sm">
             {t('payPerUse')}
@@ -473,7 +473,7 @@ export function DeviceCode({
   return (
     <div className="space-y-5" data-provider-device-code="">
       {code && url ? (
-        <div className="bg-muted/60 space-y-3 rounded-lg p-4">
+        <div className="bg-muted/60 space-y-3 rounded-xl p-4">
           <p className="text-muted-foreground text-xs">{t('yourCode')}</p>
           <div className="flex flex-wrap items-center gap-1.5" aria-label={code}>
             {Array.from(code).map((char, index) =>
@@ -485,7 +485,7 @@ export function DeviceCode({
                 <span
                   key={index}
                   aria-hidden
-                  className="bg-background border-border text-foreground flex h-11 w-9 items-center justify-center rounded-md border font-mono text-lg font-medium"
+                  className="bg-background border-border text-foreground flex h-11 w-9 items-center justify-center rounded-lg border font-mono text-lg font-medium"
                 >
                   {char}
                 </span>
@@ -815,7 +815,7 @@ function SubscriptionBody({ projectId, entry, connected: keyConnected, canWrite,
 
   const connections = anyConnected && !waiting && !addingKey && (
     <Section title={t('connections')}>
-      <ul className="border-border divide-border divide-y rounded-lg border">
+      <ul className="border-border divide-border divide-y rounded-xl border">
         {sign.connected ? (
           <ConnectionRow
             title={t('subscription', { plan: sub.plan })}

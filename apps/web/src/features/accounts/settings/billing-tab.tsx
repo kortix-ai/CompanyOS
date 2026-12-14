@@ -118,8 +118,8 @@ export function BillingTab({
   if (isLoading) {
     return (
       <div className="space-y-4">
-        <Skeleton className="h-32 w-full rounded-md" />
-        <Skeleton className="h-32 w-full rounded-md" />
+        <Skeleton className="h-32 w-full rounded-lg" />
+        <Skeleton className="h-32 w-full rounded-lg" />
       </div>
     );
   }
@@ -191,7 +191,7 @@ export function BillingTab({
         <>
           <AccountOverviewTab accountId={billingAccountId} />
           {accountState ? (
-            <PlanChanger state={accountState} className="bg-popover rounded-md border" />
+            <PlanChanger state={accountState} className="bg-popover rounded-lg border" />
           ) : null}
         </>
       ) : accountState ? (

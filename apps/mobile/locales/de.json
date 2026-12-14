@@ -1379,7 +1379,15 @@
       "signInAgain": "Erneut anmelden"
     },
     "restoreFailed": "Arbeitsbereich konnte nicht wiederhergestellt werden",
-    "setUpFailed": "Arbeitsbereich konnte nicht eingerichtet werden"
+    "setUpFailed": "Arbeitsbereich konnte nicht eingerichtet werden",
+    "heardFrom": {
+      "title": "Wie haben Sie von Kortix erfahren?",
+      "google_search": "Google-Suche",
+      "ai_assistant": "KI-Assistent",
+      "friend_or_colleague": "Freunde oder Kollegen",
+      "other": "Woanders",
+      "skip": "Überspringen"
+    }
   },
   "artifacts": {
     "title": "Artefakte",
@@ -1447,6 +1455,7 @@
       "slides": "Folien",
       "sheet": "Tabellen",
       "page": "Seiten",
+      "canvas": "Leinwände",
       "app": "Apps"
     },
     "empty": "Deine Bibliothek ist noch leer",
@@ -1487,5 +1496,33 @@
     "restoreFailed": "Version konnte nicht wiederhergestellt werden",
     "revertFailed": "Version konnte nicht rückgängig gemacht werden",
     "openReviewHint": "Öffnet Review"
+  },
+  "bots": {
+    "section": "Bots",
+    "needsYouLabel_one": "{{name}}, {{count}} Eintrag braucht dich",
+    "needsYouLabel_other": "{{name}}, {{count}} Einträge brauchen dich",
+    "workingLabel": "{{name}}, arbeitet",
+    "askLabel": "{{title}}, braucht dich",
+    "openFailed": "{{name}} konnte nicht geöffnet werden. Versuche es erneut.",
+    "needsYou": {
+      "title": "Braucht dich",
+      "buttonLabel_one": "Braucht dich, {{count}} Eintrag",
+      "buttonLabel_other": "Braucht dich, {{count}} Einträge",
+      "empty": "Nichts braucht dich",
+      "partial": "Einige Einträge wurden nicht geladen",
+      "resolvedToday": "Heute erledigt",
+      "loadFailed": "Konnte nicht geladen werden.",
+      "tryAgain": "Erneut versuchen",
+      "rowLabel": "{{kind}}, {{title}}, {{time}}",
+      "kind": {
+        "question": "Frage",
+        "permission": "Berechtigung",
+        "approval": "Aktion freigeben",
+        "access": "Zugriff",
+        "review": "Prüfung",
+        "change_request": "Änderungsanfrage",
+        "goal": "Ziel"
+      }
+    }
   }
 }

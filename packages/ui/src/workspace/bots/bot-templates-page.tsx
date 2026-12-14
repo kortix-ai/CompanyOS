@@ -20,7 +20,7 @@ import {
 } from '../../primitives/input-group';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { UiLink as Link, useUiRouter } from '../../providers/ui-provider';
-import { PixelMarkTile } from './bot-status';
+import { PixelMarkTile } from '../../internal/components/bot-mark';
 import {
   BOT_TEMPLATE_FEATURED,
   BOT_TEMPLATE_GROUPS,
@@ -229,7 +229,7 @@ function CardBody({ template, showGroup, onCreate }: { template: BotTemplate; sh
 /** A Featured card: a large mark on a muted band, then the card body. */
 function FeaturedCard({ template, showGroup, onCreate }: { template: BotTemplate; showGroup: boolean; onCreate: () => void }) {
   return (
-    <li className="border-border flex flex-col overflow-hidden rounded-lg border">
+    <li className="border-border flex flex-col overflow-hidden rounded-xl border">
       <div className="bg-muted flex h-40 items-center justify-center">
         <PixelMarkTile slug={botTemplateMarkSlug(template)} size={42} tile={72} />
       </div>
@@ -243,7 +243,7 @@ function FeaturedCard({ template, showGroup, onCreate }: { template: BotTemplate
 /** A grid card: the small mark, then the card body. */
 function TemplateCard({ template, showGroup, onCreate }: { template: BotTemplate; showGroup: boolean; onCreate: () => void }) {
   return (
-    <li className="border-border flex flex-col gap-3 rounded-lg border p-4">
+    <li className="border-border flex flex-col gap-3 rounded-xl border p-4">
       <PixelMarkTile slug={botTemplateMarkSlug(template)} size={21} tile={32} />
       <CardBody template={template} showGroup={showGroup} onCreate={onCreate} />
     </li>

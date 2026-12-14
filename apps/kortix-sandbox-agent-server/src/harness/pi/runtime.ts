@@ -42,7 +42,7 @@ import type { PiConfigReleases } from './config-release'
 import type { ExtensionStatus, InlineExtension, PiSession, RunnerRef } from './extensions/host'
 import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
-import { AGENT_CHAT_NOTE } from './agent-chat'
+import { agentChatSection } from './agent-chat'
 import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
@@ -87,7 +87,8 @@ import { MESSAGE_ID, MessageIdClock, mintChildId, mintRootId } from './message-i
 
 import { PI_HARNESS_VERSION } from './version'
 import { promptImages } from './images'
-import type { PiSessionSnapshot } from './session-log'
+import { piEntryTime, type PiSessionSnapshot } from './session-log'
+import type { SessionLogPort } from '../contract/session-log'
 import { flushSessionLogJournal, reliveSessionLogMessage } from '../shared/session-log-journal'
 import { workspaceIdFromEnv } from '@/lib/config/workspace-id'
 
@@ -729,6 +730,11 @@ export class PiRuntime {
   private readonly entryIds = new Map<string, string>()
   /** pi entry id → seq of each entry a session-log restore wrote (`PiDump.seqs`). */
   private entrySeqs: Record<string, number> = {}
+  /** Append-only native positions; branch changes never renumber historical entries. */
+  private readonly liveEntries = new Map<string, { entry: SessionEntry; position: number }>()
+  private readonly liveMessageEntries = new Map<string, string>()
+  private readonly nativeEntries = new WeakMap<object, SessionEntry>()
+  private liveSeqBase = 0
   /** `PiDump.contextId` until pi appends its system prompt. */
   private contextId: string | undefined
   /** The running turn's prompt reached pi: a later user message of the turn is steered or injected. */
@@ -936,6 +942,21 @@ export class PiRuntime {
       // pi's session store is the model context: the agent's messages are its projection.
       const sessionManager = coding.SessionManager.inMemory(this.workspace, undefined, restored?.entries && restored.header ? [restored.header, ...restored.entries] : restored?.entries)
       if (restored && !restored.entries) for (const message of restored.agentMessages ?? []) sessionManager.appendMessage(message as never)
+      this.liveEntries.clear()
+      this.liveMessageEntries.clear()
+      this.liveSeqBase = 0
+      const entries = sessionManager.getEntries()
+      for (const [i, entry] of entries.entries()) {
+        this.liveSeqBase = Math.max(this.liveSeqBase, (this.entrySeqs[entry.id] ?? i + 1) - (i + 1))
+        this.indexLiveEntry(entry, i + 1)
+      }
+      // SessionManager calls its public persistence hook after EVERY append (including
+      // extension/custom entries), with the native entry already indexed and counted.
+      const persist = sessionManager._persist.bind(sessionManager)
+      sessionManager._persist = (entry) => {
+        persist(entry)
+        this.indexLiveEntry(entry, sessionManager.getEntryCount())
+      }
       if (this.compiledAgent()?.options) logger.warn('[pi] the agent sets `options`; pi does not apply provider options', { agent: this.agentName })
       const agent = new core.Agent({
         // `sessionId` names the thread, so a Claude subscription model keeps one Claude session per thread.
@@ -1674,11 +1695,11 @@ export class PiRuntime {
         this.publish({ type: 'session.idle', properties: { sessionID: this.rootId } })
       }
       // Only this turn's messages: an extension command answers without a model call.
-      const last = this.turnAssistant as { stopReason?: string; errorMessage?: string; provider?: string; model?: string } | null
+      const last = this.turnAssistant as { stopReason?: string; errorMessage?: string; rawStopReason?: string; provider?: string; model?: string } | null
       if (!timedOut && (last?.stopReason === 'aborted' || retry.wasAborted)) outcome = 'aborted'
       else if (!timedOut && last && (last.stopReason === 'error' || last.stopReason === 'length')) {
         outcome = 'error'
-        const wire = assistantMessageError({ stopReason: last.stopReason as never, errorMessage: last.errorMessage, provider: last.provider, model: last.model })
+        const wire = assistantMessageError({ stopReason: last.stopReason as never, errorMessage: last.errorMessage, rawStopReason: last.rawStopReason, provider: last.provider, model: last.model })
         const data = wire?.data as { message?: string; statusCode?: number; providerID?: string } | undefined
         error = wire
           ? { name: wire.name, message: data?.message, statusCode: data?.statusCode, code: wire.code, ...(data?.providerID ? { providerID: data.providerID } : {}) }
@@ -1819,7 +1840,10 @@ export class PiRuntime {
     this.compaction = null
     // pi appended the compaction entry before it emitted the end: it is the leaf.
     const leaf = event.result ? this.pi?.session.sessionManager.getLeafEntry() : undefined
-    if (leaf?.type === 'compaction' && info.parentID) this.entryIds.set(leaf.id, info.parentID)
+    if (leaf?.type === 'compaction' && info.parentID) {
+      this.entryIds.set(leaf.id, info.parentID)
+      this.liveMessageEntries.set(info.parentID, leaf.id)
+    }
     const completed = this.now()
     const error: KortixMessageError | undefined = event.result
       ? undefined
@@ -1906,6 +1930,14 @@ export class PiRuntime {
       reliveSessionLogMessage(this.active.messageId)
     }
     if (event.type === 'message_end' && event.message.role === 'assistant' && this.adapter) this.nativeIds.set(event.message, this.adapter.messageId)
+    if (event.type === 'message_end') {
+      const entry = this.nativeEntries.get(event.message)
+      const id = this.nativeIds.get(event.message)
+      if (entry && id) {
+        this.entryIds.set(entry.id, id)
+        this.liveMessageEntries.set(id, entry.id)
+      }
+    }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       // pi-ai reports a request that the stop cancelled before it went out as an error ("The operation was aborted.").
       if (event.message.stopReason === 'error' && this.active?.stopRequested) event.message.stopReason = 'aborted'
@@ -2164,7 +2196,7 @@ export class PiRuntime {
     const plane = () => this.controlPlane()
     if (!plane()) return []
     const extensions = [messaging({ controlPlane: plane })]
-    if (this.subagentContext.botTask) extensions.push(taskPlan({ controlPlane: plane }))
+    if (this.subagentContext.botTask) extensions.push(taskPlan({ controlPlane: plane, reminders: enabledFeatureFlags(this.env).has(LOOPS_FLAG) }))
     const lead = this.teamListLead()
     if (lead) extensions.push(teamTasks({ controlPlane: plane, teamLead: () => lead, isTeammate: () => this.subagentContext.teamLead !== undefined }))
     return extensions
@@ -2212,13 +2244,14 @@ export class PiRuntime {
   }
 
   /**
-   * Follow-through (`extensions/follow-through.ts`): a top-level session with
-   * Loops on never ends a turn with a wait it set no wake-up for. Not for a
-   * peer message or a trigger-started session: nobody waits on those turns.
+   * Follow-through (`extensions/follow-through.ts`): a top-level session, or
+   * a Kortix Bot's task (`kortix.bot.task`), with Loops on never ends a turn
+   * with a wait it set no wake-up for. Not for a peer message or a
+   * trigger-started session: nobody waits on those turns.
    */
   private followThroughExtensions(): InlineExtension[] {
     const plane = this.controlPlane()
-    if (!plane || this.subagentContext.depth !== 0 || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
+    if (!plane || (this.subagentContext.depth !== 0 && !this.subagentContext.botTask) || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
     return [
       followThrough({
         applies: () => {
@@ -2227,7 +2260,9 @@ export class PiRuntime {
         },
         hasWakeUp: async () => {
           try {
-            const answer = await callApi(plane, 'GET', sessionPath(plane.projectId, plane.sessionId, '/reminders'))
+            // A Bot's chat and its tasks read their own reminders through the Bot route, which needs no `workspace.session.start`.
+            const own = this.subagentContext.botTask || this.subagentContext.chatNote ? '/chat-reminders' : '/reminders'
+            const answer = await callApi(plane, 'GET', sessionPath(plane.projectId, plane.sessionId, own))
             const rows = (answer.body as { reminders?: { state?: string }[] } | null)?.reminders
             // An unreadable list counts as a wake-up: the guard never nudges on a guess.
             return answer.status !== 200 || !Array.isArray(rows) || rows.some((row) => row.state === 'active')
@@ -3074,7 +3109,9 @@ export class PiRuntime {
     // People write to the root; a subagent's task comes from its parent agent.
     if (!child) parts.push(PROMPT_AUTHOR_SECTION)
     if (!child && this.subagentContext.frontThread) parts.push(FRONT_WORKER_NOTE)
-    if (!child && this.subagentContext.agentChat) parts.push(AGENT_CHAT_NOTE)
+    // A Bot chat's note (`kortix.agent.chat_note`) replaces AGENT_CHAT_NOTE; the agent's own prompt above stays.
+    const chat = child ? null : agentChatSection(this.subagentContext)
+    if (chat) parts.push(chat)
     return parts.join('\n\n')
   }
 
@@ -3378,11 +3415,53 @@ export class PiRuntime {
   }
 
   /** Admitted root prompts pi has not appended yet, in run order: the turn starting now, then the waiting ones. */
-  private queuedIds(entryMessageIds: Record<string, string>): string[] {
-    const appended = new Set(Object.values(entryMessageIds))
+  private queuedIds(appended: { has(id: string): boolean }): string[] {
     const waiting = [...this.waiting].filter(([, slot]) => !slot.retracted).map(([id]) => id)
     const ids = new Set([...(this.active ? [this.active.messageId] : []), ...waiting])
     return [...ids].filter((id) => !appended.has(id) && !!this.transcript.messageById(id))
+  }
+
+  /** Track an append's position once, independently of the current branch or model context. */
+  private indexLiveEntry(entry: SessionEntry, position: number): void {
+    this.liveEntries.set(entry.id, { entry, position })
+    let id = this.entryIds.get(entry.id)
+    if (entry.type === 'message') {
+      this.nativeEntries.set(entry.message, entry)
+      id = this.nativeIds.get(entry.message) ?? id
+      if (!id && this.contextId && entry.message.role === 'system') {
+        id = this.contextId
+        this.contextId = undefined
+      }
+    }
+    if (id) {
+      this.entryIds.set(entry.id, id)
+      this.liveMessageEntries.set(id, entry.id)
+    }
+  }
+
+  /** The requested live message only. Full snapshots remain the export/restore path. */
+  sessionLogLive(threadId: string, messageId: string): ReturnType<SessionLogPort['live']> {
+    const manager = this.pi?.session.sessionManager
+    if (!manager || this.state !== 'ok') return null
+    if (threadId === this.rootId) {
+      const entryId = this.liveMessageEntries.get(messageId)
+      const stored = entryId ? this.liveEntries.get(entryId) : undefined
+      if (stored) return { seq: this.entrySeqs[stored.entry.id] ?? stored.position + this.liveSeqBase, created_at: piEntryTime(stored.entry) }
+      const reply = replying(this.agent, this.adapter)
+      if (messageId === reply?.id) return { seq: manager.getEntryCount() + 1 + this.liveSeqBase, created_at: piEntryTime({ type: 'message', message: reply }) }
+      const queued = this.queuedIds(this.liveMessageEntries)
+      const at = queued.indexOf(messageId)
+      return at < 0 ? null : { seq: Number.MAX_SAFE_INTEGER - (queued.length - 1 - at), created_at: piEntryTime({ timestamp: this.transcript.messageById(messageId)?.info.time.created }), queued: true }
+    }
+    const child = this.children.get(threadId)
+    if (!child) return null
+    const messages = child.agent ? child.agent.state.messages : child.agentMessages
+    const ids = this.childIds(child, messages)
+    const seqs = this.childSeqs(child, messages)
+    const at = ids.indexOf(messageId)
+    if (at >= 0) return { seq: seqs[at]!, created_at: piEntryTime({ type: 'message', message: messages[at] }) }
+    const reply = replying(child.agent, child.turnEvents)
+    return messageId === reply?.id ? { seq: child.nextSeq, created_at: piEntryTime({ type: 'message', message: reply }) } : null
   }
 
   /** What the session-log adapter (session-log.ts) reads; null while the runtime is down. */
@@ -3419,7 +3498,7 @@ export class PiRuntime {
       busy: this.rootStatus() === 'busy',
       reply: replying(this.agent, this.adapter),
       pending: { questions: this.questions.records(), permissions: this.permissions.records() },
-      queued: this.queuedIds(entryMessageIds),
+      queued: this.queuedIds(new Set(Object.values(entryMessageIds))),
       agent: this.sessionAgentName,
       model: this.selected ? { provider: this.selected.providerID, model: this.selected.modelID } : null,
     }

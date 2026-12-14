@@ -1379,7 +1379,15 @@
       "signInAgain": "Accedi di nuovo"
     },
     "restoreFailed": "Impossibile ripristinare questo spazio di lavoro",
-    "setUpFailed": "Impossibile configurare questo spazio di lavoro"
+    "setUpFailed": "Impossibile configurare questo spazio di lavoro",
+    "heardFrom": {
+      "title": "Come hai conosciuto Kortix?",
+      "google_search": "Ricerca Google",
+      "ai_assistant": "Assistente IA",
+      "friend_or_colleague": "Amico o collega",
+      "other": "Altrove",
+      "skip": "Salta"
+    }
   },
   "artifacts": {
     "title": "Artefatti",
@@ -1447,6 +1455,7 @@
       "slides": "Slide",
       "sheet": "Fogli",
       "page": "Pagine",
+      "canvas": "Tele",
       "app": "App"
     },
     "empty": "La tua libreria è ancora vuota",
@@ -1487,5 +1496,33 @@
     "restoreFailed": "Impossibile ripristinare la versione",
     "revertFailed": "Impossibile annullare la versione",
     "openReviewHint": "Apre Review"
+  },
+  "bots": {
+    "section": "Bot",
+    "needsYouLabel_one": "{{name}}, {{count}} elemento ti aspetta",
+    "needsYouLabel_other": "{{name}}, {{count}} elementi ti aspettano",
+    "workingLabel": "{{name}}, al lavoro",
+    "askLabel": "{{title}}, ti aspetta",
+    "openFailed": "Impossibile aprire {{name}}. Riprova.",
+    "needsYou": {
+      "title": "Ha bisogno di te",
+      "buttonLabel_one": "Ha bisogno di te, {{count}} elemento",
+      "buttonLabel_other": "Ha bisogno di te, {{count}} elementi",
+      "empty": "Niente ha bisogno di te",
+      "partial": "Alcuni elementi non sono stati caricati",
+      "resolvedToday": "Risolti oggi",
+      "loadFailed": "Impossibile caricare.",
+      "tryAgain": "Riprova",
+      "rowLabel": "{{kind}}, {{title}}, {{time}}",
+      "kind": {
+        "question": "Domanda",
+        "permission": "Permesso",
+        "approval": "Approva azione",
+        "access": "Accesso",
+        "review": "Revisione",
+        "change_request": "Richiesta di modifica",
+        "goal": "Obiettivo"
+      }
+    }
   }
 }

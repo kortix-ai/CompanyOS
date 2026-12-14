@@ -190,7 +190,7 @@ const CardGroup = forwardRef<HTMLDivElement, CardGroupProps>(
             'relative grid',
             // A shared frame clips the highlight + dividers to its rounded
             // corners; separated tiles clip themselves.
-            outlined && !separated && 'border-border overflow-hidden rounded-xl border',
+            outlined && !separated && 'border-border overflow-hidden rounded-2xl border',
             separated ? 'gap-2' : 'gap-0',
             className,
           )}
@@ -209,7 +209,7 @@ const CardGroup = forwardRef<HTMLDivElement, CardGroupProps>(
                 key={sessionRef.current}
                 aria-hidden
                 layout
-                className="bg-hover pointer-events-none absolute z-0 rounded-xl"
+                className="bg-hover pointer-events-none absolute z-0 rounded-2xl"
                 style={{
                   top: activeRect.top,
                   left: activeRect.left,
@@ -332,9 +332,9 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
     // hug, so it stays unclipped and its media reads as a plain square, and a
     // card in a continuous block leans on the shared group frame for both.
     const tileShape = !group
-      ? 'rounded-xl overflow-hidden'
+      ? 'rounded-2xl overflow-hidden'
       : separated && outlined
-        ? 'rounded-xl overflow-hidden border border-border'
+        ? 'rounded-2xl overflow-hidden border border-border'
         : '';
 
     // Stretched overlay makes the whole card the click target while keeping
@@ -425,7 +425,7 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
           {selected && (
             <span
               aria-hidden
-              className="bg-active pointer-events-none absolute inset-0 -z-10 rounded-xl"
+              className="bg-active pointer-events-none absolute inset-0 -z-10 rounded-2xl"
             />
           )}
 
@@ -678,7 +678,7 @@ function CardMedia({ logo, logoAlt, icon: Icon, size = 22, className }: CardMedi
               alt={logoAlt ?? ''}
               width={size}
               height={size}
-              className="rounded-lg object-contain"
+              className="rounded-xl object-contain"
               style={{ width: size, height: size }}
             />
           </span>
@@ -694,7 +694,7 @@ function CardMedia({ logo, logoAlt, icon: Icon, size = 22, className }: CardMedi
       <span
         data-slot="card-media"
         className={cn(
-          'bg-hover inline-flex size-8 shrink-0 items-center justify-center rounded-lg',
+          'bg-hover inline-flex size-8 shrink-0 items-center justify-center rounded-xl',
           wrap,
         )}
       >
@@ -728,7 +728,7 @@ function CardImage({ src, alt, className }: CardImageProps) {
       // inline, framed or borderless — rather than inheriting a frame's larger
       // clip. (A framed tile still clips the surrounding surface as before.)
       className={cn(
-        'rounded-[2px] object-cover',
+        'rounded-xs object-cover',
         orientation === 'inline' ? 'size-40 shrink-0' : 'aspect-[16/9] w-full',
         className,
       )}

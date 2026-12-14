@@ -206,7 +206,7 @@ export function VaultItemDialog({
               <Tabs value={tab} onValueChange={setTab}>
                 {/* Outside the scrolling body, so the scroll area never clips the tab bar. */}
                 <div className="px-5 pb-4">
-                  <TabsList variant="segmented" className="w-full" aria-label={t('vaultTabsLabel')}>
+                  <TabsList size="sm" className="w-full" aria-label={t('vaultTabsLabel')}>
                     <TabsTrigger value="login">{t('vaultTabLogin')}</TabsTrigger>
                     <TabsTrigger value="twofa">{t('vaultTabTwoFactor')}</TabsTrigger>
                     <TabsTrigger value="more">{t('vaultTabNoteFields')}</TabsTrigger>
@@ -242,7 +242,7 @@ export function VaultItemDialog({
                   <TabsContent value="twofa">
                     <FieldGroup>
                       {item?.key ? (
-                        <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+                        <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
                           <span className="text-sm">
                             {draft.removeKey
                               ? t('vaultTwoFactorRemoving')
@@ -421,7 +421,7 @@ function SetupCodeStep({ code, onDone }: { code: { code: string; expiresAt: numb
         <ModalDescription>{t('vaultSetupCodeDescription')}</ModalDescription>
       </ModalHeader>
       <ModalBody>
-        <div className="flex items-center justify-between gap-3 rounded-md border px-4 py-3">
+        <div className="flex items-center justify-between gap-3 rounded-lg border px-4 py-3">
           <span className="font-mono text-2xl tracking-widest" data-testid="vault-setup-code">
             {groupCode(code.code)}
           </span>

@@ -62,7 +62,7 @@ export default function CreditTransactions({ accountId }: Props) {
       <div className={SETTINGS_ROW_GROUP_CLASS}>
         {[...Array(5)].map((_, i) => (
           <div key={i} className="flex items-center gap-3 px-4 py-3">
-            <Skeleton className="size-9 rounded-sm" />
+            <Skeleton className="size-9 rounded-md" />
             <div className="min-w-0 flex-1 space-y-1.5">
               <Skeleton className="h-3.5 w-40" />
               <Skeleton className="h-3 w-24" />

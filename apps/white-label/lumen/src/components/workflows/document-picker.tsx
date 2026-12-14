@@ -31,7 +31,7 @@ export function DocumentPicker({ docs, loading, value, onChange }: {
       <ul className="max-h-72 space-y-0.5 overflow-auto">
         {docs.map((d) => (
           <li key={d._id}>
-            <label className="flex items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-muted/50">
+            <label className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm hover:bg-muted/50">
               <Checkbox
                 checked={value.includes(d._id)}
                 onCheckedChange={(c) => onChange(c ? [...value, d._id] : value.filter((x) => x !== d._id))}

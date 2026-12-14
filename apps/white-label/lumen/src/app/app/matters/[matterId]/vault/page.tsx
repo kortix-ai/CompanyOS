@@ -153,7 +153,7 @@ export default function VaultPage() {
           </div>
 
           {term.length >= 2 && (
-            <section aria-label="Search results" className="rounded-xl border border-border bg-card">
+            <section aria-label="Search results" className="rounded-2xl border border-border bg-card">
               {hits === undefined ? (
                 <div className="space-y-2 p-3">
                   {Array.from({ length: 3 }, (_, i) => (
@@ -231,7 +231,7 @@ export default function VaultPage() {
               setDragging(false);
               void upload(Array.from(e.dataTransfer.files));
             }}
-            className={cn('rounded-xl border border-dashed border-border bg-card transition-colors', dragging && 'border-brand bg-brand/5')}
+            className={cn('rounded-2xl border border-dashed border-border bg-card transition-colors', dragging && 'border-brand bg-brand/5')}
           >
             {docs === undefined ? (
               <div className="space-y-2 p-4">

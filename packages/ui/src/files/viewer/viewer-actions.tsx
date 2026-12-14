@@ -81,7 +81,7 @@ export interface ViewerDownload {
 }
 
 /** Size and shape of every icon button inside the address pill. */
-export const PILL_ICON_BUTTON = 'size-6 shrink-0 rounded-sm active:scale-[0.96]';
+export const PILL_ICON_BUTTON = 'size-6 shrink-0 rounded-md active:scale-[0.96]';
 
 /**
  * What a public share for a workspace file describes. Both file toolbars build
@@ -133,7 +133,7 @@ export function ViewerPathPill({
 }) {
   const crumbs = pathCrumbs(path);
   return (
-    <span className={cn('bg-muted flex min-w-0 flex-1 items-center gap-1 rounded-md p-1', className)}>
+    <span className={cn('bg-muted flex min-w-0 flex-1 items-center gap-1 rounded-lg p-1', className)}>
       <span className="flex h-6 min-w-6 shrink-0 items-center justify-center">{icon}</span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm" title={path}>
         {crumbs.length > 0 && (
@@ -373,7 +373,7 @@ function PublicLinkPopover({
                   ` ${tHardcodedUi('publicShareConfirm.liveCount', { count: liveShares.length })}`}
               </p>
             </div>
-            <div className="bg-muted flex h-8 items-center gap-1 rounded-md pr-1 pl-2">
+            <div className="bg-muted flex h-8 items-center gap-1 rounded-lg pr-1 pl-2">
               <span className="text-foreground min-w-0 flex-1 truncate text-xs" title={url}>
                 {url}
               </span>
@@ -411,7 +411,7 @@ function PublicLinkPopover({
               <p className="text-muted-foreground text-xs">
                 {tHardcodedUi('publicShareConfirm.expiresAfter')}
               </p>
-              <div className="bg-muted flex rounded-md p-0.5" role="radiogroup">
+              <div className="bg-muted flex rounded-lg p-0.5" role="radiogroup">
                 {EXPIRY_OPTIONS.map((option) => (
                   <button
                     key={option.id}
@@ -420,7 +420,7 @@ function PublicLinkPopover({
                     aria-checked={expiry === option.id}
                     onClick={() => setExpiry(option.id)}
                     className={cn(
-                      'h-6 flex-1 rounded-sm text-xs transition-colors',
+                      'h-6 flex-1 rounded-md text-xs transition-colors',
                       expiry === option.id
                         ? 'bg-background text-foreground shadow-xs'
                         : 'text-muted-foreground hover:text-foreground',

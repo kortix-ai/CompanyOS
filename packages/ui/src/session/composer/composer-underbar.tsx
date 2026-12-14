@@ -15,6 +15,7 @@ import { ComposerAttachMenu } from './composer-attach-menu';
 import type { MentionCategoryId } from './menus/mention-categories';
 import { ChatInputControl, type ChatInputControlProps } from './chat-input/chat-input-control';
 import { NO_AGENT_ACCESS_MESSAGE } from './composer-agent-access';
+import type { ContextUsage } from './context-usage';
 import { TokenProgress } from './token-progress';
 import { useUploadShortcut } from './use-upload-shortcut';
 import { useRef } from 'react';
@@ -70,7 +71,9 @@ export interface ComposerUnderbarProps {
   /** The agent is fixed (a DM): the picker names `selectedAgent` and offers no other. */
   agentLocked?: boolean;
 
-  messages: SessionLogMessage[] | undefined;
+  messages?: SessionLogMessage[] | undefined;
+  /** Precomputed context usage so hosts can omit raw streaming `messages`. */
+  contextUsage?: ContextUsage;
   models: FlatModel[];
   selectedModel: { providerID: string; modelID: string } | null;
   onContextClick?: () => void;
@@ -114,6 +117,7 @@ export function ComposerUnderbar({
   noAccessibleAgents = false,
   agentLocked = false,
   messages,
+  contextUsage,
   models,
   selectedModel,
   onContextClick,
@@ -173,7 +177,7 @@ export function ComposerUnderbar({
         inline
           ? // `shrink-0`: the model name truncates first (`ModelSelector`), never the agent.
             'kortix-composer-underbar flex shrink-0 items-center gap-1 [&_button]:rounded-full'
-          : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-2 [&_button]:rounded-full',
+          : 'kortix-composer-underbar flex items-center justify-between gap-2 px-px pt-1.5 pb-1.5 [&_button]:rounded-full',
         hidden && 'invisible',
       )}
     >
@@ -226,9 +230,10 @@ export function ComposerUnderbar({
       </div>
 
       <div className="flex items-center gap-1">
-        {(inline && !messages) || !contextMeterEnabled ? null : (
+        {(inline && !messages && !contextUsage) || !contextMeterEnabled ? null : (
           <TokenProgress
             messages={messages}
+            contextUsage={contextUsage}
             models={models}
             selectedModel={selectedModel}
             onContextClick={onContextClick}

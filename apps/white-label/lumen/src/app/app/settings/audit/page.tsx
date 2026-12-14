@@ -106,7 +106,7 @@ function Audit() {
         </Button>
       </div>
       {/* Phone: one card per event (time, who, what); the table needs ≥ 640 px. */}
-      <ul className="divide-y divide-border rounded-xl border border-border bg-card sm:hidden">
+      <ul className="divide-y divide-border rounded-2xl border border-border bg-card sm:hidden">
         {rows === undefined && <li className="p-4"><Skeleton className="h-5" /></li>}
         {rows && shown.length === 0 && <li className="p-6 text-center text-sm text-muted-foreground">No events match these filters.</li>}
         {shown.map((r) => (
@@ -119,7 +119,7 @@ function Audit() {
           </li>
         ))}
       </ul>
-      <div className="hidden overflow-hidden rounded-xl border border-border bg-card sm:block">
+      <div className="hidden overflow-hidden rounded-2xl border border-border bg-card sm:block">
         <Table className="table-fixed">
           <TableHeader>
             <TableRow>

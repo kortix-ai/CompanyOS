@@ -229,7 +229,7 @@ function CodeSnippet({
   return (
     <div
       className={cn(
-        'border-border bg-card flex w-full overflow-x-auto rounded-md border',
+        'border-border bg-card flex w-full overflow-x-auto rounded-lg border',
         className,
       )}
     >
@@ -877,8 +877,8 @@ export function ConnectionsList({
         </div>
         {connectionsQuery.isLoading ? (
           <div className="space-y-2">
-            <Skeleton className="h-14 rounded-md" />
-            <Skeleton className="h-14 rounded-md" />
+            <Skeleton className="h-14 rounded-lg" />
+            <Skeleton className="h-14 rounded-lg" />
           </div>
         ) : rows.length === 0 ? (
           <EmptyState
@@ -888,7 +888,7 @@ export function ConnectionsList({
             description={tSharing('noAccountsDescription', { connector: displayName })}
           />
         ) : (
-          <ul className="bg-popover divide-border divide-y rounded-md border">
+          <ul className="bg-popover divide-border divide-y rounded-lg border">
             {rows.map(renderRow)}
           </ul>
         )}
@@ -1244,7 +1244,7 @@ export function ConnectionRoster({
       connection.connector_alias === connectorSlug && connection.owner_type === 'member',
   );
   return (
-    <div className="overflow-hidden rounded-md border">
+    <div className="overflow-hidden rounded-lg border">
       <div className="text-muted-foreground border-b px-4 py-2.5 text-xs font-medium">
         {tI18nComplete.raw('texta2d64eeafcb9')} {displayName}{' '}
         {tI18nComplete.raw('text1e5fac867454')}
@@ -1323,7 +1323,7 @@ export function ChannelConnectionSection({
   return (
     <section className="space-y-4">
       <Label>{tI18nComplete.raw('text639a40e82b9a')}</Label>
-      <div className="bg-popover rounded-md border px-4 py-3">
+      <div className="bg-popover rounded-lg border px-4 py-3">
         <BannerAlert variant="warning" ><BannerAlertDescription>{tI18nComplete.raw('text53f76274b923')}</BannerAlertDescription></BannerAlert>
       </div>
     </section>
@@ -1347,9 +1347,9 @@ function SlackChannelConnection({
     <section className="space-y-4">
       <Label>{tI18nComplete.raw('text51b3bfca2e8c')}</Label>
       <p className="text-muted-foreground -mt-2 text-xs">{tI18nComplete.raw('textff5091ba4fe1')}</p>
-      <div className="bg-popover rounded-md border px-4 py-3">
+      <div className="bg-popover rounded-lg border px-4 py-3">
         {install.isLoading ? (
-          <Skeleton className="h-24 w-full rounded-md" />
+          <Skeleton className="h-24 w-full rounded-lg" />
         ) : install.data ? (
           <ConnectedSlackConnection
             projectId={projectId}
@@ -1474,7 +1474,7 @@ export function SlackConnectForm({
     <div className="space-y-4">
       {!customOnly &&
         (mode.isLoading ? (
-          <Skeleton className="h-24 w-full rounded-md" />
+          <Skeleton className="h-24 w-full rounded-lg" />
         ) : installUrl ? (
           <BannerAlert variant="default" ><BannerAlertMedia>{<SlackLogo />}</BannerAlertMedia><BannerAlertTitle>{tI18nComplete.raw('text0e671041e03f')}</BannerAlertTitle><BannerAlertDescription>
             {tI18nComplete.raw('text8b3305c40176')}
@@ -1507,7 +1507,7 @@ export function SlackConnectForm({
           <div
             className={cn(
               'space-y-5',
-              !customOnly && 'border-border bg-card rounded-md border p-4',
+              !customOnly && 'border-border bg-card rounded-lg border p-4',
             )}
           >
             {!customOnly && (
@@ -1561,13 +1561,13 @@ export function SlackConnectForm({
               </div>
 
               {manifest.isLoading ? (
-                <Skeleton className={cn('h-52 w-full', !customOnly && 'rounded-md')} />
+                <Skeleton className={cn('h-52 w-full', !customOnly && 'rounded-lg')} />
               ) : manifest.isError ? (
                 <BannerAlert variant="destructive" ><BannerAlertDescription>
                   {(manifest.error as Error)?.message || tI18nComplete.raw('text65a8ec4a4a48')}
                 </BannerAlertDescription></BannerAlert>
               ) : manifest.data ? (
-                <div className={cn('max-h-[26rem] overflow-auto', !customOnly && 'rounded-md')}>
+                <div className={cn('max-h-[26rem] overflow-auto', !customOnly && 'rounded-lg')}>
                   <CodeSnippet code={manifest.data} language="json" />
                 </div>
               ) : null}
@@ -1747,7 +1747,7 @@ export function ConnectionSection({
           'autoComponentsProjectsCustomizeSectionsConnectorsViewJsxAttrDescriptionHowa31daf50',
         )}
       </p>
-      <div className="bg-popover rounded-md border px-4 py-3">
+      <div className="bg-popover rounded-lg border px-4 py-3">
         {configQuery.isError ? (
           <BannerAlert variant="destructive" ><BannerAlertTitle>{tI18nHardcoded.raw(
               'autoComponentsProjectsCustomizeSectionsConnectorsViewJsxAttrTitleCouldn277b73a0',
@@ -1759,9 +1759,9 @@ export function ConnectionSection({
               </Button>}</BannerAlertActions></BannerAlert>
         ) : configQuery.isLoading || !draft ? (
           <div className="space-y-3">
-            <Skeleton className="h-9 w-full rounded-md" />
-            <Skeleton className="h-9 w-2/3 rounded-md" />
-            <Skeleton className="h-9 w-full rounded-md" />
+            <Skeleton className="h-9 w-full rounded-lg" />
+            <Skeleton className="h-9 w-2/3 rounded-lg" />
+            <Skeleton className="h-9 w-full rounded-lg" />
           </div>
         ) : (
           <div className="space-y-4">
@@ -2304,7 +2304,7 @@ function ConnectorConfigFields({
                     <>
                       {' '}
                       {tI18nHardcoded.raw('i18nComplete.text4d327af41f96')}{' '}
-                      <code className="bg-muted rounded-sm px-1 py-0.5 font-mono text-xs">
+                      <code className="bg-muted rounded-md px-1 py-0.5 font-mono text-xs">
                         {detectedAuth.parameterName}
                       </code>
                     </>

@@ -77,7 +77,7 @@ function StorageForm({ accountId, view }: { accountId: string; view: CaptureStor
       <RadioGroup
         value={draft.mode}
         onValueChange={(mode) => set({ mode: mode as StorageDraft['mode'] })}
-        className="gap-0 overflow-hidden rounded-md border"
+        className="gap-0 overflow-hidden rounded-lg border"
       >
         <label className="flex items-start gap-3 border-b px-4 py-3">
           <RadioGroupItem value="kortix" className="mt-0.5" />
@@ -96,7 +96,7 @@ function StorageForm({ accountId, view }: { accountId: string; view: CaptureStor
       </RadioGroup>
 
       {draft.mode === 's3' ? (
-        <div className="space-y-4 rounded-md border p-4">
+        <div className="space-y-4 rounded-lg border p-4">
           <TextField label={t('bucket')} value={draft.bucket} placeholder="my-recordings" onChange={(bucket) => set({ bucket })} />
           <TextField label={t('region')} value={draft.region} placeholder="us-east-1" onChange={(region) => set({ region })} />
           <TextField label={t('endpoint')} description={t('endpointHint')} value={draft.endpoint} placeholder="https://s3.example.com" onChange={(endpoint) => set({ endpoint })} />
@@ -155,7 +155,7 @@ export function CaptureStoragePane({ accountId }: { accountId: string }) {
   const tSettings = useTranslations('capture.settings');
   const storage = useCaptureStorage(accountId);
 
-  if (storage.isLoading) return <Skeleton className="h-40 rounded-md" />;
+  if (storage.isLoading) return <Skeleton className="h-40 rounded-lg" />;
   if (storage.isError || !storage.data) {
     return (
       <ErrorState

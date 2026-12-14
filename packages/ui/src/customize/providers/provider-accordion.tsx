@@ -264,7 +264,7 @@ export function AccordionRowHeader({
               Presentational — the whole row is the button. */}
           <span
             aria-hidden
-            className="bg-surface border-border hidden shrink-0 rounded-sm border px-2.5 py-1 text-xs font-medium group-hover/row:inline-flex group-focus-visible/row:inline-flex"
+            className="bg-surface border-border hidden shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium group-hover/row:inline-flex group-focus-visible/row:inline-flex"
           >
             {t('addKeyShort')}
           </span>
@@ -297,7 +297,7 @@ export function AccordionRowFrame({
     <div
       data-accordion-frame={expanded ? 'open' : inline ? 'inline' : 'closed'}
       className={cn(
-        'rounded-lg',
+        'rounded-xl',
         expanded
           ? 'bg-surface border-border border'
           : inline

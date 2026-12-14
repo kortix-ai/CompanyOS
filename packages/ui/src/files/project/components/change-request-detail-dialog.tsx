@@ -17,8 +17,12 @@ import { useTranslations } from '../../../i18n';
  * has actually gone wrong and the reader has to act on them.
  */
 
-import { UnifiedMarkdown } from '../../../markdown';
+import { lazy, Suspense } from 'react';
 import { Badge } from '../../../primitives/badge';
+
+const UnifiedMarkdown = lazy(() =>
+  import('../../../markdown').then((mod) => ({ default: mod.UnifiedMarkdown })),
+);
 import { Button } from '../../../primitives/button';
 import { ButtonGroup } from '../../../primitives/button-group';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertMedia as BannerAlertMedia } from '../../../primitives/alert';
@@ -43,7 +47,7 @@ import {
 import { EmptyState } from '../../../primitives/empty-state';
 import { useProjectManifestHealth } from '../../../internal/lib/manifest-health';
 import { useProjectCans } from '../../../internal/lib/use-project-can';
-import { REVIEW_CONTROL_ACTIONS, changeRequestControlsFrom } from '@kortix/sdk';
+import { REVIEW_CONTROL_ACTIONS, changeRequestControlsFrom, isSuggestionReviewStale } from '@kortix/sdk';
 import {
   ArrowCounterClockwiseIcon,
   CheckIcon,
@@ -90,6 +94,7 @@ interface ChangeRequestDetailDialogProps {
 
 export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }: ChangeRequestDetailDialogProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tChange = useTranslations('sessionUi.changeRequest');
   const router = useUiRouter();
   const open = crId !== null;
   const detailQuery = useChangeRequest(crId);
@@ -147,6 +152,10 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
     mergeError?.code === 'MERGE_CONFLICT' && isCurrentError
       ? (mergeError.data?.conflicts ?? [])
       : null;
+  // The suggestion is not the one the person reviewed (a write joined it, or the accept
+  // named no revision): nothing merged, and the merge hook reads it and its diff again.
+  // The sentence stays above the new diff until the next accept.
+  const reviewStale = isCurrentError && isSuggestionReviewStale(mergeError);
 
   const previewHasConflicts = Boolean(
     cr?.status === 'open' && preview && !preview.is_up_to_date && !preview.can_merge,
@@ -174,6 +183,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
       // Recoverable blocks render in the dialog. Everything else stays a toast.
       onError: (err) => {
         const code = (err as { code?: string })?.code;
+        if (isSuggestionReviewStale(err)) return;
         if (code !== 'MANIFEST_INVALID' && code !== 'MERGE_CONFLICT') errorToast(err.message);
       },
     });
@@ -343,6 +353,12 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
               </BannerAlertDescription></BannerAlert>
             )}
 
+            {reviewStale && (
+              <BannerAlert variant="warning">
+                <BannerAlertDescription>{tChange('suggestionChanged')}</BannerAlertDescription>
+              </BannerAlert>
+            )}
+
             {alreadyApplied && (
               <BannerAlert variant="default" className="items-center"><BannerAlertMedia><CheckIcon /></BannerAlertMedia><BannerAlertDescription>
                 {tI18nComplete.raw('text30b077fb0e07')} {cr?.base_ref}.
@@ -354,7 +370,9 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
                 changes", a label for the screen the reader was already on. */}
             {cr?.description && (
               <div className="text-foreground text-sm wrap-break-word [&_pre]:overflow-x-auto">
-                <UnifiedMarkdown content={cr.description} trust="agent" />
+                <Suspense fallback={<p className="whitespace-pre-wrap">{cr.description}</p>}>
+                  <UnifiedMarkdown content={cr.description} trust="agent" />
+                </Suspense>
               </div>
             )}
 
@@ -362,7 +380,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             {diffQuery.isLoading ? (
               <div className="space-y-2">
                 <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-64 w-full rounded-md" />
+                <Skeleton className="h-64 w-full rounded-lg" />
               </div>
             ) : entries.length > 0 ? (
               <section className="space-y-2">

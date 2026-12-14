@@ -245,7 +245,7 @@ export function ModelSection({
             label={tI18nComplete.raw('text561257c019e5')}
             help={tI18nComplete.raw('textad63817393a7')}
           >
-            <Disclosure variant="outline" className="overflow-hidden rounded-md">
+            <Disclosure variant="outline" className="overflow-hidden rounded-lg">
               <DisclosureTrigger variant="outline">
                 <Button
                   variant="ghost"

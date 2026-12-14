@@ -314,7 +314,7 @@ export function MemberAccessPanel({
           email={memberLabel}
           name={member?.email ?? undefined}
           size="lg"
-          className="rounded-md after:rounded-md [&>*]:rounded-md"
+          className="rounded-lg after:rounded-lg [&>*]:rounded-lg"
         />
       }
       title={memberLabel}
@@ -322,7 +322,7 @@ export function MemberAccessPanel({
         member ? (
           <>
             {isSelf ? (
-              <Badge variant="secondary" size="sm" className="rounded-sm">
+              <Badge variant="secondary" size="sm" className="rounded-md">
                 {tI18nComplete.raw('text08b041935798')}
               </Badge>
             ) : null}
@@ -331,7 +331,7 @@ export function MemberAccessPanel({
               <Badge
                 variant="royal"
                 size="sm"
-                className="rounded-sm"
+                className="rounded-md"
                 title={tI18nComplete.raw('text3cafa764c6f9')}
               >
                 {tI18nComplete.raw('text8185c8ac4656')}
@@ -341,7 +341,7 @@ export function MemberAccessPanel({
               <Badge
                 variant="success"
                 size="sm"
-                className="rounded-sm normal-case"
+                className="rounded-md normal-case"
                 title={tI18nComplete.raw('textc56fc40bb882')}
               >
                 2FA
@@ -659,7 +659,7 @@ function MemberProjectAccessSection({
   return (
     <>
       {query.isLoading ? (
-        <Skeleton className="h-[58px] w-full rounded-md" />
+        <Skeleton className="h-[58px] w-full rounded-lg" />
       ) : query.isError ? (
         <ErrorState
           size="sm"
@@ -818,7 +818,7 @@ export function MemberGroupsSection({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tSettings = useTranslations('workspaces.settings');
-  if (isLoading) return <Skeleton className="h-[58px] w-full rounded-md" />;
+  if (isLoading) return <Skeleton className="h-[58px] w-full rounded-lg" />;
   if (memberGroups.length === 0) {
     return (
       <SettingsEmpty
@@ -998,7 +998,7 @@ function CapabilityRow({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const answer = isLoading ? (
-    <Skeleton className="h-4 w-16 rounded-sm" />
+    <Skeleton className="h-4 w-16 rounded-md" />
   ) : allowed ? (
     <span className="text-foreground inline-flex items-center gap-1.5">
       <Check className="text-kortix-green size-3.5 shrink-0" />
@@ -1084,7 +1084,7 @@ function ViewAsUserDialog({
           {groups.map((group) => (
             <section key={group.heading} className="space-y-1.5">
               <p className="text-muted-foreground text-xs font-medium">{group.heading}</p>
-              <ul className="divide-border bg-popover divide-y rounded-md border">
+              <ul className="divide-border bg-popover divide-y rounded-lg border">
                 {group.items.map((item) => {
                   const probe = byAction.get(item.action);
                   return (

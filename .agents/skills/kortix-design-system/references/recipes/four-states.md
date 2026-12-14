@@ -127,7 +127,7 @@ Standard content block (`agents-page.tsx` pattern):
 <div className="space-y-4">
   <InputGroupSearch>…<InputGroupSearchInput size="sm" />…</InputGroupSearch>
   {isLoading ? (
-    <div className="space-y-1">{/* Skeleton h-7 rounded-md × 5 */}</div>
+    <div className="space-y-1">{/* Skeleton h-7 rounded-lg × 5 */}</div>
   ) : isError ? (
     <ErrorState size="sm" action={<Button variant="outline">Retry</Button>} />
   ) : items.length === 0 ? (

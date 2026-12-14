@@ -54,7 +54,7 @@ import {
 } from './eval-meta';
 
 /** The frame of a list or a matrix: the one the `Table` primitive draws, so every block matches. */
-export const EVAL_FRAME = 'border-border bg-popover overflow-hidden rounded-md border';
+export const EVAL_FRAME = 'border-border bg-popover overflow-hidden rounded-lg border';
 
 /** A job's time: day and minute, in the viewer's zone. */
 export const EVAL_TIME: Intl.DateTimeFormatOptions = {

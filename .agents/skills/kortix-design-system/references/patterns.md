@@ -111,7 +111,7 @@ const contentId = useId();
       onClick={(e) => {
         if (e.detail === 0) setOpen(true);
       }}
-      className="text-muted-foreground hover:text-foreground inline-flex size-5 items-center justify-center rounded-sm transition-colors duration-fast"
+      className="text-muted-foreground hover:text-foreground inline-flex size-5 items-center justify-center rounded-md transition-colors duration-fast"
     >
       <InfoIcon className="size-3.5" />
     </button>

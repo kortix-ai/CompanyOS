@@ -49,7 +49,7 @@ export default function NewQuestion() {
       <p className="mt-1 mb-5 text-sm text-muted-foreground">
         Lumen answers from this matter and cites the passage behind every claim. Each conversation runs in its own secure workspace.
       </p>
-      <div className="rounded-xl border border-border bg-card shadow-sm transition-colors focus-within:border-ring motion-reduce:transition-none">
+      <div className="rounded-2xl border border-border bg-card shadow-sm transition-colors focus-within:border-ring motion-reduce:transition-none">
         <Textarea
           rows={3}
           minHeight={96}
@@ -74,7 +74,7 @@ export default function NewQuestion() {
         </div>
       </div>
       {docs && readyDocs === 0 ? (
-        <div className="mt-4 flex items-center gap-3 rounded-xl border border-dashed border-border p-4" data-testid="assistant-empty-vault">
+        <div className="mt-4 flex items-center gap-3 rounded-2xl border border-dashed border-border p-4" data-testid="assistant-empty-vault">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium">{docs.length === 0 ? 'Add documents to this matter' : 'Your documents are still processing'}</p>
             <p className="text-xs text-muted-foreground">

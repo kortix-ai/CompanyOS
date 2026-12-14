@@ -201,7 +201,7 @@ export function ConnectorAdvancedTools({
                       {/* Three, not four: a stored rule always names an action.
                         "Default" for a pattern means deleting it, which is
                         what the trash button beside this does. */}
-                      <SelectContent className="rounded-lg">
+                      <SelectContent className="rounded-xl">
                         {PATTERN_ACTIONS.map((action) => (
                           <SelectItem key={action} value={action} className="text-xs">
                             {POLICY_CHOICE_LABEL[action]}

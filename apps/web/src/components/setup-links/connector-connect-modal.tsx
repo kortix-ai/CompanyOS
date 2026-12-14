@@ -293,7 +293,7 @@ function AddAccountDialogBody({
             ) : null}
           </div>
         ) : waiting ? (
-          <div className="bg-popover flex items-center gap-3 rounded-md border px-4 py-3">
+          <div className="bg-popover flex items-center gap-3 rounded-lg border px-4 py-3">
             <Loading variant="spokes" className="size-4 shrink-0" />
             <p className="text-sm text-pretty">{fill(copy.waiting, { app })}</p>
           </div>
@@ -377,7 +377,7 @@ function OneClickDialogBody({ token, onClose, onConnected, fallbackName }: Dialo
     ) : phase === 'error' || error ? (
       <BannerAlert variant="destructive" ><BannerAlertMedia>{<WarningIcon weight="fill" />}</BannerAlertMedia><BannerAlertTitle>{error ?? ''}</BannerAlertTitle></BannerAlert>
     ) : waiting ? (
-      <div className="bg-popover flex items-center gap-3 rounded-md border px-4 py-3">
+      <div className="bg-popover flex items-center gap-3 rounded-lg border px-4 py-3">
         <Loading variant="spokes" className="size-4 shrink-0" />
         <p className="text-sm text-pretty">{fill(copy.waiting, { app })}</p>
       </div>

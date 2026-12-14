@@ -29,9 +29,9 @@ export default function ReviewsPage() {
         </Button>
       </div>
       {reviews === undefined ? (
-        <div className="space-y-2">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-14 w-full rounded-xl" />)}</div>
+        <div className="space-y-2">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-14 w-full rounded-2xl" />)}</div>
       ) : !reviews || reviews.length === 0 ? (
-        <div className="flex flex-col items-center rounded-xl border border-dashed border-border bg-card px-6 py-14 text-center">
+        <div className="flex flex-col items-center rounded-2xl border border-dashed border-border bg-card px-6 py-14 text-center">
           <div className="grid size-11 place-items-center rounded-full border border-border bg-background">
             <TableIcon className="size-5 text-muted-foreground" />
           </div>
@@ -46,7 +46,7 @@ export default function ReviewsPage() {
           </Button>
         </div>
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+        <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
           {reviews.map((r) => (
             <li key={r._id}>
               <Link href={`${base}/${r._id}`} className="flex items-center gap-3 px-5 py-3 hover:bg-muted/40" data-testid="review-row">

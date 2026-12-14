@@ -100,11 +100,11 @@ export function RolloutModal({
           <section className="space-y-3">
             <Label>{t('tokensTitle')}</Label>
             {tokens.isLoading ? (
-              <Skeleton className="h-16 rounded-md" />
+              <Skeleton className="h-16 rounded-lg" />
             ) : shown.length === 0 ? (
               <p className="text-muted-foreground text-xs">{t('tokensEmpty')}</p>
             ) : (
-              <ul className="bg-popover divide-border divide-y rounded-md border">
+              <ul className="bg-popover divide-border divide-y rounded-lg border">
                 {shown.map((token) => (
                   <TokenRow key={token.token_id} accountId={accountId} token={token} />
                 ))}
@@ -168,7 +168,7 @@ function NewTokenForm({
   return (
     <section className="space-y-3">
       <Label>{t('newTitle')}</Label>
-      <div className="bg-popover divide-border divide-y rounded-md border">
+      <div className="bg-popover divide-border divide-y rounded-lg border">
         <div className="grid gap-2 px-4 py-3 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-center">
           <span>
             <Label htmlFor={ids.name} className="text-sm font-medium">

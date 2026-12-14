@@ -169,7 +169,7 @@ function CardTrigger({
   );
 }
 
-const ROW_CLASS = 'flex min-w-0 items-center gap-2 rounded-sm px-2 py-1.5 text-xs';
+const ROW_CLASS = 'flex min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-xs';
 
 /** A schedule row's state in the leading slot: green while it runs on its own, grey once paused or held. */
 const STOPPED_WORDS = new Set(['paused', 'held', 'off', 'disabled', 'stopped']);

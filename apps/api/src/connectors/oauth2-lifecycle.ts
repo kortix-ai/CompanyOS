@@ -166,12 +166,21 @@ export class OAuth2TokenRequestError extends Error {
   constructor(status: number, payload: Record<string, unknown>, sent: readonly string[]) {
     super(`OAuth2 token request failed (${status}): ${safeError(payload)}`);
     if (typeof payload.error_description !== 'string') return;
+    // RFC 6749 §5.2: printable ASCII without `"` and `\`. Both sides are cut
+    // the same way, so a stripped character never hides a sent value.
+    const printable = (value: string) => value.replace(/[^\x20\x21\x23-\x5B\x5D-\x7E]/g, '');
+    const text = printable(payload.error_description);
     // Longest first: a value that contains another is cut out whole.
-    const redacted = [...sent]
-      .sort((a, b) => b.length - a.length)
-      .reduce((text, value) => (value ? text.split(value).join('[redacted]') : text), payload.error_description);
-    // RFC 6749 §5.2: printable ASCII without `"` and `\`.
-    this.description = redacted.replace(/[^\x20\x21\x23-\x5B\x5D-\x7E]/g, '').slice(0, 200) || undefined;
+    const values = sent.map(printable).filter(Boolean).sort((a, b) => b.length - a.length);
+    // One pass over at most 200 kept characters: a `[redacted]` is never
+    // scanned again, and a 1 MiB reason costs what a short one does.
+    let description = '';
+    for (let at = 0; at < text.length && description.length < 200; ) {
+      const value = values.find((candidate) => text.startsWith(candidate, at));
+      description += value ? '[redacted]' : text[at];
+      at += value ? value.length : 1;
+    }
+    this.description = description.slice(0, 200) || undefined;
   }
 }
 

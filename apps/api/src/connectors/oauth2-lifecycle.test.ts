@@ -240,6 +240,23 @@ describe('generic OAuth2 lifecycle protocol', () => {
       description: 'Grant not found for [redacted] ([redacted], [redacted], Basic [redacted])x',
     });
   });
+
+  test('cuts each sent value once and never scans its own [redacted] again, also in a 1 MiB reason', async () => {
+    const failure = await exchangeOAuth2AuthorizationCode(
+      { ...PUBLIC_APP, token_params: { a: 'e', b: 'd' } },
+      { code: 'code-abc123', callbackUrl: 'https://api.kortix.test/v1/connectors/oauth2/callback', pkceVerifier: 'verifier-123' },
+      {
+        fetchImpl: async () =>
+          Response.json(
+            { error: 'invalid_grant', error_description: `code-abc123 e d ${'x'.repeat(1_000_000)}` },
+            { status: 400 },
+          ),
+      },
+    ).catch((error: unknown) => error);
+    expect(failure).toMatchObject({
+      description: `[redacted] [redacted] [redacted] ${'x'.repeat(167)}`,
+    });
+  });
 });
 
 describe('RFC 8707 resource indicator', () => {

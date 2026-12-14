@@ -206,6 +206,7 @@ function renderRequests(viewerId: string) {
 
 test('Review shows the requester a waiting status and a different reviewer the decision controls', () => {
   const own = renderRequests('alice');
+  expect(own).toContain('You · App sales');
   expect(own).toContain('Waiting for a decision');
   expect(own).not.toContain('<button');
   const other = renderRequests('bob');

@@ -10634,7 +10634,7 @@
     "operation_id": "agents.grants.add",
     "action": "project.agent.write",
     "exposure": "agent",
-    "summary": "Give an agent one App, connector, secret or Kortix permission",
+    "summary": "Give an agent one App, connector, secret, Kortix permission, skill, command, extension or tool",
     "tags": [
       "workspaces"
     ]

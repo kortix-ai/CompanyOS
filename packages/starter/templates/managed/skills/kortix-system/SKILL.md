@@ -5,11 +5,9 @@ description: "Operate Kortix workspaces, agents, sessions, credentials, events, 
 <skill name="kortix-system">
 <live-skills>
 ## Skills, served live
-Your system prompt lists every skill your agent may load, with its path. Read
-a skill's `SKILL.md` with `read` before you work on its topic. Paths inside a
-skill are relative to its folder.
-The Kortix skills (`kortix-*`) come from the deployed platform, not from the
-repository, and update in a running session. Never edit or commit a copy.
+Your system prompt lists available skills and paths. Use `read` to open the relevant
+`SKILL.md` before starting. Resolve relative paths from the skill folder.
+Kortix serves `kortix-*` skills live. Never edit or commit a local copy.
 For one your list lacks, or outside a session:
 - `kortix system-skills` lists them; `kortix system-skills get <name>` prints
   one `SKILL.md` and its reference paths; `… file <name> <path>` one reference.

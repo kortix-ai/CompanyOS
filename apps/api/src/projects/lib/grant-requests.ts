@@ -42,6 +42,7 @@ import { extractAgents } from '../agents';
 import { widenAgentGrantV2 } from './agent-config-v2';
 import type { ParsedManifest } from '../triggers';
 import { db } from '../../shared/db';
+import { isUuid } from '../../shared/validate';
 import { requestInProcess } from '../../shared/in-process-caller';
 import {
   REQUESTABLE_RESOURCE_TYPES,
@@ -100,8 +101,6 @@ const AGENT_LIST: Partial<Record<GrantResourceType, 'apps' | 'connectors' | 'kor
   tool: 'tools',
 };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** Null when the request shape is one Kortix can grant; else why not. */
 export function grantRequestShapeError(requesterType: 'agent' | 'user', resourceType: string, level: string, resourceId: string): string | null {
   if (!(GRANT_RESOURCE_TYPES as readonly string[]).includes(resourceType)) {
@@ -123,7 +122,7 @@ export function grantRequestShapeError(requesterType: 'agent' | 'user', resource
   if (resourceType === 'role' && !(REQUESTABLE_ROLES as readonly string[]).includes(resourceId)) {
     return `A person may ask for the role ${REQUESTABLE_ROLES.join(', ')}; an owner or admin role is given by an owner.`;
   }
-  if (requesterType === 'user' && resourceType === 'connector' && !UUID.test(resourceId)) {
+  if (requesterType === 'user' && resourceType === 'connector' && !isUuid(resourceId)) {
     return "A person asks for one shared account: its connection id (`kortix connectors accounts`). A connector itself needs no grant: connect your own account.";
   }
   return null;
@@ -340,7 +339,7 @@ async function agentGrantCalls(row: GrantRequestRow, base: string, lookups: Gran
     if (target?.narrowed && sa) calls.push(audienceGrantCall(row, target, { type: 'service_account', id: sa }));
     return calls;
   }
-  if (row.resourceType === 'connector' && UUID.test(row.resourceId)) {
+  if (row.resourceType === 'connector' && isUuid(row.resourceId)) {
     // One shared account narrowed to others: the agent joins its audience.
     const target = await lookups.audienceOf(row);
     if (!target) return { error: `No shared account "${row.resourceId}" in this workspace`, code: 'grant_resource_not_found' };
@@ -372,7 +371,7 @@ export function grantDecisionCheck(row: Pick<GrantRequestRow, 'requesterType' | 
   if (folder) return { kind: 'folder', ...folder };
   if (row.requesterType === 'agent') {
     if (row.resourceType === 'secret') return { kind: 'action', actions: [AGENT_FILE_WRITE_OPERATION_ACTION, 'project.secret.read'] };
-    if (row.resourceType === 'connector' && UUID.test(row.resourceId)) return { kind: 'action', actions: ['project.connector.connections.manage'] };
+    if (row.resourceType === 'connector' && isUuid(row.resourceId)) return { kind: 'action', actions: ['project.connector.connections.manage'] };
     // A Kortix permission: nobody grants what they lack themselves.
     if (row.resourceType === 'permission') return { kind: 'action', actions: [AGENT_FILE_WRITE_OPERATION_ACTION, row.resourceId] };
     return { kind: 'action', actions: [AGENT_FILE_WRITE_OPERATION_ACTION] };
@@ -452,7 +451,7 @@ export async function decideGrantRequest(input: {
 /** The shared account or shared value a request names, and whether its audience is narrowed. */
 async function audienceOf(row: GrantRequestRow): Promise<AudienceTarget | null> {
   let objectId: string | null = null;
-  if (row.resourceType === 'connector' && UUID.test(row.resourceId)) {
+  if (row.resourceType === 'connector' && isUuid(row.resourceId)) {
     const [connection] = await db
       .select({ id: connectorConnections.connectionId })
       .from(connectorConnections)
@@ -481,7 +480,7 @@ async function audienceOf(row: GrantRequestRow): Promise<AudienceTarget | null> 
 export async function grantRequestTargetError(target: Pick<GrantRequestRow, 'projectId' | 'requesterType' | 'resourceType' | 'resourceId'>): Promise<GrantRefusal | null> {
   const row = target as GrantRequestRow;
   if (row.resourceType === 'app' && !(await appIdOf(row))) return { error: `No App "${row.resourceId}" in this workspace`, code: 'grant_resource_not_found' };
-  if (row.resourceType === 'secret' || (row.resourceType === 'connector' && UUID.test(row.resourceId))) {
+  if (row.resourceType === 'secret' || (row.resourceType === 'connector' && isUuid(row.resourceId))) {
     if (!(await audienceOf(row))) {
       return { error: `No shared ${row.resourceType === 'secret' ? 'secret' : 'account'} "${row.resourceId}" in this workspace`, code: 'grant_resource_not_found' };
     }

@@ -79,7 +79,6 @@ export function GrantRequestsSection({
 
   const who = (request: GrantRequest) => {
     if (request.requester_type === 'agent') return agentDisplayName(request.agent_name ?? '');
-    if (request.requester_user_id && request.requester_user_id === currentUserId) return t('you');
     return (request.requester_user_id && personEmail?.(request.requester_user_id)) || t('member');
   };
 
@@ -118,7 +117,7 @@ export function GrantRequestsSection({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="text-foreground block truncate text-sm">
-                  {t('rowTitle', { who: who(request), resource: resource(request) })}
+                  {own ? [t('you'), resource(request)].join(' · ') : t('rowTitle', { who: who(request), resource: resource(request) })}
                 </span>
                 <span className="text-muted-foreground block truncate text-xs">
                   {request.reason ? `${request.reason} — ` : ''}

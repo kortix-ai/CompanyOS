@@ -66,6 +66,7 @@ import {
   type PathLevel,
   removeConfigGrant,
   setConfigGrant,
+  skillIdsOfTree,
   withConfigGrantLock,
 } from '../iam/path-access';
 import { pathWithinFolder, type FolderLevel, type FolderPrincipalType } from '../drives/folders';
@@ -222,13 +223,12 @@ export async function sharesAsOwner(actor: Actor, projectId: string): Promise<bo
 /**
  * Whether level tree path `at` belongs to an agent or a skill the read scope
  * closes: `/Agents/<name>.yaml` (or `.yml`) of a closed agent name, and
- * `/Skills/<slug>` or a path below it of a closed skill slug. A top folder
+ * `/Skills/<slug>` or a path below it of a closed skill slug (`skillIdsOfTree`). A top folder
  * belongs to none.
  */
 function closedName(at: string, closedAgent: (name: string) => boolean, closedSkill: (slug: string) => boolean): boolean {
   if (at.startsWith(`${CONFIG_TREE.agents}/`)) return closedAgent(at.slice(CONFIG_TREE.agents.length + 1).replace(/\.ya?ml$/i, ''));
-  if (at.startsWith(`${CONFIG_TREE.skills}/`)) return closedSkill(at.slice(CONFIG_TREE.skills.length + 1).split('/')[0]!);
-  return false;
+  return skillIdsOfTree(at).some(closedSkill);
 }
 
 /** A top folder of the tree, or a file or folder the served config version holds. */

@@ -20,6 +20,7 @@ import {
 } from '../projects/connectors';
 import { withProjectGitAuth } from '../projects/lib/git';
 import { servedConfigVolumeHead, type ConfigWriterRef } from '../projects/surface';
+import type { Actor } from '../iam/actor';
 import { db, withDbTransaction } from '../shared/db';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { resolveFeatureFlag } from '../feature-flags/registry';
@@ -340,6 +341,7 @@ export async function setConnectorCredentialShared(
   projectId: string,
   slug: string,
   input: UpdateConnectionCredentialInput,
+  caller: () => Promise<Actor | null | undefined>,
 ): Promise<CrudResult & { account?: string | null; oauth2ExpiresAt?: number }> {
   const [connector] = await db
     .select({
@@ -403,7 +405,7 @@ export async function setConnectorCredentialShared(
     : [];
   return {
     ok: true,
-    ...(sync ? { sync } : {}),
+    ...(sync ? { sync: await readableSync(sync, projectId, caller) } : {}),
     account: account?.label ?? null,
     ...(oauth2ExpiresAt !== undefined ? { oauth2ExpiresAt } : {}),
   };

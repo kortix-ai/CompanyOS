@@ -54,7 +54,7 @@ import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
 import { logger } from '../../lib/logger';
 import { isMyKortixAgentName } from '@kortix/shared';
-import { AGENT_FILES_DIR, legacyAgentPromptFiles, MANIFEST_FILENAME, MANIFEST_IMPORTS_KEY, manifestCandidatePaths, validateManifest } from '@kortix/manifest-schema';
+import { AGENT_FILES_DIR, hasManifestImports, legacyAgentPromptFiles, MANIFEST_FILENAME, MANIFEST_IMPORTS_KEY, manifestCandidatePaths, validateManifest } from '@kortix/manifest-schema';
 
 /**
  * Load a project's config WITH its repo file list: a registered skill's
@@ -248,8 +248,8 @@ export async function filterConfigResourcesForUser(
       // Server-side only: `GET detail` leaves it out.
       legacy_opencode_dir: config.legacy_opencode_dir,
       agents: (config.agents ?? []).filter((a) => !hidden.agent(a.name)).map((a) => (hidden.agentConfig(a.name) ? runnableOnly(a) : a)),
-      skills: (config.skills ?? []).filter((s) => usableKortix.has(s.name) || !hidden.skill(skillId(s))),
-      commands: (config.commands ?? []).filter((command) => !hidden.entry(entryFile(command.path))),
+      skills: (config.skills ?? []).filter((s) => usableKortix.has(s.name) || !hidden.skill(skillId(s), s.path)),
+      commands: (config.commands ?? []).filter((command) => !commandFiles(config, command, root).some(hidden.entry)),
       default_agent: defaultAgentSeen(config.default_agent, hidden),
       // The merged document holds every imported file's text: none of it goes to a caller some file is closed to.
       manifest: {},
@@ -336,8 +336,23 @@ function closedConfigFile(root: string, hidden: Pick<ReadScope, 'agentConfig' | 
   return (path) => closedAgent(path) || hidden.file(path);
 }
 
-/** The file of a command: its prompt file, or the manifest that holds it (`<manifest>#commands.<name>`, git/config.ts). */
-const entryFile = (path: string) => path.replace(/#commands\..*$/, '');
+/**
+ * A config file whose path is not known: it takes the level of `/Config`
+ * itself, the lowest a file in it can have (a grant only adds access).
+ */
+export const UNNAMED_CONFIG_FILE = '<unnamed>';
+
+/**
+ * The files a command's name, description and prompt are in: the one that
+ * declares it (the root manifest `root`, or the imported file), and its
+ * prompt file (`<declaring file>#commands.<name>` when it has none,
+ * git/config.ts). A summary saved before it held the declaring file does not
+ * say which file of a manifest with `imports:` that is.
+ */
+function commandFiles(config: ProjectConfigSummary, command: ProjectConfigSummary['commands'][number], root: string): string[] {
+  const declaredIn = command.declared_in ?? (hasManifestImports(config.manifest) ? UNNAMED_CONFIG_FILE : root);
+  return [declaredIn, command.path.replace(/#commands\..*$/, '')];
+}
 
 // ─── Visibility isolation: deny reading the FILES of scoped-out resources ────
 // The list-filter above hides ungranted agents/skills from the config, but a
@@ -946,7 +961,12 @@ async function headScope(ctx: ResourceAccessContext, opts: { forceRefresh?: bool
 /** The agents and skills a caller is scoped out of, by id: an agent by name, a skill by its slug. */
 export interface HiddenResources {
   agent: (name: string) => boolean;
-  skill: (slug: string) => boolean;
+  /**
+   * `file`: the skill's `SKILL.md`, for an answer that says what it holds. A
+   * skill may be registered at a folder outside `skills/`
+   * (`pdf: vendor/pdf`), whose files take that folder's level.
+   */
+  skill: (slug: string, file?: string) => boolean;
 }
 
 /**
@@ -1003,7 +1023,8 @@ export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Pro
   const entry = pathAccessStartedClosed(ctx.row.metadata) || (await roleReadsFiles(ctx, access, rules.need)) ? file : () => false;
   return {
     agent,
-    skill: (slug) => (rules.skill.usable(slug) ? entry(`skills/${slug}`) : closed(`skills/${slug}`)),
+    // The files of a skill IAM closes take the level of `/Skills/<slug>`, wherever they are (`levelPath`, scopeFactsOf).
+    skill: (slug, file) => (rules.skill.usable(slug) ? entry(`skills/${slug}`) || (file !== undefined && entry(file)) : closed(`skills/${slug}`)),
     agentConfig: (name) => (rules.agent.usable(name) ? file(agentFilePath(access.root, name)) : agent(name)),
     file,
     entry,
@@ -1020,8 +1041,8 @@ async function roleReadsFiles(ctx: ResourceAccessContext, access: ConfigAccessFa
 export interface UnreadConfig {
   /** An agent whose file they do not read: what it is given stays out of the answer. */
   agent: (name: string) => boolean;
-  /** A skill whose folder is hidden from them, by its slug. */
-  skill: (slug: string) => boolean;
+  /** A skill whose folder is hidden from them, by its slug, and its `SKILL.md` ({@link HiddenResources.skill}). */
+  skill: (slug: string, file?: string) => boolean;
   /** A config file they do not read (the root manifest, an agent's file, an imported one). */
   file: (path: string) => boolean;
 }

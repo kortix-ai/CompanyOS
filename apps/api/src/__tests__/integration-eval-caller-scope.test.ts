@@ -15,13 +15,16 @@
  *   files and its results stay hidden until the task's folder is shared, and
  *   no job runs it. A suite whose manifest or file is hidden is not found by
  *   name, and a hidden folder's README is not served.
+ * - A job and its trials hold text of those files: a trial of a hidden task is
+ *   not found, its session log and test output go with the task's folder, and
+ *   the config of a suite's job goes with the file that declares the suite.
  * - In a workspace switched on later, a person whose role does not read files
  *   starts a job only on a task shared with them: the trial's session holds
- *   the task's files.
+ *   the task's files. They keep the trials they list today, without that text.
  *
  * Every fixture is synthetic.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
 
 const { LISTS, agentFile, pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
@@ -36,6 +39,8 @@ const { evalJobs, evalTrials, projects } = await import('@kortix/db');
 const { EvalJobConfigSchema } = await import('@kortix/api-contract');
 const { bootedAgent } = await import('../projects/evals/config');
 const { insertRetry, keptAgentsOf } = await import('../projects/evals/store');
+const evalStorage = await import('../projects/evals/storage');
+const { errorPolicyFor } = await import('../projects/evals/scoring');
 const { config } = await import('../config');
 const { db } = await import('../shared/db');
 
@@ -259,15 +264,19 @@ describe('a workspace that started closed: an eval route reads what is shared', 
     ];
     const done = await endedJob(w, 'reader');
     const instruction = async () => (await get(as, `/jobs/${done.job}/trials/${done.trial}`)).body.instruction;
+    const trials = async () => ((await get(as, `/jobs/${done.job}/trials`)).body.trials as unknown[]).length;
+    const compared = async () => (await get(as, `/compare?jobs=${done.job},${done.job}`)).body.rows as unknown[];
 
     expect(await listed(as)).toEqual([]);
     expect(await statuses()).toEqual([404, 404, 404]);
     expect(await suites(as)).toEqual([]);
     expect(await suites(w)).toEqual(['smoke', 'nightly']);
-    expect(await instruction()).toBeNull();
-    for (const [path, body] of [['/jobs', jobWith('reader')], [`/jobs/${done.job}/rerun`, {}], [`/jobs/${done.job}/trials/${done.trial}/retry`, {}]] as const) {
-      const r = await post(as, path, body);
-      expect([path, r.status, r.body.error]).toEqual([path, 403, 'eval_forbidden']);
+    // A trial of a hidden task is not found, as the task is not.
+    expect([await trials(), await compared()]).toEqual([0, []]);
+    for (const path of ['', '/file?path=result.json']) expect([path, (await get(as, `/jobs/${done.job}/trials/${done.trial}${path}`)).status]).toEqual([path, 404]);
+    for (const [path, status, error] of [['/jobs', 403, 'eval_forbidden'], [`/jobs/${done.job}/rerun`, 403, 'eval_forbidden'], [`/jobs/${done.job}/trials/${done.trial}/retry`, 404, 'eval_not_found'], [`/jobs/${done.job}/trials/${done.trial}/cancel`, 404, 'eval_not_found']] as const) {
+      const r = await post(as, path, path === '/jobs' ? jobWith('reader') : {});
+      expect([path, r.status, r.body.error]).toEqual([path, status, error]);
     }
     expect(await jobsOf(w)).toBe(1);
 
@@ -275,6 +284,7 @@ describe('a workspace that started closed: an eval route reads what is shared', 
     expect((await listed(as)).length).toBe(1);
     expect(await statuses()).toEqual([200, 200, 200]);
     expect(await instruction()).toBe('A synthetic instruction.');
+    expect([await trials(), (await compared()).length]).toEqual([1, 1]);
     expect(await suites(as)).toEqual([]);
     expect((await post(as, '/jobs', jobWith('reader'))).status).toBe(201);
     await storeGrant(w, 'config', '/Config', { type: 'user', id: runner.userId }, 'read');
@@ -309,7 +319,97 @@ describe('a workspace that started closed: an eval route reads what is shared', 
   });
 });
 
+describe("a job's config goes with the file it is read from", () => {
+  type Job = { job_id: string; suite: string | null; config: { tasks: Array<{ path?: string }>; n_attempts: number; agents: Array<{ name: string }> }; config_withheld?: boolean; stats: { agents: Array<{ source: string | null }> } };
+
+  test("the job of a suite whose file is closed keeps its agents and scores, without the suite's text; a share of that file opens it; a sent config loses the closed task folders", async () => {
+    const closed = await workspaceAt('unseeded', FILES);
+    await seedPathAccess((await loadProjectRow(closed.projectId))!, { general: 'none' });
+    const { w, runner, as } = await withRunner(closed);
+    const start = async (body: Record<string, unknown>) => {
+      const r = await post(w, '/jobs', body);
+      expect(r.status).toBe(201);
+      expect(r.body.job).not.toHaveProperty('config_withheld');
+      return (r.body.job as Job).job_id;
+    };
+    const ids = { smoke: await start({ suite: 'smoke' }), nightly: await start({ suite: 'nightly' }), sent: await start({ config: { tasks: [{ path: TASK }, { path: SEPARATE }], agents: [{ name: 'reader' }], n_attempts: 2 } }) };
+    // A job made before the suite's file was stored.
+    const older = (await endedJob(w, 'reader')).job;
+    await db.update(evalJobs).set({ suite: 'smoke', config: EvalJobConfigSchema.parse({ tasks: [{ path: TASK }], n_attempts: 3 }) }).where(eq(evalJobs.jobId, older));
+    const share = (path: string) => storeGrant(w, 'config', path, { type: 'user', id: runner.userId }, 'read');
+    const seen = async (who: Workspace) => {
+      const listed = new Map(((await get(who, '/jobs')).body.jobs as Job[]).map((job) => [job.job_id, job]));
+      const of = async (id: string) => {
+        const job = (await get(who, `/jobs/${id}`)).body.job as Job;
+        expect(listed.get(id)).toEqual(job);
+        return [job.config.tasks.map((task) => task.path), job.config.n_attempts, job.config.agents.map((agent) => agent.name), job.config_withheld ?? false];
+      };
+      return { smoke: await of(ids.smoke), nightly: await of(ids.nightly), sent: await of(ids.sent), older: await of(older) };
+    };
+    const withheld = [[], 1, ['reader'], true];
+    const whole = { smoke: [[TASK], 1, ['reader'], false], nightly: [[TASK], 1, ['reader'], false], sent: [[TASK, SEPARATE], 2, ['reader'], false], older: [[TASK], 3, ['oracle'], false] };
+    expect(await seen(w)).toEqual(whole);
+    expect(await seen(as)).toEqual({ smoke: withheld, nightly: withheld, sent: [[], 2, ['reader'], true], older: [[], 1, ['oracle'], true] });
+
+    await share(`/Config/${TASK}`);
+    await share('/Config/kortix.yaml');
+    expect(await seen(as)).toEqual({ ...whole, nightly: withheld, sent: [[TASK], 2, ['reader'], true], older: [[], 1, ['oracle'], true] });
+    await share('/Config/evals/nightly.yaml');
+    expect((await seen(as)).nightly).toEqual(whole.nightly);
+    await share('/Config');
+    expect(await seen(as)).toEqual(whole);
+  });
+
+  test('the scores name no closed task folder; a rerun keeps which file its suite is in', async () => {
+    const closed = await workspaceAt('unseeded', FILES);
+    await seedPathAccess((await loadProjectRow(closed.projectId))!, { general: 'none' });
+    const { w, as } = await withRunner(closed);
+    const started = await post(w, '/jobs', { suite: 'nightly' });
+    const id = (started.body.job as Job).job_id;
+    const agent = { agent: 'reader', model: null, source: TASK };
+    await db.update(evalJobs).set({ status: 'completed', stats: sql`jsonb_set(${evalJobs.stats}, '{agents}', ${JSON.stringify([agent])}::jsonb)` }).where(eq(evalJobs.jobId, id));
+    await db.update(evalTrials).set({ status: 'completed' }).where(eq(evalTrials.jobId, id));
+    const sources = async (who: Workspace) => ((await get(who, '/jobs')).body.jobs as Job[]).find((job) => job.job_id === id)!.stats.agents.map((row) => row.source);
+    expect([await sources(w), await sources(as)]).toEqual([[TASK], [null]]);
+    const rerun = await post(w, `/jobs/${id}/rerun`);
+    expect(rerun.status).toBe(201);
+    const [row] = await db.select({ startedBy: evalJobs.startedBy }).from(evalJobs).where(eq(evalJobs.jobId, (rerun.body.job as Job).job_id));
+    expect(row!.startedBy).toMatchObject({ suite_file: 'evals/nightly.yaml' });
+  });
+});
+
 describe('a workspace switched on later: a person whose role does not read files', () => {
+  test('keeps the trials they list today, without what the task says: no instruction, no file and no error text; a share of the task opens them', async () => {
+    const starts = ROLE.filter((action) => action !== 'project.file.read');
+    const { w, runner, as } = await withRunner(await workspaceAt('seeded', FILES), ['reader'], starts);
+    const done = await endedJob(w, 'reader');
+    const files = spyOn(evalStorage, 'listEvalFiles').mockResolvedValue([{ path: 'agent/session-log.json', size: 1 }]);
+    const read = spyOn(evalStorage, 'readEvalFile').mockImplementation(async () => new Response('the synthetic session log'));
+    try {
+      const trial = `/jobs/${done.job}/trials/${done.trial}`;
+      const log = `${trial}/file?path=agent/session-log.json`;
+      // An error quotes the task: the output of its setup.sh, or its healthcheck command.
+      const failed = { exception_type: 'StepSetupError', exception_message: 'setup.sh exited 1: synthetic task text', occurred_at: new Date().toISOString(), policy: errorPolicyFor('StepSetupError') };
+      await db.update(evalTrials).set({ status: 'errored', exception: failed }).where(eq(evalTrials.trialId, done.trial));
+      type Trial = { exception: { exception_type: string; exception_message: string } };
+      const errorsOf = async (who: Workspace) => [((await get(who, `/jobs/${done.job}/trials`)).body.trials as Trial[]), [(await get(who, trial)).body.trial as Trial]].map((rows) => rows.map((row) => [row.exception.exception_type, row.exception.exception_message]));
+      const withheld = [['StepSetupError', 'Not shown: the folder of this task is not shared with you.']];
+      const whole = [['StepSetupError', failed.exception_message]];
+      expect([await errorsOf(w), await errorsOf(as)]).toEqual([[whole, whole], [withheld, withheld]]);
+      const closed = await get(as, trial);
+      expect([closed.status, closed.body.instruction, closed.body.files]).toEqual([200, null, []]);
+      expect((await get(as, log)).status).toBe(404);
+      expect((await get(w, log)).status).toBe(200);
+      await storeGrant(w, 'config', `/Config/${TASK}`, { type: 'user', id: runner.userId }, 'read');
+      expect((await get(as, trial)).body.files).toEqual([{ path: 'agent/session-log.json', size: 1 }]);
+      expect(await errorsOf(as)).toEqual([whole, whole]);
+      expect((await get(as, log)).status).toBe(200);
+    } finally {
+      files.mockRestore();
+      read.mockRestore();
+    }
+  });
+
   test('starts a job only on a task shared with them; flag off, on any task, as before', async () => {
     const starts = ROLE.filter((action) => action !== 'project.file.read');
     const off = await withRunner(await workspaceAt('off', FILES), ['reader'], starts);

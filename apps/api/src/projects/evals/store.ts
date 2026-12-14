@@ -122,6 +122,12 @@ export interface StartedBy {
    * absent on one made before it was stored: the default when the trial starts.
    */
   default_agent?: string;
+  /**
+   * The `config:` file of the job's suite, or null for a suite kortix.yaml
+   * holds itself. Set only for a job of a suite; absent on one made before it
+   * was stored.
+   */
+  suite_file?: string | null;
 }
 
 export const startedByOf = (job: EvalJobRow): StartedBy | null => (job.startedBy as unknown as StartedBy | null) ?? null;

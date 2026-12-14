@@ -251,6 +251,27 @@ describe('A7.5 (M4 + AD39): write changes an agent\'s skills list; adding a skil
     expect(fx.fileAtHead(w, 'agents/alpha.yaml')).not.toContain('vault');
   });
 
+  test("a skill in a folder below another (`skills/team/review`, id `team/review`) that its own rule closes to them: 202 skill_not_readable, for the skill and for a file in it; one beside it, saved", async () => {
+    const nested = {
+      'kortix.yaml': ROOT.replace('connectors:', '  review: skills/team/review\n  plan: skills/team/plan\nconnectors:'),
+      'skills/team/review/SKILL.md': skillMd('review'),
+      'skills/team/plan/SKILL.md': skillMd('plan'),
+    };
+    const w = await workspace('on', { ...CONFIG, ...nested });
+    const other = await personWithId(w, { actions: GIT_READ }, 'reviewholder');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: 'team/review', principalType: 'member', principalId: other.userId, grantedBy: w.owner });
+    const prompt = (skill: string) => agentFile('alpha', '[triage]', `    prompt_file: skills/team/${skill}/SKILL.md\n`);
+    for (const [file, status] of [[agentFile('alpha', '[triage, plan]'), 200], [prompt('plan'), 200], [agentFile('alpha', '[triage, review]'), 202], [prompt('review'), 202]] as const) {
+      // A person's next save joins their open suggestion: each case has its own person.
+      const writer = await personWithId(w, { actions: [...GIT_READ, 'project.file.read'] }, 'nestedwriter');
+      await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: writer.userId }, 'manage');
+      clearAuthorizeCaches();
+      const r = await change(w, writer.bearer, { 'agents/alpha.yaml': file });
+      expect([file, r.status, reasonOf(r.body)?.code ?? 'saved']).toEqual([file, status, status === 202 ? 'skill_not_readable' : 'saved']);
+    }
+    expect(fx.fileAtHead(w, 'agents/alpha.yaml')).not.toContain('review');
+  });
+
   test('the Files tree (PUT /drives/:id/files/content of /Agents/alpha.yaml): the same decision', async () => {
     const w = await workspace();
     const writer = await alphaWriter(w, 'fileswriter');

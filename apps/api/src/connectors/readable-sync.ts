@@ -13,13 +13,14 @@
 import type { Actor } from '../iam/actor';
 import { unreadConfigOf } from '../projects/surface';
 import { safeConnectorLastError } from './connector-list';
+import type { ReadableSync } from './router-contract';
 import type { SyncResult } from './sync';
 
 /** One line for every error of the files closed to the caller, under the slug of no entry. */
 const CLOSED_ERRORS = { slug: '(config)', error: 'A config file that is not shared with you holds an error. A workspace admin sees it in the config issues.' };
 
-export async function readableSync(sync: SyncResult, projectId: string, caller: () => Promise<Actor | null | undefined>): Promise<SyncResult> {
-  if (sync.errors.length === 0) return sync;
+export async function readableSync(sync: SyncResult, projectId: string, caller: () => Promise<Actor | null | undefined>): Promise<ReadableSync> {
+  if (sync.errors.length === 0) return { ...sync, errors: [] };
   const actor = await caller();
   const unread = actor ? await unreadConfigOf(actor, projectId) : null;
   if (!unread) return { ...sync, errors: sync.errors.map(({ slug, error }) => ({ slug, error })) };

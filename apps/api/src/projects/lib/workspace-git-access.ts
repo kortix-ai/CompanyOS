@@ -36,7 +36,7 @@ import {
   mayUseWorkspaceGit,
   pathAccessSeedOf,
   pathLevel,
-  skillSlugOfTree,
+  skillIdsOfTree,
   type ConfigAccessFacts,
 } from '../../iam/path-access';
 import { agentFilePath } from '../agent-files';
@@ -178,8 +178,7 @@ async function closedByName(actor: Actor, projectId: string, root: string): Prom
     const tree = levelTreePath(path, root);
     const name = agentOfTree(tree);
     if (name !== null) return !agent.usable(name);
-    const slug = skillSlugOfTree(tree)?.split('/')[0];
-    return slug ? !skill.usable(slug) : false;
+    return skillIdsOfTree(tree).some((id) => !skill.usable(id));
   };
 }
 
@@ -265,8 +264,7 @@ async function closedToReader(actor: Actor, project: ProjectRow): Promise<((path
     const tree = levelTreePath(path, root);
     const agent = agentOfTree(tree);
     if (agent !== null) return names?.agentConfig(agent) ?? false;
-    const slug = skillSlugOfTree(tree)?.split('/')[0];
-    return slug ? (names?.skill(slug) ?? false) : false;
+    return !!names && skillIdsOfTree(tree).some((id) => names.skill(id));
   };
 }
 

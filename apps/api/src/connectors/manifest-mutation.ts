@@ -2,7 +2,8 @@ import { eq } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
 import { readableSync } from './readable-sync';
-import { syncProjectConnectors, type SyncResult } from './sync';
+import type { ReadableSync } from './router-contract';
+import { syncProjectConnectors } from './sync';
 import { commitManifest, loadManifestForEdit } from '../projects/lib/triggers';
 import { manifestReadRefusal, rethrowConfigVolumeUnavailable, routeRefusalOf, type ConfigWriterRef } from '../projects/surface';
 import { rethrowDatabaseError } from '../shared/database-errors';
@@ -124,7 +125,7 @@ export async function mutateManifestWithRetry(
 }
 
 export type CrudResult =
-  | { ok: true; sync?: SyncResult }
+  | { ok: true; sync?: ReadableSync }
   // `body` overrides the default `{ error }` envelope when the failure has a
   // machine-readable contract (today: the `feature_disabled` 403).
   | { ok: false; error: string; status: number; body?: Record<string, unknown> };

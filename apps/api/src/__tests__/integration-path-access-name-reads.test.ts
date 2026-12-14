@@ -336,6 +336,50 @@ describe('a workspace that started closed (AD55)', () => {
     expect((await errors(w)).slugs).toEqual(whole);
   });
 
+  test('a credential stored on a connector answers the sync it runs the same way: no error, slug or path of a closed file', async () => {
+    const { w, as } = await closedWorkspace({ ...FILES, 'kortix.yaml': `${FILES['kortix.yaml']!}  - slug: synthetic-root-broken\n    provider: synthetic-nonsense\n` });
+    const stored = async (who: Workspace) => {
+      const r = await call(who, 'PUT', `/v1/connectors/projects/${w.projectId}/connectors/${CRM}/credential`, { value: 'synthetic-inert' });
+      expect(r.status).toBe(200);
+      const { errors } = r.body.sync as { errors: Array<{ slug: string; error: string }> };
+      for (const row of errors) expect(Object.keys(row).sort()).toEqual(['error', 'slug']);
+      return errors.map((row) => row.slug).filter((slug) => slug !== CRM);
+    };
+    expect((await call(w, 'POST', `/v1/connectors/projects/${w.projectId}/connectors/sync`)).status).toBe(200);
+    expect(await stored(w)).toEqual(['synthetic-root-broken']);
+    expect(await stored(as)).toEqual(['(config)']);
+  });
+
+  test('a skill registered outside skills/, and a command and a tool of an imported file, go with the file that holds them', async () => {
+    const { w, runner, as } = await closedWorkspace({
+      ...FILES,
+      'kortix.yaml': FILES['kortix.yaml']!.replace('  - agents/\n', '  - agents/\n  - shared/ops.yaml\n').replace('  vault: skills/vault\n', '  vault: skills/vault\n  pdf: vendor/pdf\n'),
+      'vendor/pdf/SKILL.md': skillMd('pdf'),
+      'shared/ops.yaml': ['commands:', '  rollout:', '    description: Synthetic closed text.', '  audit:', '    description: Synthetic closed text.', '    prompt_file: commands/report.md', 'tools:', '  probe: tools/ledger.ts', ''].join('\n'),
+    });
+    const me = { type: 'user' as const, id: runner.userId };
+    const seen = async (who: Workspace) => {
+      const { config } = await detail(who);
+      const catalog = await get(who, '/capabilities');
+      const commands = (config as unknown as { commands: Array<Record<string, unknown>> }).commands;
+      for (const command of commands) expect(Object.keys(command).sort()).toEqual(['description', 'name', 'path']);
+      return { skills: config.skills.map((s) => s.name).filter((name) => ['triage', 'vault', 'pdf'].includes(name)).sort(), commands: commands.map((command) => command.name), catalog: catalogOf(catalog) };
+    };
+    const every = { skills: ['pdf', 'triage', 'vault'], commands: ['audit', 'report', 'rollout'] };
+    expect(await seen(w)).toMatchObject({ ...every, catalog: { tools: ['ledger', 'probe'] } });
+
+    // Reads the skills folder, the root manifest and the files the entries run; neither `shared/ops.yaml` nor `vendor/pdf`.
+    for (const path of ['/Skills', '/Config/kortix.yaml', '/Config/tools', '/Config/commands']) await storeGrant(w, 'config', path, me, 'read');
+    expect((await get(as, '/files/content?path=vendor/pdf/SKILL.md')).status).toBe(404);
+    const closed = await seen(as);
+    expect(closed).toMatchObject({ skills: ['triage', 'vault'], commands: ['report'], catalog: { tools: ['ledger'] } });
+    expect(closed.catalog.skills).not.toContain('pdf');
+
+    await storeGrant(w, 'config', '/Config/shared/ops.yaml', me, 'read');
+    await storeGrant(w, 'config', '/Config/vendor', me, 'read');
+    expect(await seen(as)).toMatchObject({ ...every, catalog: { tools: ['ledger', 'probe'] } });
+  });
+
   test("a sync error of a connector the list shows keeps its name and reads as the list shows it; the name of its secret goes with its file", async () => {
     const { w, runner } = await closedWorkspace();
     const sync = {

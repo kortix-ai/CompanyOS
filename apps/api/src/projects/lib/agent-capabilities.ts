@@ -77,7 +77,7 @@ function mapOf(value: unknown): Record<string, unknown> {
 }
 
 /** The implementation an extension names: its pi source. */
-export function extensionSource(entry: unknown): string | null {
+function extensionSource(entry: unknown): string | null {
   const { pi } = mapOf(entry);
   const source = typeof pi === 'string' ? pi : mapOf(pi).source;
   return typeof source === 'string' ? source : null;

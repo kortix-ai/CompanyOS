@@ -32,7 +32,7 @@ beforeAll(() => {
 afterAll(() => fx.remove());
 
 /** A caller who may run every agent and read every path. */
-const OPEN = { mayRun: async () => undefined, hides: async () => () => false };
+const OPEN = { mayRun: async () => undefined, hides: async () => () => false, unlists: async () => () => false };
 
 /** `run()` with the git credential lookup failing. */
 async function withoutGitCredential<T>(run: () => Promise<T>): Promise<T> {

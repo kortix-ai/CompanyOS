@@ -49,7 +49,7 @@ import { workspaceIdParam } from '../../shared/route-params';
 import { isUuid } from '../../shared/validate';
 import type { AppEnv } from '../../types';
 import { EvalConfigError } from '../evals/config';
-import { serializeJob, serializeTrial } from '../evals/serialize';
+import { jobAsSeen, jobsSeen, trialAsSeen, trialsAsSeen, type CallerScope, type HidesPath } from '../evals/caller-view';
 import * as evals from '../evals/service';
 import { readEvalFile, trialFolder } from '../evals/storage';
 import { countJobs, getJob, listJobs, listTrials, type EvalJobFilters } from '../evals/store';
@@ -99,23 +99,25 @@ const refVisibleTo = (c: EvalContextC, loaded: Loaded) => async (ref: string) =>
  * What the caller may run and read. `mayRun`: the session create's own gate,
  * asked for each agent a job runs. `hides`: the scope of the repository file
  * routes, as a caller who reads files by role meets it. One who does not
- * reads by their level alone (`ReadScope.file`), as in the Files tree: a
+ * reads by their level alone (`ReadScope.file`; `unlists`: `ReadScope.entry`), as in the Files tree: a
  * trial's session holds the files of its task. With `path_access` off no
  * level decides, and such a caller starts a job on any task.
  */
-function callerScope(c: EvalContextC, loaded: Loaded): evals.CallerScope {
+function callerScope(c: EvalContextC, loaded: Loaded): CallerScope {
   const { projectId, accountId } = loaded.row;
   const ctx = { actor: loaded.actor, projectId, row: loaded.row };
+  const test = async (commit: string, level: 'file' | 'entry'): Promise<HidesPath> => {
+    if (await canReadRepo(c, loaded)) {
+      const denier = await resourceDenierAtRef(ctx, commit);
+      return (path) => denier?.containsDenied(path) ?? false;
+    }
+    const hidden = await hiddenResourcesForRequest({ ...ctx, fileRead: false });
+    return (path) => hidden?.[level](path) ?? false;
+  };
   return {
     mayRun: (name) => assertMayRunAgent(c, accountId, projectId, name, PROJECT_ACTIONS.PROJECT_SESSION_START),
-    hides: async (commit) => {
-      if (await canReadRepo(c, loaded)) {
-        const denier = await resourceDenierAtRef(ctx, commit);
-        return (path) => denier?.containsDenied(path) ?? false;
-      }
-      const hidden = await hiddenResourcesForRequest({ ...ctx, fileRead: false });
-      return (path) => hidden?.file(path) ?? false;
-    },
+    hides: (commit) => test(commit, 'file'),
+    unlists: (commit) => test(commit, 'entry'),
   };
 }
 
@@ -364,7 +366,7 @@ export function registerEvalRoutes(): void {
       if (by !== undefined && by !== 'task' && by !== 'task_agent_model') return invalid(c, '`by` is `task` or `task_agent_model`.');
       const ids = (c.req.query('jobs') ?? '').split(',').map((id) => id.trim()).filter(Boolean);
       try {
-        return c.json(await evals.compareJobs(loaded.row, ids, by), 200);
+        return c.json(await evals.compareJobs(loaded.row, callerScope(c, loaded), ids, by), 200);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -425,7 +427,7 @@ export function registerEvalRoutes(): void {
       const [rows, total] = await Promise.all([listJobs(loaded.row.projectId, { ...filters, limit: limit + 1, after }), countJobs(loaded.row.projectId, filters)]);
       const page = rows.slice(0, limit);
       const next = rows.length > limit ? Buffer.from(page[page.length - 1]!.jobId).toString('base64url') : null;
-      return c.json({ jobs: page.map(serializeJob), next_cursor: next, total }, 200);
+      return c.json({ jobs: await jobsSeen(loaded.row, callerScope(c, loaded), page), next_cursor: next, total }, 200);
     }),
   );
 
@@ -465,7 +467,7 @@ export function registerEvalRoutes(): void {
         const key = idempotencyKeyOf(c);
         if (key instanceof Response) return key;
         const created = await evals.createJob(loaded.row, callerScope(c, loaded), await requesterOf(c, loaded, key), body);
-        return c.json({ job: serializeJob(created.job), warnings: created.warnings }, created.replayed ? 200 : 201);
+        return c.json({ job: await jobAsSeen(loaded.row, callerScope(c, loaded), created.job), warnings: created.warnings }, created.replayed ? 200 : 201);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -481,7 +483,7 @@ export function registerEvalRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['evals'],
       summary: 'Get an eval job',
-      description: 'The job with its config and its stats: counts per trial status, and per agent and model the metrics over the valid rewards. Flag `evals`.',
+      description: 'The job with its config and its stats: counts per trial status, and per agent and model the metrics over the valid rewards. `config_withheld` is true when the config leaves out what is in a file that is not shared with the caller. Flag `evals`.',
       ...auth,
       request: { params: jobParams },
       responses: { 200: json(EvalJobResponseSchema, 'The job'), ...errors(400), ...EVAL_ERRORS },
@@ -490,7 +492,7 @@ export function registerEvalRoutes(): void {
       const loaded = await scopeOf(c);
       if (loaded instanceof Response) return loaded;
       const job = await jobOf(c, loaded);
-      return job ? c.json({ job: serializeJob(job) }, 200) : notFound(c);
+      return job ? c.json({ job: await jobAsSeen(loaded.row, callerScope(c, loaded), job) }, 200) : notFound(c);
     }),
   );
 
@@ -503,7 +505,7 @@ export function registerEvalRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['evals'],
       summary: 'List the trials of an eval job',
-      description: 'Every trial of the job, by task, agent and attempt. A retry of an attempt is its own trial with `retry` above 0. Flag `evals`.',
+      description: 'Every trial of the job, by task, agent and attempt. A retry of an attempt is its own trial with `retry` above 0. A task in a folder hidden from the caller is left out. Flag `evals`.',
       ...auth,
       request: { params: jobParams },
       responses: { 200: json(EvalTrialListResponseSchema, 'The trials'), ...errors(400), ...EVAL_ERRORS },
@@ -513,7 +515,7 @@ export function registerEvalRoutes(): void {
       if (loaded instanceof Response) return loaded;
       const job = await jobOf(c, loaded);
       if (!job) return notFound(c);
-      return c.json({ trials: (await listTrials(job.jobId)).map((trial) => serializeTrial(job, trial)) }, 200);
+      return c.json({ trials: await trialsAsSeen(loaded.row, callerScope(c, loaded), job, await listTrials(job.jobId)) }, 200);
     }),
   );
 
@@ -526,7 +528,7 @@ export function registerEvalRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['evals'],
       summary: 'Get one trial',
-      description: 'The trial, the instruction its agent got (null without `project.file.read`: it is repository content), and the files of its folder (`result.json`, `verifier/test-stdout.txt`, …). Flag `evals`.',
+      description: 'The trial, the instruction its agent got (null without `project.file.read`: it is repository content), and the files of its folder (`result.json`, `verifier/test-stdout.txt`, …). With `path_access` on, both need the task\u2019s folder shared with the caller, and a trial of a hidden task answers 404. Flag `evals`.',
       ...auth,
       request: { params: trialParams },
       responses: { 200: json(EvalTrialDetailResponseSchema, 'The trial'), ...errors(400), ...EVAL_ERRORS },
@@ -559,7 +561,7 @@ export function registerEvalRoutes(): void {
     handler(async (c) => {
       const loaded = await scopeOf(c);
       if (loaded instanceof Response) return loaded;
-      const found = await evals.trialOf(loaded.row, c.req.param('jobId') ?? '', c.req.param('trialId') ?? '');
+      const found = await evals.trialOf(loaded.row, callerScope(c, loaded), c.req.param('jobId') ?? '', c.req.param('trialId') ?? '');
       const path = c.req.query('path') ?? '';
       if (!found || !path || path.startsWith('/') || path.split('/').includes('..')) return notFound(c);
       const file = await readEvalFile(found.job.driveId, `${trialFolder(found.job.folder, found.trial.trialName)}/${path}`);
@@ -587,7 +589,7 @@ export function registerEvalRoutes(): void {
       const loaded = await scopeOf(c, 'run');
       if (loaded instanceof Response) return loaded;
       try {
-        return c.json({ job: serializeJob(await evals.cancelJob(loaded.row, c.req.param('jobId') ?? '')) }, 200);
+        return c.json({ job: await jobAsSeen(loaded.row, callerScope(c, loaded), await evals.cancelJob(loaded.row, c.req.param('jobId') ?? '')) }, 200);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -620,7 +622,7 @@ export function registerEvalRoutes(): void {
       if (key instanceof Response) return key;
       try {
         const rerun = await evals.rerunJob(loaded.row, callerScope(c, loaded), await requesterOf(c, loaded, key), c.req.param('jobId') ?? '', body);
-        return c.json({ job: serializeJob(rerun.job) }, rerun.replayed ? 200 : 201);
+        return c.json({ job: await jobAsSeen(loaded.row, callerScope(c, loaded), rerun.job) }, rerun.replayed ? 200 : 201);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -652,7 +654,7 @@ export function registerEvalRoutes(): void {
         const jobId = c.req.param('jobId') ?? '';
         const retried = await evals.retryTrial(loaded.row, callerScope(c, loaded), jobId, c.req.param('trialId') ?? '', key);
         const job = await getJob(loaded.row.projectId, jobId);
-        return c.json({ trial: serializeTrial(job!, retried.trial) }, retried.replayed ? 200 : 201);
+        return c.json({ trial: await trialAsSeen(loaded.row, callerScope(c, loaded), job!, retried.trial) }, retried.replayed ? 200 : 201);
       } catch (error) {
         return errorResponse(c, error);
       }
@@ -678,9 +680,9 @@ export function registerEvalRoutes(): void {
       if (loaded instanceof Response) return loaded;
       try {
         const jobId = c.req.param('jobId') ?? '';
-        const trial = await evals.cancelOneTrial(loaded.row, jobId, c.req.param('trialId') ?? '');
+        const trial = await evals.cancelOneTrial(loaded.row, callerScope(c, loaded), jobId, c.req.param('trialId') ?? '');
         const job = await getJob(loaded.row.projectId, jobId);
-        return c.json({ trial: serializeTrial(job!, trial) }, 200);
+        return c.json({ trial: await trialAsSeen(loaded.row, callerScope(c, loaded), job!, trial) }, 200);
       } catch (error) {
         return errorResponse(c, error);
       }

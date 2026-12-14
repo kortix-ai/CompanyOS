@@ -14,6 +14,7 @@ import {
   projectHasResource,
   projectResourcesFromConfig,
   loadConfigWithFiles,
+  skillId,
   unreadConfigOf,
   unregisteredKortixSkills,
 } from '../lib/project-resources';
@@ -124,7 +125,8 @@ export function registerResourceGrantsRoutes(): void {
         }));
         // A skill is shared in Files (`/Skills/<slug>`): one hidden from the caller is not listed, as in `GET detail`.
         const kortix = new Set(unread ? unregisteredKortixSkills(config) : []);
-        resources.skills = unread ? fromConfig.skills.filter((s) => kortix.has(s.name) || !unread.skill(s.id)) : fromConfig.skills;
+        const skillFiles = new Map((config.skills ?? []).map((s) => [skillId(s), s.path]));
+        resources.skills = unread ? fromConfig.skills.filter((s) => kortix.has(s.name) || !unread.skill(s.id, skillFiles.get(s.id))) : fromConfig.skills;
         liveSkillIds = new Set(fromConfig.skills.map((s) => s.id));
         configLoaded = true;
       } catch (err) {

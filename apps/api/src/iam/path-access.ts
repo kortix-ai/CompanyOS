@@ -1788,7 +1788,7 @@ function skillTreesOf(name: string, folder: unknown, root: string): string[] {
 const selectsEvery = (value: unknown): boolean => isEveryGrant(value) || excludedNamesV3(value) !== null;
 
 /** The file a tool, an extension or a command of the registry runs or reads; null: none of this workspace (a Kortix tool, an npm package, an inline prompt). */
-const REGISTERED_FILE = {
+export const REGISTERED_FILE = {
   tool: (entry: unknown) => (typeof entry === 'string' && kortixToolRef(entry) === null ? entry : null),
   extension: (entry: unknown) => {
     const pi = isTable(entry) ? entry.pi : undefined;
@@ -2254,13 +2254,12 @@ export async function loadSuggestionAccepter(actor: Actor, projectId: string, op
 export function treeClosedFor(actor: Actor, projectId: string): (tree: string) => Promise<boolean> {
   const rules: { skill?: Promise<ObjectRule>; agent?: Promise<ObjectRule> } = {};
   return async (tree) => {
-    // The rule names the skill: a file inside its folder takes it too.
-    const slug = skillSlugOfTree(tree)?.split('/')[0] ?? null;
-    const agent = slug === null ? agentOfTree(tree) : null;
-    const id = slug ?? agent;
-    if (id === null) return false;
-    const type = slug === null ? 'agent' : 'skill';
-    return !(await (rules[type] ??= objectRuleFor(actor, projectId, type))).usable(id);
+    const skills = skillIdsOfTree(tree);
+    const agent = skills.length === 0 ? agentOfTree(tree) : null;
+    if (skills.length === 0 && agent === null) return false;
+    const type = agent === null ? 'skill' : 'agent';
+    const rule = await (rules[type] ??= objectRuleFor(actor, projectId, type));
+    return agent === null ? skills.some((id) => !rule.usable(id)) : !rule.usable(agent);
   };
 }
 
@@ -2299,6 +2298,20 @@ export async function unreadTree(
 export function skillSlugOfTree(tree: string): string | null {
   const prefix = `${CONFIG_TREE.skills}/`;
   return tree.startsWith(prefix) && tree.length > prefix.length ? tree.slice(prefix.length) : null;
+}
+
+/**
+ * The skill ids tree path `tree` can belong to: each folder of it below
+ * `/Skills`, outermost first (`/Skills/team/review/notes.md`: `team`,
+ * `team/review`, `team/review/notes.md`). A skill's id is the whole path of
+ * its folder there, and the path alone does not say where it ends. A path is
+ * closed when IAM closes one of them: an id no skill has is open, and a closed
+ * skill closes what is in its folder, as the file reads do
+ * (`buildResourceDenier`). Empty: `/Skills` itself, or no skill folder.
+ */
+export function skillIdsOfTree(tree: string): string[] {
+  const names = skillSlugOfTree(tree)?.split('/') ?? [];
+  return names.map((_, i) => names.slice(0, i + 1).join('/'));
 }
 
 /**

@@ -10,6 +10,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `decideGrantRequest` (`GrantRequest`, `GrantRequestDecision`, `GrantResourceType`, `GrantLevel`):
   a person or an agent that lacks a resource asks for it; whoever could grant it decides, with their
   own authority. `SessionAskKind` and `NeedsYouKind` gain `grant`; `SessionAsk.grant` carries the request.
+- `GrantResourceType` adds `skill`, `command`, `extension`, `tool` (an agent's lists) and `role` (a person
+  asks for the workspace role `manager`). A person also asks for a shared account (`connector`, its
+  connection id) and a shared `secret`.
+- `requestAccessOf(error)` (`RequestAccessInput`): the request a refused call names, ready for
+  `requestAccess`, or null when no grant fixes the refusal. Show "Request access" only when it is set.
+- React: `useGrantRequests(workspaceId)` (the open requests, plus `decide({ requestId, decision })`, which
+  refreshes the requests, the asks and Needs you) and `useRequestAccess(workspaceId)`. Query key
+  `qk.project.grantRequests(id)`.
 
 ### Added (an agent calling an App is its own principal)
 - `KortixMember.agent` (`KortixMemberAgent`: `serviceAccountId`, `name`, `sessionId`, `onBehalfOf`,

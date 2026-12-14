@@ -357,7 +357,7 @@ export function registerProjectSessionsRoutes(): void {
           agentName: normalizeString(body.agent_name) ?? agentAccess.agentName ?? 'default', userId: loaded.userId,
           providerId, ids,
         });
-        if (invalid) return c.json({ error: invalid.error }, invalid.status);
+        if (invalid) return c.json({ error: invalid.error, code: invalid.code }, invalid.status);
       }
     }
     // Bound the client-supplied idempotency key at intake. It's stored in a unique

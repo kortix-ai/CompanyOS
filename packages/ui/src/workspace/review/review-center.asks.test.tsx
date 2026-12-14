@@ -153,3 +153,24 @@ test('the session filter counts questions without review items', async () => {
     host.remove();
   }
 });
+
+test("a person's access request, which no session carries, shows at the top of Needs you", async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <IntlTestProvider>
+          <TestUiHost>
+            <ReviewCenter initialItems={[]} sessionAsks={[]} needsYouRequests={<div data-testid="access-requests">1 access request</div>} />
+          </TestUiHost>
+        </IntlTestProvider>,
+      ),
+    );
+    expect(host.querySelector('[data-testid="access-requests"]')?.textContent).toBe('1 access request');
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});

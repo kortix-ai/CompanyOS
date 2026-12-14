@@ -20,6 +20,8 @@ import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
 import type { AppEnv } from '../../types';
 import { loadProjectForUser } from '../lib/access';
+import { readAccessManifest } from '../lib/config-volume-head';
+import { credentialHeadersOf, grantDeciderOf } from '../lib/http-grant-decider';
 import { projectsApp } from '../lib/app';
 import {
   GRANT_LEVELS,
@@ -27,7 +29,9 @@ import {
   createGrantRequest,
   decideGrantRequest,
   getGrantRequest,
+  agentListRequestError,
   grantRequestShapeError,
+  grantRequestTargetError,
   grantRequestTitle,
   listOpenGrantRequests,
   type GrantLevel,
@@ -128,10 +132,13 @@ export function registerGrantRequestRoutes(): void {
       tags: ['projects'],
       summary: 'Ask for access to one resource',
       description:
-        'A person or an agent that lacks access asks for it: `resource_type` (`app`, `connector`, `secret`, `permission`, ' +
-        '`folder`, `agent`), `resource_id` (the App slug, connector slug, secret name, workspace action, `<drive id>:<path>`, ' +
-        'or agent name) and `level` (`use`; `read`, `write` or `manage` for a folder). Whoever could grant it decides it; an ' +
-        "agent's request shows in Review and its session hears the decision. Asking again for the same thing returns the open request.",
+        'A person or an agent that lacks access asks for it with `resource_type`, `resource_id` and `level` (`use`; `read`, `write` ' +
+        'or `manage` for a folder). An agent asks for an `app` (slug), `connector` (slug, or a shared account\'s connection id), ' +
+        '`secret` (name), `permission` (workspace action), `skill`, `command`, `extension`, `tool` (name) or `folder` ' +
+        '(`<drive id>:<path>`). A person asks for an `app`, a shared account (`connector`, its connection id), a shared `secret`, ' +
+        'a `folder`, an `agent` to run, or the `role` `manager`. Every refusal a grant can fix carries the exact body as ' +
+        '`request_access`. Whoever could grant it decides it (Needs you, Review, `kortix access asks`); an agent\'s session ' +
+        'hears the decision. Asking again for the same thing returns the open request. 404 `grant_resource_not_found`: no such resource.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -149,6 +156,14 @@ export function registerGrantRequestRoutes(): void {
       const requester = await requesterOf(c, loaded.row.accountId, loaded.userId);
       const shape = grantRequestShapeError(requester.type, resource_type, level, resource_id);
       if (shape) return c.json({ error: shape, code: 'grant_request_unsupported' }, 400);
+      const missing = await grantRequestTargetError({ projectId, requesterType: requester.type, resourceType: resource_type, resourceId: resource_id });
+      if (missing) return c.json(missing, 404);
+      if (requester.type === 'agent') {
+        // A request an allow could never grant (an unregistered skill, a permission no agent holds) is refused now.
+        const manifest = await readAccessManifest(loaded.row).catch(() => null);
+        const invalid = agentListRequestError(manifest, requester.agentName, resource_type as GrantResourceType, resource_id);
+        if (invalid) return c.json({ error: invalid, code: 'grant_request_invalid' }, 400);
+      }
       const { row } = await createGrantRequest({
         accountId: loaded.row.accountId,
         projectId,
@@ -171,7 +186,7 @@ export function registerGrantRequestRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'List open access requests',
-      description: "Open requests of the workspace. An agent's own token sees only its own agent's requests.",
+      description: "Open requests: a person sees their own and the ones they may decide; an agent's own token sees only its own agent's requests.",
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: { 200: json(z.object({ requests: z.array(RequestView) }), 'Open requests'), ...errors(403, 404) },
@@ -181,10 +196,14 @@ export function registerGrantRequestRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const rows = await listOpenGrantRequests({ projectId, limit: 200 });
+      // A session sees its own agent's (or its person's) requests; a person sees their own and the ones they may decide.
       const requester = isProjectSessionPrincipal(c) ? await requesterOf(c, loaded.row.accountId, loaded.userId) : null;
+      const mayDecide = grantDeciderOf(c, loaded, projectId);
       const visible = requester
-        ? rows.filter((row) => (requester.type === 'agent' ? row.agentName === requester.agentName : row.requesterUserId === requester.userId))
-        : rows;
+        ? rows.filter((row) => (requester.type === 'agent' ? row.agentName === requester.agentName : row.requesterType === 'user' && row.requesterUserId === requester.userId))
+        : (await Promise.all(rows.map(async (row) => ((row.requesterType === 'user' && row.requesterUserId === loaded.userId) || (await mayDecide(row)) ? row : null)))).filter(
+            (row): row is GrantRequestRow => row !== null,
+          );
       return c.json({ requests: visible.map(serializeGrantRequest) }, 200);
     },
   );
@@ -199,7 +218,7 @@ export function registerGrantRequestRoutes(): void {
       tags: ['projects'],
       summary: 'Allow or deny an access request',
       description:
-        '`{ decision: "allow" | "deny" }`. Only a person decides. An allow runs the route that grants it with your own ' +
+        '`{ decision: "allow" | "deny" }`. Only a person who may grant it decides, allow or deny (403 `grant_decider_not_allowed`). An allow runs the route that grants it with your own ' +
         'credential: when you may not grant it, that refusal is the answer and the request stays open. A change held for ' +
         'config review answers `outcome: "held"`.',
       ...auth,
@@ -220,18 +239,9 @@ export function registerGrantRequestRoutes(): void {
       if (!row) return c.json({ error: 'Not found' }, 404);
       const decision = (await readJsonObject(c)).decision;
       if (decision !== 'allow' && decision !== 'deny') return c.json({ error: "decision must be 'allow' or 'deny'" }, 400);
-      const answer = await decideGrantRequest({ row, decision, decidedBy: loaded.userId, credentialHeaders: credentialHeadersOf(c) });
+      const mayDecide = grantDeciderOf(c, loaded, projectId);
+      const answer = await decideGrantRequest({ row, decision, decidedBy: loaded.userId, credentialHeaders: credentialHeadersOf(c), mayDecide: () => mayDecide(row) });
       return c.json(answer.body, answer.status as 200 | 403 | 404 | 409);
     },
   );
-}
-
-/** The decider's own credential, for the granting route run in this process. */
-export function credentialHeadersOf(c: Context): Record<string, string> {
-  const headers: Record<string, string> = {};
-  for (const name of ['authorization', 'cookie', 'x-api-key']) {
-    const value = c.req.header(name);
-    if (value) headers[name] = value;
-  }
-  return headers;
 }

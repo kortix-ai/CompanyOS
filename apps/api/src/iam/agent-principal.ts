@@ -16,7 +16,10 @@
  * role and super-admin bit are not inputs.
  *
  * An ungoverned (null-grant) token — the `meta` coordinator, or a project
- * that declares no agents — authorizes as its launcher, minus HUMAN_ONLY.
+ * that declares no agents — authorizes as the person driving it, minus
+ * HUMAN_ONLY. When nobody drives it, its token names the agent's own service
+ * account (`tokenNamesItsAgent`) and it authorizes as that agent too, under
+ * its list (none for a null grant) ∩ its ceiling: never as a person.
  *
  * This module holds the PURE decision. The engine wiring
  * lives in `authorize.ts` (step 5a); the credential classification in
@@ -71,7 +74,8 @@ export interface AgentPrincipalInput {
    *  account is the account of the token's workspace, and that workspace is
    *  not split_pending (design.md §3.2 C4). */
   accountInScope?: boolean;
-  grant: AgentGrant;
+  /** Null: an ungoverned agent that no person drives. Its list allows all. */
+  grant: AgentGrant | null;
   /** A person approved this exact call (the run of a held call): a HUMAN_ONLY action passes. */
   humanApproved?: boolean;
   /** Does the agent's ceiling (bound roles, else the default) hold `action`? */
@@ -107,14 +111,26 @@ export function agentPrincipalDecision(input: AgentPrincipalInput): {
 }
 
 /**
+ * A session token that names its own agent: its user is its service account.
+ * Nobody drives the session (an unattended run, a sender who is no person),
+ * so the agent acts as itself whatever its grant: My Kortix and an ungoverned
+ * agent included.
+ */
+export function tokenNamesItsAgent(token: { serviceAccountId?: string | null; userId?: string | null } | undefined): boolean {
+  return Boolean(token?.serviceAccountId) && token?.userId === token?.serviceAccountId;
+}
+
+/**
  * Does this token authorize as its agent? Yes for every governed grant bound
- * to a project. There is one path: the per-project `agent_principal` switch
- * back to the launcher model is gone.
+ * to a project, and for every session token that names its own agent
+ * (`tokenNamesItsAgent`). There is one path: the per-project
+ * `agent_principal` switch back to the launcher model is gone.
  */
 export async function agentPrincipalModeFor(
   projectId: string | null | undefined,
   grant: AgentGrant | null | undefined,
+  token?: { serviceAccountId?: string | null; userId?: string | null },
 ): Promise<boolean> {
-  return Boolean(projectId) && isGovernedAgentGrant(grant);
+  return Boolean(projectId) && (isGovernedAgentGrant(grant) || tokenNamesItsAgent(token));
 }
 

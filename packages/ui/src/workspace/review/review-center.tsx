@@ -705,6 +705,7 @@ export function ReviewCenter({
   sessionLabels,
   verdictAllowed = EVERY_VERDICT,
   needsYouDeck,
+  needsYouRequests,
   sessionAsks = [],
   onSelectAsk,
   selectedAskId,
@@ -725,6 +726,8 @@ export function ReviewCenter({
    * the deck's keys answer nothing out of sight.
    */
   needsYouDeck?: (opts: { paused: boolean }) => ReactNode;
+  /** Access requests no session carries (a person's own), at the top of Needs you: they wait on the viewer too. */
+  needsYouRequests?: ReactNode;
   /** Open session asks appear beside review items in the Needs you list. */
   sessionAsks?: readonly SessionAsk[];
   onSelectAsk?: (id: string) => void;
@@ -2086,6 +2089,7 @@ export function ReviewCenter({
               {needsYouDeck({ paused: !!selected || (cards && deckTab !== 'questions') })}
             </div>
           ) : null}
+          {segment === 'needs_you' && needsYouRequests ? <div className="px-1 pt-1 pb-3 empty:hidden">{needsYouRequests}</div> : null}
           {cards ? (
             <div className={cn('flex min-h-0 flex-1 flex-col', deckTab !== 'reviews' && 'hidden')}>{deckBody}</div>
           ) : null}

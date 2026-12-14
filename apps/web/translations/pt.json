@@ -21872,7 +21872,9 @@
       "text13264d868d92": "Cadastre-se, conecte uma ferramenta e veja a primeira etapa de aprovação parar um agente no meio da execução. Hospede você mesmo se preferir que tudo fique no seu próprio ambiente.",
       "text78b4910d7a6a": "Um novo espaço de trabalho começa com um teste grátis de 7 dias: 500 créditos e modelos gerenciados. É necessário um cartão, e nada é cobrado até o fim do teste. Depois, o teste passa para o plano Credits até você cancelar. Os planos pagos são créditos: escolha um valor mensal, os membros são gratuitos e ilimitados, e um único saldo cobre todo o espaço de trabalho. Com a hospedagem própria, você opera a infraestrutura e paga seu próprio processamento e modelos.",
       "fileScopeInvalid": "Não foi possível usar os arquivos escolhidos. Escolha arquivos dentro da sua própria pasta.",
-      "fileScopeUnavailable": "A escolha dos seus arquivos está desativada neste workspace. Recarregue e envie de novo."
+      "fileScopeUnavailable": "A escolha dos seus arquivos está desativada neste workspace. Recarregue e envie de novo.",
+      "requestAccess": "Pedir acesso",
+      "requestAccessSent": "Pedido — uma pessoa que pode concedê-lo decide"
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",
@@ -31086,5 +31088,43 @@
     "sectionTitle": "Suas sessões",
     "rowHelp": "Seu próprio padrão para as sessões que você inicia. Memory sempre fica.",
     "savedToast": "Padrão salvo"
+  },
+  "grantRequests": {
+    "title": "{count, plural, one {# pedido de acesso} other {# pedidos de acesso}}",
+    "rowTitle": "{who} pede {resource}",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id} ({level})",
+    "member": "Um membro",
+    "you": "Você",
+    "approve": "Aprovar",
+    "deny": "Negar",
+    "waiting": "Aguardando uma decisão",
+    "askedAgo": "Pedido {time}",
+    "held": "Aprovado. A alteração aguarda revisão.",
+    "failed": "A decisão não foi enviada.",
+    "types": {
+      "app": "App",
+      "connector": "Conector",
+      "secret": "Segredo",
+      "permission": "Permissão",
+      "folder": "Pasta",
+      "agent": "Agente",
+      "skill": "Skill",
+      "command": "Comando",
+      "extension": "Extensão",
+      "tool": "Ferramenta",
+      "role": "Função"
+    },
+    "levels": {
+      "read": "leitura",
+      "write": "escrita",
+      "manage": "gestão"
+    },
+    "request": {
+      "button": "Pedir acesso",
+      "reason": "Motivo (opcional)",
+      "sent": "Pedido — uma pessoa que pode concedê-lo decide",
+      "failed": "O pedido não foi enviado."
+    }
   }
 }

@@ -99,6 +99,7 @@ async function readAttachmentBytes(c: Context): Promise<Uint8Array> {
 
 const CONNECTOR_DENIAL_REASONS: ReadonlySet<string> = new Set<ConnectorDenialReason>([
   'connector_not_assigned',
+  'connector_capability_withheld',
   'connector_not_found',
   'connector_not_connected',
   'connector_not_shared',
@@ -328,6 +329,7 @@ const callResponse = async (deps: ConnectorRouterDeps, c: any, p: ConnectorPrinc
               requestedAccount,
               availableAccounts,
               suggestions: result.suggestions,
+              connectionId: result.connectionId,
             })
           : {
               ok: false,

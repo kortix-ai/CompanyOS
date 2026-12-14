@@ -6898,10 +6898,10 @@ describe('kortix.yaml on pi', () => {
     const calls = gateway.requests.length
     const refused = await command(r, root, { command: 'audit', arguments: 'billing' })
     expect(refused.status).toBe(403)
-    expect(await refused.json()).toEqual({ error: 'command_not_enabled', command: 'audit', agent: 'build' })
+    expect(await refused.json()).toEqual({ error: 'command_not_enabled', code: 'command_not_enabled', command: 'audit', agent: 'build' })
     const named = await command(r, root, { command: 'audit', arguments: 'billing', agent: 'build' })
     expect(named.status).toBe(403)
-    expect(await named.json()).toEqual({ error: 'command_not_enabled', command: 'audit', agent: 'build' })
+    expect(await named.json()).toEqual({ error: 'command_not_enabled', code: 'command_not_enabled', command: 'audit', agent: 'build' })
     expect(gateway.requests.length).toBe(calls)
 
     const messageID = 'msg_0198e2a4b0e3ABCDEFGHIJKLAB'
@@ -7102,7 +7102,7 @@ describe('session-log actions (runtime.actions.v1)', () => {
     ])
     expect(commands.every((c) => !('template' in c))).toBe(true)
     const refused = await call(r, `/sessions/${rt.rootId}/command`, { name: 'audit', arguments: 'billing' })
-    expect([refused.status, await refused.json()]).toEqual([403, { error: 'command_not_enabled', command: 'audit', agent: 'build' }])
+    expect([refused.status, await refused.json()]).toEqual([403, { error: 'command_not_enabled', code: 'command_not_enabled', command: 'audit', agent: 'build' }])
     expect((await call(r, `/sessions/${rt.rootId}/command`, { name: 'nope' })).status).toBe(400)
     expect((await call(r, `/sessions/${rt.rootId}/command`, { arguments: 'x' })).status).toBe(400)
     const messageId = 'msg_0198e2a4b0f1COMMANDSHIPABC'

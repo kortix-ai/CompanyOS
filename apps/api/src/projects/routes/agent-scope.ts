@@ -18,6 +18,7 @@
 
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
+import { HUMAN_ONLY_ACTIONS } from '../../iam/agent-principal';
 import type { AppEnv } from '../../types';
 import { projectSecrets } from '@kortix/db';
 import { GrantSecretToAgentInputSchema, GrantSecretToAgentResultSchema } from '@kortix/api-contract';
@@ -62,7 +63,7 @@ import { assertConfigWriteGate } from '../lib/config-write-gate';
 // `[]` = none. Mirrors the AgentSpec GrantSet.
 // `"*"` (kortix.yaml's spelling) is accepted as `all`; the write emits `"*"`.
 const AgentGrantBody = z.object({
-  kind: z.enum(['apps', 'connectors', 'secrets', 'kortix_permissions']),
+  kind: z.enum(['apps', 'connectors', 'secrets', 'kortix_permissions', 'skills', 'commands', 'extensions', 'tools']),
   item: z.string().trim().min(1).max(200),
 });
 
@@ -308,7 +309,7 @@ export function registerAgentScopeRoutes(): void {
   // POST /:projectId/agents/:agentName/grants
   //
   // Add ONE item to one of an agent's grant lists: an App, a connector, a
-  // secret or a Kortix permission. The write an approved access request runs
+  // secret, a Kortix permission, a skill, a command, an extension or a tool. The write an approved access request runs
   // as the person who approves it (../lib/grant-requests.ts), and a direct
   // "give this agent X" for anyone who may. Only widens. Same gates as /scope:
   // project.agent.write, the agent file's write gate, the grant ceiling for an
@@ -322,9 +323,10 @@ export function registerAgentScopeRoutes(): void {
       'x-kortix-action': AGENT_FILE_WRITE_OPERATION_ACTION,
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
-      summary: 'Give an agent one App, connector, secret or Kortix permission',
+      summary: 'Give an agent one App, connector, secret, Kortix permission, skill, command, extension or tool',
       description:
-        'Adds `item` to the agent\'s `kind` list in its YAML (`apps`, `connectors`, `secrets` or `kortix_permissions`). ' +
+        'Adds `item` to the agent\'s `kind` list in its YAML (`apps`, `connectors`, `secrets`, `kortix_permissions`, `skills`, `commands`, `extensions` or `tools`). ' +
+        'An omitted `tools` list already means every tool. A people-only permission is refused (409 `agent_human_only_action`). ' +
         'A list that is `all` or already holds the item is unchanged (`already_granted: true`). Needs project.agent.write; ' +
         'a Kortix permission also needs the writer to hold that permission. An agent\'s change may be held for a person (202).',
       ...auth,
@@ -348,6 +350,9 @@ export function registerAgentScopeRoutes(): void {
       if (!parsed.success) return c.json({ error: 'Invalid body', code: 'invalid_body' }, 400);
       const { kind } = parsed.data;
       const item = kind === 'connectors' ? canonicalConnectorAlias(parsed.data.item) : parsed.data.item;
+      if (kind === 'kortix_permissions' && HUMAN_ONLY_ACTIONS.has(item)) {
+        return c.json({ error: `${item} is for people only: no agent holds it. Do it yourself, or hand the person the link.`, code: 'agent_human_only_action', action: item }, 409);
+      }
       if (kind === 'kortix_permissions') {
         const own = await authorize(await actorOf(c, loaded.row.accountId), item, { type: 'project', id: projectId });
         if (!own.allowed) {

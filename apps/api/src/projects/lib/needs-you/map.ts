@@ -82,6 +82,7 @@ export const NEEDS_YOU_HREF = {
   goal: (goalId: string) => `/goals/${encodeURIComponent(goalId)}`,
   bot: (slug: string) => `/bot/${encodeURIComponent(slug)}`,
   task: (taskId: string) => `/tasks?task=${encodeURIComponent(taskId)}`,
+  accessRequest: (requestId: string) => `/settings/access?request=${encodeURIComponent(requestId)}`,
 } as const;
 
 export const NEEDS_YOU_ID = {

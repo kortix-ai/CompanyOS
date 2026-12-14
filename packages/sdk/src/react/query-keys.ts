@@ -282,6 +282,8 @@ export const qk = {
     needsInput: (id: string) => [...qk.project.scope(id), 'needs-input'] as const,
     /** `listSessionAsks` — every open ask (question, permission ask, connector approval) the viewer may decide. */
     asks: (id: string) => [...qk.project.scope(id), 'asks'] as const,
+    /** `listGrantRequests` — the open access requests the caller asked or may decide. */
+    grantRequests: (id: string) => [...qk.project.scope(id), 'grant-requests'] as const,
     /** Invalidation prefix for every `useMessageReactions` list. Never pass this as a `queryKey`. */
     reactionsScope: (id: string) => [...qk.project.scope(id), 'reactions'] as const,
     /** `listMessageReactions` — the reactions on one set of threads, keyed by the sorted set. */

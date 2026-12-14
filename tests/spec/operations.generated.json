@@ -928,7 +928,7 @@
     "path": "/v1/workspaces/:workspaceId/channels/phone/numbers/:connectionId",
     "typed": true,
     "operation_id": "channels.phone.numbers.delete",
-    "action": "project.read",
+    "action": "project.connector.write",
     "exposure": "agent",
     "summary": "Remove a phone number. One Kortix bought goes back to the carrier and cannot be recovered; one from the workspace's own Telnyx workspace stays there, unrouted",
     "tags": [
@@ -7888,7 +7888,7 @@
     "path": "/v1/workspaces/:workspaceId/channels/phone/numbers/:connectionId",
     "typed": true,
     "operation_id": "channels.phone.numbers.update",
-    "action": "project.read",
+    "action": "project.connector.write",
     "exposure": "agent",
     "summary": "Update a phone number: its agent, who reaches it, what a call does, how the agent sounds on a call, who it may contact first",
     "tags": [
@@ -11480,7 +11480,7 @@
     "path": "/v1/workspaces/:workspaceId/channels/phone/numbers",
     "typed": true,
     "operation_id": "channels.phone.numbers.create",
-    "action": "project.read",
+    "action": "project.connector.write",
     "exposure": "agent",
     "summary": "Buy a phone number (a new account of the phone connector)",
     "tags": [

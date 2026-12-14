@@ -21872,7 +21872,9 @@
       "text13264d868d92": "Registrati, collega uno strumento e guarda il primo controllo di approvazione fermare un agente a metà esecuzione. Ospitalo tu se preferisci che tutto resti nel tuo ambiente.",
       "text78b4910d7a6a": "Un nuovo workspace parte con una prova gratuita di 7 giorni: 500 crediti e i modelli gestiti. È richiesta una carta e non viene addebitato nulla fino alla fine della prova. Poi la prova diventa il piano Credits finché non la annulli. I piani a pagamento sono crediti: scegli un importo mensile, i membri sono gratuiti e illimitati e un unico pool copre tutto il workspace. Con il self-hosting gestisci tu l'infrastruttura e paghi calcolo e modelli.",
       "fileScopeInvalid": "Impossibile usare i file scelti. Scegli file nella tua cartella.",
-      "fileScopeUnavailable": "La scelta dei tuoi file è disattivata in questo workspace. Ricarica e invia di nuovo."
+      "fileScopeUnavailable": "La scelta dei tuoi file è disattivata in questo workspace. Ricarica e invia di nuovo.",
+      "requestAccess": "Richiedi accesso",
+      "requestAccessSent": "Richiesto — decide una persona che può concederlo"
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -31086,5 +31088,43 @@
     "sectionTitle": "Le tue sessioni",
     "rowHelp": "Il tuo predefinito per le sessioni che avvii. Memory resta sempre.",
     "savedToast": "Predefinito salvato"
+  },
+  "grantRequests": {
+    "title": "{count, plural, one {# richiesta di accesso} other {# richieste di accesso}}",
+    "rowTitle": "{who} chiede {resource}",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id} ({level})",
+    "member": "Un membro",
+    "you": "Tu",
+    "approve": "Approva",
+    "deny": "Nega",
+    "waiting": "In attesa di una decisione",
+    "askedAgo": "Richiesto {time}",
+    "held": "Approvato. La modifica attende la revisione.",
+    "failed": "La decisione non è andata a buon fine.",
+    "types": {
+      "app": "App",
+      "connector": "Connettore",
+      "secret": "Secret",
+      "permission": "Permesso",
+      "folder": "Cartella",
+      "agent": "Agente",
+      "skill": "Skill",
+      "command": "Comando",
+      "extension": "Estensione",
+      "tool": "Strumento",
+      "role": "Ruolo"
+    },
+    "levels": {
+      "read": "lettura",
+      "write": "scrittura",
+      "manage": "gestione"
+    },
+    "request": {
+      "button": "Richiedi accesso",
+      "reason": "Motivo (facoltativo)",
+      "sent": "Richiesto — decide una persona che può concederlo",
+      "failed": "La richiesta non è andata a buon fine."
+    }
   }
 }

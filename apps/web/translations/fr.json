@@ -21872,7 +21872,9 @@
       "text13264d868d92": "Inscrivez-vous, connectez un outil et regardez la première étape d'approbation arrêter un agent en pleine exécution. Hébergez-le vous-même si vous préférez que tout reste dans votre propre environnement.",
       "text78b4910d7a6a": "Un nouvel espace de travail démarre avec un essai gratuit de 7 jours : 500 crédits et les modèles gérés. Une carte est requise, et rien n'est prélevé avant la fin de l'essai. Ensuite, l'essai devient le forfait Credits jusqu'à ce que vous l'annuliez. Les forfaits payants sont des crédits : choisissez un montant mensuel, les membres sont gratuits et illimités, et une seule réserve couvre tout l'espace de travail. En auto-hébergement, vous gérez l'infrastructure et payez votre propre calcul et vos modèles.",
       "fileScopeInvalid": "Impossible d’utiliser les fichiers choisis. Choisissez des fichiers dans votre propre dossier.",
-      "fileScopeUnavailable": "Le choix de vos fichiers est désactivé dans cet espace de travail. Rechargez et renvoyez."
+      "fileScopeUnavailable": "Le choix de vos fichiers est désactivé dans cet espace de travail. Rechargez et renvoyez.",
+      "requestAccess": "Demander l'accès",
+      "requestAccessSent": "Demandé — une personne qui peut l'accorder décide"
     },
     "publicShareConfirm": {
       "title": "Créer un lien public ?",
@@ -31086,5 +31088,43 @@
     "sectionTitle": "Vos sessions",
     "rowHelp": "Votre propre réglage par défaut pour les sessions que vous lancez. Memory reste toujours.",
     "savedToast": "Défaut enregistré"
+  },
+  "grantRequests": {
+    "title": "{count, plural, one {# demande d'accès} other {# demandes d'accès}}",
+    "rowTitle": "{who} demande {resource}",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id} ({level})",
+    "member": "Un membre",
+    "you": "Vous",
+    "approve": "Approuver",
+    "deny": "Refuser",
+    "waiting": "En attente d'une décision",
+    "askedAgo": "Demandé {time}",
+    "held": "Approuvé. La modification attend une revue.",
+    "failed": "La décision n'a pas abouti.",
+    "types": {
+      "app": "App",
+      "connector": "Connecteur",
+      "secret": "Secret",
+      "permission": "Permission",
+      "folder": "Dossier",
+      "agent": "Agent",
+      "skill": "Skill",
+      "command": "Commande",
+      "extension": "Extension",
+      "tool": "Outil",
+      "role": "Rôle"
+    },
+    "levels": {
+      "read": "lecture",
+      "write": "écriture",
+      "manage": "gestion"
+    },
+    "request": {
+      "button": "Demander l'accès",
+      "reason": "Raison (facultatif)",
+      "sent": "Demandé — une personne qui peut l'accorder décide",
+      "failed": "La demande n'a pas abouti."
+    }
   }
 }

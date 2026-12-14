@@ -1,3 +1,5 @@
+import { requestAccessFields } from '../iam/request-access';
+import { actingPrincipal } from '../iam/actor';
 /**
  * The App route gated by a capability (./capabilities): the sign-in token.
  * An App without the capability answers 409 `app_capability_unsupported`.
@@ -45,7 +47,7 @@ export function registerAppCapabilityRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.valid('param');
       const loaded = await authorizedProject(c, projectId, 'read');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded.userId);
+      const app = await visibleApp(projectId, appId, loaded, 'open');
       if (!app) return c.json({ error: 'Not found' }, 404);
       const refusal = capabilityRefusal(c, 'member_tokens', null, app);
       if (refusal) return refusal;
@@ -59,13 +61,20 @@ export function registerAppCapabilityRoutes(): void {
         credential.kind === 'agent_session' &&
         credential.agentPrincipal &&
         credential.agentGrant &&
-        !agentAppAccessDecision({ mode: app.accessMode as AppAccessMode, slug: app.slug, grant: credential.agentGrant, appReadAllowed: true })
+        !agentAppAccessDecision({
+          mode: app.accessMode as AppAccessMode,
+          slug: app.slug,
+          grant: credential.agentGrant,
+          appReadAllowed: true,
+          madeByAgent: !!app.createdBy && actingPrincipal(actor).id === app.createdBy,
+        })
       ) {
+        const ask = requestAccessFields('app', app.slug);
         return c.json(
           {
-            error: `Agent ${credential.agentGrant.agent} has no access to the App ${app.slug}. Ask for it: POST /v1/workspaces/${projectId}/grant-requests.`,
+            error: `Agent ${credential.agentGrant.agent} has no access to the App ${app.slug}. Ask for it: ${ask.ask}`,
             code: 'agent_app_not_granted',
-            request_access: { resource_type: 'app', resource_id: app.slug, level: 'use' },
+            ...ask,
           },
           403,
         );
@@ -93,7 +102,7 @@ export function registerAppCapabilityRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.valid('param');
       const loaded = await authorizedProject(c, projectId, 'admin');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded.userId);
+      const app = await visibleApp(projectId, appId, loaded);
       if (!app) return c.json({ error: 'Not found' }, 404);
       c.header('Cache-Control', 'no-store');
       return c.json({ url: appEventsUrl(app), token: appEventToken(app.appId) }, 200);

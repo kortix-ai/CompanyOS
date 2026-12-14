@@ -1111,7 +1111,7 @@ async function authorizeTriggerFire(c: Context<AppEnv>, projectId: string, slug:
   // manager all fire (all hold the leaf); a custom role without it is denied.
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return c.json({ error: 'Not found' }, 404);
-  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE, { type: 'trigger', id: slug });
+  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
 
   // A workspace served from its config volume reads the trigger and its agents from the volume head:
   // no git credential is resolved for it. The flag comes from the row's metadata, so git runs no added query.

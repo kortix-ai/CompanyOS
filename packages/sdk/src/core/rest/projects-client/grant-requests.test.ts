@@ -1,7 +1,7 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 import { configureKortix } from '../../http/config';
 import { ApiError } from '../../http/api-client';
-import { decideGrantRequest, listGrantRequests, requestAccess } from './grant-requests';
+import { decideGrantRequest, listGrantRequests, requestAccess, requestAccessOf } from './grant-requests';
 
 let calls: { url: string; method: string; body: unknown }[] = [];
 let nextResponse: { status: number; body: unknown } = { status: 200, body: {} };
@@ -52,4 +52,26 @@ test('decideGrantRequest POSTs the decision; a refusal of the granting route thr
   const refused = await decideGrantRequest('P1', 'r1', 'allow').catch((e) => e);
   expect(refused).toBeInstanceOf(ApiError);
   expect((refused as ApiError).status).toBe(403);
+});
+
+test('requestAccessOf reads the ask a refusal carries, and null for one no grant fixes', async () => {
+  nextResponse = {
+    status: 403,
+    body: { error: true, code: 'agent_scope_insufficient', request_access: { resource_type: 'skill', resource_id: 'pdf', level: 'use' }, ask: 'kortix access ask skill pdf' },
+  };
+  const refused = await listGrantRequests('P1').catch((e: unknown) => e);
+  expect(requestAccessOf(refused)).toEqual({ resourceType: 'skill', resourceId: 'pdf', level: 'use' });
+
+  nextResponse = { status: 403, body: { error: true, code: 'agent_human_only_action' } };
+  expect(requestAccessOf(await listGrantRequests('P1').catch((e: unknown) => e))).toBeNull();
+  expect(requestAccessOf(new Error('plain'))).toBeNull();
+  expect(requestAccessOf(undefined)).toBeNull();
+});
+
+test('requestAccess asks for every resource type, a role included', async () => {
+  nextResponse = { status: 202, body: OPEN };
+  for (const resourceType of ['skill', 'command', 'extension', 'tool', 'role'] as const) {
+    await requestAccess('P1', { resourceType, resourceId: resourceType === 'role' ? 'manager' : 'x' });
+    expect(last().body).toEqual({ resource_type: resourceType, resource_id: resourceType === 'role' ? 'manager' : 'x', level: 'use' });
+  }
 });

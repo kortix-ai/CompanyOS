@@ -21872,7 +21872,9 @@
       "text13264d868d92": "注册、连接一个工具，看第一个审批关卡在运行中途拦下智能体。如果你更希望一切都运行在自己的环境中，也可以自行托管。",
       "text78b4910d7a6a": "新工作区以 7 天免费试用开始：500 积分和托管模型。需要绑定银行卡，试用结束前不会扣款。之后试用转为 Credits 套餐，直到你取消。付费套餐按积分计费：选择每月金额，成员免费且不限人数，一个积分池覆盖整个工作区。自行托管时，由你运行基础设施，并自行支付计算和模型费用。",
       "fileScopeInvalid": "无法使用你选择的文件。请选择你自己文件夹中的文件。",
-      "fileScopeUnavailable": "此工作区已关闭文件选择。请刷新后重新发送。"
+      "fileScopeUnavailable": "此工作区已关闭文件选择。请刷新后重新发送。",
+      "requestAccess": "请求访问",
+      "requestAccessSent": "已请求 — 由有权授予的人决定"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -31086,5 +31088,43 @@
     "sectionTitle": "你的会话",
     "rowHelp": "你自己启动的会话的默认值。Memory 始终保留。",
     "savedToast": "默认值已保存"
+  },
+  "grantRequests": {
+    "title": "{count, plural, other {# 个访问请求}}",
+    "rowTitle": "{who} 请求 {resource}",
+    "resource": "{type} {id}",
+    "resourceLevel": "{type} {id}（{level}）",
+    "member": "一位成员",
+    "you": "你",
+    "approve": "批准",
+    "deny": "拒绝",
+    "waiting": "等待决定",
+    "askedAgo": "请求于 {time}",
+    "held": "已批准。此更改等待审核。",
+    "failed": "决定未能提交。",
+    "types": {
+      "app": "应用",
+      "connector": "连接器",
+      "secret": "密钥",
+      "permission": "权限",
+      "folder": "文件夹",
+      "agent": "智能体",
+      "skill": "技能",
+      "command": "命令",
+      "extension": "扩展",
+      "tool": "工具",
+      "role": "角色"
+    },
+    "levels": {
+      "read": "读取",
+      "write": "写入",
+      "manage": "管理"
+    },
+    "request": {
+      "button": "请求访问",
+      "reason": "原因（可选）",
+      "sent": "已请求 — 由有权授予的人决定",
+      "failed": "请求未能发送。"
+    }
   }
 }

@@ -231,6 +231,7 @@ import {
   fileReadRefusal,
   loadConfigPrincipal,
   loadConfigWriteFacts,
+  opensNothing,
   pathAccessReconcilePending,
   pathAccessGeneralOf,
   pathAccessSeedOf,
@@ -662,12 +663,16 @@ async function checkAt(
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
+  // `path_access` on: a person's path at level none, before any check that tells what the config holds there.
+  const root = rootOf(before, compiled, manifestPath);
+  const closed = principal ? closedPathRefusal(ownPathsOf(planned, sectionOnlyFiles(before, compiled, root, planned, atBase)), { ...(await principal()), root }) : null;
+  if (closed) return { denied: closed, needsPerson: null, accessOnly: false, record: after.record, before, compiled };
   // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only, and no key
   // names workspace content as config (AD49).
   const pathRefusal =
     configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
     (await folderRefusal(planned, on)) ??
-    (principal ? (agentFileRefusal(planned, atBase, rootOf(before, compiled, manifestPath)) ?? (await contentDeclarationRefusal(before, compiled, planned, on))) : null);
+    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on))) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
   const otherRefusal = async (): Promise<PersonRefusal | null> =>
@@ -707,7 +712,7 @@ async function checkAt(
   return {
     denied: pathRefusal ?? validationRefusal(compiled, before),
     needsPerson: person?.refused ?? null,
-    accessOnly: person?.access === true,
+    accessOnly: person?.access === true && !person.blind,
     record: after.record,
     ...(requires ? { requires } : {}),
     before,
@@ -719,13 +724,31 @@ async function checkAt(
  * A refusal of checks 2 to 5 (or the caller's `check`), and whether it came
  * from the access decision (`access`: the path rights of check 2, the
  * section rights of check 3) and may be held for a person's hold
- * (`holdable`: an access refusal at a level above none).
+ * (`holdable`: an access refusal at a level above none). `blind`: the
+ * change writes a file the writer does not read, so no answer may tell them
+ * it holds what they wrote.
  */
 interface PersonRefusal {
   refused: ConfigChangeRefused;
   access: boolean;
   holdable: boolean;
+  blind?: boolean;
 }
+
+/**
+ * 403 `config_level_insufficient` for the first of `paths` at level none for
+ * a person ({@link opensNothing}), or null: never a suggestion, and the same
+ * answer whether the config holds the file or not, and whatever it holds.
+ */
+function closedPathRefusal(paths: readonly string[], facts: Pick<WriteLevelFacts, 'kind' | 'grants' | 'root' | 'seeded' | 'general'>): ConfigChangeRefused | null {
+  const path = facts.kind === 'person' ? paths.find((p) => opensNothing(p, facts)) : undefined;
+  if (path === undefined) return null;
+  const tree = treePath(path, facts.root);
+  return refused(403, 'config_level_insufficient', `Saving this change needs write on ${tree}. Its author has ${levelWords('none')} there.`, { action: treeWriteAction(tree, facts.root), paths: [path] });
+}
+
+/** The paths of a change that take a path level, its removals first (so a missing one answers as one that exists): all but `sections` ({@link sectionOnlyFiles}). */
+const ownPathsOf = (planned: PlannedChange, sections: ReadonlySet<string>): string[] => [...planned.removes, ...planned.files.map((f) => f.path).filter((path) => !sections.has(path))];
 
 /** 400 `config_path_not_found` naming each removed path `base` does not hold, or null. */
 function missingRemoves(planned: PlannedChange, atBase: Map<string, FileState | null>, base: string): ConfigChangeRefused | null {
@@ -887,8 +910,6 @@ async function applyToVolume(
   const bounds: ReadBounds = { maxListPages: CONFIG_LIST_MAX_PAGES, ...(opts.signal ? { signal: opts.signal } : {}) };
   const base = await volumeVersionView(cv, change.base, bounds);
   const atBase = await statesAt(base, changedPaths(planned));
-  const missing = missingRemoves(planned, atBase, change.base);
-  if (missing) return missing;
   // The mode each written file keeps: its mode at `base` (Platinum's stat), 0o644 for a new file (Platinum's default, and git's).
   const modes = new Map(planned.files.map((f) => [f.path, modeToSend(atBase.get(f.path) ?? null)]));
 
@@ -900,6 +921,8 @@ async function applyToVolume(
     ? () => (loading ??= loadConfigPrincipal(actor, project.projectId, access.general ? { general: true } : {}).then((p) => ({ ...p, seeded: access.seeded })))
     : null;
   const principal: ConfigPrincipalLoader = access?.on ? loadPrincipal : null;
+  const missing = missingRemoves(planned, atBase, change.base);
+  if (missing) return (principal && closedPathRefusal(planned.removes, { ...(await principal()), root: manifestPath ?? 'kortix.yaml' })) ?? missing;
   let on: VersionView = base;
   let mergeWaitLeft = MERGE_WAIT_MS;
   for (let save = 1; ; save++) {
@@ -1637,7 +1660,7 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   }
   const levelOf = (path: string) => (sections.has(path) ? sectionFileLevel(principal.kind, automerge) : writeLevel(path, facts));
   const short = decideWrite(needs, levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
-  if (short) return { refused: levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after)), access: true, holdable: short.level !== 'none' };
+  if (short) return { refused: levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after)), access: true, holdable: short.level !== 'none', blind: planned.files.some((f) => opensNothing(f.path, facts)) };
   // AD39: read on each skill and file the change gives an agent, at any level the writer has. Held like a level refusal.
   const unread = await readRefusal(input, root, async (action) => {
     await asked(action);

@@ -98,8 +98,10 @@ const refVisibleTo = (c: EvalContextC, loaded: Loaded) => async (ref: string) =>
 /**
  * What the caller may run and read. `mayRun`: the session create's own gate,
  * asked for each agent a job runs. `hides`: the scope of the repository file
- * routes, as a caller who reads files by role meets it; for one who does not,
- * what a workspace that started closed hides (`ReadScope.entry`).
+ * routes, as a caller who reads files by role meets it. One who does not
+ * reads by their level alone (`ReadScope.file`), as in the Files tree: a
+ * trial's session holds the files of its task. With `path_access` off no
+ * level decides, and such a caller starts a job on any task.
  */
 function callerScope(c: EvalContextC, loaded: Loaded): evals.CallerScope {
   const { projectId, accountId } = loaded.row;
@@ -111,8 +113,8 @@ function callerScope(c: EvalContextC, loaded: Loaded): evals.CallerScope {
         const denier = await resourceDenierAtRef(ctx, commit);
         return (path) => denier?.containsDenied(path) ?? false;
       }
-      const hidden = await hiddenResourcesForRequest(ctx);
-      return (path) => hidden?.entry(path) ?? false;
+      const hidden = await hiddenResourcesForRequest({ ...ctx, fileRead: false });
+      return (path) => hidden?.file(path) ?? false;
     },
   };
 }

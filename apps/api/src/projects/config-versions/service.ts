@@ -939,7 +939,7 @@ export async function submitConfigChange(writer: ConfigWriter, project: ProjectR
   const hidden = await writer.hiddenAt(VOLUME_VERSION_ID.test(change.base) ? [change.base] : []);
   if (hidden && [...change.files.map((f) => f.path), ...change.removes].some(hidden)) return hiddenWriteRefusal(writer, hidden);
   // A session's removal of a file it may not read answers as one of a missing file: never whether the config holds it.
-  // Anyone else read every path of the change before this (the route's `assertConfigRead`).
+  // A person's path at level none is the write path's (apply-change.ts `closedPathRefusal`): 403, held or not.
   const unreadable = change.removes.length && writer.sessionPrincipal && writer.readHiddenAt ? await writer.readHiddenAt([]) : null;
   if (unreadable && change.removes.some(unreadable)) return hiddenWriteRefusal(writer, unreadable);
   return writeChange(writer, project, change, undefined, deadline);

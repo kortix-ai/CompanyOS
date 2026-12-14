@@ -2,7 +2,7 @@
 title: Drive-style Access Plan — one access model for workspace config and Files, for people, teams and agents
 status: in progress (started 2026-12-10); A0 to A7 are on dev behind the hidden flag, off on every workspace; the security review (A8.3) is done; left: the dev run of the matrix (A8.2), the speed measurement (A5.4), one prod folder backfill (A2.15) and the fold into `config_volume` (A8.5, needs the owner's go)
 owner: Dimitrije; canonical branches `drive-access-plan`, `drive-access-a0` to `drive-access-fold`, one per pull request
-updated: 2026-12-14 (AD48 to AD62; the security review of A8.3 fixed 12 findings)
+updated: 2026-12-14 (AD48 to AD63; the security review of A8.3 fixed 12 findings, and the review of its pull request 7 more)
 ---
 
 # Drive-style Access Plan

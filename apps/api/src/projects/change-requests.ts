@@ -183,6 +183,7 @@ export type HiddenTreePath = ((tree: string) => boolean) & { readonly readsFiles
 const QUOTED_AGENT = /\bagent "([^"]+)"/gi;
 /** The sentence of a level short of its need (config-source/apply-change.ts `levelRefusal`), and the tree path it names. */
 const LEVEL_SENTENCE = /^Saving this change needs \w+ on (.+?)(?: \(its sections\))?\. Its author has /;
+const LEVEL_SENTENCE_END = '. Its author has ';
 
 /**
  * A held change's record (`held_change`) as a reader in view mode reads it:
@@ -193,7 +194,9 @@ const LEVEL_SENTENCE = /^Saving this change needs \w+ on (.+?)(?: \(its sections
  * quotes agents and skills by name (`agent "<name>"`), and only `requires`
  * is read entry by entry. A reader with `project.file.read` keeps it when
  * they may read every agent it quotes and the path its {@link LEVEL_SENTENCE}
- * names, or, for another sentence, when `requires` leaves nothing out.
+ * names, or, for another sentence, when `requires` leaves nothing out. An
+ * author picks the file's name, which can spell the sentence's end: a
+ * sentence that ends twice is not served.
  */
 function heldRecordFor(record: Record<string, unknown>, hidden: HiddenTreePath): Record<string, unknown> {
   let whole = true;
@@ -221,7 +224,8 @@ function heldRecordFor(record: Record<string, unknown>, hidden: HiddenTreePath):
     const detail = String(record.detail ?? '');
     const at = LEVEL_SENTENCE.exec(detail)?.[1];
     const quoted = [...detail.matchAll(QUOTED_AGENT)].map((match) => `/Agents/${match[1]}.yaml`);
-    const readable = hidden.readsFiles && (at ? !hidden(at) : !!requires && whole) && !quoted.some(hidden);
+    const endsOnce = detail.split(LEVEL_SENTENCE_END).length === 2;
+    const readable = hidden.readsFiles && (at ? endsOnce && !hidden(at) : !!requires && whole) && !quoted.some(hidden);
     if (!readable) out.detail = null;
   }
   return out;

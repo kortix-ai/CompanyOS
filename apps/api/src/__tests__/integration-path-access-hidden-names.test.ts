@@ -13,6 +13,11 @@
  *   changed `skills/vault` answers 403 and names no path.
  * - An agent's removal of a file it may not read answers as the removal of a
  *   file that does not exist: 404, for both.
+ * - A person whose role reads and writes config, and a file at level none: 403
+ *   whether the config holds it or not, and whatever it holds. An agent's write
+ *   of the very bytes of a file it may not read is held, as any other write.
+ * - A file name that spells the end of the sentence that names it hides no
+ *   second file from the check.
  * - A service account with `project.gitops.merge` does not merge an agent's
  *   held change: 403 `CR_HELD_NEEDS_PERSON`. Flag off: it merges, as before.
  *
@@ -104,6 +109,22 @@ describe("a held change's record (finding 8)", () => {
   });
 });
 
+describe("a held change's record whose file name spells the end of its sentence", () => {
+  test('a reader of the first half of the name reads no sentence: it names a file closed to them', async () => {
+    const w = await closedWorkspace();
+    const reader = await personWithId(w, { actions: READS }, 'reader');
+    const odd = 'workflows/open.md. Its author has read there/closed.md';
+    expect((await save(w, { 'workflows/open.md': '# open\n', [odd]: '# closed\n' })).status).toBe(200);
+    await storeGrant(w, 'config', '/Config/workflows/open.md', { type: 'user', id: reader.userId }, 'read');
+    const agent = await session(w, { '/Config/workflows': 'read' }, reader.userId);
+    const crId = requestOf(await save(agent, { [odd]: '# edited\n' }));
+    const detail = async (as: Workspace) =>
+      ((await call(as, 'GET', `/v1/projects/${w.projectId}/change-requests/${crId}`)).body.change_request as { metadata: { held_change: { detail: string | null } } }).metadata.held_change.detail;
+    expect(await detail(w)).toContain('closed.md');
+    expect(await detail(fx.as(w, reader.bearer))).toBeNull();
+  });
+});
+
 describe('a refusal (finding 9)', () => {
   test('a revert of a version that changed a file the person may not read answers 403 and names no path', async () => {
     const w = await closedWorkspace();
@@ -127,6 +148,47 @@ describe('a refusal (finding 9)', () => {
     // A file it reads is held or saved as before; a missing file it may read is named.
     const own = await save(agent, {}, ['skills/triage/other.md']);
     expect([own.status, own.body.code]).toEqual([400, 'config_path_not_found']);
+  });
+});
+
+describe("a person's change of a config file nobody shared with them", () => {
+  test('answers 403, saves and suggests nothing, and never tells whether the config holds the file or what it holds', async () => {
+    const w = await closedWorkspace();
+    const person = await personWithId(w, { actions: [...READS, 'project.file.write', 'project.skill.write', 'project.agent.write'] }, 'person');
+    await storeGrant(w, 'config', '/Skills/triage', { type: 'user', id: person.userId }, 'write');
+    const as = fx.as(w, person.bearer);
+    /** Each pair differs only in what the config holds: the answers differ only in the path the person sent. */
+    const alike = async (one: [string, () => ReturnType<typeof save>], other: [string, () => ReturnType<typeof save>]) => {
+      const answers = [await one[1](), await other[1]()].map((r) => ({ status: r.status, body: r.body }));
+      const masked = answers.map((r, i) => JSON.stringify(r).replaceAll([one, other][i]![0], '<path>'));
+      expect([answers[0]!.status, answers[0]!.body.code]).toEqual([403, 'config_level_insufficient']);
+      expect(masked[1]).toBe(masked[0]);
+    };
+    const remove = (path: string) => () => save(as, {}, [path]);
+    await alike(['vault/SKILL.md', remove('skills/vault/SKILL.md')], ['vault/other.md', remove('skills/vault/other.md')]);
+    const write = (path: string, content: string) => () => save(as, { [path]: content });
+    const vault = 'skills/vault/SKILL.md';
+    await alike([vault, write(vault, FILES[vault]!)], [vault, write(vault, skillMd('vault', 'A guess.'))]);
+    // A file where the config holds a folder, and where it holds nothing.
+    await alike(['vault', write('skills/vault', 'x')], ['ghost', write('skills/ghost', 'x')]);
+    expect(await db.select().from(changeRequests).where(eq(changeRequests.projectId, w.projectId))).toEqual([]);
+    // A file they write: a missing one is named, an existing one is removed.
+    const own = await save(as, {}, ['skills/triage/other.md']);
+    expect([own.status, own.body.code]).toEqual([400, 'config_path_not_found']);
+  });
+});
+
+describe("an agent's write of a file it may not read", () => {
+  test('is held whether or not it equals the file; of a file it reads, an equal write changes nothing', async () => {
+    const w = await closedWorkspace();
+    const vault = 'skills/vault/SKILL.md';
+    const triage = 'skills/triage/SKILL.md';
+    const agents = [await session(w, { '/Skills/triage': 'read' }), await session(w, {}), await session(w, {})];
+    const equal = await save(agents[0]!, { [vault]: FILES[vault]! });
+    const other = await save(agents[1]!, { [vault]: skillMd('vault', 'A guess.') });
+    expect([equal.status, other.status]).toEqual([202, 202]);
+    const same = await save(agents[2]!, { [triage]: FILES[triage]! });
+    expect([same.status, same.body.noop]).toEqual([200, true]);
   });
 });
 

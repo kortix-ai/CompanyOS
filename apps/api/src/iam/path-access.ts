@@ -2028,9 +2028,23 @@ export function treeLevel(tree: string, f: Pick<WriteLevelFacts, 'kind' | 'grant
  * through and that also needs a path the person does not see (AD37's cleared
  * folder, the agent folder of a removed skill) is a suggestion, as today,
  * never a 403. Read never saves: a person with the level accepts it. The
- * read gate, the tree and the access view take the stored level as is.
+ * read gate, the tree and the access view take the stored level as is, and
+ * so does a path the change names itself ({@link opensNothing}: 403).
  */
 export const WRITE_DECISION_PERSON_FLOOR: PathLevel = 'read';
+
+/**
+ * Whether the stored access of `f`'s principal opens nothing at config path
+ * `path`: no general access and no grant reaches it, whatever
+ * {@link WRITE_DECISION_PERSON_FLOOR} reads there. False where the live rule
+ * decides (no stored general access; an agent of a workspace never seeded).
+ */
+export function opensNothing(path: string, f: Pick<WriteLevelFacts, 'kind' | 'grants' | 'root' | 'seeded' | 'general'>): boolean {
+  const general = generalOf(f);
+  if (!general && !(f.kind === 'agent' && f.seeded === true)) return false;
+  const tree = levelTreePath(path, f.root);
+  return maxLevel(general ? personRule(tree, general) : 'none', grantLevel(f.grants, tree)) === 'none';
+}
 
 /**
  * The level of `f`'s principal at config path `path` with `path_access` on

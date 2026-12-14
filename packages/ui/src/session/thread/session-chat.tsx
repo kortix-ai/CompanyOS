@@ -1,6 +1,6 @@
 'use client';
 
-
+import { registerChatOlderLoader } from './older-history-registry';
 import { withWorkspaceSkills } from '../composer/workspace-skills';
 import { parseModelSwitches, placeModelSwitches } from './model-switches';
 import { uiRoutes } from '../../lib/routes';
@@ -1825,6 +1825,15 @@ export function SessionChat({
       if (releaseOlderAnchorRef.current === release) releaseOlderAnchor();
     }, 2 * OLDER_LOADING_MIN_MS);
   }, [loadOlder, scrollRef, contentRef, releaseOlderAnchor]);
+  // The side panel loads the rest of the session's history through this same anchored pull
+  // (`older-history-registry.ts`), so the transcript never jumps while it fills.
+  // Only the chat that owns the session (its root thread) pulls for the panel, never a
+  // sub-agent's chat, whose pull reads its own thread.
+  const ownsRootThread = !!sessionState;
+  useEffect(() => {
+    if (!projectSessionId || !ownsRootThread) return;
+    return registerChatOlderLoader(projectSessionId, handleLoadOlder);
+  }, [projectSessionId, ownsRootThread, handleLoadOlder]);
   const olderSentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = olderSentinelRef.current;
@@ -4633,6 +4642,42 @@ export function SessionChat({
     [handleSend],
   );
 
+  // Memoize context value and Composer callbacks so `ProjectFilesProvider` and
+  // `memo(ComposerImpl)` stay referentially stable across streaming renders.
+  const projectFilesContextValue = useMemo(
+    () => ({ projectId: projectId ?? '', ref: outcomesBaseRef, defaultBranch: outcomesBaseRef }),
+    [projectId, outcomesBaseRef],
+  );
+  const queueEditRef = useRef(queueEdit);
+  queueEditRef.current = queueEdit;
+  const handleComposerSend = useCallback(
+    async (
+      text: string,
+      files?: Parameters<typeof handleSend>[1],
+      mentions?: Parameters<typeof handleSend>[2],
+      attachments?: Parameters<typeof handleSend>[3],
+      placement?: Parameters<typeof composerSendDelivery>[0],
+    ) => {
+      if (await queueEditRef.current.save(text)) return;
+      // Enter or Cmd/Ctrl+Enter while a turn runs steers it (one delivery mode).
+      await handleSend(
+        text,
+        files,
+        mentions,
+        attachments,
+        composerSendDelivery(placement ?? 'transcript', isBusyRef.current),
+      );
+    },
+    [handleSend],
+  );
+  const handleComposerPrefillApplied = useCallback(
+    (id: number) => {
+      useSessionComposerPrefillStore.getState().clearPrefill(sessionId, id);
+    },
+    [sessionId],
+  );
+  const handleComposerArrowUpAtStart = useCallback(() => queueEditRef.current.takeBack(), []);
+
   if (isDataLoading) {
     // A transcript read that genuinely FAILED (not a waking box — the SDK keeps
     // those on `loading` and retries them itself) gets an explicit retry, not
@@ -4686,9 +4731,7 @@ export function SessionChat({
         `SessionOutcomesProvider` and `ChangeRequestDetailDialog` below both read
         their project id from this context, which is what keeps them on the same
         React Query cache entry (see `outcomes/session-outcomes-provider.tsx`). */}
-    <ProjectFilesProvider
-      value={{ projectId: projectId ?? '', ref: outcomesBaseRef, defaultBranch: outcomesBaseRef }}
-    >
+    <ProjectFilesProvider value={projectFilesContextValue}>
       {/* A file dropped anywhere on the session's column attaches to its
           composer, not only on the composer card. */}
       <ComposerDropZone
@@ -5430,24 +5473,12 @@ export function SessionChat({
                 // focus onto a phone keyboard.
                 // A thread a space's chat opened by itself does not take the focus (`ComposerAutoFocusContext`).
                 autoFocus={deferComposerFocus || !composerAutoFocus ? false : undefined}
-                onSend={async (text, files, mentions, attachments, placement) => {
-                  if (await queueEdit.save(text)) return;
-                  // Enter or Cmd/Ctrl+Enter while a turn runs steers it (one delivery mode).
-                  await handleSend(
-                    text,
-                    files,
-                    mentions,
-                    attachments,
-                    composerSendDelivery(placement ?? 'transcript', isBusyRef.current),
-                  );
-                }}
+                onSend={handleComposerSend}
                 prefill={composerPrefill}
-                onPrefillApplied={(id) => {
-                  useSessionComposerPrefillStore.getState().clearPrefill(sessionId, id);
-                }}
+                onPrefillApplied={handleComposerPrefillApplied}
                 // Up from the first row takes the queue back; the placeholder
                 // says so while there is something to take.
-                onArrowUpAtStart={() => queueEdit.takeBack()}
+                onArrowUpAtStart={handleComposerArrowUpAtStart}
                 // A host placeholder ("Reply…") is static: the rotating tips would replace it.
                 hint={
                   canTakeBackQueue ? tHardcodedUi.raw('i18nComplete.text03a01dd53ffa') : composerPlaceholder

@@ -1,9 +1,10 @@
 'use client';
 
+import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, usePrefetchBot } from '@kortix/sdk/react';
 import { MagnifyingGlassIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
@@ -13,15 +14,23 @@ import { Button } from '../../primitives/button';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
-import Loading from '../../primitives/loading';
+import { Skeleton } from '../../primitives/skeleton';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
 import { botMatches } from './bot-nav-model';
-import { BotNeedsYouSection } from './bot-needs-you-section';
-import { BotSessionsSection } from './bot-sessions-section';
-import { BotMarkTile, BotRowState, useBotRowPreview } from './bot-status';
-import { CreateBotDialog } from './create-bot-dialog';
+import { BotMarkTile } from '../../internal/components/bot-mark';
+import { BotRowState, useBotRowPreview } from './bot-status';
+
+const CreateBotDialog = lazy(() =>
+  import('./create-bot-dialog').then((m) => ({ default: m.CreateBotDialog })),
+);
+
+const BOT_LIST_SKELETON_ROWS = [
+  ['w-24', 'w-36'],
+  ['w-20', 'w-32'],
+  ['w-28', 'w-28'],
+] as const;
 
 /** Above this many Bots the list gets a search field (the rail panel lists' threshold). */
 const SEARCH_THRESHOLD = 10;
@@ -48,6 +57,7 @@ export function useBotOpenIntent(projectId: string, botId: string) {
   return {
     onMouseEnter: intent.pointerEnter,
     onMouseLeave: intent.pointerLeave,
+    onPointerDown: intent.immediate,
     onFocus: intent.immediate,
     onTouchStart: intent.immediate,
   };
@@ -65,14 +75,12 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
 }
 
 /**
- * The Bots column, in three parts that scroll together:
- *
- * 1. The Bots, one two-line row each in the API's order (My Kortix first):
- *    the mark, the name, one muted line (the last message, else the
- *    description), and a fixed trailing lane (the needs-you count, else the
- *    unread dot, else the live dot). Above 10 Bots a search field sits on top.
- * 2. "Needs you N" across every Bot (`BotNeedsYouSection`).
- * 3. "Sessions": the working sessions grouped by Bot (`BotSessionsSection`).
+ * The Bots column: the Bots only, one two-line row each in the API's order
+ * (My Kortix first): the mark, the name, one muted line (the last message,
+ * else the description), and a fixed trailing lane (the unread dot, else the
+ * working ring; never a count). Above 10 Bots a search field sits on top.
+ * What waits on the person (asks, results to review, what closed today) lives
+ * on the Tasks page and in Review, not here.
  *
  * One column, two hosts: the sidebar panel beside the rail, and the Bots
  * page's own column under the agent rail. The plain sidebar draws the same
@@ -100,11 +108,20 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
 
   let body;
   if (flag.isLoading || bots.isLoading) {
-    body = (
-      <li aria-busy className="flex h-8 items-center px-2">
-        <Loading className="size-4" />
+    body = BOT_LIST_SKELETON_ROWS.map(([nameWidth, previewWidth], index) => (
+      <li
+        key={index}
+        aria-busy={index === 0 || undefined}
+        aria-hidden={index > 0 || undefined}
+        className="flex h-13 items-center gap-3 rounded-xl px-2"
+      >
+        <Skeleton className="size-8 shrink-0 rounded-lg py-0" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <Skeleton className={cn('h-3.5 rounded-md py-0', nameWidth)} />
+          <Skeleton className={cn('h-3 rounded-md py-0', previewWidth)} />
+        </div>
       </li>
-    );
+    ));
   } else if (bots.isError) {
     body = (
       <li className="text-muted-foreground flex items-center gap-2 px-2 py-1.5 text-sm">
@@ -129,7 +146,6 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
     ));
   }
 
-  const ready = flag.enabled && !bots.isLoading && !bots.isError;
   return (
     <div className="flex h-full min-h-0 flex-col gap-2">
       {all.length > SEARCH_THRESHOLD ? (
@@ -153,8 +169,6 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
           <SidebarMenu aria-label={t('title')} className="gap-0.5" onKeyDown={moveBetweenRows}>
             {body}
           </SidebarMenu>
-          {ready ? <BotNeedsYouSection projectId={projectId} bots={all} /> : null}
-          {ready ? <BotSessionsSection projectId={projectId} bots={all} /> : null}
         </div>
       </FadedScrollArea>
     </div>
@@ -246,6 +260,7 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
   const t = useTranslations('botPage');
   const router = useUiRouter();
   const [creating, setCreating] = useState(false);
+  const createMounted = useMountAfterOpen(creating);
   const href = uiRoutes().bots?.(projectId);
   if (!href) return null;
   const control = 'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground';
@@ -270,16 +285,18 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
           </Link>
         </Button>
       </Hint>
-      {onCreate ? null : (
-        <CreateBotDialog
-          projectId={projectId}
-          open={creating}
-          onOpenChange={setCreating}
-          onCreated={(bot) => {
-            const to = uiRoutes().bots?.(projectId, bot.bot_id);
-            if (to) router.push(to);
-          }}
-        />
+      {onCreate || !createMounted ? null : (
+        <Suspense fallback={null}>
+          <CreateBotDialog
+            projectId={projectId}
+            open={creating}
+            onOpenChange={setCreating}
+            onCreated={(bot) => {
+              const to = uiRoutes().bots?.(projectId, bot.bot_id);
+              if (to) router.push(to);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

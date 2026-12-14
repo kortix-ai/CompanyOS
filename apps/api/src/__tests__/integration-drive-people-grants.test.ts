@@ -16,8 +16,11 @@
  *     flag on it counts whatever its date, and the cleanup keeps it.
  *   - Removing a person from the project (flag on) or the account revokes the
  *     shares with them, audited; added back, a share no longer counts.
- *   - No route makes a share with a person: the Drive share names an agent,
- *     and an IAM assignment takes no folder.
+ *   - With the flag off no route makes a share with a person: the Drive
+ *     share names an agent, and an IAM assignment takes no folder. With it on
+ *     the Drive share takes a person or a team (A2.10,
+ *     integration-drive-people-shares.test.ts): sharing again over a share
+ *     made before 2026-11-03 writes a share dated now, which counts.
  *
  * Storage is faked at the volumes module (the only module that talks to it);
  * routes, authorization, grants and the DB are real. Every fixture is synthetic.
@@ -47,7 +50,7 @@ mock.module('../drives/volumes', () => ({
 
 const { app } = await import('../index');
 const { createAccountToken } = await import('../repositories/account-tokens');
-const { deleteOldPeopleGrants, ensurePersonalFolder, ensureProjectDrive, listFolderGrants, openVolumeFor, planSessionDrives, releaseMemberDrives, setFolderGrant } = await import('../drives/service');
+const { deleteOldPeopleGrants, ensurePersonalFolder, ensureProjectDrive, listFolderGrants, openVolumeFor, planSessionDrives, setFolderGrant } = await import('../drives/service');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 
 const ACCOUNT = crypto.randomUUID();
@@ -335,7 +338,7 @@ describe('removing a person ends the shares with them: added back, a share no lo
 });
 
 describe("an owner's takeover of a departed member's folder is Kortix's: it counts whatever its date, and the cleanup keeps it", () => {
-  test('a member left before 2026-11-03: path_access on, the owner reads and writes their folder; off, today\'s answer; --apply and the cleanup keep the takeover', async () => {
+  test('a member removed through the route: path_access on, the owner reads and writes their folder, also with the takeover dated before 2026-11-03; off, today\'s answer; --apply and the cleanup keep the takeover', async () => {
     const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
     const fay = crypto.randomUUID();
     await insertIntoView(db, accountMembers, { userId: fay, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false });
@@ -347,14 +350,23 @@ describe("an owner's takeover of a departed member's folder is Kortix's: it coun
     const ownerBefore = [await read('owner', fayFolder), await write('owner', fayFolder)];
     // The owner has no oversight policy: another person's own folder is private from them.
     expect(ownerBefore.every((status) => status >= 400)).toBe(true);
-    // The release as offboarding ran it before 2026-10-14, while the member's own grant still stood: the
-    // takeover (`manage`, `manual`, no granter, to the owner) is written, and dated before the cutoff.
-    await releaseMemberDrives(ACCOUNT, fay);
+    // An owner removes Fay through the route a person uses: offboarding writes the takeover (`manage`,
+    // `manual`, no granter, to the owner), and Fay's own `system` grant stays, the record of whose folder it is.
+    const removed = await app.request(`/v1/accounts/${ACCOUNT}/members/${fay}`, { method: 'DELETE', headers: { Authorization: `Bearer ${tokens.owner}` } });
+    expect(removed.status).toBe(200);
     const [takeover] = await db
       .select({ id: roleAssignments.assignmentId, source: roleAssignments.source, grantedBy: roleAssignments.grantedBy })
       .from(roleAssignments)
       .where(and(eq(roleAssignments.accountId, ACCOUNT), eq(roleAssignments.objectType, 'folder'), eq(roleAssignments.objectId, fayFolder), eq(roleAssignments.principalId, OWNER)));
     expect([takeover?.source, takeover?.grantedBy]).toEqual(['manual', null]);
+    const record = await db
+      .select({ source: roleAssignments.source })
+      .from(roleAssignments)
+      .where(and(eq(roleAssignments.accountId, ACCOUNT), eq(roleAssignments.objectType, 'folder'), eq(roleAssignments.objectId, fayFolder), eq(roleAssignments.principalId, fay)));
+    expect(record).toEqual([{ source: 'system' }]);
+    clearAuthorizeCaches();
+    expect([await read('owner', fayFolder), await write('owner', fayFolder)]).toEqual([200, 200]);
+    // Dated before the cutoff, as a takeover written before 2026-11-03: it still counts, Kortix made it.
     await backdate(takeover!.id);
     clearAuthorizeCaches();
     expect([await read('owner', fayFolder), await write('owner', fayFolder)]).toEqual([200, 200]);
@@ -376,12 +388,40 @@ describe("an owner's takeover of a departed member's folder is Kortix's: it coun
   });
 });
 
-describe('no route makes a share with a person: a re-share cannot carry an old date past the cutoff', () => {
-  test('the Drive share names an agent only (400 for a person or a team); an IAM assignment takes no folder (400); no row is written', async () => {
+describe("a promotion to admin keeps the person's own folder; their other folder grants go, as before", () => {
+  test('promoted to admin: the own folder grant is the same row, with no revoke event; the share with them is revoked once', async () => {
+    await setFlag(ON);
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    const gus = crypto.randomUUID();
+    await insertIntoView(db, accountMembers, { userId: gus, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false });
+    await insertIntoView(db, projectMembers, { accountId: ACCOUNT, projectId: PROJECT, userId: gus, projectRole: 'member' });
+    const gusFolder = await ensurePersonalFolder(drive, gus);
+    const own = (await listFolderGrants(drive)).find((g) => g.path === gusFolder)!.grantId!;
+    const share = await setFolderGrant({ drive, path: '/Gus notes', principal: { type: 'user', id: gus }, level: 'write', grantedBy: OWNER, source: 'manual' });
     tokens.owner ??= (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'people-owner' })).secretKey;
+    const promoted = await as('owner', `/v1/accounts/${ACCOUNT}/members/${gus}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role: 'admin' }) });
+    expect(promoted.status).toBe(200);
+    const live = await liveIds();
+    expect([live.has(own), live.has(share)]).toEqual([true, false]);
+    const revoked = async (id: string) =>
+      ((await db.execute(sql`select resource_id from kortix.audit_events where account_id = ${ACCOUNT} and action = 'iam.assignment.revoked' and resource_id = ${id}`)) as unknown as unknown[]).length;
+    expect([await revoked(own), await revoked(share)]).toEqual([0, 1]);
+    // His next visit opens the same folder: no second one is made.
+    tokens.gus = (await createAccountToken({ accountId: ACCOUNT, userId: gus, name: 'people-gus' })).secretKey;
+    clearAuthorizeCaches();
+    expect(await read('gus', gusFolder)).toBe(200);
+    expect((await listFolderGrants(drive)).filter((g) => g.principalId === gus && g.source === 'system').map((g) => g.grantId)).toEqual([own]);
+  });
+});
+
+describe('a share with a person needs path_access on; sharing again never carries an old date past the cutoff', () => {
+  const share = (principalType: string, principalId: string) =>
+    as('owner', `/v1/drives/${driveId}/access`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: OLD, principalType, principalId, level: 'write' }) });
+
+  test('path_access off: the Drive share names an agent only (400 for a person or a team); an IAM assignment takes no folder (400); no row is written', async () => {
+    tokens.owner ??= (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'people-owner' })).secretKey;
+    await setFlag(OFF);
     const before = await liveIds();
-    const share = (principalType: string, principalId: string) =>
-      as('owner', `/v1/drives/${driveId}/access`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: OLD, principalType, principalId, level: 'write' }) });
     expect([(await share('user', ANA)).status, (await share('group', TEAM)).status]).toEqual([400, 400]);
     const assigned = await as('owner', `/v1/accounts/${ACCOUNT}/iam/assignments`, {
       method: 'POST',
@@ -390,5 +430,22 @@ describe('no route makes a share with a person: a re-share cannot carry an old d
     });
     expect([assigned.status, ((await assigned.json()) as { error?: string }).error]).toEqual([400, 'object_type and object_id must be supplied together']);
     expect(await liveIds()).toEqual(before);
+    await setFlag(ON);
+  });
+
+  test('path_access on: sharing OLD with Ana again over her share of before 2026-11-03 writes a new share dated now, which counts; the old row is revoked', async () => {
+    tokens.owner ??= (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'people-owner' })).secretKey;
+    await setFlag(ON);
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    const stale = await setFolderGrant({ drive, path: OLD, principal: { type: 'user', id: ANA }, level: 'write', grantedBy: OWNER, source: 'manual' });
+    await backdate(stale);
+    clearAuthorizeCaches();
+    expect(await write('ana', OLD)).toBe(404);
+    const again = await share('user', ANA);
+    const { grantId } = (await again.json()) as { grantId?: string };
+    expect([again.status, typeof grantId, grantId === stale]).toEqual([200, 'string', false]);
+    expect(await write('ana', OLD)).toBe(200);
+    const live = await liveIds();
+    expect([live.has(stale), live.has(grantId!)]).toEqual([false, true]);
   });
 });

@@ -52,11 +52,7 @@ const isMac = () => typeof navigator !== 'undefined' && /Mac/.test(navigator.pla
  * uses (`stripVisible`), from the store and the current path, so the shell's
  * title-band layout and the strip switch in the same render and never flicker.
  */
-export function useDesktopTabsVisible(projectId: string): boolean {
-  const path = usePathname() ?? '';
-  const tabs = useDesktopTabsStore((s) => s.byProject[projectId]?.tabs ?? EMPTY_PROJECT_TABS.tabs);
-  return stripVisible(tabs, path, projectId);
-}
+export { useDesktopTabsVisible } from './desktop-tabs-gate';
 
 export function DesktopTabStrip({ projectId }: { projectId: string }) {
   const t = useTranslations('desktopTabs');

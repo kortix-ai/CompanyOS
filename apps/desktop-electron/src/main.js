@@ -392,6 +392,9 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // Keep SSE reconnect heartbeats, streaming flush timers, and unread
+      // attention badges responsive while agents execute in an occluded window.
+      backgroundThrottling: false,
       // HTML5 drag/drop must reach the page (chat-input dropzone) — Electron
       // does this by default; no native interceptor to disable like Tauri.
     },
@@ -445,11 +448,6 @@ function createMainWindow() {
   mainWindow.webContents.on('did-finish-load', () => {
     mainWindow?.webContents.executeJavaScript(DESKTOP_CHROME_JS).catch(() => {});
     syncRendererWindowState();
-    // Render diagnostic (blur): on Retina expect dpr=2 and zoom=1.
-    mainWindow?.webContents
-      .executeJavaScript('window.devicePixelRatio')
-      .then((dpr) => console.log(`[kortix-render] dpr=${dpr} zoom=${mainWindow?.webContents.getZoomFactor()}`))
-      .catch(() => {});
   });
 
   // Persist the last normal bounds. Maximized/full-screen bounds are not valid
@@ -471,20 +469,10 @@ function createMainWindow() {
     persistTimer = setTimeout(persistWindowState, 200);
   };
 
-  const emitResized = () => mainWindow?.webContents.send('kortix:resized');
-  mainWindow.on('resize', () => {
-    emitResized();
-    schedulePersist();
-  });
+  mainWindow.on('resize', schedulePersist);
   mainWindow.on('move', schedulePersist);
-  mainWindow.on('maximize', () => {
-    persistWindowState();
-    emitResized();
-  });
-  mainWindow.on('unmaximize', () => {
-    persistWindowState();
-    emitResized();
-  });
+  mainWindow.on('maximize', persistWindowState);
+  mainWindow.on('unmaximize', persistWindowState);
   mainWindow.on('enter-full-screen', () => mainWindow?.webContents.send('kortix:fullscreen', true));
   mainWindow.on('leave-full-screen', () => mainWindow?.webContents.send('kortix:fullscreen', false));
   mainWindow.on('close', persistWindowState);
@@ -1369,12 +1357,14 @@ if (!gotLock) {
     registerIpc();
     nativeTheme.themeSource = readTheme();
     nativeTheme.on('updated', syncWindowTheme);
-    buildMenu();
 
     // First launch of a new profile: choose the instance before anything loads.
-    if (instanceStore.needsSetup() && !(await openInstanceChooser({ mode: 'setup', store: instanceStore }))) {
-      app.quit();
-      return;
+    if (instanceStore.needsSetup()) {
+      buildMenu();
+      if (!(await openInstanceChooser({ mode: 'setup', store: instanceStore }))) {
+        app.quit();
+        return;
+      }
     }
 
     createSplash();

@@ -215,6 +215,18 @@ interface SharedStream {
   abort: AbortController;
 }
 
+const MAX_TRACKED_SESSIONS = 64;
+
+function lruSet<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_TRACKED_SESSIONS) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+    else break;
+  }
+}
+
 // replica-local: one shared connection per session in this client.
 const streams = new Map<string, SharedStream>();
 // replica-local: why a session's stream ended for good, until a new open tries again.
@@ -601,7 +613,7 @@ function finish(options: SessionControlStreamOptions, shared: SharedStream, end:
   clearAuthority(shared);
   shared.authoritative = false;
   if (streams.get(key) === shared) streams.delete(key);
-  endedStreams.set(key, end);
+  lruSet(endedStreams, key, end);
   if (shared.connected) setConnected(shared, false);
   else notifyConnectionListeners();
   each(shared, (subscriber) => subscriber.onEnded?.(end));
@@ -637,7 +649,7 @@ export interface SessionStreamEventClient {
 // replica-local: one adapter per session in this client, so `openEventStream`
 // (which shares a connection per client OBJECT) fans one machine out to every
 // mount instead of running one per mount and dispatching each event twice.
-// ponytail: never evicted; bounded by the sessions one tab opens.
+// Bounded LRU so long-lived tabs / Electron windows never leak entries.
 const eventClients = new Map<string, SessionStreamEventClient>();
 
 export function sessionStreamEventClient(
@@ -651,7 +663,10 @@ export function sessionStreamEventClient(
   const key = `${projectId}/${sessionId}`;
   if (!hooks.onResync) {
     const cached = eventClients.get(key);
-    if (cached) return cached;
+    if (cached) {
+      lruSet(eventClients, key, cached);
+      return cached;
+    }
   }
   async function* iterate(signal: AbortSignal): AsyncGenerator<unknown> {
     const queue: unknown[] = [];
@@ -688,6 +703,6 @@ export function sessionStreamEventClient(
       event: async ({ signal }) => ({ stream: iterate(signal) }),
     },
   };
-  if (!hooks.onResync) eventClients.set(key, client);
+  if (!hooks.onResync) lruSet(eventClients, key, client);
   return client;
 }

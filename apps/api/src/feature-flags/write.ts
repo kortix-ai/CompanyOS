@@ -13,12 +13,19 @@ import {
   loadProjectRow,
   metadataClearSubtreeKey,
   metadataMergeSubtree,
+  refuseMovedAgentAccess,
+  refuseMovedConfigHead,
   settleConfigImportAfterSwitch,
+  seedPathAccess,
   splitAgentsForPathAccess,
+  stampHeldRevisions,
 } from '../projects/surface';
-import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
+import { botFoldersInAgents, refuseReservedDriveNames } from '../drives/reserved-names';
+import { isOperatorOnlyFeatureFlag, RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
-import { deleteOldPeopleGrants } from '../drives/service';
+import { deleteInertProjectFolderGrants, deleteOldPeopleGrants } from '../drives/service';
+import { projectFolderMade } from '../drives/project-folder';
+import { logger } from '../lib/logger';
 import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
 
 /**
@@ -40,25 +47,32 @@ import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
  * ({@link FeatureFlagRequiresError}), and nothing is written.
  *
  * A write after which `path_access` resolves on, while it resolved off
- * before, first moves every agent into its own file
- * ({@link splitBeforePathAccessOn}); a split that refuses throws
- * (projects/agent-split.ts `agentSplitHttpAnswer` maps it), and nothing is
- * written. Then it deletes the workspace's Drive shares with a person or a
- * team made before 2026-11-03 (Drive-style Access Plan A2.8), which must
- * never count once the flag is on; a delete that fails throws, and the flag
- * stays off.
+ * before, first refuses while the Drive holds a top-level folder named as a
+ * config tree folder (drives/reserved-names.ts `FilesReservedNameError`,
+ * mapped by `filesReservedNameHttpAnswer`), then moves every agent into its
+ * own file ({@link splitBeforePathAccessOn}); a split that refuses throws
+ * (projects/agent-split.ts `agentSplitHttpAnswer` maps it). Either refusal:
+ * nothing is written. Then it deletes the workspace's Drive shares with a
+ * person or a team made before 2026-11-03 (Drive-style Access Plan A2.8),
+ * which must never count once the flag is on; a delete that fails throws,
+ * and the flag stays off.
  */
 export async function writeProjectFeatureFlag(
   projectId: string,
   feature: FeatureFlagKey,
   enabled: boolean | null,
-  opts: { actorUserId?: string | null } = {},
+  opts: {
+    actorUserId?: string | null;
+    /** The caller checked that a platform operator asks: an operator-only flag is refused without it. */
+    operatorChecked?: boolean;
+  } = {},
 ) {
   const actorUserId = opts.actorUserId ?? null;
+  if (isOperatorOnlyFeatureFlag(feature) && !opts.operatorChecked) throw new FeatureFlagOperatorOnlyError(feature);
   await refuseWithoutRequiredFlag(projectId, feature, enabled);
   if (feature === 'config_volume') await flushBeforeConfigVolumeOff(projectId, enabled);
   const switchImport = feature === 'config_volume' ? await importBeforeConfigVolumeOn(projectId, enabled, actorUserId) : null;
-  await splitBeforePathAccessOn(projectId, feature, enabled);
+  const split = await splitBeforePathAccessOn(projectId, feature, enabled);
   // A flag's earlier keys go with every write, so a reset returns it to its default (registry.ts RENAMED_FROM).
   const earlier = RENAMED_FROM[feature] ?? [];
   const metadataExpr =
@@ -76,6 +90,12 @@ export async function writeProjectFeatureFlag(
       .where(eq(projectsView.projectId, projectId))
       .for('update');
     if (!before) return null;
+    // The access rows the split moved into the agents' files are still the rows (M5): else 409, and nothing is written.
+    // And the head is still the version the switch checked (A4.9): a save in between ran with the flag off.
+    if (split) {
+      await refuseMovedAgentAccess(projectId, split.accessHash, tx);
+      await refuseMovedConfigHead(projectId, split.versionId, tx);
+    }
     const [updated] = await updateProjectRowsReturning(eq(projectsView.projectId, projectId), { metadata: metadataExpr, updatedAt: sql`date_trunc('milliseconds', now())` }, tx);
     return updated ? { row: updated, previousMetadata: before.metadata } : null;
   });
@@ -139,20 +159,50 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * on under a stored `path_access` on splits the tree it just imported. The
  * split reads the project as it will be after the write (its `metadata`):
  * the volume serves it then. It throws its refusal, and nothing is written.
- * After the split, the workspace's Drive shares with a person or a team made
- * before 2026-11-03 go (drives/service.ts `deleteOldPeopleGrants`, decision
- * AD16): with the flag on, a share with a person counts, and those must not.
+ * Before the split: a Drive that holds a top-level `Agents`, `Skills` or
+ * `Config` (any case) refuses the switch (decision AD30,
+ * drives/reserved-names.ts), and nothing is split or written. With
+ * `kortix_bot` on, a Drive `/Agents` that holds only Bot folders passes:
+ * they stay beside the agents' definitions (decision AD36).
+ * Then each agent's live config rule is written as config grants and the
+ * project is marked seeded (projects/path-access-seed.ts, A2.3): a seed that
+ * fails throws too, and the flag stays off. Every off→on seeds again. Last,
+ * the workspace's Drive shares with a person or a team made before
+ * 2026-11-03 go (drives/service.ts `deleteOldPeopleGrants`, decision AD16):
+ * with the flag on, a share with a person counts, and those must not. They
+ * go after the seed, so a seed that fails deletes nothing. So do the grants
+ * in the project folder (`/Project`) that count for nothing with the flag
+ * off (drives/service.ts `deleteInertProjectFolderGrants`): with it on,
+ * every grant there counts (A2.7), and a share that was inert must not
+ * start to count at the switch. Only those made before the first switch
+ * (`path_access_seed.at`): a share made while the flag was on before was
+ * made to count. One log line names what the switch deleted.
+ * The split also moves each agent's connector access rows into its file
+ * (M5): it returns the hash of the rows, and the flag write refuses with 409
+ * `agent_split_access_moved` when a row changed since, and with 409
+ * `agent_split_head_moved` when the config head is no longer the version it
+ * checked (null: no switch).
  * A write that turns `path_access` off moves nothing back.
  */
-async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
+async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<{ accessHash: string; versionId: string } | null> {
   // Only these two keys decide what `path_access` resolves to (registry `requires`).
-  if (feature !== 'path_access' && feature !== 'config_volume') return;
+  if (feature !== 'path_access' && feature !== 'config_volume') return null;
   const row = await loadProjectRow(projectId);
-  if (!row || resolveFeatureFlag(row.metadata, 'path_access')) return;
+  if (!row || resolveFeatureFlag(row.metadata, 'path_access')) return null;
   const metadata = metadataAfterWrite(row.metadata, feature, enabled);
-  if (!resolveFeatureFlag(metadata, 'path_access')) return;
-  await splitAgentsForPathAccess({ ...row, metadata });
-  await deleteOldPeopleGrants(projectId);
+  if (!resolveFeatureFlag(metadata, 'path_access')) return null;
+  await refuseReservedDriveNames(projectId, botFoldersInAgents(metadata));
+  const split = await splitAgentsForPathAccess({ ...row, metadata });
+  const seed = await seedPathAccess({ ...row, metadata });
+  // With the flag on, a merge of a session's held change names its revision: each open one gets revision 1.
+  const stamped = await stampHeldRevisions(projectId);
+  const oldPeople = await deleteOldPeopleGrants(projectId);
+  // Only what was shared before the first switch: a share made while the flag was on before is the person's choice.
+  const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata), seed.reseed ? new Date(seed.seededAt) : null);
+  logger.info(
+    `[path-access-switch] project ${projectId}: ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted; ${stamped} open held change(s) given revision 1; ${split.access.moved} access row(s) in the agents' files, ${split.access.skipped} of agents the config does not declare skipped`,
+  );
+  return { accessHash: split.access.hash, versionId: split.versionId };
 }
 
 /** `metadata` once `enabled` is written for `feature` (and its earlier keys cleared), as the SQL merge writes it. */
@@ -166,6 +216,14 @@ function metadataAfterWrite(metadata: unknown, feature: FeatureFlagKey, enabled:
 }
 
 /** A flag turned on while the flag it builds on resolves off: the route answers 409 `feature_requires_flag`. */
+/** An operator-only flag written by a caller that did not check for a platform operator. */
+export class FeatureFlagOperatorOnlyError extends Error {
+  readonly code = 'feature_operator_only';
+  constructor(readonly feature: FeatureFlagKey) {
+    super(`${feature} is managed by Kortix: only a platform operator sets it`);
+  }
+}
+
 export class FeatureFlagRequiresError extends Error {
   readonly status = 409 as const;
   readonly code = 'feature_requires_flag' as const;

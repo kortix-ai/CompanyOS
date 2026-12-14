@@ -65,6 +65,8 @@ export function applyAgentConfigSaveResponse(
   queryClient.setQueryData<AgentConfigResponse>(
     agentConfigQueryKey(projectId, agentName),
     (current) => ({
+      // The read's other fields (the person's `access` level, A7.2) stay: a save does not change them.
+      ...current,
       agent: response.agent,
       schema_version: response.schema_version,
       // A save succeeds only on an editable manifest; the server decides.

@@ -13,6 +13,8 @@ const calls = {
   trialWorkspace: [] as Array<{ name: string; successUrl: string; cancelUrl: string }>,
   setup: [] as string[],
   onboarded: [] as string[],
+  /** The setup writes on the workspace, in order. */
+  setupWrites: [] as string[],
   assigned: [] as string[],
 };
 let trialResult: { status: 'checkout_created'; checkout_url: string } | { status: 'unavailable' } = { status: 'unavailable' };
@@ -25,6 +27,10 @@ let workspaceLists: Row[][] = [[]];
 let listCalls = 0;
 /** What each `setupWorkspace` call does, in order: resolve, or throw. */
 let setupOutcomes: Array<'ok' | Error> = [];
+/** The profile write answers 500. */
+let profileFails = false;
+/** Projects the server holds the onboarding stamp for. */
+const stamped = new Set<string>();
 
 const sdk = await import('@kortix/sdk');
 mock.module('@kortix/sdk', () => ({
@@ -45,8 +51,19 @@ mock.module('@kortix/sdk', () => ({
   },
   syncSubscription: async () => ({ success: true }),
   getAccountState: async () => ({ subscription: { status: subscriptionStatus } }),
+  // As the API does (KRTX-5732): the stamp is written once, and only the
+  // request that wrote it is told `onboarding_completed_now: true`.
+  setWorkspaceOnboardingProfile: async (projectId: string, profile: { use_case?: string }) => {
+    calls.setupWrites.push(`use_case=${profile.use_case}`);
+    if (profileFails) throw new Error('500');
+    return { project_id: projectId };
+  },
   setWorkspaceOnboardingComplete: async (projectId: string) => {
     calls.onboarded.push(projectId);
+    calls.setupWrites.push('stamp');
+    const now = !stamped.has(projectId);
+    stamped.add(projectId);
+    return { project_id: projectId, onboarding_completed_now: now };
   },
   // As the SDK does: only active rows unless the caller asks for the rest.
   listWorkspaces: async (options: { includeInactive?: boolean } = {}) => {
@@ -55,8 +72,13 @@ mock.module('@kortix/sdk', () => ({
   },
 }));
 
+/** What `SignupQuestions` left in this browser (`kortix:signup-answers`). */
+let signupAnswers: string | null = null;
 Object.assign(globalThis, {
-  window: { location: { origin: 'https://app.example.test', assign: (url: string) => calls.assigned.push(url) } },
+  window: {
+    location: { origin: 'https://app.example.test', assign: (url: string) => calls.assigned.push(url) },
+    localStorage: { getItem: () => signupAnswers },
+  },
 });
 
 const { openFirstWorkspaceTrial, openSignupTrialCheckout, readySignupTrialWorkspace, waitForTrialStart } = await import('./signup-trial');
@@ -79,6 +101,9 @@ beforeEach(() => {
   workspaceLists = [[]];
   listCalls = 0;
   setupOutcomes = [];
+  stamped.clear();
+  profileFails = false;
+  signupAnswers = null;
 });
 
 describe('openFirstWorkspaceTrial', () => {
@@ -120,21 +145,21 @@ describe('openSignupTrialCheckout', () => {
 describe('readySignupTrialWorkspace', () => {
   test('a workspace with no repository yet is set up once, then stamped onboarded and returned', async () => {
     workspaceLists = [[row('setup_required')], [row('active')]];
-    expect(await readySignupTrialWorkspace('acc-1', FAST)).toBe('w1');
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: true });
     expect(calls.setup).toEqual(['w1']);
     expect(calls.onboarded).toEqual(['w1']);
   });
 
   test('the trial has not made it visible yet: waits for the row, then sets it up', async () => {
     workspaceLists = [[], [{ ...row('active'), account_id: 'other', project_id: 'w0', workspace_id: 'w0' }], [row('setup_required')], [row('active')]];
-    expect(await readySignupTrialWorkspace('acc-1', { ...FAST, attempts: 6 })).toBe('w1');
+    expect(await readySignupTrialWorkspace('acc-1', { ...FAST, attempts: 6 })).toEqual({ projectId: 'w1', firstVisit: true });
     expect(calls.setup).toEqual(['w1']);
   });
 
   test('a failed setup (GitHub 500, timeout) is tried again', async () => {
     setupOutcomes = [new Error('GitHub /orgs/managed/repos failed (500)')];
     workspaceLists = [[row('setup_required')], [row('setup_required')], [row('active')]];
-    expect(await readySignupTrialWorkspace('acc-1', FAST)).toBe('w1');
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: true });
     expect(calls.setup).toEqual(['w1', 'w1']);
   });
 
@@ -148,15 +173,25 @@ describe('readySignupTrialWorkspace', () => {
 
   test('a workspace an older create made is waited for until seeded, and is never set up again', async () => {
     workspaceLists = [[row('active', { git: { seed: { reason: 'pending' } } })], [row('active')]];
-    expect(await readySignupTrialWorkspace('acc-1', FAST)).toBe('w1');
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: true });
     expect(calls.setup).toEqual([]);
     expect(calls.onboarded).toEqual(['w1']);
   });
 
-  test('an onboarded workspace is not stamped again', async () => {
+  test('an onboarded workspace (a reopened return) is not stamped again and is not a first visit', async () => {
     workspaceLists = [[row('active', ONBOARDED)]];
-    expect(await readySignupTrialWorkspace('acc-1', FAST)).toBe('w1');
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: false });
     expect(calls.onboarded).toEqual([]);
+  });
+
+  // Two Checkout returns at once (two tabs, two browsers): both read the
+  // workspace unstamped, both ask the server to stamp it, and the server
+  // names one winner. Only that one is the first visit.
+  test('two returns at once on an unstamped workspace: one first visit', async () => {
+    workspaceLists = [[row('active')]];
+    const results = await Promise.all([readySignupTrialWorkspace('acc-1', FAST), readySignupTrialWorkspace('acc-1', FAST)]);
+    expect(calls.onboarded).toEqual(['w1', 'w1']);
+    expect(results.map((result) => result?.firstVisit).sort()).toEqual([false, true]);
   });
 
   test('no workspace for the account in time: null', async () => {
@@ -171,5 +206,40 @@ describe('waitForTrialStart', () => {
     expect(await waitForTrialStart('acc-1', { attempts: 2, intervalMs: 0 })).toBe(true);
     subscriptionStatus = 'no_subscription';
     expect(await waitForTrialStart('acc-1', { attempts: 2, intervalMs: 0 })).toBe(false);
+  });
+});
+
+describe('the use case answered before the Checkout', () => {
+  test('is on the workspace before its onboarding stamp', async () => {
+    signupAnswers = JSON.stringify({ heard_from: 'youtube', use_case: 'sales' });
+    workspaceLists = [[row('active')]];
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: true });
+    expect(calls.setupWrites).toEqual(['use_case=sales', 'stamp']);
+  });
+
+  test('a failed write never keeps the person out of the workspace they paid for', async () => {
+    signupAnswers = JSON.stringify({ heard_from: 'youtube', use_case: 'sales' });
+    profileFails = true;
+    workspaceLists = [[row('active')]];
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: true });
+  });
+
+  test.each([
+    ['skipped', JSON.stringify({ heard_from: 'skipped', use_case: 'skipped' })],
+    ['answered in another browser', null],
+    ['unreadable', '{not json'],
+    ['not a use case the API keeps', JSON.stringify({ use_case: 'constructor' })],
+  ])('%s: nothing is written but the stamp', async (_case, stored) => {
+    signupAnswers = stored;
+    workspaceLists = [[row('active')]];
+    await readySignupTrialWorkspace('acc-1', FAST);
+    expect(calls.setupWrites).toEqual(['stamp']);
+  });
+
+  test('a reopened Checkout return leaves a workspace already onboarded alone', async () => {
+    signupAnswers = JSON.stringify({ use_case: 'sales' });
+    workspaceLists = [[row('active', ONBOARDED)]];
+    expect(await readySignupTrialWorkspace('acc-1', FAST)).toEqual({ projectId: 'w1', firstVisit: false });
+    expect(calls.setupWrites).toEqual([]);
   });
 });

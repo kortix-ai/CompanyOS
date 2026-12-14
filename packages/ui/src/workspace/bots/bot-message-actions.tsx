@@ -1,7 +1,8 @@
 'use client';
 
-import { ArrowBendUpLeftIcon, ArrowUpRightIcon, DotsThreeIcon, MarkdownLogoIcon } from '@phosphor-icons/react';
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useCreateSessionReminder, useFeatureFlag } from '@kortix/sdk/react';
+import { ArrowBendUpLeftIcon, ArrowUpRightIcon, BellSimpleIcon, DotsThreeIcon, MarkdownLogoIcon } from '@phosphor-icons/react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import { AnimatedCopyIcon } from '../../animated-copy-icon';
 import { useLocale, useTranslations } from '../../i18n';
@@ -16,12 +17,18 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import Hint from '../../primitives/hint';
-import { UiLink as Link } from '../../providers/ui-provider';
+import { errorToast, successToast } from '../../primitives/toast';
+import { useSessionIds } from '../../providers/session-ids';
 import { markdownToPlainText } from '../spaces/space-timeline';
-import { messageTime } from './bot-conversation-items';
+import { messageTime, replyExcerpt } from './bot-conversation-items';
+import { remindPresets, type RemindPreset } from './tasks/task-model';
 
 /** A small round ghost icon button beside a bubble. */
 const ACTION = 'text-muted-foreground hover:text-foreground rounded-full';
@@ -86,27 +93,28 @@ function MessageAge({ at, align }: { at: string; align: 'start' | 'end' }) {
 /**
  * The hover actions of one chat message, beside its bubble: shown on hover,
  * on keyboard focus and while the More menu is open; transparent, not
- * unmounted, so Tab reaches them. Reply and Copy on every message, Reply
- * nearest the bubble: a reply copies as plain text, a person's message as
- * typed. A reply adds the More menu: Copy as Markdown and
- * View work. Copying confirms in place, the icon turns into a check; no toast.
+ * unmounted, so Tab reaches them. Copy and Reply on every message, in one order:
+ * a reply copies as plain text, a person's message as
+ * typed. A reply adds the More menu: Copy as Markdown and Remind me (three
+ * preset times, a reminder on the chat session). Copying confirms in place,
+ * the icon turns into a check; no toast.
  *
  * The parent row must carry `group/message`.
  */
 export function BotMessageActions({
   text,
   reply,
-  workHref,
+  remind,
   onReply,
   time,
   at,
   side = reply ? 'start' : 'end',
 }: {
   text: string;
-  /** A Bot reply (markdown): copy as plain text; its menu adds Markdown and View work. */
+  /** A Bot reply (markdown): copy as plain text; its menu adds Copy as Markdown. */
   reply?: boolean;
-  /** The chat's session page, for "View work". */
-  workHref?: string;
+  /** The menu adds "Remind me" (a reply only, and only while reminders are on): a reminder on the scope's chat session. */
+  remind?: boolean;
   /** Start a reply to this message in the composer. */
   onReply?: () => void;
   /** When the message was sent, shown as the first line of the More menu. */
@@ -125,12 +133,12 @@ export function BotMessageActions({
     <Hint key="copy" label={label} side="top">
       <Button
         variant="ghost"
-        size="icon"
+        size="icon-xs"
         className={ACTION}
         aria-label={label}
         onClick={() => void copy(reply ? markdownToPlainText(text) : text)}
       >
-        <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
+        <span className="relative inline-flex size-3.5 shrink-0 items-center justify-center">
           <AnimatedCopyIcon copied={copied}>{copied ? <SolidCheckIcon /> : <Copy />}</AnimatedCopyIcon>
         </span>
       </Button>
@@ -138,7 +146,7 @@ export function BotMessageActions({
   );
   const replyButton = onReply ? (
     <Hint key="reply" label={t('chat.reply')} side="top">
-      <Button variant="ghost" size="icon" className={ACTION} aria-label={t('chat.reply')} onClick={onReply}>
+      <Button variant="ghost" size="icon-xs" className={ACTION} aria-label={t('chat.reply')} onClick={onReply}>
         <ArrowBendUpLeftIcon />
       </Button>
     </Hint>
@@ -147,7 +155,7 @@ export function BotMessageActions({
     <DropdownMenu key="more">
       <Hint label={t('chat.moreActions')} side="top">
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className={ACTION} aria-label={t('chat.moreActions')}>
+          <Button variant="ghost" size="icon-xs" className={ACTION} aria-label={t('chat.moreActions')}>
             <DotsThreeIcon />
           </Button>
         </DropdownMenuTrigger>
@@ -170,18 +178,12 @@ export function BotMessageActions({
             {t('chat.copy')}
           </DropdownMenuItem>
         )}
-        {reply && workHref ? (
-          <MenuLink href={workHref}>
-            <ArrowUpRightIcon />
-            {t('chat.viewWork')}
-          </MenuLink>
-        ) : null}
+        {reply && remind ? <RemindMeMenu text={text} /> : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
-  // Read outward from the bubble: Copy, Reply, More. A Bot reply's actions sit
-  // right of its bubble, a person's left of theirs, so the person's run mirrors.
-  // A person's message has no More menu: Copy and Reply only.
+  // One order on both sides, so the eye finds the same control in the same place:
+  // Copy, Reply, More. A person's message has no More menu.
   const actions = reply ? [copyButton, replyButton, moreMenu] : [copyButton, replyButton];
   return (
     <div
@@ -194,7 +196,7 @@ export function BotMessageActions({
         'has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100',
       )}
     >
-      <div className="flex items-center gap-0.5">{reply ? actions : [...actions].reverse()}</div>
+      <div className="flex items-center">{actions}</div>
       {at ? <MessageAge at={at} align={side} /> : null}
       {/* Announces the copy to a screen reader: the check is visual only. */}
       <span role="status" aria-live="polite" className="sr-only">
@@ -204,10 +206,59 @@ export function BotMessageActions({
   );
 }
 
-function MenuLink({ href, children }: { href: string; children: ReactNode }) {
+/**
+ * "Remind me ›": In 1 hour, Later today (before 17:00 only) and Tomorrow
+ * (`remindPresets`, shared with the Tasks page), each
+ * with its absolute local time on the right. A pick sets a one-time reminder
+ * on the chat session (the scope's session, the current one) that fires as the
+ * viewer with "Remind me about: <the message>". The times are read when the
+ * submenu opens. Nothing draws while the `reminders` flag is off or the scope
+ * names no session.
+ */
+function RemindMeMenu({ text }: { text: string }) {
+  const { projectId, sessionId } = useSessionIds();
+  const flag = useFeatureFlag(projectId, 'reminders');
+  if (!projectId || !sessionId || !flag.enabled) return null;
+  return <RemindMeSub projectId={projectId} sessionId={sessionId} text={text} />;
+}
+
+/** The longest message excerpt a "Remind me" reminder carries (characters). */
+const REMIND_EXCERPT_MAX = 280;
+
+function RemindMeSub({ projectId, sessionId, text }: { projectId: string; sessionId: string; text: string }) {
+  const t = useTranslations('botPage.chat');
+  const locale = useLocale();
+  const create = useCreateSessionReminder(projectId, sessionId);
+  const [now, setNow] = useState(() => new Date());
+  const time = (at: Date) => new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(at);
+  const dayTime = (at: Date) => new Intl.DateTimeFormat(locale, { weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(at);
+  const labels: Record<RemindPreset['id'], string> = { hour: t('remindIn1Hour'), later: t('remindLaterToday'), tomorrow: t('remindTomorrow') };
+  const set = (at: Date, shown: string) => {
+    const input = { prompt: t('remindPrompt', { text: replyExcerpt(markdownToPlainText(text), REMIND_EXCERPT_MAX) }), at: at.toISOString() };
+    const send = () =>
+      create.mutate(input, {
+        onSuccess: () => successToast(t('reminderSet', { time: shown }), { compact: true }),
+        onError: () => errorToast(t('reminderFailed'), { actions: [{ label: t('retry'), onClick: send }] }),
+      });
+    send();
+  };
   return (
-    <DropdownMenuItem asChild>
-      <Link href={href}>{children}</Link>
-    </DropdownMenuItem>
+    <DropdownMenuSub onOpenChange={(open) => open && setNow(new Date())}>
+      <DropdownMenuSubTrigger>
+        <BellSimpleIcon />
+        {t('remindMe')}
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        {remindPresets(now).map(({ id, at }) => {
+          const shown = id === 'tomorrow' ? dayTime(at) : time(at);
+          return (
+            <DropdownMenuItem key={id} onSelect={() => set(at, shown)}>
+              {labels[id]}
+              <DropdownMenuShortcut className="tabular-nums">{shown}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   );
 }

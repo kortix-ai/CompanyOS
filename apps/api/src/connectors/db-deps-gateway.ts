@@ -472,10 +472,19 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     // An App connector's action, run by the App with the account's credential for this call.
     callAppAction: async (input) => {
       // Lazy: the App runtime loads only when an App connector's action runs.
-      const { callAppTarget } = await import('../apps/app-call');
+      const [{ callAppTarget }, { appActionCallerHeaders }] = await Promise.all([
+        import('../apps/app-call'),
+        import('../apps/action-caller'),
+      ]);
+      // The App learns who called: the person, the agent beside them, and the
+      // approval when this is the run of a held call (apps/action-caller.ts).
+      const headers = await appActionCallerHeaders({
+        projectId: input.projectId, app: input.app, userId: principal.userId, tokenId: principal.tokenId ?? null,
+        approval: input.approval ?? null,
+      });
       const answer = await callAppTarget({
         projectId: input.projectId, app: input.app, method: 'POST', path: appConnectorActionPath(input.action),
-        payload: { input: input.args, account: input.account }, headers: {}, readJson: true,
+        payload: { input: input.args, account: input.account }, headers, readJson: true,
       });
       return { status: answer.status ?? 502, ok: answer.ok, data: answer.json ?? (answer.ok ? {} : { error: answer.error }) };
     },
@@ -843,7 +852,7 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     // No person behind the call, as the HTTP gate reads it (the request's on-behalf-of user):
     // a call it cannot place counts as unattended, the stricter default.
     callerUnattended: unattendedCaller(principal),
-    boundaryTargets: async (operationId, args) => (await import('../projects/surface')).agentBoundaryTargets(operationId, args, principal.projectId),
+    boundaryTargets: async (operationId, args) => (await import('../projects/surface')).agentBoundaryTargets(operationId, args, principal.projectId, principal.userId),
     // The link expires with the approval it points at (`expires_at`). A failed
     // read still mints the link, with the default 24 h token.
     mintApprovalLink: async ({ projectId, executionId, sessionId }) => {

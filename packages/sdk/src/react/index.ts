@@ -233,6 +233,24 @@ export {
   useUpdateBot,
 } from './use-bots';
 export {
+  BOT_SUGGESTIONS_WAIT_MS,
+  prefetchBotTask,
+  useBotSuggestionsRequestedAt,
+  useBotTask,
+  useBotTaskCounts,
+  useBotTaskReplies,
+  useBotTaskReply,
+  useBotTasks,
+  useCreateBotTask,
+  useCreateSessionReminder,
+  usePrefetchBotTask,
+  useRequestBotSuggestions,
+  useUpdateBotTask,
+  type BotTaskDraft,
+  type BotTaskReplyBubble,
+} from './use-bot-tasks';
+export { useBotMessages, type BotMessagesView } from './use-bot-messages';
+export {
   useWorkspaceCalendarActions,
   useWorkspaceCalendarItem,
   useWorkspaceCalendarItems,
@@ -270,7 +288,7 @@ export { useSessionMessageAuthors } from './use-session-message-authors';
 export { useSessionModelUsage } from './use-session-model-usage';
 export { useSessionUsage } from './use-session-usage';
 export { RUNNING_SESSIONS_LIMIT, useRunningSessions } from './use-running-sessions';
-export { useChangeRequests, changeRequestsKey } from './use-change-requests';
+export { useChangeRequests, changeRequestsKey, useConfigSuggestions } from './use-change-requests';
 export { useConfigVersion, useConfigVersions } from './use-config-versions';
 export { useConfigExport } from './use-config-export';
 export { useGatewayRoutingPolicy, gatewayRoutingPolicyKey } from './use-gateway-routing-policy';
@@ -400,6 +418,8 @@ export * from './use-feature-flag';
 export * from './use-project-memory';
 export * from './use-project-search';
 export * from './use-project-files';
+// Which of your own files new sessions of an agent see (flag `path_access`).
+export * from './use-agent-file-scope';
 
 // "Sign in with Kortix" — the browser half of `createKortixAuth`
 // (`@kortix/sdk/server`): the viewer hook and the sign-in link.

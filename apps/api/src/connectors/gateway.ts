@@ -189,6 +189,8 @@ export interface GatewayDeps {
     action: string;
     args: Record<string, unknown>;
     account: { label: string | null; credential: string | null };
+    /** Set on the run of an approved held call: the App learns who approved it. */
+    approval?: { executionId: string; approvedBy: string | null } | null;
   }): Promise<ExecResult>;
   /**
    * Spec 2026-09-22 §2.5: the `X-Kortix-App-Authorization` value for a call
@@ -1506,6 +1508,20 @@ async function enforceCallPolicies(
     };
   }
   if (decision.action === 'require_approval') {
+    // The Kortix connector carries JSON only. These upload bytes are never
+    // held, so their parameters alone cannot produce a runnable call.
+    if (isKortix && ['dictation.transcribe', 'sessions.attachments.create', 'drives.files.content.set', 'attachments.chunks.upload'].includes(input.actionPath)) {
+      const reason = 'approval_replay_unsupported';
+      const message = input.actionPath === 'dictation.transcribe'
+        ? 'Dictation cannot run after approval: the recording is not stored for replay. A person can transcribe it directly, or allow the operation before sending a new clip.'
+        : input.actionPath === 'drives.files.content.set'
+          ? 'Drive file uploads cannot run after approval: the file is not stored for replay. A person can upload it directly, or allow the operation before sending a new file.'
+          : input.actionPath === 'attachments.chunks.upload'
+            ? 'Attachment chunks cannot run after approval: the bytes are not stored for replay. A person can upload them directly, or allow the operation before sending a new chunk.'
+            : 'Session attachment uploads cannot run after approval: the file is not stored for replay. A person can upload it directly, or allow the operation before sending a new file.';
+      await audit(deps, input, connector, 'denied', action.risk, { reason }, requestDigest);
+      return { status: 'denied', reason, message };
+    }
     // SESSION-WIDE GRANTS ARE NO LONGER HONOURED.
     //
     // "Allow for this session" / "Allow everything" used to let one click
@@ -1754,6 +1770,7 @@ async function runConnectorAction(
         action: action.binding.action,
         args: executionArgs,
         account: { label: connector.connectionLabel ?? null, credential: executionSecret },
+        approval: input.heldApproval ?? null,
       }));
     } else if (connector.provider === 'composio') {
       result = await withDeadline(runComposioAction(deps, input, connector, action.binding, executionArgs, action.inputSchema, signal));

@@ -569,16 +569,18 @@ function CreditTopUpModal({
       ? copy.description
       : showTopUp
         ? t('addLine')
-        : accountHasLiveSubscription(accountState)
-          ? t('raiseLine')
-          : t('subscribeLine');
+        : accountState?.subscription?.status === 'trialing'
+          ? t('convertLine')
+          : accountHasLiveSubscription(accountState)
+            ? t('raiseLine')
+            : t('subscribeLine');
   // An auto top-up saved before one-off top-ups left this plan never charges
   // again (auto-topup.ts). Say so once, where the user would expect it to run.
   const autoTopupRetired = !canTopUp && !!accountState?.auto_topup?.enabled;
 
   return (
     <Modal open={open} onOpenChange={onOpenChange}>
-      <ModalContent className="gap-0 space-y-0 p-0 sm:max-w-md">
+      <ModalContent className="gap-0 space-y-0 p-0 lg:max-w-md">
         <ModalHeader className="gap-1.5 px-6 pt-6 pb-6">
           <ModalTitle className="pr-8 text-lg font-medium tracking-tight">{copy.title}</ModalTitle>
           <ModalDescription className="text-sm text-pretty">{line}</ModalDescription>

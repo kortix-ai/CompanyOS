@@ -308,7 +308,7 @@ export function EvalJobView({ projectId, jobId }: { projectId: string; jobId: st
               </header>
               <Progress job={job} trials={trials} onShow={showTrials} />
               <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
-                <TabsList className="w-fit">
+                <TabsList size="sm" className="w-fit">
                   {TABS.map((value) => (
                     <TabsTrigger key={value} value={value} data-testid={`evals-tab-${value}`}>
                       {t(`jobTab.${value}`)}
@@ -592,7 +592,7 @@ function TrialTable({
   return (
     <div className="flex flex-col gap-3" data-testid="evals-trials">
       <Tabs value={filter} onValueChange={(value) => onFilter(value as TrialFilter)}>
-        <TabsList variant="segmented" className="w-fit max-w-full overflow-x-auto" aria-label={t('trialFilter')}>
+        <TabsList size="sm" className="w-fit max-w-full overflow-x-auto" aria-label={t('trialFilter')}>
           {FILTERS.filter((tone) => tone === 'all' || count(tone) > 0 || tone === filter).map((tone) => (
             <TabsTrigger key={tone} value={tone} data-testid={`evals-trials-filter-${tone}`}>
               {tone === 'all' ? t('allTrials') : t(`tone.${tone}`)}

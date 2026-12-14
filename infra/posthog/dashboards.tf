@@ -1607,8 +1607,8 @@ locals {
         },
         {
           key         = "self_reported_source"
-          name        = "Self-reported source (survey)"
-          description = "Answers to the survey \"How did you hear about Kortix?\" (new users, first 7 days). Catches $direct visitors who saw a video or ad."
+          name        = "How did you hear about Kortix?"
+          description = "New people's answer before the trial Checkout (web). `skipped`: they pressed Skip. Catches $direct visitors who saw a video or ad."
           query = {
             kind = "InsightVizNode"
             source = {
@@ -1617,13 +1617,47 @@ locals {
               dateRange          = local.last_90d
               series = [{
                 kind       = "EventsNode"
-                event      = "survey sent"
-                name       = "survey sent"
+                event      = "signup_question_answered"
+                name       = "signup_question_answered"
                 math       = "dau"
-                properties = [{ key = "$survey_id", value = "01a1a79a-6d15-0000-cbf7-34ef57802c22", operator = "exact", type = "event" }]
+                properties = [{ key = "question", value = "heard_from", operator = "exact", type = "event" }]
               }]
-              breakdownFilter = { breakdown = "$survey_response_709452a5-5925-4704-a85a-0618d2f78ed3", breakdown_type = "event" }
+              breakdownFilter = { breakdown = "answer", breakdown_type = "event" }
               trendsFilter    = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "signup_use_case"
+          name        = "What will you use Kortix for?"
+          description = "New people's answer before the trial Checkout (web). `skipped`: they pressed Skip."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_90d
+              series = [{
+                kind       = "EventsNode"
+                event      = "signup_question_answered"
+                name       = "signup_question_answered"
+                math       = "dau"
+                properties = [{ key = "question", value = "use_case", operator = "exact", type = "event" }]
+              }]
+              breakdownFilter = { breakdown = "answer", breakdown_type = "event" }
+              trendsFilter    = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "self_reported_source_to_trial"
+          name        = "Heard from → trial started (90 days)"
+          description = "People per answer to \"How did you hear about Kortix?\", and how many of them put in a card. A person who changed the answer counts under the last one."
+          query = {
+            kind = "DataTableNode"
+            source = {
+              kind  = "HogQLQuery"
+              query = "SELECT answer, count() AS people, countIf(trial) AS started_trial, round(100 * countIf(trial) / count(), 1) AS pct FROM (SELECT person_id, argMaxIf(properties.answer, timestamp, event = 'signup_question_answered' AND properties.question = 'heard_from') AS answer, countIf(event = 'signup_question_answered' AND properties.question = 'heard_from') > 0 AS answered, countIf(event = 'subscription_activated') > 0 AS trial FROM events WHERE event IN ('signup_question_answered', 'subscription_activated') AND properties.environment = 'production' AND timestamp >= now() - INTERVAL 90 DAY GROUP BY person_id) WHERE answered GROUP BY answer ORDER BY people DESC"
             }
           }
         },

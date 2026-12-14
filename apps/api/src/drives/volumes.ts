@@ -1143,14 +1143,24 @@ async function writeSharedFiles(
 
 /** An empty folder, with any missing parents (`POST /files/folder`); one that exists already is fine. */
 export async function makeVolumeFolder(volume: DriveVolume, path: string): Promise<void> {
+  await createVolumeFolder(volume, path);
+}
+
+/**
+ * A new empty folder, with any missing parents (`POST /files/folder`): true
+ * when this call made it, false when something is at `path` already
+ * (`path_exists`). Storage decides, so of two calls at once one gets true.
+ */
+export async function createVolumeFolder(volume: DriveVolume, path: string): Promise<boolean> {
   try {
     await call(volume, `${v(volume)}/files/folder`, {
       method: 'POST',
       body: JSON.stringify({ path }),
       signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
     });
+    return true;
   } catch (err) {
-    if (err instanceof DriveStorageError && err.code === 'path_exists') return;
+    if (err instanceof DriveStorageError && err.code === 'path_exists') return false;
     throw err;
   }
 }

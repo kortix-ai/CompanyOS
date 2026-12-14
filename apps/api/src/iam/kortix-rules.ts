@@ -92,7 +92,48 @@ export interface KortixRuleInput {
   argsAvailable?: boolean;
   /** The agents this write configures or calls, and the calling agent (`AgentBoundary`). */
   boundary?: AgentBoundary;
+  /**
+   * The workspace is seeded for Drive-style access (`path_access` on and
+   * `path_access_seed` set, A2.3): an agent's config grants decide its config
+   * paths, so an operation of {@link CONFIG_LEVEL_WRITE_OPERATIONS} passes
+   * the agent's list unless the list is Off; its handler decides by the
+   * path's level. Every other operation keeps the list check. Rules, rule
+   * sets and the agent boundary still apply.
+   */
+  pathWritesByLevel?: boolean;
+  /**
+   * A session's read of its own held config changes in view mode (A4.9,
+   * {@link SESSION_OWN_HELD_READ_OPERATIONS}): the operation passes the
+   * agent's list unless the list is Off; its handler serves the session's
+   * own held changes alone. Rules, rule sets and the agent boundary still apply.
+   */
+  ownHeldReads?: boolean;
 }
+
+/**
+ * The operations whose handler decides an agent's config write by the path's
+ * level alone (`applyConfigChange` check 2, with no IAM check of the write
+ * action before it): the config change, the restore and the revert. Every
+ * other operation with a config write action (`agents.config.set`,
+ * `skills.create`, `secrets.grant`, `connectors.agent_access.set`, …)
+ * asserts the action through IAM in its handler, so the list still decides
+ * it, here and there.
+ */
+export const CONFIG_LEVEL_WRITE_OPERATIONS: ReadonlySet<string> = new Set(['config.changes.create', 'config.restore', 'config.versions.revert']);
+
+/**
+ * Decision A4.9-1 (Drive-style Access Plan task A4.9, gap 1, from PR #14423): in
+ * view mode (`path_access` on, the workspace seeded) an agent session reads
+ * the held config changes it authored, and nothing else, without
+ * `project.gitops.read`: the list, one change request and its diff. Their
+ * handlers serve such a session its own held changes alone
+ * (projects/lib/change-request-read.ts `changeRequestVisibleTo`,
+ * `ownHeldChangeRequest`), and skip the IAM check of `project.gitops.read`
+ * for that read only (projects/lib/http-project-access.ts
+ * `assertProjectCapability`). The merge preview and every git read keep the
+ * list check. Empty set: the list decides, as before A4.9.
+ */
+export const SESSION_OWN_HELD_READ_OPERATIONS: ReadonlySet<string> = new Set(['change_requests.list', 'change_requests.get', 'change_requests.diff.get']);
 
 /**
  * The agent boundary of one write: the calling agent, and the agents the
@@ -266,6 +307,12 @@ function workspaceRules(input: KortixRuleInput): KortixRuleDecision {
       argsAvailable: input.argsAvailable ?? false,
     });
 
+  // The agent's list, with a config level write and a session's own held reads let through on a seeded workspace
+  // (see `pathWritesByLevel`, `ownHeldReads`).
+  const listAllows = (grant: AgentGrant) =>
+    agentListAllows(grant, operation.action) ||
+    (input.pathWritesByLevel === true && Array.isArray(grant.permissions) && grant.permissions.length > 0 && CONFIG_LEVEL_WRITE_OPERATIONS.has(operation.id)) ||
+    (input.ownHeldReads === true && Array.isArray(grant.permissions) && grant.permissions.length > 0 && SESSION_OWN_HELD_READ_OPERATIONS.has(operation.id));
   const decided = (r: ReturnType<typeof scoped>, source: KortixRuleSource): KortixRuleDecision => ({
     action: r.action,
     source,
@@ -280,7 +327,7 @@ function workspaceRules(input: KortixRuleInput): KortixRuleDecision {
   } else if (input.setPolicies === undefined && input.grant && input.grant.permissions !== 'all') {
     // The list, and the base rules a person set on the connector: the stricter wins.
     const listed: KortixRuleDecision = {
-      action: agentListAllows(input.grant, operation.action) ? 'always_run' : 'block',
+      action: listAllows(input.grant) ? 'always_run' : 'block',
       source: 'agent_permissions',
     };
     own = baseRule ? stricter(listed, baseRule) : listed;
@@ -290,7 +337,7 @@ function workspaceRules(input: KortixRuleInput): KortixRuleDecision {
   // The agent's Kortix API access (`kortix_permissions`: Off, a list, or every
   // action) is the ceiling: a rule set or a base rule never runs an action it
   // leaves out. Without this, assigning a rule set switched an Off agent on.
-  if (input.grant && input.grant.permissions !== 'all' && !agentListAllows(input.grant, operation.action)) {
+  if (input.grant && input.grant.permissions !== 'all' && !listAllows(input.grant)) {
     own = { action: 'block', source: 'agent_permissions' };
   }
   // kortix.yaml `policies:` only tighten.
@@ -325,9 +372,21 @@ const GOVERNANCE_OPERATIONS: ReadonlySet<string> = new Set([
   'secret_resources.access.set',
 ]);
 
-/** HUMAN_ONLY actions and governance writes: Ask, or Block by a rule, never Allow. */
+/** Critical operations whose handlers opt in to one-call human authority on replay. */
+export const PERSON_APPROVED_OPERATION = {
+  CREATE_SERVICE_ACCOUNT_SECRET: 'secrets.service_account.create',
+  LIST_GATEWAY_KEYS: 'gateway.keys.list',
+  REVOKE_GATEWAY_KEY: 'gateway.keys.delete',
+  CANCEL_SUBSCRIPTION: 'billing.subscription.cancel',
+  REACTIVATE_SUBSCRIPTION: 'billing.subscription.reactivate',
+  CLOSE_WORKSPACE: 'workspaces.delete',
+} as const;
+export type PersonApprovedOperation = (typeof PERSON_APPROVED_OPERATION)[keyof typeof PERSON_APPROVED_OPERATION];
+
+/** Critical and governance operations: Ask, or Block by a rule, never Allow. */
 export function alwaysAsks(operation: Operation): boolean {
-  return isHumanOnlyAction(operation.action) || GOVERNANCE_OPERATIONS.has(operation.id);
+  return Object.values(PERSON_APPROVED_OPERATION).some(id => id === operation.id) ||
+    isHumanOnlyAction(operation.action) || GOVERNANCE_OPERATIONS.has(operation.id);
 }
 
 /**

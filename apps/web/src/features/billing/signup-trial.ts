@@ -8,6 +8,8 @@ import {
   syncSubscription,
 } from '@kortix/sdk';
 
+import { saveSignupUseCase } from '@/features/workspace/new/signup-answers';
+
 /**
  * The signup trial on the web (KRTX-5516). A person's first workspace starts
  * as an account with no repository, and goes straight to the trial Checkout
@@ -71,16 +73,21 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * The account's workspace, ready for a first prompt, after the trial started.
  * A workspace with no repository yet (`setup_required`: it pays now) is set
  * up here, at most `setupTries` times; a workspace a create already made is
- * waited for until its seed is done (`workspaceSeedPending`). Then it is
- * stamped onboarded, so its home opens on the composer, not the setup
- * wizard. By account, not by the return URL's id: a reload during an older
- * create can hold the account's one workspace under another id. Null when no
- * ready workspace appears in `attempts` reads: the caller offers Try again.
+ * waited for until its seed is done (`workspaceSeedPending`). Then it takes
+ * the use case answered before the Checkout (`saveSignupUseCase`) and is
+ * stamped onboarded, so it opens on the first chat, not the setup wizard.
+ * `firstVisit` says this call stamped it. The server stamps once and names
+ * the one call that did (`onboarding_completed_now`), so of two returns at
+ * once, or a reopened one, in any tab or browser, one is the first visit.
+ * By account, not by the return URL's
+ * id: a reload during an older create can hold the account's one workspace
+ * under another id. Null when no ready workspace appears in `attempts` reads:
+ * the caller offers Try again.
  */
 export async function readySignupTrialWorkspace(
   accountId: string,
   { attempts = 40, intervalMs = 1500, setupTries = 3 }: { attempts?: number; intervalMs?: number; setupTries?: number } = {},
-): Promise<string | null> {
+): Promise<{ projectId: string; firstVisit: boolean } | null> {
   let setups = 0;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (attempt > 0) await pause(intervalMs);
@@ -96,8 +103,10 @@ export async function readySignupTrialWorkspace(
       continue;
     }
     if (workspace.state !== 'active' || workspaceSeedPending(workspace.metadata)) continue;
-    if (!workspace.metadata?.onboarding_completed_at) await setWorkspaceOnboardingComplete(workspace.project_id, true);
-    return workspace.project_id;
+    if (workspace.metadata?.onboarding_completed_at) return { projectId: workspace.project_id, firstVisit: false };
+    await saveSignupUseCase(workspace.project_id);
+    const stamped = await setWorkspaceOnboardingComplete(workspace.project_id, true);
+    return { projectId: workspace.project_id, firstVisit: stamped.onboarding_completed_now === true };
   }
   return null;
 }

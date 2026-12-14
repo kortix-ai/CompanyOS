@@ -4272,14 +4272,6 @@
       "hr_recruiting": "人事と採用",
       "other": "その他"
     },
-    "model": {
-      "title": "モデルを接続",
-      "description": "エージェントの実行にはモデルが必要です。ChatGPT や Claude のサブスクリプション、または自分のキーで任意のプロバイダーを使えます。",
-      "ready": "{count, plural, other {# 個のモデルが利用可能}}",
-      "addKey": "プロバイダーキーを追加",
-      "readFailed": "モデル一覧を読み込めませんでした。",
-      "trialDescription": "任意です。無料トライアルには Kortix モデル用のクレジットが含まれます。ChatGPT、Claude、または自分のキーを接続すると、代わりにそれらを使えます。"
-    },
     "chat": {
       "title": "Kortix を {channel} に追加",
       "description": "任意のチャンネルで Kortix をメンションしてタスクを任せます。",
@@ -30714,7 +30706,8 @@
       "ai_assistant": "AIアシスタント",
       "friend_or_colleague": "友人・同僚",
       "other": "その他"
-    }
+    },
+    "creating": "ワークスペースを作成しています"
   },
   "connectorRulesDraft": {
     "unsaved": "未保存",

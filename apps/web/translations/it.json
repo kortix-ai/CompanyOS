@@ -4272,14 +4272,6 @@
       "hr_recruiting": "Persone e selezione",
       "other": "Altro"
     },
-    "model": {
-      "title": "Collega un modello",
-      "description": "Gli agenti hanno bisogno di un modello per funzionare. Usa il tuo abbonamento ChatGPT o Claude, o qualsiasi provider con la tua chiave.",
-      "ready": "{count, plural, one {# modello pronto} other {# modelli pronti}}",
-      "addKey": "Aggiungi chiave del provider",
-      "readFailed": "Impossibile leggere l'elenco dei modelli.",
-      "trialDescription": "Facoltativo. La prova gratuita include crediti per i modelli Kortix. Collega ChatGPT, Claude o una tua chiave per usare quelli."
-    },
     "chat": {
       "title": "Aggiungi Kortix a {channel}",
       "description": "Menziona Kortix in qualsiasi canale per affidargli un compito.",
@@ -30714,7 +30706,8 @@
       "ai_assistant": "Assistente IA",
       "friend_or_colleague": "Amico o collega",
       "other": "Altrove"
-    }
+    },
+    "creating": "Creazione del tuo workspace"
   },
   "connectorRulesDraft": {
     "unsaved": "Non salvato",

@@ -44,9 +44,6 @@ for (const [key, value] of Object.entries({
 const { createRoot } = await import("react-dom/client");
 
 const PROJECT = "synthetic-workspace";
-let models: Array<{ enabled: boolean; available: boolean }> = [];
-/** Holds the model read open until a test resolves it. */
-let modelsGate: Promise<void> | null = null;
 let connectors: AdminConnector[] = [];
 let extraCatalog: DiscoverConnector[] = [];
 let installedProfiles: string[] | undefined;
@@ -102,10 +99,6 @@ mock.module("@kortix/sdk", () => ({
   setWorkspaceOnboardingProfile: saveProfile,
   setWorkspaceOnboardingComplete: stamp,
   inviteWorkspaceMember: invite,
-  getWorkspaceModelPicker: async () => {
-    await modelsGate;
-    return { models };
-  },
   listConnectors: async () => ({ connectors }),
   listDiscoverConnectors: async () => ({ items: catalog(), hasMore: false }),
   listDiscoverSections: async () => ({ popular: [], categories: [], sections: [] }),
@@ -121,25 +114,6 @@ const sdkReact = await import("@kortix/sdk/react");
 mock.module("@kortix/sdk/react", () => ({
   ...sdkReact,
   useTeamsInstall: () => ({ data: teamsInstallation, refetch: async () => {} }),
-}));
-const gate = await import("../../session/models/use-workspace-model-gate");
-mock.module("../../session/models/use-workspace-model-gate", () => ({
-  ...gate,
-  flattenCatalog: (catalog: { models: typeof models }) => catalog.models,
-}));
-const connection =
-  await import("../../session/models/use-model-connection-gate");
-mock.module("../../session/models/use-model-connection-gate", () => ({
-  ...connection,
-  useModelConnectionGate: () => ({
-    openConnectProvider: () => {},
-    modal: null,
-  }),
-}));
-const offer = await import("../../session/models/subscription-offer");
-mock.module("../../session/models/subscription-offer", () => ({
-  ...offer,
-  ConnectPlanRows: () => null,
 }));
 const permission = await import("../../internal/lib/use-permission");
 mock.module("../../internal/lib/use-permission", () => ({
@@ -259,8 +233,6 @@ afterEach(async () => {
     client.clear();
   }
   await settle();
-  models = [];
-  modelsGate = null;
   connectors = [];
   extraCatalog = [];
   installedProfiles = undefined;
@@ -332,43 +304,22 @@ test("a new workspace starts on the profile; one pick saves it and moves on", as
   await render();
   expect(heading()).toBe("What will you use Kortix for?");
   expect(button("Skip for now")).toBeDefined();
-  expect(progress()).toBe("Step 1 of 4");
+  expect(progress()).toBe("Step 1 of 3");
 
   await click("Engineering");
 
   expect(saveProfile).toHaveBeenCalledWith(PROJECT, { use_case: "engineering" });
-  expect(heading()).toBe("Connect a model");
-  expect(progress()).toBe("Step 2 of 4");
-});
-
-test("a model read that lands while the profile saves still skips the model step", async () => {
-  models = [{ enabled: true, available: true }];
-  let releaseModels = () => {};
-  modelsGate = new Promise((resolve) => (releaseModels = resolve));
-  let releaseSave = () => {};
-  saveProfile.mockImplementationOnce(async (_id, profile) => {
-    await new Promise<void>((resolve) => (releaseSave = resolve));
-    return project({ onboarding: profile });
-  });
-  await render();
-
-  await click("Engineering");
-  await act(async () => releaseModels());
-  await settle();
-  await act(async () => releaseSave());
-  await settle();
-
   expect(heading()).toBe("Which tools does your team use?");
+  expect(progress()).toBe("Step 2 of 3");
 });
 
 test("switching workspace resets the step", async () => {
   await render({ use_case: "engineering" });
-  await click("Skip for now");
   expect(heading()).toBe("Which tools does your team use?");
 
   await render({}, "synthetic-second-workspace");
   expect(heading()).toBe("What will you use Kortix for?");
-  expect(progress()).toBe("Step 1 of 4");
+  expect(progress()).toBe("Step 1 of 3");
   expect(firstStep()).toBeUndefined();
   expect(connectApp).not.toHaveBeenCalled();
 });
@@ -386,23 +337,15 @@ test("a refused profile save keeps the step and shows the reason", async () => {
   );
 });
 
-test("a saved use case resumes on the model step; nothing connected reads as skipped, never connected", async () => {
+test("a saved use case resumes on the apps; nothing connected never reads as connected", async () => {
   await render({ use_case: "founder" });
-  expect(heading()).toBe("Connect a model");
-  expect(text()).not.toContain("models ready");
-  await click("Skip for now");
-
   expect(heading()).toBe("Which tools does your team use?");
   expect(text()).not.toContain("Connected");
   expect(button("Open workspace")).toBeDefined();
   expect(stamp).not.toHaveBeenCalled();
 });
 
-test("a runnable model skips the model step; a connected app reads as connected", async () => {
-  models = [
-    { enabled: true, available: true },
-    { enabled: true, available: false },
-  ];
+test("a connected app reads as connected and cannot be picked", async () => {
   connectors = [
     {
       slug: "github-a1",
@@ -429,10 +372,7 @@ test("a runnable model skips the model step; a connected app reads as connected"
 test("Slack picked on /signup adds one chat step with the one-click install; skipping it reads as not connected", async () => {
   window.localStorage.setItem("kortix:signup-channel", "slack");
   await render({ use_case: "founder" });
-  expect(heading()).toBe("Connect a model");
-  expect(progress()).toBe("Step 2 of 5");
-  await click("Skip for now");
-
+  expect(progress()).toBe("Step 2 of 4");
   expect(heading()).toBe("Add Kortix to Slack");
   const install = link("Add to Slack");
   expect(install?.getAttribute("href")).toBe("https://slack.test/install");
@@ -442,9 +382,8 @@ test("Slack picked on /signup adds one chat step with the one-click install; ski
   expect(heading()).toBe("Which tools does your team use?");
 });
 
-test("a runnable model resumes on the chat step, and an installed Slack reads as connected", async () => {
+test("an installed Slack reads as connected", async () => {
   window.localStorage.setItem("kortix:signup-channel", "slack");
-  models = [{ enabled: true, available: true }];
   slackInstallation = { team_id: "synthetic-team" };
   await render({ use_case: "founder" });
   expect(heading()).toBe("Add Kortix to Slack");
@@ -455,7 +394,6 @@ test("a runnable model resumes on the chat step, and an installed Slack reads as
 
 test("Teams picked on /signup links to the Channels page until its install is live", async () => {
   window.localStorage.setItem("kortix:signup-channel", "teams");
-  models = [{ enabled: true, available: true }];
   teamsInstallation = { publishState: "pending" };
   await render({ use_case: "founder" });
   expect(heading()).toBe("Add Kortix to Microsoft Teams");
@@ -472,8 +410,7 @@ test("Teams picked on /signup links to the Channels page until its install is li
 test("email or solo on /signup adds no chat step", async () => {
   window.localStorage.setItem("kortix:signup-channel", "email");
   await render({ use_case: "founder" });
-  expect(progress()).toBe("Step 2 of 4");
-  await click("Skip for now");
+  expect(progress()).toBe("Step 2 of 3");
   expect(heading()).toBe("Which tools does your team use?");
 });
 
@@ -482,7 +419,6 @@ test("finishing waits for the stamp: a refused stamp keeps the wizard open with 
     throw new Error("Network error");
   });
   await render({ use_case: "founder" });
-  await click("Skip for now");
   await click("Open workspace");
 
   expect(stamp).toHaveBeenCalledWith(PROJECT, true);
@@ -503,7 +439,6 @@ test("while the stamp is in flight the passed steps are disabled, so a late answ
     () => new Promise<KortixProject>((resolve) => (resolveStamp = resolve)),
   );
   await render({ use_case: "founder" });
-  await click("Skip for now");
   await click("Open workspace");
 
   expect(firstStep()?.disabled).toBe(true);
@@ -519,7 +454,6 @@ test("while the stamp is in flight the passed steps are disabled, so a late answ
 
 test("finishing first starts the onboarding; a tab that finishes after another does not", async () => {
   await render({ use_case: "founder" });
-  await click("Skip for now");
   await click("Open workspace");
   expect(onFinished).toHaveBeenLastCalledWith(true);
 
@@ -530,7 +464,6 @@ test("finishing first starts the onboarding; a tab that finishes after another d
     onboarding_completed_now: false,
   }));
   await render({ use_case: "founder" }, "synthetic-project-2");
-  await click("Skip for now");
   await click("Open workspace");
   expect(onFinished).toHaveBeenLastCalledWith(false);
   // The cached row is the stamp, without the one-request flag.
@@ -541,14 +474,13 @@ test("finishing first starts the onboarding; a tab that finishes after another d
 
 test("a profile saved with only a team size resumes past the profile", async () => {
   await render({ company_size: "51-200" });
-  expect(heading()).toBe("Connect a model");
+  expect(heading()).toBe("Which tools does your team use?");
   await goToFirstStep();
   expect(heading()).toBe("What will you use Kortix for?");
 });
 
 test("the apps step lists the catalogue to pick from; picking connects nothing", async () => {
   await render({ use_case: "engineering" });
-  await click("Skip for now");
   await waitForRow("GitHub");
   for (const name of ["GitHub", "Gmail", "Notion", "Figma"]) expect(tile(name)).toBeDefined();
   // Nothing picked: the step is the last one and opens the workspace.
@@ -560,14 +492,13 @@ test("the apps step lists the catalogue to pick from; picking connects nothing",
   expect(tile("Gmail")?.getAttribute("aria-pressed")).toBe("false");
   expect(connectApp).not.toHaveBeenCalled();
   // A pick adds the connect step, so the forward action moves on.
-  expect(progress()).toBe("Step 3 of 4");
+  expect(progress()).toBe("Step 2 of 3");
   expect(button("Open workspace")).toBeUndefined();
 });
 
 test("with nothing picked, Continue passes over the connect step and the step total holds", async () => {
   canInvite = true;
   await render({ use_case: "engineering" });
-  await click("Skip for now");
   await waitForRow("GitHub");
   const onPick = progress();
   await click("Continue");
@@ -591,7 +522,6 @@ test("a use-case app connected here reads Connected from the detail's installed 
     sensitive: false, actions: [], authSecret: null, secretSet: true,
   }];
   await render({ use_case: "engineering" });
-  await click("Skip for now");
   await waitForRow("Linear");
   for (let attempt = 0; attempt < 20 && tile("Linear")?.getAttribute("aria-disabled") !== "true"; attempt++) await settle();
   expect(tile("Linear")?.getAttribute("aria-disabled")).toBe("true");
@@ -617,7 +547,6 @@ for (const way of ["same endpoint", "other endpoint"] as const) {
       sensitive: false, actions: [], authSecret: null, secretSet: true,
     }];
     await render({ use_case: "engineering" });
-    await click("Skip for now");
     await waitForRow("Linear");
     for (let attempt = 0; attempt < 20; attempt++) await settle();
     expect(tile("Linear")?.getAttribute("aria-disabled") ?? null).toBe(way === "same endpoint" ? "true" : null);
@@ -632,7 +561,6 @@ test("an app the catalogue holds twice shows once, and one pick marks it", async
     categories: [], feeds: ["kortix"], popularity: null, installed: [],
   }];
   await render({ use_case: "engineering" });
-  await click("Skip for now");
   await waitForRow("Gmail");
   const tiles = () => Array.from(document.body.querySelectorAll("ul button")).filter((b) => b.textContent === "GitHub");
   expect(tiles().length).toBe(1);
@@ -643,7 +571,6 @@ test("an app the catalogue holds twice shows once, and one pick marks it", async
 
 test("the connect step lists only the picked apps and signs in only the one clicked", async () => {
   await render({ use_case: "engineering" });
-  await click("Skip for now");
   await pickAndContinue("GitHub", "Notion");
   expect(row("Gmail")).toBeUndefined();
   expect(button("Connect Notion")).toBeDefined();
@@ -653,7 +580,7 @@ test("the connect step lists only the picked apps and signs in only the one clic
   expect(row("GitHub")?.querySelector('[role="status"]')?.textContent).toBe("Connected");
   expect(button("Open workspace")).toBeDefined();
   // Back on the pick, the picks are kept.
-  await goToStep(3);
+  await goToStep(2);
   expect(tile("Notion")?.getAttribute("aria-pressed")).toBe("true");
   // The app signed in here reads Connected, though the catalogue data is cached.
   expect(tile("GitHub")?.getAttribute("aria-disabled")).toBe("true");
@@ -676,7 +603,6 @@ for (const match of ["other-kind", "other-profile", "needs-auth", "connected"] a
       sensitive: false, actions: [], authSecret: null, secretSet: match !== "needs-auth",
     }];
     await render({ use_case: "engineering" });
-    await click("Skip for now");
     await waitForRow("GitHub MCP");
     // Only the connected profile of this app's kind reads Connected, and it cannot be picked.
     expect(tile("GitHub MCP")?.getAttribute("aria-disabled") ?? null).toBe(match === "connected" ? "true" : null);
@@ -698,7 +624,6 @@ test("Connect on a Kortix MCP app signs in here instead of opening Settings", as
     categories: [], feeds: ["kortix"], popularity: null, installed: [],
   }];
   await render({ use_case: "engineering" });
-  await click("Skip for now");
   await pickAndContinue("Atlassian");
   await click("Connect Atlassian");
   expect(connectMcpApp).toHaveBeenCalledTimes(1);
@@ -714,7 +639,6 @@ test("Connect on a Kortix MCP app signs in here instead of opening Settings", as
 test("MCP setup refreshes installation identity after a new profile arrives", async () => {
   extraCatalog = [{ id: "fresh-mcp", slug: "fresh-mcp", name: "Fresh MCP", kind: "mcp", mcpUrl: "https://fresh.example.test/mcp", oneClick: true, description: null, url: null, icon: null, domain: "example.test", categories: [], feeds: [], popularity: null, installed: [] }];
   await render({ use_case: "engineering" });
-  await click("Skip for now");
   await pickAndContinue("Fresh MCP");
   expect(text()).not.toContain("Connected");
   installedProfiles = ["fresh-profile"];
@@ -739,7 +663,6 @@ for (const match of ["same-name-other-app", "renamed-installed", "installed-need
     }];
     if (installed) managedInstalled = { github: ["work-github"] };
     await render({ use_case: "engineering" });
-    await click("Skip for now");
     await waitForRow("GitHub");
     expect(tile("GitHub")?.getAttribute("aria-disabled") ?? null).toBe(match === "renamed-installed" ? "true" : null);
     if (match === "renamed-installed") return;
@@ -756,8 +679,7 @@ for (const match of ["same-name-other-app", "renamed-installed", "installed-need
 test("a person who may invite members gets an invite step last; each email is one invite, a refused one stays typed", async () => {
   canInvite = true;
   await render({ use_case: "founder" });
-  expect(progress()).toBe("Step 2 of 5");
-  await click("Skip for now");
+  expect(progress()).toBe("Step 2 of 4");
   expect(heading()).toBe("Which tools does your team use?");
   // The apps step is no longer the last: its forward action moves on.
   expect(button("Open workspace")).toBeUndefined();
@@ -784,7 +706,6 @@ test("a person who may invite members gets an invite step last; each email is on
 test("an entry that is not an email sends nothing and says which", async () => {
   canInvite = true;
   await render({ use_case: "founder" });
-  await click("Skip for now");
   await click("Continue");
   const field = document.body.querySelector<HTMLInputElement>('input[aria-label="Teammate emails"]')!;
   await type(field, "ada@example.test nope");
@@ -797,18 +718,17 @@ test("solo on /signup, or no right to invite, adds no invite step", async () => 
   canInvite = true;
   window.localStorage.setItem("kortix:signup-channel", "solo");
   await render({ use_case: "founder" });
-  expect(progress()).toBe("Step 2 of 4");
+  expect(progress()).toBe("Step 2 of 3");
   await act(async () => root.render(null));
   window.localStorage.clear();
   canInvite = false;
   await render({ use_case: "founder" });
-  expect(progress()).toBe("Step 2 of 4");
+  expect(progress()).toBe("Step 2 of 3");
 });
 
 test("while the invite permission is unanswered, Apps holds Continue instead of finishing", async () => {
   inviteLoading = true;
   await render({ use_case: "founder" });
-  await click("Skip for now");
   expect(button("Open workspace")).toBeUndefined();
   expect(button("Continue")?.disabled).toBe(true);
 });
@@ -818,11 +738,8 @@ test("with a checkout, the last action goes there: nothing is stamped, and invit
   await render({ use_case: "sales" }, PROJECT, CHECKOUT);
   // One question came before this screen: it counts, and nobody can go back to it.
   const bar = () => document.querySelector("[data-testid=workspace-onboarding] nav")!;
-  expect(bar().getAttribute("aria-label")).toBe("Step 3 of 6");
-  expect(Array.from(bar().querySelectorAll("button")).map((b) => b.getAttribute("aria-label"))).toEqual(["Step 2 of 6"]);
-  // The model is optional, and the step says so.
-  expect(text()).toContain("Optional. Your free trial includes credits for Kortix models.");
-  await click("Skip for now");
+  expect(bar().getAttribute("aria-label")).toBe("Step 3 of 5");
+  expect(Array.from(bar().querySelectorAll("button")).map((b) => b.getAttribute("aria-label"))).toEqual(["Step 2 of 5"]);
   await click("Continue");
   expect(heading()).toBe("Invite your team");
 
@@ -866,14 +783,20 @@ test("no checkout for this workspace after all: the setup ends as usual and the 
 });
 
 test("a use case skipped before the wizard is not asked again", async () => {
-  window.localStorage.setItem(`kortix:onboarding-draft:${PROJECT}`, JSON.stringify({ step: "model" }));
+  window.localStorage.setItem(`kortix:onboarding-draft:${PROJECT}`, JSON.stringify({ step: "apps" }));
   await render({}, PROJECT, CHECKOUT);
-  expect(heading()).toBe("Connect a model");
+  expect(heading()).toBe("Which tools does your team use?");
+});
+
+test("a setup that began with the question before the workspace counts it, with or without a checkout", async () => {
+  const bar = { current: 2, total: 4, asked: 1, signOut: true };
+  window.localStorage.setItem(`kortix:onboarding-draft:${PROJECT}`, JSON.stringify({ step: "apps", bar }));
+  await render({}, PROJECT);
+  expect(progress()).toBe("Step 3 of 4");
 });
 
 test("a reload comes back to the step it left; the apps picked are gone, so connecting resumes on the pick", async () => {
   await render({ use_case: "sales" });
-  await click("Skip for now");
   await act(async () => root.render(null));
   await render({ use_case: "sales" });
   expect(heading()).toBe("Which tools does your team use?");

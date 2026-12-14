@@ -121,7 +121,9 @@ describe('Workspace Volume provider gate', () => {
       if (pathname === '/v1/sandboxes/sbx_fixture' && req.method === 'GET' && !calls.includes('DELETE /v1/sandboxes/sbx_fixture')) {
         return Response.json({ state: 'running', volume_mounts: [{ volume_id: 'vol_fixture', mount_path: '/workspace', state: 'mounted' }] });
       }
-      if (pathname === '/v1/sandboxes/sbx_fixture/exec') return Response.json({ result: { exit_code: 1 } });
+      if (pathname === '/v1/sandboxes/sbx_fixture/exec') {
+        return Response.json({ result: { exit_code: `upstream echoed ${flags.TOKEN}` } });
+      }
       if (pathname === '/v1/sandboxes/sbx_fixture' || pathname === '/v1/volumes/vol_fixture') {
         return new Response(null, { status: req.method === 'DELETE' ? 204 : 404 });
       }
@@ -133,7 +135,8 @@ describe('Workspace Volume provider gate', () => {
       expect(output).toContain('PASS never-booted upload and read');
       expect(output).toContain('PASS never-booted byte range');
       expect(output).toContain('CLEANUP sandbox and volume absent');
-      expect(error).toContain('mount identity and pre-boot file');
+      expect(error).toContain('mount identity and pre-boot file: guest command failed');
+      expect(error).not.toContain(flags.TOKEN);
       expect(calls.slice(-4)).toEqual([
         'DELETE /v1/sandboxes/sbx_fixture', 'GET /v1/sandboxes/sbx_fixture',
         'DELETE /v1/volumes/vol_fixture', 'GET /v1/volumes/vol_fixture',

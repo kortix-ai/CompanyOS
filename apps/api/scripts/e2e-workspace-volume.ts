@@ -80,12 +80,12 @@ async function check(config: Settings, request: ReturnType<typeof client>) {
   let sandboxPath: string | undefined;
   let volumeOutcomeUnknown = false;
   let sandboxOutcomeUnknown = false;
-  const failures: string[] = [];
+  let failures = 0;
   const step = async (label: string, fn: () => Promise<void>, required = false) => {
     try { await fn(); } catch (error) {
       const detail = `${label}: ${error instanceof Error ? error.message : 'check failed'}`;
       if (required) throw new Error(detail);
-      failures.push(detail);
+      failures++;
       console.error(`FAIL ${detail}`);
       return;
     }
@@ -100,7 +100,7 @@ async function check(config: Settings, request: ReturnType<typeof client>) {
   const exec = async (command: string) => {
     const res = await request('guest exec', `${sandboxPath}/exec`, [200], jsonPost({ cmd: ['sh', '-ec', command], timeout_ms: 10_000 }));
     const { result } = await json<{ result?: { exit_code?: number; stdout?: string } }>(res);
-    assert.equal(result?.exit_code, 0, 'guest command failed');
+    assert(result?.exit_code === 0, 'guest command failed');
     return result?.stdout ?? '';
   };
   const status = async () => json<Sandbox>(await request('sandbox state', `${sandboxPath}`, [200]));
@@ -169,7 +169,7 @@ async function check(config: Settings, request: ReturnType<typeof client>) {
       assert(first.entries?.length === 1 && first.next_cursor, 'first page did not return one entry and a cursor');
       const next = await json<Page>(await request('list next page', `${listing}&cursor=${encodeURIComponent(first.next_cursor)}`, [200]));
       const paths = [...first.entries, ...(next.entries ?? [])].map((e) => e.path).sort();
-      assert(paths.join('|') === '/scratch/from-api.txt|/scratch/from-guest.txt', 'listing did not return both fixture files, once each');
+      assert(paths.join('|') === '/scratch/from-api.txt|/scratch/from-guest.txt' && !next.next_cursor, 'listing did not terminate with both fixture files, once each');
     });
     await step('only one of two API saves from the same ETag wins', async () => {
       const file = '/scratch/from-api.txt';
@@ -178,13 +178,21 @@ async function check(config: Settings, request: ReturnType<typeof client>) {
       await initial.body?.cancel();
       assert(version, 'file reads must return an ETag');
       const candidates = ['first', 'second'];
-      const results = await Promise.all(candidates.map((text) => write(file, text, version, [200, 201, 409, 412])));
-      assert.equal(results.filter((res) => res.ok).length, 1, 'exactly one same-version writer must win');
-      await Promise.all(results.map((res) => res.body?.cancel()));
+      const results = await Promise.allSettled(candidates.map(async (text) => {
+        const res = await write(file, text, version, [200, 201, 409, 412]);
+        await res.body?.cancel();
+        return res.ok;
+      }));
+      const refused = results.find((result) => result.status === 'rejected');
+      if (refused) throw refused.reason;
+      const wins = results.flatMap((result, index) => result.status === 'fulfilled' && result.value ? [candidates[index]] : []);
+      assert(wins.length === 1, 'exactly one same-version writer must win');
       const latest = await read(file);
       const savedVersion = latest.headers.get('etag');
       assert(savedVersion && savedVersion !== version, 'write must advance the ETag');
-      assert(await textIs(latest, candidates[results.findIndex((res) => res.ok)] ?? ''), 'winning bytes do not match');
+      assert(await textIs(latest, wins[0] ?? ''), 'winning bytes do not match');
+      const guestReopen = await exec('cat /workspace/scratch/from-api.txt');
+      assert(guestReopen === wins[0], 'guest reopened stale bytes after API overwrite');
     });
     await step('a guest edit invalidates an earlier API ETag', async () => {
       const file = '/scratch/from-api.txt';
@@ -231,7 +239,7 @@ async function check(config: Settings, request: ReturnType<typeof client>) {
       const out = await exec('grep -q " /workspace " /proc/self/mountinfo; test ! -e /workspace/pre.txt; cat /workspace/post.txt');
       assert(out === 'after-stop', 'resumed mount did not reflect the stopped changes');
     });
-    if (failures.length) throw new Error(`${failures.length} Workspace Volume contract check(s) failed`);
+    if (failures) throw new Error(`${failures} Workspace Volume contract check(s) failed`);
   } finally {
     const errors: string[] = [];
     const remove = async (label: string, path: string) => {

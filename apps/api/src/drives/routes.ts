@@ -61,6 +61,7 @@ import {
   type ConfigTreeRequest,
   type ConfigTreeWrite,
   type ConfigTreeWriter,
+  whileIndexPending,
 } from '../projects/surface';
 import { CONFIG_TREE_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, mayWriteConfigPath, pathLevel } from '../iam/path-access';
 import {
@@ -1568,10 +1569,10 @@ drivesApp.openapi(
     // or send it as a later block of another upload, and it was never checked.
     // The landed file is: its first bytes decide, and a refused file goes.
     const head = await withStorage(() =>
-      readDriveVolume(caller.drive, async (volume) => {
+      readDriveVolume(caller.drive, (volume) => whileIndexPending(async () => {
         const response = await readVolumeFile(volume, upload.path, `bytes=0-${UPLOAD_SNIFF_BYTES - 1}`);
         return response.body ? readUploadHead(response.body) : new Uint8Array(0);
-      }, notFound),
+      }), notFound),
     );
     const typed = checkUploadType({ surface: 'drive_file', filename: upload.path, head });
     if (!typed.ok) {

@@ -162,6 +162,12 @@ describe('ingestion', () => {
     objects.set(`${base}.manifest.json`, manifest({ video: info(`${deviceId}/2026/01/01/1000-99.mp4`, good) }, 3));
     expect(await ingestManifest(`${base}.manifest.json`)).toEqual({ status: 'ignored', reason: 'unsupported schema 3' });
 
+    // A matching hash is not enough: the bytes must be the type the role names.
+    const page = new TextEncoder().encode('<!doctype html><p>Not a video</p>');
+    objects.set(`${base}.mp4`, page);
+    objects.set(`${base}.manifest.json`, manifest({ video: info(`${deviceId}/2026/01/01/1000-99.mp4`, page) }));
+    expect(await ingestManifest(`${base}.manifest.json`)).toEqual({ status: 'ignored', reason: 'object "video" is refused by type: got:text' });
+
     expect((await ingestManifest(`${PREFIX}/${crypto.randomUUID()}/2026/01/01/1-1.manifest.json`)).status).toBe('ignored');
     expect((await ingestManifest('kortix-capture/elsewhere/x.manifest.json')).status).toBe('ignored');
   });

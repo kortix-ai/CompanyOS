@@ -1999,7 +1999,7 @@ describe('Telegram files — migrated PostgreSQL', () => {
     const pdf = new TextEncoder().encode('%PDF-1.4 synthetic');
     stored.set('voice-1', { bytes: new Uint8Array([0x4f, 0x67, 0x67, 0x53]) });
     const note = new TextEncoder().encode('synthetic note');
-    const documents: Array<[string, string | undefined, Uint8Array]> = [
+    const documents: Array<[string, string | undefined, Uint8Array<ArrayBuffer>]> = [
       ['$(id) rapport.pdf', 'application/pdf', pdf],
       ['отчёт.pdf', 'application/pdf', pdf],
       ['notes.TXT', 'text/plain', note],

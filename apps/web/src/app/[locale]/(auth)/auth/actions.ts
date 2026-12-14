@@ -32,6 +32,7 @@ import { AuthApiError } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { createImplicitFlowClient } from '@/lib/supabase/implicit-flow-client';
 import { toPublicSession } from '@/lib/auth/server-session';
+import { decodeSignupSource, SIGNUP_SOURCE_KEY } from '@kortix/shared/signup-source';
 import { checkAccessEmail, submitAccessRequest } from '@kortix/sdk';
 import { getTranslations } from '@/i18n/get-translations';
 import type { UiTranslator } from '@/i18n/translator';
@@ -120,6 +121,20 @@ function mobileCallbackState(formData: FormData): string | null {
   if (formData.get('mobileCallback') !== 'true') return null;
   const state = formData.get('mobileCallbackState');
   return typeof state === 'string' && state.length > 0 ? state : null;
+}
+
+/**
+ * What a user created by this request starts with: the referral code and where
+ * they came from. GoTrue ignores it for an address that already has an account.
+ */
+function newUserMetadata(formData: FormData): Record<string, unknown> | undefined {
+  const referralCode = formData.get('referralCode');
+  const source = decodeSignupSource(formData.get(SIGNUP_SOURCE_KEY));
+  const metadata = {
+    ...(typeof referralCode === 'string' && referralCode ? { referral_code: referralCode.trim().toUpperCase() } : {}),
+    ...(source ? { [SIGNUP_SOURCE_KEY]: source } : {}),
+  };
+  return Object.keys(metadata).length > 0 ? metadata : undefined;
 }
 
 /**
@@ -282,7 +297,6 @@ export async function sendEmailCode(prevState: any, formData: FormData) {
   const requestedReturnUrl = sanitizeAuthReturnUrl(formData.get('returnUrl') as string | undefined);
   const origin = formData.get('origin') as string;
   const acceptedTerms = formData.get('acceptedTerms') === 'true';
-  const referralCode = formData.get('referralCode') as string | undefined;
   const mobileState = mobileCallbackState(formData);
 
   if (!email || !email.includes('@')) {
@@ -362,11 +376,7 @@ export async function sendEmailCode(prevState: any, formData: FormData) {
       options: {
         emailRedirectTo,
         shouldCreateUser: !closedSignups,
-        data: referralCode
-          ? {
-              referral_code: referralCode.trim().toUpperCase(),
-            }
-          : undefined,
+        data: newUserMetadata(formData),
       },
     }),
     AUTH_UPSTREAM_TIMEOUT_MS,
@@ -692,7 +702,7 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
         signUpClient.auth.signUp({
           email,
           password,
-          options: { emailRedirectTo },
+          options: { emailRedirectTo, data: newUserMetadata(formData) },
         }),
         AUTH_UPSTREAM_TIMEOUT_MS,
         () => ({ data: { user: null, session: null }, error: timeoutAuthError() }),

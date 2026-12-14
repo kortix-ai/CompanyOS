@@ -200,7 +200,7 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `demo_requested` | web | the demo form was stored (`/api/demo-request` 2xx; `features/contact/demo-qualifier-modal.tsx`). Browser only: an ad blocker drops some, so `kortix.contact_forms` holds the count and this event splits it by campaign | `source` (the button: `story-<slug>-end`, `stories-bar`, `pricing`), `qualified`, `location` |
 | `demo_booked` | web | a call was booked in the demo form's Cal.com calendar. Browser only, as above | `source`, `location` |
 | panel events (`panel_opened`, …) | web (`@kortix/ui`) | session panel and conversation UI | `source`, `kind`, `count` |
-| `user_signed_up` | API | a new person's first `GET /v1/accounts` with no workspace (`accounts/core/signup-event.ts`) | `method` (email, google, github, apple), `invited` (an invitation to the email was open at sign-up), `source` (since 2026-11-30); sets the person property `signup_kind` (`invited`, `self_serve`) once |
+| `user_signed_up` | API | a new person's first `GET /v1/accounts` with no workspace (`accounts/core/signup-event.ts`) | `method` (email, google, github, apple), `invited` (an invitation to the email was open at sign-up), `source` (since 2026-11-30); `signup_*`: where they came from, when known (Campaign attribution below); sets the person property `signup_kind` (`invited`, `self_serve`) and the same `signup_*` once |
 | `account_created` | API | an account, owner membership and owner role were persisted (`accounts/core/create-account.ts`); fixed event uuid per account, not signup or invited join | `account_id` |
 | `user_logged_in` | API | a CLI device login or a headless sign-in (not a token refresh) | `method` |
 | `project_created` | API | a project is provisioned or linked | `origin` (blank, template, github_import; `marketplace` until 2026-11-20), `provider` (`none`: a workspace created with no repository, its config on its config volume), `source` (provisioned projects, since 2026-11-30) |
@@ -353,6 +353,39 @@ PostHog stores the first campaign a person arrived with as person properties
 `subscription_activated` from the API, can be broken down by them. Ad platforms
 that add a click id (`gclid`, `fbclid`, `msclkid`, `li_fat_id`, `ttclid`) need
 no tagging beyond their own auto-tagging.
+
+### Where a sign-up came from: `signup_*`
+
+Use `signup_source` for sign-ups, not `$initial_*`. Without cookie consent the
+first visit lives in memory only, and the trip through Google starts a new
+document. Until 2026-12-14 most web sign-ups therefore had
+`$initial_referring_domain = accounts.google.com` or no source at all.
+
+The sign-in page therefore carries the source itself
+(`apps/web/src/lib/analytics/signup-source.ts`). Google and SSO bring it in the
+callback URL, an email sign-up in the form. The server writes it once to
+`user_metadata.signup_source`, and the API puts it on `user_signed_up` and once
+on the person:
+
+| Property | Value |
+|---|---|
+| `signup_source` | `signup_utm_source`, else `signup_referrer` |
+| `signup_referrer` | host of the site that sent them, or `direct` |
+| `signup_landing_path` | the first page they opened (a private path as its route template) |
+| `signup_utm_source`, `_medium`, `_campaign`, `_content`, `_term` | the tags of that page. An untagged Google or Microsoft ad click counts as `google` / `bing` + `cpc` |
+
+Rules:
+
+- Nothing is stored in the browser. A visitor who rejected analytics carries
+  nothing. A click id is never carried.
+- Our own hosts, Google sign-in and Stripe are never a source. Such a visit has
+  no `signup_source`: not known, which is not the same as `direct`.
+- With analytics consent the first visit PostHog remembers counts, when it
+  names a site or a campaign.
+- `user_metadata` is writable by its owner: every reader passes it through
+  `cleanSignupSource` (`@kortix/shared/signup-source`). Telemetry only.
+- Sign-ups before the release that shipped this have no `signup_*`. Read
+  `$initial_*` for them.
 
 ### Google Ads conversions
 

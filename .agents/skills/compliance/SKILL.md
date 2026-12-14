@@ -383,9 +383,9 @@ developer evidence for CASA 4.1.3.
 
 ## Upload type policy (CASA 5.2.1)
 
-Every API route that takes file bytes checks them with one module,
-`apps/api/src/shared/upload-type-policy.ts`: an allowlist of accepted types,
-a magic-byte check that the bytes match the name, and a refusal of programs
+Every route that takes file bytes checks them with one module,
+`packages/shared/src/upload-types`: one allowlist per upload surface, a
+magic-byte check that the bytes match the name, and a refusal of programs
 and installers by name, declared type and content. A refusal is HTTP 415 with
 `code` `upload_type_blocked`, `upload_content_mismatch` or
 `upload_type_not_allowed`. The policy, every upload surface, the exempt paths

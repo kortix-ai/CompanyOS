@@ -1,7 +1,7 @@
 /**
  * Shared upload size limits, used across web, mobile, and backend.
- * The accepted file types are decided on the server, by the API's upload type
- * policy (`apps/api/src/shared/upload-type-policy.ts`).
+ * The accepted file types are decided on the server, by the upload type policy
+ * (`packages/shared/src/upload-types`).
  */
 
 export const UPLOAD_LIMITS = {

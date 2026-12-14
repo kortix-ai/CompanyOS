@@ -58,7 +58,7 @@ flow(
   'UPL-1',
   {
     domain: 'projects',
-    requires: ['database', 'funded'],
+    requires: ['database'],
     timeoutMs: 180_000,
     routes: [
       'PUT /v1/auth/avatar',

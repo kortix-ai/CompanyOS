@@ -110,14 +110,26 @@ export function agentPrincipalDecision(input: AgentPrincipalInput): {
   return { allowed: true, reason: 'role' };
 }
 
+/** The token fields that say whether it names its own agent. */
+export interface TokenPrincipal {
+  serviceAccountId?: string | null;
+  userId?: string | null;
+  /** The session the token belongs to. Null for a workspace key. */
+  sessionId?: string | null;
+}
+
 /**
  * A session token that names its own agent: its user is its service account.
  * Nobody drives the session (an unattended run, a sender who is no person),
  * so the agent acts as itself whatever its grant: My Kortix and an ungoverned
  * agent included.
+ *
+ * A bot's workspace key names a service account too, and no session. It is no
+ * agent run: it holds the bot's bound roles and nothing else, never the
+ * agent's default ceiling.
  */
-export function tokenNamesItsAgent(token: { serviceAccountId?: string | null; userId?: string | null } | undefined): boolean {
-  return Boolean(token?.serviceAccountId) && token?.userId === token?.serviceAccountId;
+export function tokenNamesItsAgent(token: TokenPrincipal | undefined): boolean {
+  return Boolean(token?.sessionId && token.serviceAccountId) && token?.userId === token?.serviceAccountId;
 }
 
 /**
@@ -129,7 +141,7 @@ export function tokenNamesItsAgent(token: { serviceAccountId?: string | null; us
 export async function agentPrincipalModeFor(
   projectId: string | null | undefined,
   grant: AgentGrant | null | undefined,
-  token?: { serviceAccountId?: string | null; userId?: string | null },
+  token?: TokenPrincipal,
 ): Promise<boolean> {
   return Boolean(projectId) && (isGovernedAgentGrant(grant) || tokenNamesItsAgent(token));
 }

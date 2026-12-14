@@ -420,14 +420,22 @@ function heldAnswer(stored: ConfigSaveHeld | ConfigSaveFailure): ConfigWriteAnsw
  * it, even when the agent may save it. `guard` is a restore's scope, for a
  * save; a held change is merged later on its own paths (see the header).
  * Nothing is saved once `deadline` aborted, and a hold commits only while the
- * request may still answer it (`writer.claimAnswer`).
+ * request may still answer it (`writer.claimAnswer`). `callerText`: the caller
+ * sent the files' text itself (a restore and a revert read it from a version).
  */
-async function writeChange(writer: ConfigWriter, project: ProjectRow, change: ConfigChange, guard: ConfigChangeGuard | undefined, deadline: AbortSignal | undefined): Promise<ConfigWriteAnswer> {
+async function writeChange(
+  writer: ConfigWriter,
+  project: ProjectRow,
+  change: ConfigChange,
+  guard: ConfigChangeGuard | undefined,
+  deadline: AbortSignal | undefined,
+  callerText = false,
+): Promise<ConfigWriteAnswer> {
   // The agent and pinned-session checks of the triggers the change adds or changes, asked of the writer itself
   // (config-trigger-check.ts): a person's refused write answers 403; an agent's is held for a person, even when it
   // may automerge. A restore and a revert write through here too, so a trigger they bring back is asked as well.
   const check = triggerSaveCheck(writer.actor, { binding: writer.sessionId, onBehalfOfUserId: writer.onBehalfOfUserId }, async () => project, new Set(change.files.map((f) => f.path)));
-  const options: ApplyConfigChangeOptions = { ...writeOptions(writer, guard, deadline), check };
+  const options: ApplyConfigChangeOptions = { ...writeOptions(writer, guard, deadline), check, ...(callerText ? { callerText } : {}) };
   if (!writer.hold) return answerOutcome(await applyConfigChange(writer.actor, project, change, options));
   const joins = await heldChangeHolds(project.projectId, writerHeldKey(writer, personSuggests(project)) ?? writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
   const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? joiningHold(writer.hold) : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
@@ -938,7 +946,11 @@ export async function submitConfigChange(writer: ConfigWriter, project: ProjectR
   if (tooLarge) return writeRefusal(tooLarge);
   const hidden = await writer.hiddenAt(VOLUME_VERSION_ID.test(change.base) ? [change.base] : []);
   if (hidden && [...change.files.map((f) => f.path), ...change.removes].some(hidden)) return hiddenWriteRefusal(writer, hidden);
-  return writeChange(writer, project, change, undefined, deadline);
+  // A session's removal of a file it may not read answers as one of a missing file: never whether the config holds it.
+  // A person's path at level none is the write path's (apply-change.ts `closedPathRefusal`): 403, held or not.
+  const unreadable = change.removes.length && writer.sessionPrincipal && writer.readHiddenAt ? await writer.readHiddenAt([]) : null;
+  if (unreadable && change.removes.some(unreadable)) return hiddenWriteRefusal(writer, unreadable);
+  return writeChange(writer, project, change, undefined, deadline, true);
 }
 
 /** UTF-8 text of `bytes`, or null when they are not valid UTF-8. A leading byte order mark stays. */
@@ -1163,7 +1175,9 @@ export async function restoreConfig(
  * its parent's content (removed when `id` added it) when the head still holds
  * what `id` wrote; a path the head changed since: 409 `config_conflict` naming
  * it, nothing saved. A version that changed a path hidden at the head, the
- * version or its parent: 404, nothing saved. A version with no parent: 400
+ * version or its parent: 404, nothing saved. With `path_access` on, one that
+ * changed a path the caller may not read: 403 `config_level_insufficient`,
+ * which names no path, and no suggestion is made. A version with no parent: 400
  * `config_version_no_parent`. It decides from Platinum's diffs between the
  * parent and the version and between the version and the head (see the
  * header): a path the second does not name still holds what the version
@@ -1202,7 +1216,7 @@ export async function revertConfigVersion(
   const changed = new Set(entry!.paths);
   const hidden = await writer.hiddenAt([id, parent]);
   if (hidden && [...changed].some(hidden)) return hiddenWriteRefusal(writer, hidden);
-  // `path_access` on: a path the caller may not read goes back too (the write rule decides it), but no conflict names it.
+  // `path_access` on: no conflict names a path the caller may not read, and a version that changed one is not theirs to revert.
   const unreadable = writer.readHiddenAt ? await writer.readHiddenAt([id, parent]) : null;
   const tally = new ChangeTally('revert', deadline);
   const conflicts: string[] = [];
@@ -1252,6 +1266,10 @@ export async function revertConfigVersion(
     const named = unreadable ? conflicts.filter((path) => !unreadable(path)) : conflicts;
     if (named.length === 0) return refusal(409, CONFIG_CONFLICT_CODE, `The head changed a file after ${id}; nothing was saved.`, { files: [] });
     return refusal(409, CONFIG_CONFLICT_CODE, `The head changed ${named.join(', ')} after ${id}; nothing was saved. Edit those files instead.`, { files: named });
+  }
+  // Neither a refusal nor a suggestion may name a file the writer does not read, and this one is of the version, not theirs.
+  if (unreadable && [...changed].some(unreadable)) {
+    return refusal(403, 'config_level_insufficient', `${id} also changed files you may not read. A person who may change every file it changed reverts it. Nothing was saved.`, { version: id });
   }
   if (tally.writes.size === 0 && tally.removes.length === 0) return headAnswer(cv, project.projectId, head, deadline);
   const change = textChange(tally.writes, tally.removes, head, withCallerMessage(`Revert ${id}`, message));

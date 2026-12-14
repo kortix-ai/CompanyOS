@@ -294,7 +294,7 @@ test('finishing the wizard opens the first chat; the home itself sends nothing',
   mount(onSend, true);
   realFirstChatStore.useFirstChatStore.getState().finish('project-1');
 
-  wizard!.onFinished(true);
+  wizard!.onFinished(true, false);
 
   expect(replaced).toEqual([realFirstChatStore.firstChatHref('project-1')]);
   expect(realFirstChatStore.useFirstChatStore.getState().projectIds).toContain('project-1');
@@ -406,7 +406,7 @@ test('mounted home releases the temporary first-chat bridge after the URL catche
   firstChatRequested = false;
   firstChatPending = false;
   await mountedHome(async (rerender, onSend) => {
-    await act(async () => wizard!.onFinished(true));
+    await act(async () => wizard!.onFinished(true, false));
     expect(firstChat).toBeDefined();
     onboardedAt = '2026-11-27T00:00:00Z';
     firstChatRequested = true;
@@ -428,10 +428,25 @@ test('mounted wizard exit queues the kickoff to send once a model can run it', a
   firstChatRequested = false;
   await mountedHome(async () => {
     expect(wizard).toBeDefined();
-    await act(async () => wizard!.onFinished(true));
+    await act(async () => wizard!.onFinished(true, false));
     expect(firstChat).toBeDefined();
     expect(composer.prefill?.text).toBe('firstChat.kickoff');
     expect(composer.prefill?.submit).toBe('when-ready');
+  });
+});
+
+// "Skip setup" (KRTX-5545): the person left the setup to chat, so the first
+// chat opens with the kickoff as an editable suggestion and sends nothing.
+test('mounted wizard skip exit opens the first chat with the kickoff unsent', async () => {
+  onboardedAt = null;
+  firstChatRequested = false;
+  await mountedHome(async (_rerender, onSend) => {
+    expect(wizard).toBeDefined();
+    await act(async () => wizard!.onFinished(true, true));
+    expect(firstChat).toBeDefined();
+    expect(composer.prefill?.text).toBe('firstChat.kickoff');
+    expect(composer.prefill?.submit).toBeUndefined();
+    expect(onSend).not.toHaveBeenCalled();
   });
 });
 
@@ -444,7 +459,7 @@ test('mounted wizard exit in a tab that finished second starts nothing', async (
   replaced.length = 0;
   await mountedHome(async (rerender, onSend) => {
     expect(wizard).toBeDefined();
-    await act(async () => wizard!.onFinished(false));
+    await act(async () => wizard!.onFinished(false, false));
     // The stamp the other tab made reaches the cache: the plain home.
     onboardedAt = '2026-11-27T00:00:00Z';
     await rerender();
@@ -462,7 +477,7 @@ test('mounted wizard keeps a queued incoming prompt in the first-chat composer w
   await mountedHome(async (_rerender, onSend) => {
     expect(wizard).toBeDefined();
     await act(async () => useComposerPrefillStore.getState().setPrefill('project-1', 'Review the original brief'));
-    await act(async () => wizard!.onFinished(true));
+    await act(async () => wizard!.onFinished(true, false));
     expect(firstChat).toBeDefined();
     expect(composer.prefill?.text).toBe('Review the original brief');
     expect(composer.prefill?.submit).toBeUndefined();
@@ -476,7 +491,7 @@ test('mounted onboarding initially requested as first chat releases its bridge o
   firstChatPending = true;
   await mountedHome(async (rerender, onSend) => {
     expect(wizard).toBeDefined();
-    await act(async () => wizard!.onFinished(true));
+    await act(async () => wizard!.onFinished(true, false));
     onboardedAt = '2026-11-27T00:00:00Z';
     await rerender();
     expect(firstChat).toBeDefined();

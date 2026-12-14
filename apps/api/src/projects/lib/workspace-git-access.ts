@@ -36,11 +36,12 @@ import {
   mayUseWorkspaceGit,
   pathAccessSeedOf,
   pathLevel,
-  skillSlugOfTree,
+  skillIdsOfTree,
   type ConfigAccessFacts,
 } from '../../iam/path-access';
 import { agentFilePath } from '../agent-files';
 import { isWorkspaceContent, levelOpensPath } from '../config-source/config-paths';
+import type { HiddenTreePath } from '../change-requests';
 import type { ResourceDenier } from './project-resources';
 import type { ProjectRow } from './serializers';
 import { repositoryAccessDecidedByView, type ViewedProject } from './session-repository-access';
@@ -177,8 +178,7 @@ async function closedByName(actor: Actor, projectId: string, root: string): Prom
     const tree = levelTreePath(path, root);
     const name = agentOfTree(tree);
     if (name !== null) return !agent.usable(name);
-    const slug = skillSlugOfTree(tree)?.split('/')[0];
-    return slug ? !skill.usable(slug) : false;
+    return skillIdsOfTree(tree).some((id) => !skill.usable(id));
   };
 }
 
@@ -228,17 +228,43 @@ export async function namedWhenScopeUndecided(actor: Actor, project: ProjectRow,
  * what a held change's record (`metadata.held_change`) leaves out for
  * `actor` (projects/change-requests.ts `heldRecordFor`), and the held
  * changes a list filtered by a hidden path names (none). A tree path that
- * maps to no config path is hidden. Null, with no query outside view mode,
- * and for a caller with `project.file.read` (unless `levelOnly`, as
- * {@link viewHistoryHides}): the record is served whole.
+ * maps to no config path is hidden. A reader with `project.file.read` meets
+ * the scope of the file routes instead ({@link closedToReader}). Null, with
+ * no query outside view mode, and for a caller nothing is closed to (an
+ * owner, an admin, a manager): the record is served whole.
  */
-export async function viewHeldRecordHides(actor: Actor, project: ProjectRow, levelOnly = false): Promise<((tree: string) => boolean) | null> {
-  const hides = await viewHistoryHides(actor, project, true, levelOnly);
+export async function viewHeldRecordHides(actor: Actor, project: ProjectRow, levelOnly = false): Promise<HiddenTreePath | null> {
+  const byLevel = await viewHistoryHides(actor, project, true, levelOnly);
+  const hides = byLevel ?? (await closedToReader(actor, project));
   if (!hides) return null;
   const root = project.manifestPath ?? MANIFEST_FILENAME;
-  return (tree) => {
+  const hidden = (tree: string) => {
     const path = configTreeSource(tree, root);
     return path === null || hides(path);
+  };
+  return byLevel ? hidden : Object.assign(hidden, { readsFiles: true as const });
+}
+
+/**
+ * The config paths closed to a reader who holds `project.file.read`, in view
+ * mode: what the file routes hide from them at the head
+ * (`resourceDenierAtRef`: the levels, where stored general access leaves a
+ * top folder below read), and an agent or a skill IAM closes to them, by
+ * name, unless a config grant opens it. Null when nothing is.
+ */
+async function closedToReader(actor: Actor, project: ProjectRow): Promise<((path: string) => boolean) | null> {
+  if (!(await repositoryAccessDecidedByView(project))) return null;
+  const { hiddenResourcesForRequest, resourceDenierAtRef } = await import('./project-resources');
+  const ctx = { actor, projectId: project.projectId, row: project };
+  const [denier, names] = await Promise.all([resourceDenierAtRef(ctx, project.defaultBranch), hiddenResourcesForRequest(ctx)]);
+  if (!denier && !names) return null;
+  const root = project.manifestPath ?? MANIFEST_FILENAME;
+  return (path) => {
+    if (denier?.isDenied(path)) return true;
+    const tree = levelTreePath(path, root);
+    const agent = agentOfTree(tree);
+    if (agent !== null) return names?.agentConfig(agent) ?? false;
+    return !!names && skillIdsOfTree(tree).some((id) => names.skill(id));
   };
 }
 

@@ -4255,6 +4255,7 @@
     "progress": "Paso {current} de {total}",
     "continue": "Continuar",
     "skip": "Omitir por ahora",
+    "skipSetup": "Omitir configuración",
     "tryAgain": "Reintentar",
     "connected": "Conectado",
     "profile": {
@@ -25742,6 +25743,8 @@
       "saveAndLeave": "Save and leave",
       "loadError": "No se pudieron cargar los agentes de este espacio de trabajo.",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "Puedes usar {name}, pero no ver su configuración",
+      "configNotSharedBody": "Pide a un administrador del workspace que comparta su configuración contigo en Archivos.",
       "details": "Details",
       "notFoundTitle": "Este agente no existe",
       "notFoundHeader": "Agent not found",

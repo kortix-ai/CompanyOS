@@ -1477,7 +1477,7 @@ export const useSyncStore = create<SyncState>()((set, get) => ({
 	upsertMessage: (sessionID, message) =>
 		set((s) => {
 			// The runtime's own record of the message (a stub has no `time`): no longer a fragment.
-			if (message.time) sessionScratch.get(sessionID)?.fragments.delete(message.id);
+			if (message.time && sessionScratch.get(sessionID)?.fragments.delete(message.id)) message = { ...message };
 			const list = s.messages[sessionID] ?? [];
 			const index = indexOfId(list, message.id, (m) => m.id);
 			if (index !== -1) {
@@ -1587,8 +1587,8 @@ export const useSyncStore = create<SyncState>()((set, get) => ({
 						return { parts: { ...s.parts, [messageID]: next } };
 					}
 				}
-				if (!bridgeCleared && sameValue(prev, part)) {
-					if (partSessionID) sessionScratch.get(partSessionID)?.fragments.delete(part.id);
+				// Clearing a fragment changes what the transcript can render, even when the bytes match.
+				if (!bridgeCleared && !sessionScratch.get(partSessionID)?.fragments.has(part.id) && sameValue(prev, part)) {
 					if (partSessionID && isTextLikePart(part)) {
 						setDeltaOffset(partSessionID, `${messageID}:${part.id}:text`, part.text.length);
 					}
@@ -2469,6 +2469,22 @@ export const useSyncStore = create<SyncState>()((set, get) => ({
 			// A re-read of unchanged content keeps the store's objects, so the
 			// rows over them are reused and nothing redraws.
 			const kept = keepUnchanged(s.messages[sessionID], merged, s.parts, newParts);
+			// Only runtime snapshots certify fragments. Disk repaints and parts retained
+			// over a stale snapshot still lack that evidence. Visibility is row data:
+			// replace its part array even when keepUnchanged reused equal content.
+			if (!fromCache && marks?.fragments.size) {
+				for (const { info, parts } of msgs) {
+					if (!info?.id || tombstones?.has(info.id) || isOptimistic(sessionID, info.id)) continue;
+					let revealed = !!info.time && marks.fragments.delete(info.id);
+					for (const part of parts) {
+						if (marks.fragments.has(part.id) && newParts[info.id]?.some((p) => p.id === part.id && sameValue(p, part))) {
+							marks.fragments.delete(part.id);
+							revealed = true;
+						}
+					}
+					if (revealed) newParts[info.id] = [...(newParts[info.id] ?? [])];
+				}
+			}
 			const messagesChanged = kept !== s.messages[sessionID];
 			let partsChanged = false;
 			const prevPartKeys = Object.keys(s.parts);

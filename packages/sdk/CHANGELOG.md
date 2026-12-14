@@ -159,10 +159,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added (Drive-style access A7.5: an agent's skills list at write; flag `path_access`)
 - `CONFIG_HOLD_REASON_CODES` and `CONFIG_SUGGESTION_REFUSAL_CODES` gain `skill_not_readable`: a
-  change that adds a skill to an agent's list is held when the writer does not read that skill,
-  and an accept is refused (403, `action` `project.file.read`) when the accepter does not.
-- `HeldConfigChangeRequirements.reads` (optional): the skill folders an accepter must read
-  (`/Skills/<name>`, or `/Skills` for a list that gives an agent every skill).
+  change that gives an agent a skill, a prompt file, a tool, an extension or a command is held when
+  the writer does not read its file, and an accept is refused (403, `action` `project.file.read`)
+  when the accepter does not.
+- `HeldConfigChangeRequirements.reads` (optional): the Files paths an accepter must read: a skill's
+  folder (`/Skills/<name>`, or `/Skills` for a list that gives an agent every skill), or the file of
+  a prompt, a tool, an extension or a command (`/Config/...`).
 
 ### Added (Bots v1: Bots = Agents; flag `kortix_bot`)
 - `markBotRead`, `listAllBotRuns` and `getNeedsYou`, on the client

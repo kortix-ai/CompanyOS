@@ -4255,6 +4255,7 @@
     "progress": "ステップ {current}/{total}",
     "continue": "続ける",
     "skip": "今はスキップ",
+    "skipSetup": "セットアップをスキップ",
     "tryAgain": "再試行",
     "connected": "接続済み",
     "profile": {
@@ -25742,6 +25743,8 @@
       "saveAndLeave": "Save and leave",
       "loadError": "このワークスペースのエージェントを読み込めませんでした。",
       "configLoadError": "Could not load the settings of {name}.",
+      "configNotSharedTitle": "{name} は使えますが、設定は表示できません",
+      "configNotSharedBody": "ワークスペースの管理者に、ファイルで設定を共有するよう依頼してください。",
       "details": "Details",
       "notFoundTitle": "このエージェントは存在しません",
       "notFoundHeader": "Agent not found",

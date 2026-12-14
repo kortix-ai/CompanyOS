@@ -84,6 +84,7 @@ import {
   PATH_ACCESS_SEED_KEY,
   pathAccessGeneralOf,
   pathAccessSeedOf,
+  pathAccessStartedClosed,
   type PathLevel,
   pathDecidingActions,
   personRule,
@@ -213,6 +214,8 @@ export async function seedPathAccess(
   const at = first?.at ?? (opts.now ?? new Date()).toISOString();
   // General access: derived once, by the first seed that finds no `general` in the marker (AD38).
   const general = pathAccessGeneralOf(project.metadata) ? null : opts.general === 'none' ? [] : await deriveGeneralRows(project.accountId);
+  // A workspace that starts closed stays marked so by every later seed (AD55).
+  const closed = opts.general === 'none' || pathAccessStartedClosed(project.metadata);
   const run = async (): Promise<PathAccessSeedResult> => {
     // Checked before any write: a prune that cannot check refuses the switch, and nothing is written.
     const stale = await staleConfigGrants(project, { version, root, agents: new Set(declared.keys()) });
@@ -221,7 +224,7 @@ export async function seedPathAccess(
     if (apply) {
       await removeGrants(project, stale);
       await updateProjectRows(eq(projectsView.projectId, project.projectId), {
-        metadata: metadataMerge({ [PATH_ACCESS_SEED_KEY]: { version, at, general: true } }, [PATH_ACCESS_RECONCILE_KEY]),
+        metadata: metadataMerge({ [PATH_ACCESS_SEED_KEY]: { version, at, general: true, ...(closed ? { closed } : {}) } }, [PATH_ACCESS_RECONCILE_KEY]),
       });
     }
     const generalDiffs = apply ? undefined : await generalAccessDiffs(project, root, general ?? (await listGeneralAccess(project.projectId)));

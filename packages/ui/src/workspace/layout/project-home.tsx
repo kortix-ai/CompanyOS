@@ -305,14 +305,19 @@ function ProjectHomeView({
   // meanwhile stays in the composer for the person to send. Drawn as the first
   // chat from this render on, before the address catches up. Not `started`:
   // another tab or member finished first and the onboarding runs there, so
-  // this one stays on the plain home (the stamp ends the wizard).
+  // this one stays on the plain home (the stamp ends the wizard). `skipped`:
+  // the person left through "Skip setup" to chat, so the kickoff waits in the
+  // composer as a suggestion and nothing sends until they press Send.
   const [wizardFinished, setWizardFinished] = useState(false);
-  const finishOnboarding = useCallback((started: boolean) => {
+  const finishOnboarding = useCallback((started: boolean, skipped: boolean) => {
     if (!started) return;
     useFirstChatStore.getState().start(projectId);
     setWizardFinished(true);
     // A prompt that arrived while the wizard was open (`?q=`) wins over the kickoff.
-    setPrefill((pending) => pending ?? { text: tFirstChat('kickoff'), id: Date.now(), submit: 'when-ready' });
+    setPrefill(
+      (pending) =>
+        pending ?? { text: tFirstChat('kickoff'), id: Date.now(), submit: skipped ? undefined : 'when-ready' },
+    );
     router.replace(firstChatHref(projectId));
   }, [projectId, router, tFirstChat]);
   // Bridge only the router transition. Once the URL catches up, later

@@ -37,6 +37,7 @@ import {
   generalAccessOf,
   generalAccessOn,
   loadConfigPrincipal,
+  opensNothing,
   pathLevelAtLeast,
   routeReadLevel,
   treePath,
@@ -44,7 +45,8 @@ import {
 } from '../../iam/path-access';
 import { levelOpensPath } from '../config-source/config-paths';
 import type { AppEnv } from '../../types';
-import { personSuggests } from '../held-changes';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { actsAsPerson, personSuggests } from '../held-changes';
 import { assertAgentSessionWorkspaceAllowsRepository, assertProjectCapability } from './access';
 import { levelReadRules, servedConfigVolumeHead } from './config-volume-head';
 import { isRepositoryProjectAction } from './session-workspace-access';
@@ -153,6 +155,19 @@ async function levelOpensGate(
     if (!verdict.allowed && !LEVEL_DECIDES_REASONS.has(verdict.reason)) throw buildDenialError(action, verdict.reason);
   }
   return true;
+}
+
+/**
+ * Whether `actor` is a person whose stored access opens nothing at config path `path`: the save refuses their change of
+ * it, whatever the config holds there (`closedPathRefusal`). A route asks it before an answer that tells whether the
+ * path exists. An agent session never gets that far: a path closes to an agent only in view mode, where every session is
+ * refused the repository first (`assertAgentSessionWorkspaceAllowsRepository`, M1). False with `path_access` off, with no
+ * query.
+ */
+export async function closedToPerson(actor: Actor, row: ProjectRow, path: string): Promise<boolean> {
+  if (!resolveFeatureFlag(row.metadata, 'path_access') || !actsAsPerson(actor)) return false;
+  const access = await loadConfigPrincipal(actor, row.projectId, { general: generalAccessOn(row.metadata) });
+  return opensNothing(path, { ...access, root: row.manifestPath || 'kortix.yaml' });
 }
 
 /** The tree path of config path `configPath` in `project` (`treePath`, its root manifest's folder). */

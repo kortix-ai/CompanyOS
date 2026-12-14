@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { startSessionLogSync } from '../core/session-log/sync-controller';
+import { getSessionCacheOwnership, resolveSessionCacheOwnerScope, sessionCacheOwnerScopesConflict } from '../browser/session-sync/session-cache-ownership';
 import { onTabVisible } from '../browser/session-sync/visibility';
 import { useSyncStore } from '../browser/stores/sync-store';
 import { openSessionStream, type SessionControlStreamOptions } from '../core/session/control-stream';
@@ -148,12 +149,16 @@ export function useSessionLogThread(
     // Without local rows, selectSessionRows would convert the entire log to v1
     // just for the merge to discard every converted row as already held.
     if (!thread || !state.messages[thread.thread_id]?.length) return thread;
+    const id = thread.thread_id;
+    const owner = resolveSessionCacheOwnerScope('none', `${session.projectId}/${session.sessionId}`);
+    if (sessionCacheOwnerScopesConflict(getSessionCacheOwnership(id), owner)) return thread;
     // The v1 rows the log lacks (an optimistic send) show until the log's put replaces them.
     return sessionLogThreadWithV1Rows(
       log,
       thread,
-      state.buildSessionMessages(thread.thread_id, state.messages[thread.thread_id], state.parts),
-      (id) => state.optimisticEchoOf(thread.thread_id, id),
+      state.buildSessionMessages(id, state.messages[id], state.parts),
+      (messageId) => state.optimisticEchoOf(id, messageId),
+      (fragmentId) => state.isFragment(id, fragmentId),
     );
   };
   // Unpaced: a plain store subscription. Paced: the selector is constant, and the paced
